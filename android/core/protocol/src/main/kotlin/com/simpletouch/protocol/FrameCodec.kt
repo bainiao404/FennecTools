@@ -15,6 +15,7 @@ object FrameCodec {
         is StMessage.Key -> ProtocolConsts.MsgType.KEY
         is StMessage.Text -> ProtocolConsts.MsgType.TEXT
         is StMessage.Hotkey -> ProtocolConsts.MsgType.HOTKEY
+        is StMessage.HotkeyKeys -> ProtocolConsts.MsgType.HOTKEY_KEYS
         is StMessage.ClipboardSet -> ProtocolConsts.MsgType.CLIPBOARD_SET
         is StMessage.Ping -> ProtocolConsts.MsgType.PING
         is StMessage.Pong -> ProtocolConsts.MsgType.PONG
@@ -67,6 +68,18 @@ object FrameCodec {
         is StMessage.Key -> byteArrayOf(m.code.toByte(), m.action.toByte(), m.mods.toByte())
         is StMessage.Text -> fragment(m.fin, m.data)
         is StMessage.Hotkey -> short2(m.presetId.toShort())
+        is StMessage.HotkeyKeys -> {
+            check(m.steps.size in 1..ProtocolConsts.HotkeyKeys.MAX_STEPS) {
+                "HOTKEY_KEYS 步数 ${m.steps.size} 越界（1..${ProtocolConsts.HotkeyKeys.MAX_STEPS}）"
+            }
+            val p = ByteArray(1 + m.steps.size * 2)
+            p[0] = m.steps.size.toByte()
+            m.steps.forEachIndexed { i, step ->
+                p[1 + i * 2] = step.mods.toByte()
+                p[2 + i * 2] = step.vk.toByte()
+            }
+            p
+        }
         is StMessage.ClipboardSet -> fragment(m.fin, m.data)
         is StMessage.Ping -> long8(m.timestamp)
         is StMessage.Pong -> long8(m.timestamp)
@@ -110,6 +123,19 @@ object FrameCodec {
         ProtocolConsts.MsgType.HOTKEY -> {
             requireLen(p, 2)
             StMessage.Hotkey((p[0].toInt() and 0xFF) or ((p[1].toInt() and 0xFF) shl 8))
+        }
+        ProtocolConsts.MsgType.HOTKEY_KEYS -> {
+            requireMin(p, 1)
+            val count = p[0].toInt() and 0xFF
+            if (count < 1 || count > ProtocolConsts.HotkeyKeys.MAX_STEPS) {
+                throw ProtocolException("HOTKEY_KEYS 步数 $count 越界（1..${ProtocolConsts.HotkeyKeys.MAX_STEPS}）")
+            }
+            requireLen(p, 1 + count * 2)
+            StMessage.HotkeyKeys(
+                List(count) { i ->
+                    HotkeyStep(p[1 + i * 2].toInt() and 0xFF, p[2 + i * 2].toInt() and 0xFF)
+                }
+            )
         }
         ProtocolConsts.MsgType.CLIPBOARD_SET -> {
             requireMin(p, 1)

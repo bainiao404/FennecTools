@@ -15,6 +15,7 @@ public static class FrameCodec
         KeyMessage => ProtocolConsts.MsgType.Key,
         TextMessage => ProtocolConsts.MsgType.Text,
         HotkeyMessage => ProtocolConsts.MsgType.Hotkey,
+        HotkeyKeysMessage => ProtocolConsts.MsgType.HotkeyKeys,
         ClipboardSetMessage => ProtocolConsts.MsgType.ClipboardSet,
         PingMessage => ProtocolConsts.MsgType.Ping,
         PongMessage => ProtocolConsts.MsgType.Pong,
@@ -65,6 +66,7 @@ public static class FrameCodec
         KeyMessage k => [k.Code, k.Action, k.Mods],
         TextMessage t => EncodeFragment(t.Fin, t.Data),
         HotkeyMessage hk => Bytes16((short)hk.PresetId),
+        HotkeyKeysMessage k => EncodeHotkeyKeys(k),
         ClipboardSetMessage c => EncodeFragment(c.Fin, c.Data),
         PingMessage p => BitConverter.GetBytes(p.Timestamp),
         PongMessage p => BitConverter.GetBytes(p.Timestamp),
@@ -85,6 +87,7 @@ public static class FrameCodec
         ProtocolConsts.MsgType.Key => RequireLen(p, 3, new KeyMessage(p[0], p[1], p[2])),
         ProtocolConsts.MsgType.Text => DecodeFragment(p, static (fin, data) => new TextMessage(fin, data)),
         ProtocolConsts.MsgType.Hotkey => RequireLen(p, 2, new HotkeyMessage(BinaryPrimitives.ReadUInt16LittleEndian(p))),
+        ProtocolConsts.MsgType.HotkeyKeys => DecodeHotkeyKeys(p),
         ProtocolConsts.MsgType.ClipboardSet => DecodeFragment(p, static (fin, data) => new ClipboardSetMessage(fin, data)),
         ProtocolConsts.MsgType.Ping => RequireLen(p, 8, new PingMessage(BinaryPrimitives.ReadInt64LittleEndian(p))),
         ProtocolConsts.MsgType.Pong => RequireLen(p, 8, new PongMessage(BinaryPrimitives.ReadInt64LittleEndian(p))),
@@ -150,6 +153,38 @@ public static class FrameCodec
         if (p.Length != expected)
             throw new InvalidDataException($"载荷长度 {p.Length} ≠ 期望 {expected}");
         return message;
+    }
+
+    /// <summary>HOTKEY_KEYS 编码：[count:u8][steps×(mods:u8, vk:u8)]；步数 1..8 越界即编码异常。</summary>
+    private static byte[] EncodeHotkeyKeys(HotkeyKeysMessage k)
+    {
+        int count = k.Steps.Count;
+        if (count < 1 || count > ProtocolConsts.MaxHotkeyKeysSteps)
+            throw new InvalidOperationException($"HOTKEY_KEYS 步数 {count} 越界（1..{ProtocolConsts.MaxHotkeyKeysSteps}）");
+        if (k.Steps.Any(s => s.Vk > 0xFF))
+            throw new InvalidOperationException("HOTKEY_KEYS vk 超出 u8 范围");
+        var payload = new byte[1 + count * 2];
+        payload[0] = (byte)count;
+        for (int i = 0; i < count; i++)
+        {
+            payload[1 + i * 2] = k.Steps[i].Mods;
+            payload[2 + i * 2] = (byte)k.Steps[i].Vk;
+        }
+        return payload;
+    }
+
+    private static ProtocolMessage DecodeHotkeyKeys(byte[] p)
+    {
+        if (p.Length < 1) throw new InvalidDataException("HOTKEY_KEYS 载荷缺少 count");
+        int count = p[0];
+        if (count < 1 || count > ProtocolConsts.MaxHotkeyKeysSteps)
+            throw new InvalidDataException($"HOTKEY_KEYS 步数 {count} 越界（1..{ProtocolConsts.MaxHotkeyKeysSteps}）");
+        if (p.Length != 1 + count * 2)
+            throw new InvalidDataException($"HOTKEY_KEYS 载荷长度 {p.Length} ≠ 期望 {1 + count * 2}");
+        var steps = new HotkeyStep[count];
+        for (int i = 0; i < count; i++)
+            steps[i] = new HotkeyStep(p[1 + i * 2], p[2 + i * 2]);
+        return new HotkeyKeysMessage(steps);
     }
 
     private static ProtocolMessage RequireEmpty(byte[] p, ProtocolMessage message) => RequireLen(p, 0, message);

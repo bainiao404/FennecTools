@@ -27,10 +27,17 @@ public sealed class AgentHost : IAsyncDisposable
 {
     /// <summary>本机握手 caps 组合（--ping 与事件循环共用）。</summary>
     public const int HandshakeCaps = ProtocolConsts.CapsBits.TextInject | ProtocolConsts.CapsBits.Clipboard
-                                   | ProtocolConsts.CapsBits.Macros | ProtocolConsts.CapsBits.Consumer;
+                                   | ProtocolConsts.CapsBits.Macros | ProtocolConsts.CapsBits.Consumer
+                                   | ProtocolConsts.CapsBits.CustomKeys;
 
     /// <summary>点按 down/up 目标按住时长（M1 验收报告建议 40–60ms）；设 55 补偿 Thread.Sleep ~15ms 定时器粒度。</summary>
     private const int TapGapMs = 55;
+
+    /// <summary>HOTKEY_KEYS 单步 TapKey 保持时长（同 hotkeys.json holdMs 缺省值）。</summary>
+    private const int HotkeyKeysHoldMs = 30;
+
+    /// <summary>HOTKEY_KEYS 键序步间间隔（BT 合并小帧兜底：到达间隔语义在 PC 注入侧保证）。</summary>
+    private const int HotkeyKeysStepGapMs = 50;
 
     private readonly WindowsInputInjector _injector = new();
     private readonly WindowsClipboard _clipboard = new();
@@ -264,6 +271,19 @@ public sealed class AgentHost : IAsyncDisposable
                     {
                         Log.Warn($"HOTKEY 未知 presetId={h.PresetId}，已忽略（兼容规则）");
                     }
+                    break;
+                case HotkeyKeysMessage k:
+                    var steps = k.Steps;
+                    Log.Info($"HOTKEY_KEYS count={steps.Count} [{string.Join(" → ", steps.Select(s => $"mods=0x{s.Mods:X2} vk=0x{s.Vk:X2}"))}]");
+                    // 键序=宏：逐步完整按下-抬起，步间 50ms（协议 v1.1）；整体放线程池避免拖慢接收线程
+                    _ = Task.Run(() =>
+                    {
+                        for (int i = 0; i < steps.Count; i++)
+                        {
+                            _injector.TapKey(steps[i].Vk, steps[i].Mods, HotkeyKeysHoldMs);
+                            if (i < steps.Count - 1) Thread.Sleep(HotkeyKeysStepGapMs);
+                        }
+                    });
                     break;
                 case ByeMessage:
                     exitTcs.TrySetResult();

@@ -42,7 +42,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
+import com.simpletouch.feature.hotkeys.CustomHotkey
 import com.simpletouch.feature.hotkeys.HotkeyButtonGrid
+import com.simpletouch.feature.hotkeys.HotkeyEditorDialog
 import com.simpletouch.feature.keyboard.TextInjectScreen
 import com.simpletouch.feature.touchpad.TouchpadScreen
 
@@ -71,10 +73,13 @@ class MainActivity : ComponentActivity() {
             MaterialTheme {
                 // 必须 remember：否则每次重组都会重置页面状态，点击导航永远失效
                 var page by remember { mutableStateOf(if (autoTouchpad) "touchpad" else "connection") }
+                // 自定义快捷键编辑弹窗状态（0.7.0）：target=null 表示新建
+                var editorVisible by remember { mutableStateOf(false) }
+                var editorTarget by remember { mutableStateOf<CustomHotkey?>(null) }
                 val channel = session.channel.value
                 when {
                     // 触摸板工作台：四区布局——状态角标 + 功能竖条(返回/文本/设置) + 触摸区 + 快捷键网格
-                    page == "touchpad" && channel != null ->
+                    page == "touchpad" && channel != null -> {
                         TouchpadScreen(
                             channel = channel,
                             config = settingsStore.config,
@@ -95,10 +100,45 @@ class MainActivity : ComponentActivity() {
                                     verticalArrangement = Arrangement.spacedBy(10.dp),
                                 ) {
                                     Text("快捷键", style = MaterialTheme.typography.titleMedium)
-                                    HotkeyButtonGrid(channel = channel, caps = session.peerCaps.value)
+                                    HotkeyButtonGrid(
+                                        channel = channel,
+                                        caps = session.peerCaps.value,
+                                        customHotkeys = settingsStore.customHotkeys,
+                                        onAddCustom = {
+                                            editorTarget = null
+                                            editorVisible = true
+                                        },
+                                        onEditCustom = {
+                                            editorTarget = it
+                                            editorVisible = true
+                                        },
+                                    )
                                 }
                             },
                         )
+                        if (editorVisible) {
+                            HotkeyEditorDialog(
+                                initial = editorTarget,
+                                onDismiss = { editorVisible = false },
+                                onSave = { label, steps ->
+                                    settingsStore.upsertCustomHotkey(
+                                        CustomHotkey(
+                                            id = editorTarget?.id ?: System.currentTimeMillis(),
+                                            label = label,
+                                            steps = steps,
+                                        )
+                                    )
+                                    editorVisible = false
+                                },
+                                onDelete = editorTarget?.let { target ->
+                                    {
+                                        settingsStore.deleteCustomHotkey(target.id)
+                                        editorVisible = false
+                                    }
+                                },
+                            )
+                        }
+                    }
                     page == "text" && channel != null ->
                         TextInjectScreen(
                             channel = channel,

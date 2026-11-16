@@ -100,6 +100,70 @@ public class FrameCodecTests
     }
 
     [Fact]
+    public void HotkeyKeys_字段断言_两步键序()
+    {
+        // count=2, Ctrl+S(mods=0x01 vk=0x53) → Ctrl+P(mods=0x01 vk=0x50)
+        var frame = FrameCodec.Decode(Convert.FromHexString("050023110201530150"));
+        var msg = Assert.IsType<HotkeyKeysMessage>(frame.Message);
+        Assert.Equal(2, msg.Steps.Count);
+        Assert.Equal(0x01, msg.Steps[0].Mods);
+        Assert.Equal(0x53, msg.Steps[0].Vk);
+        Assert.Equal(0x01, msg.Steps[1].Mods);
+        Assert.Equal(0x50, msg.Steps[1].Vk);
+    }
+
+    [Fact]
+    public void HotkeyKeys_count为0_抛InvalidData()
+    {
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("0100231000")));
+    }
+
+    [Fact]
+    public void HotkeyKeys_count超上限_抛InvalidData()
+    {
+        // count=9 但只带 1 步数据（长度亦不符）
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("03002310090152")));
+    }
+
+    [Fact]
+    public void HotkeyKeys_count超上限且长度齐全_仍抛InvalidData()
+    {
+        // count=9 + 9 步数据（长度自洽但步数越上限）
+        var payload = new byte[1 + 9 * 2];
+        payload[0] = 9;
+        var bytes = new byte[4 + payload.Length];
+        bytes[0] = (byte)(payload.Length & 0xFF); bytes[1] = (byte)(payload.Length >> 8);
+        bytes[2] = 0x23; bytes[3] = 0x01;
+        payload.CopyTo(bytes, 4);
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(bytes));
+    }
+
+    [Fact]
+    public void HotkeyKeys_空步数表_编码抛InvalidOperation()
+    {
+        Assert.Throws<InvalidOperationException>(() =>
+            FrameCodec.Encode(new HotkeyKeysMessage(Array.Empty<HotkeyStep>()), 1));
+    }
+
+    [Fact]
+    public void HotkeyKeys_vk超出u8_编码抛InvalidOperation()
+    {
+        Assert.Throws<InvalidOperationException>(() =>
+            FrameCodec.Encode(new HotkeyKeysMessage(new[] { new HotkeyStep(0x01, 0x0100) }), 1));
+    }
+
+    [Fact]
+    public void HotkeyKeys_8步上限_往返一致()
+    {
+        var steps = Enumerable.Range(0, 8).Select(i => new HotkeyStep((byte)(i + 1), (ushort)(0x41 + i))).ToList();
+        var encoded = FrameCodec.Encode(new HotkeyKeysMessage(steps), 1);
+        var frame = FrameCodec.Decode(encoded);
+        var roundTrip = Assert.IsType<HotkeyKeysMessage>(frame.Message);
+        Assert.Equal(steps, roundTrip.Steps.ToList());
+        Assert.Equal(encoded, FrameCodec.Encode(roundTrip, frame.Seq));
+    }
+
+    [Fact]
     public void 截断帧_抛InvalidData()
     {
         Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("080040")));
