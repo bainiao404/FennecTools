@@ -18,7 +18,16 @@ sealed class InputEvent {
     /** 剪贴板同步（手机→PC 方向；PC→手机由会话层接收，不走输入事件）。 */
     data class ClipboardSet(val text: String) : InputEvent()
     data class HotkeyTrigger(val presetId: Int) : InputEvent()
+
+    /**
+     * 自定义快捷键键序直传（协议 v1.1 HOTKEY_KEYS，0.7.0 起）：[steps] 每步=修饰键组合+主键，
+     * PC 端逐步 TapKey 注入。mods 用 [ProtocolConsts.KeyMods]，vk 用 Windows 虚拟键码。
+     */
+    data class HotkeyKeys(val steps: List<HotkeyStep>) : InputEvent()
 }
+
+/** HOTKEY_KEYS 单步：修饰键位掩码（KeyMods）+ Windows 虚拟键码。 */
+data class HotkeyStep(val mods: Int, val vk: Int)
 
 /** 能力位集合（HELLO.caps 的结构化表达），UI 按能力渲染禁用/隐藏，避免散落 if(mode==…) 分支。 */
 data class Capabilities(
@@ -26,6 +35,7 @@ data class Capabilities(
     val clipboard: Boolean,
     val macros: Boolean,
     val consumer: Boolean,
+    val customKeys: Boolean = false, // v1.1 bit4：自定义快捷键键序直传（旧 PC 握手无此位 → 置 0）
 ) {
     fun toMask(): Int {
         var mask = 0
@@ -33,6 +43,7 @@ data class Capabilities(
         if (clipboard) mask = mask or ProtocolConsts.CapsBits.CLIPBOARD
         if (macros) mask = mask or ProtocolConsts.CapsBits.MACROS
         if (consumer) mask = mask or ProtocolConsts.CapsBits.CONSUMER
+        if (customKeys) mask = mask or ProtocolConsts.CapsBits.CUSTOM_KEYS
         return mask
     }
 
@@ -42,6 +53,7 @@ data class Capabilities(
             clipboard = mask and ProtocolConsts.CapsBits.CLIPBOARD != 0,
             macros = mask and ProtocolConsts.CapsBits.MACROS != 0,
             consumer = mask and ProtocolConsts.CapsBits.CONSUMER != 0,
+            customKeys = mask and ProtocolConsts.CapsBits.CUSTOM_KEYS != 0,
         )
     }
 }

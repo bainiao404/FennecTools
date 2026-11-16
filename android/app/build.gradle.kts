@@ -21,8 +21,8 @@ android {
         applicationId = "com.simpletouch.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.6.0" // 安卓端 UI 重构（触摸板工作台四区布局）；PC 端无协议变更维持 0.5.0
+        versionCode = 6
+        versionName = "0.7.0" // 自定义快捷键（HOTKEY_KEYS 协议 v1.1 + 编辑器）；双端一致 0.7.0
     }
 
     signingConfigs {

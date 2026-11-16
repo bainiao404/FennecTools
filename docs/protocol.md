@@ -1,6 +1,6 @@
 # SimpleTouch 通信协议规范
 
-> **协议版本 v1** ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
+> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
 > 本文件是协议的**唯一权威来源**。任何变更必须先改本文件与 `test-vectors.json`，再动双端实现（三同步原则）。
 > 双端编解码单测必须加载同一份 `docs/protocol/test-vectors.json`。
 
@@ -42,6 +42,7 @@
 | 0x20 | KEY | 手机→PC | 3 | 按键事件（HID Usage ID 编码） |
 | 0x21 | TEXT | 手机→PC | ≥1 | Unicode 文本直注（可分帧） |
 | 0x22 | HOTKEY | 手机→PC | 2 | 预置快捷键/媒体动作（PC 端映射表决定实际键序） |
+| 0x23 | HOTKEY_KEYS | 手机→PC | 3+2n | 自定义快捷键键序直传（v1.1/0.7.0，n=count 步数） |
 | 0x30 | CLIPBOARD_SET | 双向 | ≥1 | 剪贴板同步（可分帧） |
 | 0x40 | PING | 双向 | 8 | RTT 测量 |
 | 0x41 | PONG | 双向 | 8 | 原样回显 PING 的 payload |
@@ -66,6 +67,7 @@
 | 1 | CLIPBOARD (0x02) | 支持剪贴板同步 |
 | 2 | MACROS (0x04) | 支持宏 |
 | 3 | CONSUMER (0x08) | 支持媒体/consumer 动作（经 HOTKEY 通道） |
+| 4 | CUSTOM_KEYS (0x10) | 支持自定义快捷键键序直传（HOTKEY_KEYS，v1.1/0.7.0 起） |
 
 ### MOUSE_MOVE (0x10)：`dx:i16, dy:i16`（已含加速度的最终增量）
 
@@ -116,6 +118,23 @@ presetId 枚举表（协议 v1，M2 定稿）：
   手机端快捷面板按 PC HELLO.caps 门控（禁用不支持类别的按钮）
 - 0x0010–0x00FF 预留给 PC 映射表自定义预设；未收录的 presetId 一律忽略并记日志（兼容规则）
 
+### HOTKEY_KEYS (0x23)：`count:u8, steps × (mods:u8, vk:u8)`（v1.1/0.7.0 新增）
+
+```text
+┌──────────┬─────────────────────────────────────┐
+│ count:u8 │ steps × ( mods:u8 , vk:u8 )         │
+└──────────┴─────────────────────────────────────┘
+```
+
+- count：步数，**1..8**；0 或 >8 为协议错误，接收方按异常处理断连（与帧长度校验同风格）
+- mods：同 KEY 位掩码（bit0=Ctrl 0x01，bit1=Shift 0x02，bit2=Alt 0x04，bit3=Win 0x08）
+- vk：**Windows 虚拟键码**（与 hotkeys.json 的 vk 字段同编码；媒体键直接用 VK_VOLUME_UP(0xAF) 等）。
+  不用 KEY(0x20) 的 HID 编码——Consumer 页（媒体键）无法表达，且 VK 与 HOTKEY 映射表语义一致
+- 语义：手机端自定义快捷按钮的键序直传（键序=宏）。PC 端逐步 `TapKey(vk, mods, holdMs=30)`
+  （SendInput 组合按下→保持→抬起），步间 50ms；单帧 ≤17 字节，不分帧
+- 门控：PC HELLO.caps bit4（CUSTOM_KEYS）；手机端自定义面板在未握到位时禁用并发提示
+- 兼容：旧 PC 按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；双方主版本仍为 1 不触发 BYE(3)
+
 ### PING (0x40) / PONG (0x41)：`ts:u64`（发送方毫秒时间戳）。PONG 必须逐字节回显 payload
 
 ### BYE (0x50)：`reason:u8`：`0`=正常，`1`=应用退出，`2`=会话被替换，`3`=版本不兼容，`4`=协议错误
@@ -147,4 +166,4 @@ presetId 枚举表（协议 v1，M2 定稿）：
 
 - hex 为**完整帧**（含帧头）的十六进制串
 - 双端单测要求：① 解码字段断言正确；② 以相同 seq 重新编码后与向量逐字节一致
-- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、CLIPBOARD_SET（中文）、PING/PONG、BYE
+- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、CLIPBOARD_SET（中文）、PING/PONG、BYE

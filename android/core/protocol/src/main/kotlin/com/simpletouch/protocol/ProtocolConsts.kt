@@ -18,6 +18,7 @@ object ProtocolConsts {
         const val KEY = 0x20
         const val TEXT = 0x21
         const val HOTKEY = 0x22
+        const val HOTKEY_KEYS = 0x23
         const val CLIPBOARD_SET = 0x30
         const val PING = 0x40
         const val PONG = 0x41
@@ -55,6 +56,12 @@ object ProtocolConsts {
         const val CLIPBOARD = 0x02
         const val MACROS = 0x04
         const val CONSUMER = 0x08
+        const val CUSTOM_KEYS = 0x10
+    }
+
+    /** HOTKEY_KEYS (0x23) 键序步数上限（协议 v1.1；0 或 >MAX_STEPS 为协议错误）。 */
+    object HotkeyKeys {
+        const val MAX_STEPS = 8
     }
 
     /**

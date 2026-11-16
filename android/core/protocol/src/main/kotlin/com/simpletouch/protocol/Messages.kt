@@ -13,6 +13,9 @@ sealed class StMessage {
         override fun hashCode(): Int = fin.hashCode() * 31 + data.contentHashCode()
     }
     data class Hotkey(val presetId: Int) : StMessage()
+
+    /** 自定义快捷键键序直传（协议 v1.1/0.7.0）：1..8 步，每步 mods+vk。 */
+    data class HotkeyKeys(val steps: List<HotkeyStep>) : StMessage()
     data class ClipboardSet(val fin: Boolean, val data: ByteArray) : StMessage() {
         override fun equals(other: Any?): Boolean =
             other is ClipboardSet && other.fin == fin && other.data.contentEquals(data)

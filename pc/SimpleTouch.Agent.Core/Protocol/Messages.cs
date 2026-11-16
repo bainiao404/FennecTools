@@ -10,6 +10,12 @@ public sealed record MouseScrollMessage(sbyte Dx, sbyte Dy) : ProtocolMessage;
 public sealed record KeyMessage(byte Code, byte Action, byte Mods) : ProtocolMessage;
 public sealed record TextMessage(bool Fin, byte[] Data) : ProtocolMessage;
 public sealed record HotkeyMessage(ushort PresetId) : ProtocolMessage;
+
+/// <summary>HOTKEY_KEYS 单步：修饰键位掩码（KeyMods）+ Windows 虚拟键码（协议 v1.1/0.7.0）。</summary>
+public sealed record HotkeyStep(byte Mods, ushort Vk);
+
+/// <summary>自定义快捷键键序直传（协议 v1.1/0.7.0）：1..8 步，逐步 TapKey 注入。</summary>
+public sealed record HotkeyKeysMessage(IReadOnlyList<HotkeyStep> Steps) : ProtocolMessage;
 public sealed record ClipboardSetMessage(bool Fin, byte[] Data) : ProtocolMessage;
 public sealed record PingMessage(long Timestamp) : ProtocolMessage;
 public sealed record PongMessage(long Timestamp) : ProtocolMessage;

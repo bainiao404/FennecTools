@@ -20,6 +20,7 @@ public static class ProtocolConsts
         public const byte Key = 0x20;
         public const byte Text = 0x21;
         public const byte Hotkey = 0x22;
+        public const byte HotkeyKeys = 0x23;
         public const byte ClipboardSet = 0x30;
         public const byte Ping = 0x40;
         public const byte Pong = 0x41;
@@ -62,7 +63,11 @@ public static class ProtocolConsts
         public const int Clipboard = 0x02;
         public const int Macros = 0x04;
         public const int Consumer = 0x08;
+        public const int CustomKeys = 0x10;
     }
+
+    /// <summary>HOTKEY_KEYS (0x23) 键序步数上限（协议 v1.1；0 或超限为协议错误）。</summary>
+    public const int MaxHotkeyKeysSteps = 8;
 
     /// <summary>HOTKEY presetId 枚举表（docs/protocol.md §4 HOTKEY，M2 定稿）。</summary>
     public static class HotkeyPreset
