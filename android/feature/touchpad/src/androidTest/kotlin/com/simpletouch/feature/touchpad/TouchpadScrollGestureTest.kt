@@ -3,7 +3,7 @@ package com.simpletouch.feature.touchpad
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.simpletouch.protocol.Capabilities
@@ -47,9 +47,9 @@ class TouchpadScrollGestureTest {
         }
     }
 
-    /** 双指同步竖直滑动：steps 步 × 每步 dyPx 像素。 */
+    /** 双指同步竖直滑动：steps 步 × 每步 dyPx 像素（坐标相对触摸区节点，不受外围工作台布局影响）。 */
     private fun twoFingerVerticalSwipe(startY: Float, dyPx: Float, steps: Int) {
-        composeRule.onRoot().performTouchInput {
+        composeRule.onNodeWithTag(TOUCH_AREA_TAG).performTouchInput {
             down(0, Offset(200f, startY))
             down(1, Offset(400f, startY))
             repeat(steps) { i ->
@@ -91,7 +91,7 @@ class TouchpadScrollGestureTest {
     fun twoFingerTap_sendsRightButton() {
         val channel = RecordingChannel()
         setContent(channel)
-        composeRule.onRoot().performTouchInput {
+        composeRule.onNodeWithTag(TOUCH_AREA_TAG).performTouchInput {
             down(0, Offset(300f, 300f))
             down(1, Offset(500f, 300f))
             up(0)

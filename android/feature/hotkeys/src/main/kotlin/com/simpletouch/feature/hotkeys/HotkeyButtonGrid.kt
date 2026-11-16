@@ -3,16 +3,14 @@ package com.simpletouch.feature.hotkeys
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.simpletouch.protocol.Capabilities
@@ -21,11 +19,12 @@ import com.simpletouch.protocol.InputEvent
 import com.simpletouch.protocol.ProtocolConsts
 
 /**
- * M2 快捷键面板 v1（执行文档 §5 / 方案 §2-F2）：预置键网格 → HOTKEY 消息（presetId 见 protocol.md §4）。
+ * 快捷键按钮网格（触摸板工作台右半区组件）：预置键网格 → HOTKEY 消息（presetId 见 protocol.md §4）。
  *
  * 能力门控：媒体/consumer 类预设依赖 PC 端 CONSUMER 位，键序/macro 类依赖 MACROS 位；
  * 不满足的按钮禁用（PC HELLO.caps 未达时按钮先全部禁用，握手完成后自动点亮）。
  * 零传输依赖：只经 [InputChannel.send] 发事件（方案文档 §4 耦合控制）。
+ * 布局不感知宿主位置：宿主（工作台右半区容器）负责标题/滚动等外框。
  */
 private data class Preset(val id: Int, val label: String, val consumer: Boolean)
 
@@ -43,26 +42,15 @@ private val PRESETS = listOf(
     Preset(ProtocolConsts.HotkeyPreset.WIN_D, "Win+D", consumer = false),
 )
 
-private val COLUMNS = 4
-
 @Composable
-fun HotkeyPanelScreen(channel: InputChannel, caps: Capabilities, onBack: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("快捷键", style = MaterialTheme.typography.titleMedium)
-            Button(onClick = onBack) { Text("返回") }
-        }
-
-        PRESETS.chunked(COLUMNS).forEach { rowPresets ->
+fun HotkeyButtonGrid(
+    channel: InputChannel,
+    caps: Capabilities,
+    modifier: Modifier = Modifier,
+    columns: Int = 4,
+) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        PRESETS.chunked(columns).forEach { rowPresets ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -81,8 +69,8 @@ fun HotkeyPanelScreen(channel: InputChannel, caps: Capabilities, onBack: () -> U
                     }
                 }
                 // 末行补齐占位，保持网格对齐
-                repeat(COLUMNS - rowPresets.size) {
-                    androidx.compose.foundation.layout.Spacer(modifier = Modifier.weight(1f))
+                repeat(columns - rowPresets.size) {
+                    Spacer(modifier = Modifier.weight(1f))
                 }
             }
         }

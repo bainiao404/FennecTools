@@ -21,8 +21,8 @@ android {
         applicationId = "com.simpletouch.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 4
-        versionName = "0.5.0" // 与 PC Agent <Version> 保持一致（发布检查清单项）
+        versionCode = 5
+        versionName = "0.6.0" // 安卓端 UI 重构（触摸板工作台四区布局）；PC 端无协议变更维持 0.5.0
     }
 
     signingConfigs {
