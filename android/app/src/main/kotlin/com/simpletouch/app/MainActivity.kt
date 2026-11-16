@@ -17,10 +17,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -40,7 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
-import com.simpletouch.feature.hotkeys.HotkeyPanelScreen
+import com.simpletouch.feature.hotkeys.HotkeyButtonGrid
 import com.simpletouch.feature.keyboard.TextInjectScreen
 import com.simpletouch.feature.touchpad.TouchpadScreen
 
@@ -71,17 +73,31 @@ class MainActivity : ComponentActivity() {
                 var page by remember { mutableStateOf(if (autoTouchpad) "touchpad" else "connection") }
                 val channel = session.channel.value
                 when {
+                    // 触摸板工作台：四区布局——状态角标 + 功能竖条(返回/文本/设置) + 触摸区 + 快捷键网格
                     page == "touchpad" && channel != null ->
                         TouchpadScreen(
                             channel = channel,
                             config = settingsStore.config,
                             onExit = { page = "connection" },
-                        )
-                    page == "hotkeys" && channel != null ->
-                        HotkeyPanelScreen(
-                            channel = channel,
-                            caps = session.peerCaps.value,
-                            onBack = { page = "connection" },
+                            statusText = session.status.value,
+                            connected = true,
+                            listening = session.listening.value,
+                            rail = {
+                                RailButton("返回", onClick = { page = "connection" })
+                                RailButton("文本", onClick = { page = "text" })
+                                RailButton("设置", onClick = { page = "settings" })
+                            },
+                            quickPanel = {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text("快捷键", style = MaterialTheme.typography.titleMedium)
+                                    HotkeyButtonGrid(channel = channel, caps = session.peerCaps.value)
+                                }
+                            },
                         )
                     page == "text" && channel != null ->
                         TextInjectScreen(
@@ -105,10 +121,8 @@ class MainActivity : ComponentActivity() {
                         },
                         touchpadEnabled = channel != null,
                         textEnabled = channel != null,
-                        hotkeysEnabled = channel != null,
                         onOpenTouchpad = { page = "touchpad" },
                         onOpenText = { page = "text" },
-                        onOpenHotkeys = { page = "hotkeys" },
                         onOpenSettings = { page = "settings" },
                     )
                 }
@@ -156,10 +170,8 @@ private fun ConnectionScreen(
     onStop: () -> Unit,
     touchpadEnabled: Boolean,
     textEnabled: Boolean,
-    hotkeysEnabled: Boolean,
     onOpenTouchpad: () -> Unit,
     onOpenText: () -> Unit,
-    onOpenHotkeys: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val status = session.status
@@ -205,23 +217,12 @@ private fun ConnectionScreen(
             }
         }
 
-        Row(
+        // 快捷键网格已并入触摸板工作台右半区（0.6.0），连接页不再单设入口
+        Button(
+            onClick = onOpenSettings,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Button(
-                onClick = onOpenHotkeys,
-                enabled = hotkeysEnabled,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(if (hotkeysEnabled) "快捷键" else "快捷键（连接后可用）")
-            }
-            Button(
-                onClick = onOpenSettings,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("设置")
-            }
+            Text("设置")
         }
 
         Text("日志", style = MaterialTheme.typography.titleSmall)
@@ -229,6 +230,29 @@ private fun ConnectionScreen(
             items(logs.toList()) { line ->
                 Text(line, style = MaterialTheme.typography.bodySmall)
             }
+        }
+    }
+}
+
+/**
+ * 工作台左侧功能竖条按钮：44dp 小方块，汉字单字纵向堆叠（无 icons-extended 依赖）。
+ */
+@Composable
+private fun RailButton(label: String, onClick: () -> Unit) {
+    Button(
+        onClick = onClick,
+        modifier = Modifier.size(44.dp),
+        contentPadding = PaddingValues(4.dp),
+    ) {
+        VerticalText(label)
+    }
+}
+
+@Composable
+private fun VerticalText(text: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
+        text.forEach { ch ->
+            Text(ch.toString(), style = MaterialTheme.typography.labelMedium)
         }
     }
 }
