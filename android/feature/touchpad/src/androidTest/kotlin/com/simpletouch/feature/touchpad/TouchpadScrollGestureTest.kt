@@ -42,7 +42,7 @@ class TouchpadScrollGestureTest {
     private fun setContent(channel: InputChannel) {
         composeRule.setContent {
             MaterialTheme {
-                TouchpadScreen(channel = channel, config = TouchpadConfig(scrollThreshold = 24f), onExit = {})
+                TouchpadScreen(channel = channel, config = TouchpadConfig(scrollThreshold = 24f))
             }
         }
     }

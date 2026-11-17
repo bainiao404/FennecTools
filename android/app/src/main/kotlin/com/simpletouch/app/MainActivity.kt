@@ -13,12 +13,16 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -26,20 +30,32 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalDrawerSheet
+import androidx.compose.material3.ModalNavigationDrawer
+import androidx.compose.material3.NavigationDrawerItem
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
@@ -49,6 +65,7 @@ import com.simpletouch.feature.hotkeys.HotkeyEditorDialog
 import com.simpletouch.feature.files.FileTransferScreen
 import com.simpletouch.feature.keyboard.TextInjectScreen
 import com.simpletouch.feature.touchpad.TouchpadScreen
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
 
@@ -82,113 +99,134 @@ class MainActivity : ComponentActivity() {
                 var editorVisible by remember { mutableStateOf(false) }
                 var editorTarget by remember { mutableStateOf<CustomHotkey?>(null) }
                 val channel = session.channel.value
-                when {
-                    // 触摸板工作台：四区布局——状态角标 + 功能竖条(返回/文本/设置) + 触摸区 + 快捷键网格
-                    page == "touchpad" && channel != null -> {
-                        TouchpadScreen(
-                            channel = channel,
-                            config = settingsStore.config,
-                            onExit = { page = "connection" },
-                            statusText = session.status.value,
-                            connected = true,
-                            listening = session.listening.value,
-                            rail = {
-                                RailButton("返回", onClick = { page = "connection" })
-                                RailButton("文本", onClick = { page = "text" })
-                                RailButton("文件", onClick = { page = "files" })
-                                RailButton("设置", onClick = { page = "settings" })
+
+                // 0.9.0 全局抽屉导航：需连接的子页在通道断开时，抽屉选中态回落到连接页
+                val effectivePage =
+                    if ((page == "touchpad" || page == "text" || page == "files") && channel == null) "connection" else page
+                // 子页系统返回 → 回连接页；抽屉打开时 M3 抽屉自带的返回处理优先（先关抽屉再导航）
+                BackHandler(enabled = page != "connection") { page = "connection" }
+                val drawerState = rememberDrawerState(DrawerValue.Closed)
+                val scope = rememberCoroutineScope()
+
+                ModalNavigationDrawer(
+                    drawerState = drawerState,
+                    // ★触摸板工作台页禁用左缘滑出：抽屉手势会劫持触摸板左边缘的单指移动（0.9.0 关键决策）
+                    gesturesEnabled = !(page == "touchpad" && channel != null),
+                    drawerContent = {
+                        AppDrawerContent(
+                            selectedPage = effectivePage,
+                            channelReady = channel != null,
+                            onSelect = { target ->
+                                page = target
+                                scope.launch { drawerState.close() }
                             },
-                            quickPanel = {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .verticalScroll(rememberScrollState()),
-                                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Text("快捷键", style = MaterialTheme.typography.titleMedium)
-                                    HotkeyButtonGrid(
+                        )
+                    },
+                ) {
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        AppTopBar(
+                            title = pageTitle(effectivePage),
+                            onOpenDrawer = { scope.launch { drawerState.open() } },
+                            statusText = session.status.value,
+                            connected = channel != null,
+                            listening = session.listening.value,
+                        )
+                        Box(modifier = Modifier.weight(1f)) {
+                            when {
+                                // 触摸板工作台：触摸区 + 快捷键网格（0.9.0 起状态角标上移全局顶栏、导航走全局抽屉）
+                                page == "touchpad" && channel != null -> {
+                                    TouchpadScreen(
+                                        channel = channel,
+                                        config = settingsStore.config,
+                                        quickPanel = {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .verticalScroll(rememberScrollState()),
+                                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                            ) {
+                                                Text("快捷键", style = MaterialTheme.typography.titleMedium)
+                                                HotkeyButtonGrid(
+                                                    channel = channel,
+                                                    caps = session.peerCaps.value,
+                                                    customHotkeys = settingsStore.customHotkeys,
+                                                    onAddCustom = {
+                                                        editorTarget = null
+                                                        editorVisible = true
+                                                    },
+                                                    onEditCustom = {
+                                                        editorTarget = it
+                                                        editorVisible = true
+                                                    },
+                                                )
+                                            }
+                                        },
+                                    )
+                                    if (editorVisible) {
+                                        HotkeyEditorDialog(
+                                            initial = editorTarget,
+                                            onDismiss = { editorVisible = false },
+                                            onSave = { label, steps ->
+                                                settingsStore.upsertCustomHotkey(
+                                                    CustomHotkey(
+                                                        id = editorTarget?.id ?: System.currentTimeMillis(),
+                                                        label = label,
+                                                        steps = steps,
+                                                    )
+                                                )
+                                                editorVisible = false
+                                            },
+                                            onDelete = editorTarget?.let { target ->
+                                                {
+                                                    settingsStore.deleteCustomHotkey(target.id)
+                                                    editorVisible = false
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
+                                page == "text" && channel != null ->
+                                    TextInjectScreen(
                                         channel = channel,
                                         caps = session.peerCaps.value,
-                                        customHotkeys = settingsStore.customHotkeys,
-                                        onAddCustom = {
-                                            editorTarget = null
-                                            editorVisible = true
-                                        },
-                                        onEditCustom = {
-                                            editorTarget = it
-                                            editorVisible = true
-                                        },
+                                        pcClipboard = session.latestPcClipboard.value,
+                                        onCopyPcToPhone = { copyToPhoneClipboard(it) },
                                     )
-                                }
-                            },
-                        )
-                        if (editorVisible) {
-                            HotkeyEditorDialog(
-                                initial = editorTarget,
-                                onDismiss = { editorVisible = false },
-                                onSave = { label, steps ->
-                                    settingsStore.upsertCustomHotkey(
-                                        CustomHotkey(
-                                            id = editorTarget?.id ?: System.currentTimeMillis(),
-                                            label = label,
-                                            steps = steps,
-                                        )
+                                page == "files" && channel != null ->
+                                    FileTransferScreen(
+                                        caps = session.peerCaps.value,
+                                        transfer = session.fileTransfers.transfer.value,
+                                        history = session.fileTransfers.history,
+                                        onSendFile = { session.fileTransfers.sendFile(it) },
+                                        onCancelTransfer = { session.fileTransfers.cancelTransfer() },
                                     )
-                                    editorVisible = false
-                                },
-                                onDelete = editorTarget?.let { target ->
-                                    {
-                                        settingsStore.deleteCustomHotkey(target.id)
-                                        editorVisible = false
+                                page == "settings" ->
+                                    SettingsScreen(store = settingsStore)
+                                else -> ConnectionScreen(
+                                    session = session,
+                                    onStart = { maybeStart() },
+                                    onStop = {
+                                        session.stop()
+                                        ConnectionService.stop(this@MainActivity)
+                                    },
+                                    touchpadEnabled = channel != null,
+                                    textEnabled = channel != null,
+                                    filesEnabled = channel != null,
+                                    onOpenTouchpad = { page = "touchpad" },
+                                    onOpenText = { page = "text" },
+                                    onOpenFiles = { page = "files" },
+                                    onOpenSettings = { page = "settings" },
+                                )
+                            }
+                            if (autoSend != null) {
+                                val autoSent = remember { mutableStateOf(false) }
+                                LaunchedEffect(channel, session.peerCaps.value.file) {
+                                    if (!autoSent.value && channel != null && session.peerCaps.value.file) {
+                                        autoSent.value = true
+                                        session.fileTransfers.sendFile(Uri.parse(autoSend))
                                     }
-                                },
-                            )
-                        }
-                    }
-                    page == "text" && channel != null ->
-                        TextInjectScreen(
-                            channel = channel,
-                            caps = session.peerCaps.value,
-                            pcClipboard = session.latestPcClipboard.value,
-                            onCopyPcToPhone = { copyToPhoneClipboard(it) },
-                            onBack = { page = "connection" },
-                        )
-                    page == "files" && channel != null ->
-                        FileTransferScreen(
-                            caps = session.peerCaps.value,
-                            transfer = session.fileTransfers.transfer.value,
-                            history = session.fileTransfers.history,
-                            onSendFile = { session.fileTransfers.sendFile(it) },
-                            onCancelTransfer = { session.fileTransfers.cancelTransfer() },
-                            onBack = { page = "connection" },
-                        )
-                    page == "settings" ->
-                        SettingsScreen(
-                            store = settingsStore,
-                            onBack = { page = "connection" },
-                        )
-                    else -> ConnectionScreen(
-                        session = session,
-                        onStart = { maybeStart() },
-                        onStop = {
-                            session.stop()
-                            ConnectionService.stop(this@MainActivity)
-                        },
-                        touchpadEnabled = channel != null,
-                        textEnabled = channel != null,
-                        filesEnabled = channel != null,
-                        onOpenTouchpad = { page = "touchpad" },
-                        onOpenText = { page = "text" },
-                        onOpenFiles = { page = "files" },
-                        onOpenSettings = { page = "settings" },
-                    )
-                }
-                if (autoSend != null) {
-                    val autoSent = remember { mutableStateOf(false) }
-                    LaunchedEffect(channel, session.peerCaps.value.file) {
-                        if (!autoSent.value && channel != null && session.peerCaps.value.file) {
-                            autoSent.value = true
-                            session.fileTransfers.sendFile(Uri.parse(autoSend))
+                                }
+                            }
                         }
                     }
                 }
@@ -311,24 +349,132 @@ private fun ConnectionScreen(
 }
 
 /**
- * 工作台左侧功能竖条按钮：44dp 小方块，汉字单字纵向堆叠（无 icons-extended 依赖）。
+ * 0.9.0 全局顶栏：≡ 呼出抽屉 + 页面标题 + 连接状态角标（自触摸板工作台上移，状态显示单一来源）。
+ * 全工程无 Scaffold 惯例下手写 Row；≡ 用 Unicode 字符避免引入 icons 依赖。
  */
 @Composable
-private fun RailButton(label: String, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        modifier = Modifier.size(44.dp),
-        contentPadding = PaddingValues(4.dp),
+private fun AppTopBar(
+    title: String,
+    onOpenDrawer: () -> Unit,
+    statusText: String,
+    connected: Boolean,
+    listening: Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        VerticalText(label)
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onOpenDrawer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("≡", style = MaterialTheme.typography.titleLarge)
+        }
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        StatusBadge(statusText, connected, listening)
+    }
+}
+
+/**
+ * 0.9.0 全局抽屉菜单：纯文字 NavigationDrawerItem（零图标依赖，沿用项目惯例）。
+ * [channelReady] 门控触摸板/文本/文件互传三项（未连接灰显）；点击回调导航并关闭抽屉。
+ */
+@Composable
+private fun AppDrawerContent(selectedPage: String, channelReady: Boolean, onSelect: (String) -> Unit) {
+    val context = LocalContext.current
+    val versionName = remember {
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
+    }
+    ModalDrawerSheet {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                "SimpleTouch",
+                style = MaterialTheme.typography.headlineSmall,
+                modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 8.dp),
+            )
+            AppDrawerItem("连接", "connection", selectedPage, onSelect, enabled = true)
+            AppDrawerItem("触摸板", "touchpad", selectedPage, onSelect, enabled = channelReady)
+            AppDrawerItem("文本", "text", selectedPage, onSelect, enabled = channelReady)
+            AppDrawerItem("文件互传", "files", selectedPage, onSelect, enabled = channelReady)
+            AppDrawerItem("设置", "settings", selectedPage, onSelect, enabled = true)
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                "v$versionName",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 12.dp, bottom = 12.dp),
+            )
+        }
     }
 }
 
 @Composable
-private fun VerticalText(text: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(0.dp)) {
-        text.forEach { ch ->
-            Text(ch.toString(), style = MaterialTheme.typography.labelMedium)
+private fun AppDrawerItem(
+    label: String,
+    target: String,
+    selectedPage: String,
+    onSelect: (String) -> Unit,
+    enabled: Boolean = true,
+) {
+    // material3 1.3.1 无 enabled 参数：未连接项手动降饱和 + 点击无操作 + 尾部提示角标
+    val dimColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+    NavigationDrawerItem(
+        label = { Text(label, color = if (enabled) LocalContentColor.current else dimColor) },
+        selected = selectedPage == target,
+        onClick = { if (enabled) onSelect(target) },
+        badge = if (!enabled) {
+            { Text("连接后可用", style = MaterialTheme.typography.labelSmall, color = dimColor) }
+        } else null,
+    )
+}
+
+/** 页面路由 → 顶栏标题（与抽屉菜单文案一致）。 */
+private fun pageTitle(page: String): String = when (page) {
+    "touchpad" -> "触摸板"
+    "text" -> "文本"
+    "files" -> "文件互传"
+    "settings" -> "设置"
+    else -> "连接"
+}
+
+/** 连接状态角标：pill 形 Surface + 语义色圆点 + 状态文本；statusText 为空时不渲染。（0.9.0 自触摸板工作台上移） */
+@Composable
+private fun StatusBadge(statusText: String, connected: Boolean, listening: Boolean) {
+    if (statusText.isEmpty()) return
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        tonalElevation = 2.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            connected -> Color(0xFF4CAF50)   // 绿=已连接
+                            listening -> Color(0xFFFFB300)   // 琥珀=监听中/断线待重连
+                            else -> Color(0xFF9E9E9E)        // 灰=未启动/已停止
+                        }
+                    ),
+            )
+            Text(statusText, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
@@ -366,7 +512,8 @@ private fun BatteryOptimizationHint() {
 
 /** M2 设置页：灵敏度 / 滚动方向 / 滚动阈值，改动即时生效并由 SettingsStore 落盘 JSON。 */
 @Composable
-private fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {    val config = store.config
+private fun SettingsScreen(store: SettingsStore) {
+    val config = store.config
 
     Column(
         modifier = Modifier
@@ -411,9 +558,5 @@ private fun SettingsScreen(store: SettingsStore, onBack: () -> Unit) {    val co
             valueRange = 8f..64f,
             steps = 13, // 4 px 步进
         )
-
-        Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
-            Text("返回")
-        }
     }
 }

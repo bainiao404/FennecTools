@@ -21,8 +21,8 @@ android {
         applicationId = "com.simpletouch.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.8.0" // 文件互传（FILE_* 协议 v1.2 + 双端自动接收 + 互传历史）；双端一致 0.8.0
+        versionCode = 8
+        versionName = "0.9.0" // 全局抽屉导航（ModalNavigationDrawer + 全局顶栏，工作台竖条/各页返回退役）；安卓独有，无协议变更
     }
 
     signingConfigs {

@@ -19,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.simpletouch.protocol.Capabilities
@@ -39,7 +38,6 @@ fun TextInjectScreen(
     caps: Capabilities,
     pcClipboard: String?,
     onCopyPcToPhone: (String) -> Unit,
-    onBack: () -> Unit,
 ) {
     var draft by remember { mutableStateOf("") }
 
@@ -50,14 +48,7 @@ fun TextInjectScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text("文本 / 剪贴板", style = MaterialTheme.typography.titleMedium)
-            Button(onClick = onBack) { Text("返回") }
-        }
+        Text("文本 / 剪贴板", style = MaterialTheme.typography.titleMedium)
 
         Text("直注到 PC 焦点窗口（中文由手机输入法组词）", style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(
