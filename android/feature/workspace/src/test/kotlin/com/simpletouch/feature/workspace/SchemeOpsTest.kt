@@ -78,4 +78,45 @@ class SchemeOpsTest {
         assertEquals(2, added.buttons.size)
         assertEquals(1, added.withoutButton(2L).buttons.size)
     }
+
+    // ---------- withKnobConfig（0.12.0） ----------
+
+    private fun knobScheme() = LayoutScheme(
+        id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+        touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
+        buttons = listOf(
+            ButtonWidget(id = 1L, kind = ButtonKind.PRESET, refId = 1L, x = 0.2f, y = 0.2f, w = 0.2f, h = 0.2f),
+            ButtonWidget(
+                id = 2L, kind = ButtonKind.KNOB, refId = 2L, x = 0.4f, y = 0.3f, w = 0.2f, h = 0.2f,
+                knob = KnobConfig.DEFAULT,
+            ),
+        ),
+    )
+
+    @Test
+    fun `withKnobConfig 更新指定旋钮且不影响其他组件`() {
+        val updated = knobScheme().withKnobConfig(
+            2L,
+            KnobConfig(stepDegrees = 45, cw = null, ccw = KnobBinding(ButtonKind.PRESET, 0x0003L)),
+        )
+        val knob = updated.findButton(2L)!!
+        assertEquals(45, knob.knob!!.stepDegrees)
+        assertEquals(null, knob.knob!!.cw)
+        assertEquals(0x0003L, knob.knob!!.ccw!!.refId)
+        // 其他组件与旋钮位置不动
+        assertEquals(0.2f, updated.findButton(1L)!!.x, 1e-4f)
+        assertEquals(0.4f, knob.x, 1e-4f)
+    }
+
+    @Test
+    fun `withKnobConfig 灵敏度钳制到合法域`() {
+        val updated = knobScheme().withKnobConfig(2L, KnobConfig(stepDegrees = 180))
+        assertEquals(KnobConfig.STEP_MAX_DEGREES, updated.findButton(2L)!!.knob!!.stepDegrees)
+    }
+
+    @Test
+    fun `withKnobConfig 对非旋钮 id 无操作`() {
+        val unchanged = knobScheme().withKnobConfig(1L, KnobConfig(stepDegrees = 90))
+        assertEquals(null, unchanged.findButton(1L)!!.knob)
+    }
 }

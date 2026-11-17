@@ -9,6 +9,8 @@ import com.simpletouch.feature.workspace.ButtonKind
 import com.simpletouch.feature.workspace.ButtonShape
 import com.simpletouch.feature.workspace.ButtonWidget
 import com.simpletouch.feature.workspace.DefaultSchemes
+import com.simpletouch.feature.workspace.KnobBinding
+import com.simpletouch.feature.workspace.KnobConfig
 import com.simpletouch.feature.workspace.LayoutRect
 import com.simpletouch.feature.workspace.LayoutScheme
 import com.simpletouch.feature.workspace.SchemeOrientation
@@ -293,6 +295,11 @@ class SettingsStore(context: Context) {
                                                             put("y", b.y.toDouble())
                                                             put("w", b.w.toDouble())
                                                             put("h", b.h.toDouble())
+                                                            // 旋钮配置（0.12.0）：kind=knob 时追加（settings.json v3 可加性兼容，
+                                                            // 旧版 App 读到未知 kind 静默跳过）
+                                                            if (b.kind == ButtonKind.KNOB) {
+                                                                b.knob?.let { put("knob", knobJson(it)) }
+                                                            }
                                                         }
                                                     )
                                                 }
@@ -313,6 +320,41 @@ class SettingsStore(context: Context) {
         put("y", rect.y.toDouble())
         put("w", rect.w.toDouble())
         put("h", rect.h.toDouble())
+    }
+
+    // ---------- 旋钮配置序列化（0.12.0） ----------
+
+    private fun knobJson(knob: KnobConfig) = JSONObject().apply {
+        put("step", knob.stepDegrees)
+        put("cw", bindingJson(knob.cw))
+        put("ccw", bindingJson(knob.ccw))
+    }
+
+    private fun bindingJson(binding: KnobBinding?): Any = binding?.let {
+        JSONObject().apply {
+            put("kind", it.kind)
+            put("refId", it.refId)
+        }
+    } ?: JSONObject.NULL
+
+    /** 解析旋钮配置；字段缺失/畸形回退出厂默认（预绑定音量+/−），step 钳制、非法方向绑定置空。 */
+    private fun parseKnob(obj: JSONObject?): KnobConfig {
+        if (obj == null) return KnobConfig.DEFAULT
+        val step = obj.optInt("step", KnobConfig.DEFAULT_STEP_DEGREES)
+            .coerceIn(KnobConfig.STEP_MIN_DEGREES, KnobConfig.STEP_MAX_DEGREES)
+        return KnobConfig(
+            stepDegrees = step,
+            cw = parseBinding(obj.optJSONObject("cw")),
+            ccw = parseBinding(obj.optJSONObject("ccw")),
+        )
+    }
+
+    private fun parseBinding(obj: JSONObject?): KnobBinding? {
+        if (obj == null) return null
+        val kind = obj.optString("kind")
+        val refId = obj.optLong("refId", 0L)
+        if ((kind != ButtonKind.PRESET && kind != ButtonKind.CUSTOM) || refId == 0L) return null
+        return KnobBinding(kind, refId)
     }
 
     // ---------- 解析（畸形条目跳过+钳制：健壮性而非向后兼容） ----------
@@ -364,6 +406,7 @@ class SettingsStore(context: Context) {
                         ButtonKind.PRESET -> ButtonKind.PRESET
                         ButtonKind.CUSTOM -> ButtonKind.CUSTOM
                         ButtonKind.TEXT -> ButtonKind.TEXT
+                        ButtonKind.KNOB -> ButtonKind.KNOB
                         else -> continue
                     }
                     val refId = b.optLong("refId", 0L)
@@ -373,6 +416,8 @@ class SettingsStore(context: Context) {
                     val w = b.optDouble("w", Double.NaN).toFloat()
                     val h = b.optDouble("h", Double.NaN).toFloat()
                     if (listOf(x, y, w, h).any { it.isNaN() || !it.isFinite() }) continue
+                    // 旋钮配置（0.12.0）：缺失/畸形回退出厂默认，不丢组件位置
+                    val knob = if (kind == ButtonKind.KNOB) parseKnob(b.optJSONObject("knob")) else null
                     buttons.add(
                         ButtonWidget(
                             id = b.optLong("id", refId),
@@ -380,6 +425,7 @@ class SettingsStore(context: Context) {
                             refId = refId,
                             shape = if (b.optString("shape") == ButtonShape.RECT) ButtonShape.RECT else ButtonShape.PILL,
                             x = x, y = y, w = w, h = h,
+                            knob = knob,
                         )
                     )
                 }

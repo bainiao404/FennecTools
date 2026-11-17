@@ -1,5 +1,7 @@
 package com.simpletouch.feature.workspace
 
+import com.simpletouch.protocol.ProtocolConsts
+
 /**
  * 工作台布局方案数据模型（0.10.0）。
  *
@@ -31,6 +33,42 @@ object ButtonKind {
 
     /** 文本输入（0.11.0）：点按弹出底部输入层直注 TEXT；refId 恒为哨兵值，每方案至多一个。 */
     const val TEXT = "text"
+
+    /**
+     * 旋钮（0.12.0）：绕组件中心旋转，按方向触发绑定按键（顺/逆时针各绑一键）；
+     * refId=创建时的 widget id（方案内唯一、无外部语义——配合 (kind, refId) 去重
+     * 不塌缩多个旋钮），配置在 [ButtonWidget.knob]。
+     */
+    const val KNOB = "knob"
+}
+
+/** 旋钮方向绑定（0.12.0）：[kind] 限 preset/custom，refId 语义与画布按钮一致。 */
+data class KnobBinding(val kind: String, val refId: Long)
+
+/**
+ * 旋钮组件配置（0.12.0）：[stepDegrees]=触发灵敏度（每转过 N° 触发一次方向绑定按键，
+ * 手抬起后重置当前段已走弧度）；[cw]/[ccw]=顺/逆时针绑定，null=该向不触发。
+ */
+data class KnobConfig(
+    val stepDegrees: Int = DEFAULT_STEP_DEGREES,
+    val cw: KnobBinding? = DEFAULT.cw,
+    val ccw: KnobBinding? = DEFAULT.ccw,
+) {
+    /** step 钳制到合法域（settings.json 解析与编辑输入统一走此兜底）。 */
+    fun normalized(): KnobConfig = copy(stepDegrees = stepDegrees.coerceIn(STEP_MIN_DEGREES, STEP_MAX_DEGREES))
+
+    companion object {
+        const val STEP_MIN_DEGREES = 5
+        const val STEP_MAX_DEGREES = 90
+        const val DEFAULT_STEP_DEGREES = 15
+
+        /** 出厂默认配置：预绑定 音量+（顺时针）/音量−（逆时针），开箱即用、可改绑。 */
+        val DEFAULT = KnobConfig(
+            stepDegrees = DEFAULT_STEP_DEGREES,
+            cw = KnobBinding(ButtonKind.PRESET, ProtocolConsts.HotkeyPreset.VOLUME_UP.toLong()),
+            ccw = KnobBinding(ButtonKind.PRESET, ProtocolConsts.HotkeyPreset.VOLUME_DOWN.toLong()),
+        )
+    }
 }
 
 /** 画布矩形（比例坐标）。 */
@@ -46,6 +84,8 @@ data class ButtonWidget(
     val y: Float,
     val w: Float,
     val h: Float,
+    /** 旋钮配置（0.12.0）：仅 kind=[ButtonKind.KNOB] 非空。 */
+    val knob: KnobConfig? = null,
 ) {
     val rect: LayoutRect get() = LayoutRect(x, y, w, h)
 }

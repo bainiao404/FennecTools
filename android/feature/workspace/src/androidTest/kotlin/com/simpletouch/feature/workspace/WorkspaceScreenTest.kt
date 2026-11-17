@@ -10,16 +10,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.printToLog
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.CustomHotkey
@@ -252,5 +256,158 @@ class WorkspaceScreenTest {
         // 再次打开 picker：文本行已放置且禁用
         composeRule.onNodeWithText("＋ 添加按键").performClick()
         composeRule.onNodeWithTag(PICKER_TEXT_ROW_TAG).assertIsNotEnabled()
+    }
+
+    // ---------- 旋钮组件（0.12.0） ----------
+
+    private fun knobWidget(id: Long = 9L, knob: KnobConfig? = KnobConfig.DEFAULT, x: Float = 0.4f, y: Float = 0.35f) =
+        ButtonWidget(id = id, kind = ButtonKind.KNOB, refId = id, x = x, y = y, w = 0.2f, h = 0.2f, knob = knob)
+
+    private fun knobScheme(knob: ButtonWidget) = scheme().copy(buttons = listOf(knob))
+
+    /** 沿圆弧注入旋转手势：从 [startDeg] 到 [endDeg]（屏幕坐标，正角=顺时针）分 [steps] 段。 */
+    private fun rotateGesture(startDeg: Float, endDeg: Float, steps: Int) {
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performTouchInput {
+            val r = minOf(center.x, center.y) * 0.4f
+            fun pos(deg: Float) = Offset(
+                center.x + r * kotlin.math.cos(deg * kotlin.math.PI.toFloat() / 180f),
+                center.y + r * kotlin.math.sin(deg * kotlin.math.PI.toFloat() / 180f),
+            )
+            down(pos(startDeg))
+            for (i in 1..steps) {
+                val frac = i.toFloat() / steps
+                moveTo(pos(startDeg + (endDeg - startDeg) * frac))
+            }
+            up()
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun runMode_旋钮顺时针旋转按灵敏度连发绑定键() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = knobScheme(knobWidget()))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).assertIsEnabled()
+        // 顺时针 100°（15°/格 → 6 格，10° 浮点余量防 flaky）→ 音量+ ×6
+        rotateGesture(startDeg = 0f, endDeg = 100f, steps = 10)
+        val triggers = channel.events.filterIsInstance<InputEvent.HotkeyTrigger>()
+        assertEquals(6, triggers.size)
+        assertTrue(triggers.all { it.presetId == 1 })
+    }
+
+    @Test
+    fun runMode_旋钮逆时针触发反向绑定键() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = knobScheme(knobWidget()))
+        // 逆时针 100° → 音量− ×6
+        rotateGesture(startDeg = 100f, endDeg = 0f, steps = 10)
+        val triggers = channel.events.filterIsInstance<InputEvent.HotkeyTrigger>()
+        assertEquals(6, triggers.size)
+        assertTrue(triggers.all { it.presetId == 2 })
+    }
+
+    @Test
+    fun runMode_单事件大跳一次算清多格() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = knobScheme(knobWidget()))
+        // 单次 move 事件跨 100°（分段=1）：多格连发一次算清
+        rotateGesture(startDeg = 0f, endDeg = 100f, steps = 1)
+        val triggers = channel.events.filterIsInstance<InputEvent.HotkeyTrigger>()
+        assertEquals(6, triggers.size)
+    }
+
+    @Test
+    fun runMode_手抬起重置段内弧度() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = knobScheme(knobWidget()))
+        // 两次手势各 28°（各触发 1 格）：若段内弧度未重置则 56° 累计=3 格
+        rotateGesture(startDeg = 0f, endDeg = 28f, steps = 4)
+        rotateGesture(startDeg = 0f, endDeg = 28f, steps = 4)
+        val triggers = channel.events.filterIsInstance<InputEvent.HotkeyTrigger>()
+        assertEquals("抬手后余量应丢弃（两次各 1 格）", 2, triggers.size)
+    }
+
+    @Test
+    fun runMode_caps缺失旋钮禁用且旋转不触发() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_NONE, scheme = knobScheme(knobWidget()))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).assertIsNotEnabled()
+        rotateGesture(startDeg = 0f, endDeg = 100f, steps = 10)
+        assertEquals(0, channel.events.size)
+    }
+
+    @Test
+    fun runMode_无绑定旋钮禁用不触发() {
+        val channel = RecordingChannel()
+        val unbound = KnobConfig(stepDegrees = 15, cw = null, ccw = null)
+        setContent(channel, CAPS_FULL, scheme = knobScheme(knobWidget(knob = unbound)))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).assertIsNotEnabled()
+        rotateGesture(startDeg = 0f, endDeg = 100f, steps = 10)
+        assertEquals(0, channel.events.size)
+    }
+
+    @Test
+    fun editMode_拖动旋钮产生草稿几何变化() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, editing = true, drafts = drafts, scheme = knobScheme(knobWidget()))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performTouchInput {
+            down(center)
+            moveBy(Offset(300f, 0f))
+            moveBy(Offset(300f, 0f))
+            up()
+        }
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("拖动应产生草稿更新")
+        val moved = last.findButton(9L) ?: error("草稿应包含被拖动旋钮")
+        assertTrue("旋钮 x 应向右移动（原始 0.4，实际 ${moved.x}）", moved.x > 0.4f)
+        // 编辑态无旋转手势：拖动不发键
+        assertTrue(channel.events.isEmpty())
+    }
+
+    @Test
+    fun editMode_picker放置旋钮_经配置弹层预绑定音量() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts)
+        composeRule.onNodeWithText("＋ 添加按键").performClick()
+        composeRule.waitForIdle()
+        // 旋钮行位于 picker 列表底部，需先滚动到可见
+        composeRule.onNodeWithTag(PICKER_KNOB_ROW_TAG).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        // 配置弹层打开（默认预绑定音量+/−、15°），直接放置
+        composeRule.onNodeWithTag(KNOB_STEP_SLIDER_TAG).assertExists()
+        composeRule.onNodeWithText("放置").performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("放置应产生草稿更新")
+        val knob = last.buttons.firstOrNull { it.kind == ButtonKind.KNOB } ?: error("草稿应包含旋钮组件")
+        assertEquals(KnobConfig.DEFAULT, knob.knob)
+        assertEquals("refId=创建时 widget id（方案内唯一）", knob.id, knob.refId)
+    }
+
+    @Test
+    fun editMode_旋钮设置改灵敏度与换绑() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, scheme = knobScheme(knobWidget()))
+        // 选中旋钮 → 工具栏「旋钮设置」打开配置弹层
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performClick()
+        composeRule.onNodeWithText("旋钮设置").performClick()
+        composeRule.waitForIdle()
+        // 灵敏度拉满 → 90°/步（经无障碍 SetProgress 动作：Material3 1.3 Slider 对
+        // 测试注入的 drag/tap 均不响应，a11y 与 TalkBack 调节走同一 onValueChange 链路）
+        composeRule.onNodeWithTag(KNOB_STEP_SLIDER_TAG)
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(KnobConfig.STEP_MAX_DEGREES.toFloat()) }
+        composeRule.waitForIdle()
+        // 顺时针换绑为「静音」（preset 3）
+        composeRule.onNodeWithTag(KNOB_CW_ROW_TAG).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("静音").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("确定").performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("旋钮设置应产生草稿更新")
+        val knob = last.findButton(9L)?.knob ?: error("草稿应包含旋钮配置")
+        assertEquals(KnobConfig.STEP_MAX_DEGREES, knob.stepDegrees)
+        assertEquals(KnobBinding(ButtonKind.PRESET, 0x0003L), knob.cw)
+        assertEquals(KnobBinding(ButtonKind.PRESET, 0x0002L), knob.ccw)
     }
 }

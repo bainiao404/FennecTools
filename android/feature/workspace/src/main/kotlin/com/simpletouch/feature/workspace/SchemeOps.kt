@@ -47,6 +47,13 @@ fun LayoutScheme.withButtonShape(id: Long, shape: String): LayoutScheme = copy(
     buttons = buttons.map { if (it.id == id) it.copy(shape = shape) else it }
 )
 
+/** 更新旋钮组件配置（0.12.0：灵敏度/方向绑定；仅对 kind=knob 组件生效，step 经 [KnobConfig.normalized] 钳制）。 */
+fun LayoutScheme.withKnobConfig(id: Long, knob: KnobConfig): LayoutScheme = copy(
+    buttons = buttons.map {
+        if (it.id == id && it.kind == ButtonKind.KNOB) it.copy(knob = knob.normalized()) else it
+    }
+)
+
 /** 删除按钮（触摸板不可删——调用方以 id 守卫）。 */
 fun LayoutScheme.withoutButton(id: Long): LayoutScheme = copy(
     buttons = buttons.filterNot { it.id == id }
@@ -59,5 +66,5 @@ fun LayoutScheme.withAddedButton(widget: ButtonWidget): LayoutScheme = copy(
 
 fun LayoutScheme.findButton(id: Long): ButtonWidget? = buttons.firstOrNull { it.id == id }
 
-/** 按钮 testTag（androidTest 与运行时共用；kind∈preset/custom）。 */
+/** 按钮 testTag（androidTest 与运行时共用；kind∈preset/custom/text/knob）。 */
 fun buttonTag(kind: String, refId: Long): String = "workspace_btn_${kind}_$refId"
