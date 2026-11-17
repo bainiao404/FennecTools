@@ -110,4 +110,46 @@ class WorkspaceGeometryTest {
         val kept = WorkspaceGeometry.filterOrphans(buttons, customs)
         assertEquals(listOf(1L, 7L), kept.map { it.refId })
     }
+
+    // ---------- 文本输入组件（0.11.0） ----------
+
+    @Test
+    fun `normalizeScheme 保留并钳制文本组件`() {
+        val text = ButtonWidget(
+            id = 5L, kind = ButtonKind.TEXT, refId = WorkspaceGeometry.TEXT_WIDGET_REF_ID,
+            x = 0.95f, y = 0.9f, w = 2f, h = 0.1f,
+        )
+        val scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f), buttons = listOf(text),
+        )
+        val normalized = WorkspaceGeometry.normalizeScheme(scheme)
+        assertEquals(1, normalized.buttons.size)
+        assertEquals(ButtonKind.TEXT, normalized.buttons[0].kind)
+        assertTrue(normalized.buttons[0].w in WorkspaceGeometry.BUTTON_MIN..WorkspaceGeometry.BUTTON_MAX)
+        assertTrue(normalized.buttons[0].x + normalized.buttons[0].w <= 1f)
+    }
+
+    @Test
+    fun `normalizeScheme 第二个文本组件被去重（每方案至多一个）`() {
+        val scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f),
+            buttons = listOf(
+                button(ButtonKind.TEXT, WorkspaceGeometry.TEXT_WIDGET_REF_ID),
+                button(ButtonKind.PRESET, 1L),
+                button(ButtonKind.TEXT, WorkspaceGeometry.TEXT_WIDGET_REF_ID, x = 0.5f),
+            ),
+        )
+        val normalized = WorkspaceGeometry.normalizeScheme(scheme)
+        assertEquals(2, normalized.buttons.size)
+        assertEquals(1, normalized.buttons.count { it.kind == ButtonKind.TEXT })
+        assertEquals(0f, normalized.buttons.first { it.kind == ButtonKind.TEXT }.x, 1e-4f)
+    }
+
+    @Test
+    fun `filterOrphans 文本组件恒保留`() {
+        val buttons = listOf(button(ButtonKind.TEXT, WorkspaceGeometry.TEXT_WIDGET_REF_ID))
+        assertEquals(1, WorkspaceGeometry.filterOrphans(buttons, emptyList()).size)
+    }
 }

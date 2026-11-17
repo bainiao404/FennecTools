@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -24,8 +26,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -66,7 +70,8 @@ import kotlin.math.roundToInt
  * 摆放；王者式编辑态支持拖动/尺寸滑杆/形状切换/增删按键/另存为。
  *
  * - 运行态：触摸板槽位（app 注入 [com.simpletouch.feature.touchpad.TouchpadGestureArea]）
- *   承载手势语义；按钮点按发 HOTKEY/HOTKEY_KEYS（caps 门控灰显）；z 序=按钮列表顺序
+ *   承载手势语义；快捷键按钮点按发 HOTKEY/HOTKEY_KEYS，文本组件（0.11.0）点按唤出底部输入层
+ *   直注 TEXT（caps.textInject 门控灰显）；z 序=按钮列表顺序
  * - 编辑态（[editing]=true，草稿由 app 层 SettingsStore.draftScheme 托管）：运行态手势停用
  *   （触摸板槽位以 enabled=false 注入），画布铺网格，组件可拖动/选中；保存/取消/另存为回调 app
  * - 按钮覆盖在触摸板上时（z 序在上）点按优先命中按钮——触摸板手势层 awaitFirstDown
@@ -108,6 +113,7 @@ fun WorkspaceScreen(
 
     var showAddPicker by remember { mutableStateOf(false) }
     var showSaveAs by remember { mutableStateOf(false) }
+    var showTextInput by remember { mutableStateOf(false) }
 
     // 孤儿按钮渲染过滤（custom refId 无定义）
     val visibleButtons = remember(scheme.buttons, customHotkeys) {
@@ -208,7 +214,13 @@ fun WorkspaceScreen(
                     selected = selectedId == b.id,
                     enabled = widgetEnabled(b, caps, latestCustomHotkeys),
                     onSelect = { selectedId = b.id },
-                    onClick = { sendClick(channel, b, latestCustomHotkeys) },
+                    onClick = {
+                        if (b.kind == ButtonKind.TEXT) {
+                            showTextInput = true
+                        } else {
+                            sendClick(channel, b, latestCustomHotkeys)
+                        }
+                    },
                     onLongClick = if (!editing && b.kind == ButtonKind.CUSTOM) {
                         { latestCustomHotkeys.firstOrNull { it.id == b.refId }?.let(onEditCustom) }
                     } else {
@@ -267,6 +279,16 @@ fun WorkspaceScreen(
                 if (onSaveAsNew(name)) showSaveAs = false
             },
             onDismiss = { showSaveAs = false },
+        )
+    }
+
+    if (showTextInput) {
+        TextInputSheet(
+            onSend = { text ->
+                channel.send(InputEvent.TextInput(text))
+                showTextInput = false
+            },
+            onDismiss = { showTextInput = false },
         )
     }
 }
@@ -345,6 +367,7 @@ private fun buttonLabel(widget: ButtonWidget, customHotkeys: List<CustomHotkey>)
     when (widget.kind) {
         ButtonKind.PRESET -> WorkspacePresets.byId(widget.refId)?.label ?: "未知键"
         ButtonKind.CUSTOM -> customHotkeys.firstOrNull { it.id == widget.refId }?.label ?: "已失效"
+        ButtonKind.TEXT -> "文本"
         else -> "未知键"
     }
 
@@ -354,6 +377,7 @@ private fun widgetEnabled(widget: ButtonWidget, caps: Capabilities, customHotkey
             if (it.consumer) caps.consumer else caps.macros
         } ?: false
         ButtonKind.CUSTOM -> caps.customKeys && customHotkeys.any { it.id == widget.refId }
+        ButtonKind.TEXT -> caps.textInject
         else -> false
     }
 
@@ -538,6 +562,29 @@ private fun AddButtonPicker(
                     }
                     TextButton(onClick = onCreateCustom) { Text("＋ 新建自定义按键") }
                 }
+
+                Text("文本输入（TEXT 直注）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                val textPlaced = (ButtonKind.TEXT to WorkspaceGeometry.TEXT_WIDGET_REF_ID) in placedRefs
+                PickerRow(
+                    label = "文本输入" + if (caps.textInject) "" else "（PC 不支持）",
+                    trailing = if (textPlaced) "已放置" else null,
+                    enabled = !textPlaced && caps.textInject,
+                    modifier = Modifier.testTag(PICKER_TEXT_ROW_TAG),
+                    onClick = {
+                        onAdd(
+                            ButtonWidget(
+                                id = WorkspaceGeometry.newWidgetId(scheme.buttons),
+                                kind = ButtonKind.TEXT,
+                                refId = WorkspaceGeometry.TEXT_WIDGET_REF_ID,
+                                shape = ButtonShape.PILL,
+                                x = defaultX(scheme.buttons.size),
+                                y = defaultY(scheme.buttons.size),
+                                w = WorkspaceGeometry.DEFAULT_BUTTON_RECT.w,
+                                h = WorkspaceGeometry.DEFAULT_BUTTON_RECT.h,
+                            )
+                        )
+                    },
+                )
             }
         }
     }
@@ -545,9 +592,15 @@ private fun AddButtonPicker(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PickerRow(label: String, trailing: String?, enabled: Boolean, onClick: () -> Unit) {
+private fun PickerRow(
+    label: String,
+    trailing: String?,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
@@ -611,5 +664,56 @@ private fun SaveAsDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     }
 }
 
+// ---------- 文本输入弹层（0.11.0） ----------
+
+/**
+ * 文本输入底部弹层（运行态点按文本组件唤出）：输入文字 → [onSend]（TEXT 直注 PC 焦点窗口）。
+ * 底部锚定 + imePadding：规避横屏 IME 弹起把居中对话框顶出上半屏（任务继承.md 经验 #35）。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TextInputSheet(onSend: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .imePadding()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("文本输入到 PC 焦点窗口", style = MaterialTheme.typography.titleMedium)
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+                    .testTag(TEXT_INPUT_FIELD_TAG),
+                placeholder = { Text("在此输入要打到 PC 的文字…") },
+            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.align(Alignment.End),
+            ) {
+                TextButton(onClick = onDismiss) { Text("取消") }
+                Button(
+                    onClick = { onSend(text) },
+                    enabled = text.isNotEmpty(),
+                    modifier = Modifier.testTag(TEXT_INPUT_SEND_TAG),
+                ) { Text("直注发送 (TEXT)") }
+            }
+            Spacer(modifier = Modifier.size(8.dp))
+        }
+    }
+}
+
 /** 画布 testTag（androidTest 定位）。 */
 const val WORKSPACE_CANVAS_TAG = "workspace_canvas"
+
+/** 文本输入弹层 testTag（androidTest 定位）。 */
+const val TEXT_INPUT_FIELD_TAG = "workspace_text_input_field"
+const val TEXT_INPUT_SEND_TAG = "workspace_text_input_send"
+
+/** 添加按键 picker 的文本输入行 testTag（androidTest 定位）。 */
+const val PICKER_TEXT_ROW_TAG = "workspace_picker_text_row"

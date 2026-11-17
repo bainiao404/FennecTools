@@ -363,6 +363,7 @@ class SettingsStore(context: Context) {
                     val kind = when (b.optString("kind")) {
                         ButtonKind.PRESET -> ButtonKind.PRESET
                         ButtonKind.CUSTOM -> ButtonKind.CUSTOM
+                        ButtonKind.TEXT -> ButtonKind.TEXT
                         else -> continue
                     }
                     val refId = b.optLong("refId", 0L)
