@@ -21,8 +21,8 @@ android {
         applicationId = "com.simpletouch.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.10.0" // 自定义工作台（触摸板+快捷键画布组件化，王者式编辑态+方案管理，方案绑定朝向自动旋转）；安卓独有，无协议变更
+        versionCode = 10
+        versionName = "0.10.1" // 自定义工作台增强：组件尺寸宽/高独立配置（编辑工具栏双滑杆）；安卓独有，无协议变更
     }
 
     signingConfigs {

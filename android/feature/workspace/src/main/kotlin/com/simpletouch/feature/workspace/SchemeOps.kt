@@ -23,19 +23,18 @@ fun LayoutScheme.moveWidget(id: Long, dxFrac: Float, dyFrac: Float): LayoutSchem
 }
 
 /**
- * 调整组件宽度（尺寸滑杆）：高度按选中时刻的宽高比 [aspect]（比例坐标语义）联动，
+ * 调整组件尺寸（宽/高可独立配置，0.10.1）：[newW]/[newH] 传 null 表示保持原值，
  * 位置保持左上角，钳制收回画布内。
  */
-fun LayoutScheme.resizeWidget(id: Long, newW: Float, aspect: Float): LayoutScheme {
-    if (aspect <= 0f) return this
+fun LayoutScheme.resizeWidget(id: Long, newW: Float?, newH: Float?): LayoutScheme {
     if (id == WorkspaceGeometry.TOUCHPAD_WIDGET_ID) {
-        val w = newW.coerceIn(WorkspaceGeometry.TOUCHPAD_MIN_W, 1f)
-        val h = (w / aspect).coerceIn(WorkspaceGeometry.TOUCHPAD_MIN_H, 1f)
+        val w = (newW ?: touchpad.w).coerceIn(WorkspaceGeometry.TOUCHPAD_MIN_W, 1f)
+        val h = (newH ?: touchpad.h).coerceIn(WorkspaceGeometry.TOUCHPAD_MIN_H, 1f)
         return copy(touchpad = WorkspaceGeometry.clampTouchpad(LayoutRect(touchpad.x, touchpad.y, w, h)))
     }
     val b = buttons.firstOrNull { it.id == id } ?: return this
-    val w = newW.coerceIn(WorkspaceGeometry.BUTTON_MIN, WorkspaceGeometry.BUTTON_MAX)
-    val h = (w / aspect).coerceIn(WorkspaceGeometry.BUTTON_MIN, WorkspaceGeometry.BUTTON_MAX)
+    val w = (newW ?: b.w).coerceIn(WorkspaceGeometry.BUTTON_MIN, WorkspaceGeometry.BUTTON_MAX)
+    val h = (newH ?: b.h).coerceIn(WorkspaceGeometry.BUTTON_MIN, WorkspaceGeometry.BUTTON_MAX)
     return copy(
         buttons = buttons.map {
             if (it.id == id) WorkspaceGeometry.clampButton(b.copy(w = w, h = h)) else it

@@ -1,0 +1,81 @@
+package com.simpletouch.feature.workspace
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 方案组件操作单测（纯 JVM）：宽/高独立配置（0.10.1）、移动钳制、形状/增删。 */
+class SchemeOpsTest {
+
+    private fun scheme() = LayoutScheme(
+        id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+        touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
+        buttons = listOf(
+            ButtonWidget(id = 1L, kind = ButtonKind.PRESET, refId = 1L, x = 0.2f, y = 0.2f, w = 0.2f, h = 0.2f),
+        ),
+    )
+
+    // ---------- resizeWidget 宽高独立 ----------
+
+    @Test
+    fun `resizeWidget 只改宽时高保持不变`() {
+        val resized = scheme().resizeWidget(1L, newW = 0.3f, newH = null)
+        val b = resized.findButton(1L)!!
+        assertEquals(0.3f, b.w, 1e-4f)
+        assertEquals(0.2f, b.h, 1e-4f)
+    }
+
+    @Test
+    fun `resizeWidget 只改高时宽保持不变`() {
+        val resized = scheme().resizeWidget(1L, newW = null, newH = 0.35f)
+        val b = resized.findButton(1L)!!
+        assertEquals(0.2f, b.w, 1e-4f)
+        assertEquals(0.35f, b.h, 1e-4f)
+    }
+
+    @Test
+    fun `resizeWidget 宽高同时改且位置不动`() {
+        val resized = scheme().resizeWidget(1L, newW = 0.25f, newH = 0.3f)
+        val b = resized.findButton(1L)!!
+        assertEquals(0.25f, b.w, 1e-4f)
+        assertEquals(0.3f, b.h, 1e-4f)
+        assertEquals(0.2f, b.x, 1e-4f)
+        assertEquals(0.2f, b.y, 1e-4f)
+    }
+
+    @Test
+    fun `resizeWidget 按钮宽高钳到上下限`() {
+        val over = scheme().resizeWidget(1L, newW = 0.9f, newH = 0.01f)
+        val b = over.findButton(1L)!!
+        assertEquals(WorkspaceGeometry.BUTTON_MAX, b.w, 1e-4f)
+        assertEquals(WorkspaceGeometry.BUTTON_MIN, b.h, 1e-4f)
+    }
+
+    @Test
+    fun `resizeWidget 触摸板宽高独立且各用各自范围钳制`() {
+        val t = scheme().resizeWidget(WorkspaceGeometry.TOUCHPAD_WIDGET_ID, newW = 0.2f, newH = 0.05f).touchpad
+        assertEquals(WorkspaceGeometry.TOUCHPAD_MIN_W, t.w, 1e-4f)
+        assertEquals(WorkspaceGeometry.TOUCHPAD_MIN_H, t.h, 1e-4f)
+        val full = scheme().resizeWidget(WorkspaceGeometry.TOUCHPAD_WIDGET_ID, newW = 1f, newH = 1f).touchpad
+        assertEquals(1f, full.w, 1e-4f)
+        assertEquals(1f, full.h, 1e-4f)
+    }
+
+    // ---------- 其他操作回归 ----------
+
+    @Test
+    fun `moveWidget 越界收回画布内`() {
+        val moved = scheme().moveWidget(1L, 0.9f, 0.9f).findButton(1L)!!
+        assertTrue(moved.x + moved.w <= 1f)
+        assertTrue(moved.y + moved.h <= 1f)
+    }
+
+    @Test
+    fun `withoutButton 与 withAddedButton 对称`() {
+        val added = scheme().withAddedButton(
+            ButtonWidget(id = 2L, kind = ButtonKind.PRESET, refId = 9L, x = 0f, y = 0f, w = 0.1f, h = 0.1f)
+        )
+        assertEquals(2, added.buttons.size)
+        assertEquals(1, added.withoutButton(2L).buttons.size)
+    }
+}
