@@ -109,17 +109,6 @@ fun WorkspaceScreen(
     var showAddPicker by remember { mutableStateOf(false) }
     var showSaveAs by remember { mutableStateOf(false) }
 
-    // 选中时刻的宽高比（比例坐标语义）：滑杆改宽时高按比例联动
-    val aspect = remember(selectedId, editing) {
-        val selected = selectedId
-        when (selected) {
-            null -> 1f
-            WorkspaceGeometry.TOUCHPAD_WIDGET_ID ->
-                if (scheme.touchpad.h > 0f) scheme.touchpad.w / scheme.touchpad.h else 2f
-            else -> scheme.findButton(selected)?.let { if (it.h > 0f) it.w / it.h else 1f } ?: 1f
-        }
-    }
-
     // 孤儿按钮渲染过滤（custom refId 无定义）
     val visibleButtons = remember(scheme.buttons, customHotkeys) {
         WorkspaceGeometry.filterOrphans(scheme.buttons, customHotkeys)
@@ -238,8 +227,8 @@ fun WorkspaceScreen(
             EditToolbar(
                 scheme = scheme,
                 selectedId = selectedId,
-                aspect = aspect,
-                onResize = { newW -> selectedId?.let { onDraftChange(latestScheme.resizeWidget(it, newW, aspect)) } },
+                onResizeW = { newW -> selectedId?.let { onDraftChange(latestScheme.resizeWidget(it, newW = newW, newH = null)) } },
+                onResizeH = { newH -> selectedId?.let { onDraftChange(latestScheme.resizeWidget(it, newW = null, newH = newH)) } },
                 onSelectShape = { shape -> selectedId?.let { onDraftChange(latestScheme.withButtonShape(it, shape)) } },
                 onAddClick = { showAddPicker = true },
                 onDeleteClick = {
@@ -384,8 +373,8 @@ private fun sendClick(channel: InputChannel, widget: ButtonWidget, customHotkeys
 private fun EditToolbar(
     scheme: LayoutScheme,
     selectedId: Long?,
-    aspect: Float,
-    onResize: (Float) -> Unit,
+    onResizeW: (Float) -> Unit,
+    onResizeH: (Float) -> Unit,
     onSelectShape: (String) -> Unit,
     onAddClick: () -> Unit,
     onDeleteClick: () -> Unit,
@@ -399,10 +388,21 @@ private fun EditToolbar(
         WorkspaceGeometry.TOUCHPAD_WIDGET_ID -> scheme.touchpad.w
         else -> scheme.findButton(selectedId)?.w ?: 0f
     }
-    val range = if (isButton) {
+    val selectedH = when (selectedId) {
+        null -> 0f
+        WorkspaceGeometry.TOUCHPAD_WIDGET_ID -> scheme.touchpad.h
+        else -> scheme.findButton(selectedId)?.h ?: 0f
+    }
+    // 宽/高独立范围（0.10.1：长宽单独配置）
+    val wRange = if (isButton) {
         WorkspaceGeometry.BUTTON_MIN..WorkspaceGeometry.BUTTON_MAX
     } else {
         WorkspaceGeometry.TOUCHPAD_MIN_W..1f
+    }
+    val hRange = if (isButton) {
+        WorkspaceGeometry.BUTTON_MIN..WorkspaceGeometry.BUTTON_MAX
+    } else {
+        WorkspaceGeometry.TOUCHPAD_MIN_H..1f
     }
     Surface(tonalElevation = 2.dp) {
         Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
@@ -437,11 +437,18 @@ private fun EditToolbar(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                     }
-                    Text("尺寸", style = MaterialTheme.typography.labelMedium)
+                    Text("宽", style = MaterialTheme.typography.labelMedium)
                     Slider(
-                        value = selectedW.coerceIn(range.start, range.endInclusive),
-                        onValueChange = onResize,
-                        valueRange = range.start..range.endInclusive,
+                        value = selectedW.coerceIn(wRange.start, wRange.endInclusive),
+                        onValueChange = onResizeW,
+                        valueRange = wRange.start..wRange.endInclusive,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text("高", style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = selectedH.coerceIn(hRange.start, hRange.endInclusive),
+                        onValueChange = onResizeH,
+                        valueRange = hRange.start..hRange.endInclusive,
                         modifier = Modifier.weight(1f),
                     )
                 }
