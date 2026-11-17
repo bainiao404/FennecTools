@@ -38,7 +38,6 @@ fun FileTransferScreen(
     history: List<FileTransferRecord>,
     onSendFile: (Uri) -> Unit,
     onCancelTransfer: () -> Unit,
-    onBack: () -> Unit,
 ) {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) onSendFile(uri)
@@ -51,10 +50,7 @@ fun FileTransferScreen(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("文件互传", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            OutlinedButton(onClick = onBack) { Text("返回") }
-        }
+        Text("文件互传", style = MaterialTheme.typography.titleMedium)
 
         if (!caps.file) {
             Card(modifier = Modifier.fillMaxWidth()) {
