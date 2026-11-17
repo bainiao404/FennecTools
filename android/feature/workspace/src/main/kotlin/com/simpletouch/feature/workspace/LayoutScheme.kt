@@ -28,6 +28,9 @@ object ButtonKind {
 
     /** 自定义键：refId = CustomHotkey.id（HOTKEY_KEYS 0x23 直传）。 */
     const val CUSTOM = "custom"
+
+    /** 文本输入（0.11.0）：点按弹出底部输入层直注 TEXT；refId 恒为哨兵值，每方案至多一个。 */
+    const val TEXT = "text"
 }
 
 /** 画布矩形（比例坐标）。 */

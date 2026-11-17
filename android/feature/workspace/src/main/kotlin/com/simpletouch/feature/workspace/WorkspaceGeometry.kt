@@ -38,6 +38,12 @@ object WorkspaceGeometry {
     /** 触摸板组件在编辑器选择状态中的哨兵 id（按钮 id 恒为正，不会冲突）。 */
     const val TOUCHPAD_WIDGET_ID = 0L
 
+    /**
+     * 文本输入组件的 refId 哨兵（0.11.0）：refId 无协议语义，恒为该值；
+     * 配合 normalizeScheme 的 (kind, refId) 去重实现「每方案至多一个」。
+     */
+    const val TEXT_WIDGET_REF_ID = 1L
+
     /** 生成方案内未使用的新按钮组件 id（现有最大 id + 1）。 */
     fun newWidgetId(buttons: List<ButtonWidget>): Long = (buttons.maxOfOrNull { it.id } ?: 0L) + 1
 

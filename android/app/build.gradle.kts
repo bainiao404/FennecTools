@@ -21,8 +21,8 @@ android {
         applicationId = "com.simpletouch.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.10.2" // 顶栏重排：状态角标紧随标题，方案切换/编辑布局入口上移顶栏右侧（方案行退役，画布满高）；安卓独有，无协议变更
+        versionCode = 12
+        versionName = "0.11.0" // 文本输入画布组件：工作台第三种组件 kind，点按弹底部输入层直注 TEXT；安卓独有，无协议变更
     }
 
     signingConfigs {
