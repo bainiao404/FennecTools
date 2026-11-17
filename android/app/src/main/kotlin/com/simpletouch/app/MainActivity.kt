@@ -6,6 +6,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -33,17 +34,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,12 +66,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
-import com.simpletouch.feature.hotkeys.CustomHotkey
-import com.simpletouch.feature.hotkeys.HotkeyButtonGrid
 import com.simpletouch.feature.hotkeys.HotkeyEditorDialog
 import com.simpletouch.feature.files.FileTransferScreen
 import com.simpletouch.feature.keyboard.TextInjectScreen
-import com.simpletouch.feature.touchpad.TouchpadScreen
+import com.simpletouch.feature.touchpad.TouchpadGestureArea
+import com.simpletouch.feature.workspace.DefaultSchemes
+import com.simpletouch.feature.workspace.LayoutScheme
+import com.simpletouch.feature.workspace.SchemeOrientation
+import com.simpletouch.feature.workspace.WorkspaceScreen
+import com.simpletouch.protocol.CustomHotkey
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -98,13 +108,29 @@ class MainActivity : ComponentActivity() {
                 // 自定义快捷键编辑弹窗状态（0.7.0）：target=null 表示新建
                 var editorVisible by remember { mutableStateOf(false) }
                 var editorTarget by remember { mutableStateOf<CustomHotkey?>(null) }
+                // 0.10.0 方案管理弹层 + 编辑态返回确认
+                var schemeSheetVisible by remember { mutableStateOf(false) }
+                var showExitEditConfirm by remember { mutableStateOf(false) }
                 val channel = session.channel.value
 
                 // 0.9.0 全局抽屉导航：需连接的子页在通道断开时，抽屉选中态回落到连接页
                 val effectivePage =
                     if ((page == "touchpad" || page == "text" || page == "files") && channel == null) "connection" else page
-                // 子页系统返回 → 回连接页；抽屉打开时 M3 抽屉自带的返回处理优先（先关抽屉再导航）
-                BackHandler(enabled = page != "connection") { page = "connection" }
+                // 0.10.0 方案绑定朝向：触摸板页锁定到激活方案朝向，离页恢复自由旋转
+                // （依赖 manifest configChanges，旋转不重建 Activity、组合状态存活）
+                LaunchedEffect(effectivePage, settingsStore.activeScheme.orientation) {
+                    requestedOrientation = when {
+                        effectivePage != "touchpad" -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
+                        settingsStore.activeScheme.orientation == SchemeOrientation.LANDSCAPE ->
+                            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                        else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                    }
+                }
+                // 子页系统返回 → 回连接页；抽屉打开时 M3 抽屉自带的返回处理优先（先关抽屉再导航）；
+                // 编辑态返回 → 先确认保存/放弃草稿（0.10.0）
+                BackHandler(enabled = page != "connection") {
+                    if (settingsStore.draftScheme != null) showExitEditConfirm = true else page = "connection"
+                }
                 val drawerState = rememberDrawerState(DrawerValue.Closed)
                 val scope = rememberCoroutineScope()
 
@@ -133,35 +159,64 @@ class MainActivity : ComponentActivity() {
                         )
                         Box(modifier = Modifier.weight(1f)) {
                             when {
-                                // 触摸板工作台：触摸区 + 快捷键网格（0.9.0 起状态角标上移全局顶栏、导航走全局抽屉）
+                                // 自定义工作台（0.10.0）：方案行 + 画布（触摸板/快捷键组件化，王者式编辑态）
                                 page == "touchpad" && channel != null -> {
-                                    TouchpadScreen(
-                                        channel = channel,
-                                        config = settingsStore.config,
-                                        quickPanel = {
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .verticalScroll(rememberScrollState()),
-                                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                            ) {
-                                                Text("快捷键", style = MaterialTheme.typography.titleMedium)
-                                                HotkeyButtonGrid(
-                                                    channel = channel,
-                                                    caps = session.peerCaps.value,
-                                                    customHotkeys = settingsStore.customHotkeys,
-                                                    onAddCustom = {
-                                                        editorTarget = null
-                                                        editorVisible = true
-                                                    },
-                                                    onEditCustom = {
-                                                        editorTarget = it
-                                                        editorVisible = true
-                                                    },
+                                    val scheme = settingsStore.activeScheme
+                                    val editing = settingsStore.draftScheme != null
+                                    Column(modifier = Modifier.fillMaxSize()) {
+                                        // 方案行：方案切换入口 + 编辑布局入口（编辑态替换为提示文本）
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 12.dp, vertical = 2.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            if (editing) {
+                                                Text(
+                                                    "正在编辑「${scheme.name}」",
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                    modifier = Modifier.weight(1f),
                                                 )
+                                            } else {
+                                                TextButton(onClick = { schemeSheetVisible = true }) {
+                                                    Text(
+                                                        "${scheme.name} · ${
+                                                            if (scheme.orientation == SchemeOrientation.LANDSCAPE) "横屏" else "竖屏"
+                                                        } ▾"
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.weight(1f))
+                                                TextButton(onClick = { settingsStore.startEdit() }) { Text("编辑布局") }
                                             }
-                                        },
-                                    )
+                                        }
+                                        WorkspaceScreen(
+                                            channel = channel,
+                                            caps = session.peerCaps.value,
+                                            scheme = scheme,
+                                            editing = editing,
+                                            customHotkeys = settingsStore.customHotkeys,
+                                            touchpad = { mod ->
+                                                TouchpadGestureArea(
+                                                    channel = channel,
+                                                    config = settingsStore.config,
+                                                    enabled = !editing,
+                                                    modifier = mod,
+                                                )
+                                            },
+                                            onDraftChange = { settingsStore.updateDraft(it) },
+                                            onSave = { settingsStore.saveDraft() },
+                                            onCancel = { settingsStore.discardDraft() },
+                                            onSaveAsNew = { settingsStore.saveDraftAsNew(it) },
+                                            onEditCustom = {
+                                                editorTarget = it
+                                                editorVisible = true
+                                            },
+                                            onCreateCustom = {
+                                                editorTarget = null
+                                                editorVisible = true
+                                            },
+                                        )
+                                    }
                                     if (editorVisible) {
                                         HotkeyEditorDialog(
                                             initial = editorTarget,
@@ -182,6 +237,28 @@ class MainActivity : ComponentActivity() {
                                                     editorVisible = false
                                                 }
                                             },
+                                        )
+                                    }
+                                    if (schemeSheetVisible) {
+                                        SchemeManagementSheet(
+                                            schemes = settingsStore.schemes,
+                                            activeId = settingsStore.activeSchemeId,
+                                            editing = editing,
+                                            onSelect = {
+                                                settingsStore.selectScheme(it)
+                                                schemeSheetVisible = false
+                                            },
+                                            onRename = { id, name -> settingsStore.renameScheme(id, name) },
+                                            onDelete = { settingsStore.deleteScheme(it) },
+                                            onAdd = { name, orientation, copyCurrent ->
+                                                val base = if (copyCurrent) {
+                                                    settingsStore.activeScheme.copy(name = name, orientation = orientation)
+                                                } else {
+                                                    DefaultSchemes.blankTemplate(id = 0L, name = name, orientation = orientation)
+                                                }
+                                                settingsStore.addScheme(base)
+                                            },
+                                            onDismiss = { schemeSheetVisible = false },
                                         )
                                     }
                                 }
@@ -216,6 +293,26 @@ class MainActivity : ComponentActivity() {
                                     onOpenText = { page = "text" },
                                     onOpenFiles = { page = "files" },
                                     onOpenSettings = { page = "settings" },
+                                )
+                            }
+                            // 0.10.0 编辑态系统返回：保存/放弃草稿确认（点弹窗外=继续编辑）
+                            if (showExitEditConfirm) {
+                                AlertDialog(
+                                    onDismissRequest = { showExitEditConfirm = false },
+                                    title = { Text("退出编辑") },
+                                    text = { Text("布局草稿尚未保存") },
+                                    confirmButton = {
+                                        TextButton(onClick = {
+                                            settingsStore.saveDraft()
+                                            showExitEditConfirm = false
+                                        }) { Text("保存") }
+                                    },
+                                    dismissButton = {
+                                        TextButton(onClick = {
+                                            settingsStore.discardDraft()
+                                            showExitEditConfirm = false
+                                        }) { Text("放弃更改") }
+                                    },
                                 )
                             }
                             if (autoSend != null) {
@@ -508,6 +605,192 @@ private fun BatteryOptimizationHint() {
             Text("加入电池优化白名单")
         }
     }
+}
+
+/**
+ * 0.10.0 方案管理 BottomSheet：切换（点行）/重命名/删除/新建。
+ * 「默认」(id=1) 不可删（SettingsStore.deleteScheme 兜底），编辑态禁止切换（守卫同 store）。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SchemeManagementSheet(
+    schemes: List<LayoutScheme>,
+    activeId: Long,
+    editing: Boolean,
+    onSelect: (Long) -> Unit,
+    onRename: (Long, String) -> Unit,
+    onDelete: (Long) -> Unit,
+    onAdd: (name: String, orientation: SchemeOrientation, copyCurrent: Boolean) -> Boolean,
+    onDismiss: () -> Unit,
+) {
+    var showNewDialog by remember { mutableStateOf(false) }
+    var renameTarget by remember { mutableStateOf<LayoutScheme?>(null) }
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text("布局方案", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "每个方案绑定横屏/竖屏场景，切换时自动旋转",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            schemes.forEach { s ->
+                val active = s.id == activeId
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(enabled = !editing) { onSelect(s.id) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            s.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                        )
+                        Spacer(modifier = Modifier.size(8.dp))
+                        Text(
+                            if (s.orientation == SchemeOrientation.LANDSCAPE) "横屏" else "竖屏",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (active) {
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(
+                                "当前",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                    TextButton(enabled = !editing, onClick = { renameTarget = s }) { Text("重命名") }
+                    TextButton(
+                        enabled = !editing && s.id != DefaultSchemes.DEFAULT_SCHEME_ID && schemes.size > 1,
+                        onClick = { onDelete(s.id) },
+                    ) { Text("删除") }
+                }
+            }
+            if (editing) {
+                Text(
+                    "编辑态不可切换方案——保存或取消后可切换",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Button(onClick = { showNewDialog = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Text("＋ 新建方案")
+            }
+            Spacer(modifier = Modifier.size(16.dp))
+        }
+    }
+    if (showNewDialog) {
+        NewSchemeDialog(
+            currentOrientation = schemes.firstOrNull { it.id == activeId }?.orientation,
+            onConfirm = { name, orientation, copyCurrent ->
+                if (onAdd(name, orientation, copyCurrent)) showNewDialog = false
+            },
+            onDismiss = { showNewDialog = false },
+        )
+    }
+    renameTarget?.let { target ->
+        RenameSchemeDialog(
+            initial = target.name,
+            onConfirm = { name ->
+                onRename(target.id, name)
+                renameTarget = null
+            },
+            onDismiss = { renameTarget = null },
+        )
+    }
+}
+
+/** 新建方案：命名 + 朝向选择 + 起始内容（空白模板 / 复制当前方案——朝向不同时禁用复制）。 */
+@Composable
+private fun NewSchemeDialog(
+    currentOrientation: SchemeOrientation?,
+    onConfirm: (name: String, orientation: SchemeOrientation, copyCurrent: Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var name by remember { mutableStateOf("") }
+    var orientation by remember { mutableStateOf(currentOrientation ?: SchemeOrientation.LANDSCAPE) }
+    var copyCurrent by remember { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("新建方案") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(20) },
+                    label = { Text("方案名") },
+                    singleLine = true,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = orientation == SchemeOrientation.LANDSCAPE,
+                        onClick = {
+                            orientation = SchemeOrientation.LANDSCAPE
+                            if (currentOrientation != SchemeOrientation.LANDSCAPE) copyCurrent = false
+                        },
+                        label = { Text("横屏") },
+                    )
+                    FilterChip(
+                        selected = orientation == SchemeOrientation.PORTRAIT,
+                        onClick = {
+                            orientation = SchemeOrientation.PORTRAIT
+                            if (currentOrientation != SchemeOrientation.PORTRAIT) copyCurrent = false
+                        },
+                        label = { Text("竖屏") },
+                    )
+                }
+                FilterChip(
+                    selected = copyCurrent,
+                    enabled = currentOrientation != null && orientation == currentOrientation,
+                    onClick = { copyCurrent = !copyCurrent },
+                    label = { Text("复制当前方案布局") },
+                )
+                Text(
+                    "空白模板：触摸板底部全宽、无按键",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        },
+        confirmButton = {
+            Button(enabled = name.isNotBlank(), onClick = { onConfirm(name.trim(), orientation, copyCurrent) }) {
+                Text("创建")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
+}
+
+@Composable
+private fun RenameSchemeDialog(initial: String, onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("重命名方案") },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it.take(20) },
+                label = { Text("方案名") },
+                singleLine = true,
+            )
+        },
+        confirmButton = {
+            Button(enabled = name.isNotBlank(), onClick = { onConfirm(name.trim()) }) { Text("确定") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
 
 /** M2 设置页：灵敏度 / 滚动方向 / 滚动阈值，改动即时生效并由 SettingsStore 落盘 JSON。 */

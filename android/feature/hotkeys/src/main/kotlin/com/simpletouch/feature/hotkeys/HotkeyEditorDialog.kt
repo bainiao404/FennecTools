@@ -31,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.simpletouch.protocol.CustomHotkey
+import com.simpletouch.protocol.MAX_HOTKEY_STEPS
 import com.simpletouch.protocol.HotkeyStep
 import com.simpletouch.protocol.ProtocolConsts
 

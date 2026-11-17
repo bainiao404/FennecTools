@@ -1,0 +1,608 @@
+package com.simpletouch.feature.workspace
+
+import android.app.Activity
+import android.view.WindowManager
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.simpletouch.protocol.Capabilities
+import com.simpletouch.protocol.CustomHotkey
+import com.simpletouch.protocol.InputChannel
+import com.simpletouch.protocol.InputEvent
+import kotlin.math.roundToInt
+
+/**
+ * 自定义工作台画布（0.10.0）：触摸板与快捷键按钮都是画布组件，按方案几何（比例坐标）
+ * 摆放；王者式编辑态支持拖动/尺寸滑杆/形状切换/增删按键/另存为。
+ *
+ * - 运行态：触摸板槽位（app 注入 [com.simpletouch.feature.touchpad.TouchpadGestureArea]）
+ *   承载手势语义；按钮点按发 HOTKEY/HOTKEY_KEYS（caps 门控灰显）；z 序=按钮列表顺序
+ * - 编辑态（[editing]=true，草稿由 app 层 SettingsStore.draftScheme 托管）：运行态手势停用
+ *   （触摸板槽位以 enabled=false 注入），画布铺网格，组件可拖动/选中；保存/取消/另存为回调 app
+ * - 按钮覆盖在触摸板上时（z 序在上）点按优先命中按钮——触摸板手势层 awaitFirstDown
+ *   requireUnconsumed=true 保证被消费的按下不再触发指针事件
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun WorkspaceScreen(
+    channel: InputChannel,
+    caps: Capabilities,
+    scheme: LayoutScheme,
+    editing: Boolean,
+    customHotkeys: List<CustomHotkey>,
+    touchpad: @Composable (Modifier) -> Unit,
+    onDraftChange: (LayoutScheme) -> Unit,
+    onSave: () -> Unit,
+    onCancel: () -> Unit,
+    onSaveAsNew: (String) -> Boolean,
+    onEditCustom: (CustomHotkey) -> Unit,
+    onCreateCustom: () -> Unit,
+) {
+    // 屏幕常亮（沿袭原 TouchpadScreen 惯例）
+    val view = LocalView.current
+    LaunchedEffect(Unit) {
+        (view.context as? Activity)?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            (view.context as? Activity)?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    val latestScheme by rememberUpdatedState(scheme)
+    val latestCustomHotkeys by rememberUpdatedState(customHotkeys)
+
+    // 编辑态选中组件（TOUCHPAD_WIDGET_ID=触摸板，其余=按钮 id）
+    var selectedId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(editing) { selectedId = null }
+
+    var showAddPicker by remember { mutableStateOf(false) }
+    var showSaveAs by remember { mutableStateOf(false) }
+
+    // 选中时刻的宽高比（比例坐标语义）：滑杆改宽时高按比例联动
+    val aspect = remember(selectedId, editing) {
+        val selected = selectedId
+        when (selected) {
+            null -> 1f
+            WorkspaceGeometry.TOUCHPAD_WIDGET_ID ->
+                if (scheme.touchpad.h > 0f) scheme.touchpad.w / scheme.touchpad.h else 2f
+            else -> scheme.findButton(selected)?.let { if (it.h > 0f) it.w / it.h else 1f } ?: 1f
+        }
+    }
+
+    // 孤儿按钮渲染过滤（custom refId 无定义）
+    val visibleButtons = remember(scheme.buttons, customHotkeys) {
+        WorkspaceGeometry.filterOrphans(scheme.buttons, customHotkeys)
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .weight(1f)
+                .testTag(WORKSPACE_CANVAS_TAG)
+                .then(
+                    if (editing) {
+                        Modifier.drawBehind {
+                            val line = Color.White.copy(alpha = 0.08f)
+                            val stepX = size.width / 10f
+                            val stepY = size.height / 10f
+                            for (i in 1..9) {
+                                drawLine(line, Offset(i * stepX, 0f), Offset(i * stepX, size.height))
+                                drawLine(line, Offset(0f, i * stepY), Offset(size.width, i * stepY))
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                ),
+        ) {
+            val density = LocalDensity.current
+            val canvasW = constraints.maxWidth.toFloat()
+            val canvasH = constraints.maxHeight.toFloat()
+
+            val tp = scheme.touchpad
+            val tpOffset = Modifier.offset {
+                IntOffset((tp.x * canvasW).roundToInt(), (tp.y * canvasH).roundToInt())
+            }
+            val tpSize = Modifier.size(
+                with(density) { (tp.w * canvasW).toDp() },
+                with(density) { (tp.h * canvasH).toDp() },
+            )
+
+            // 触摸板槽位（app 注入手势表面；编辑态由 app 以 enabled=false 注入）
+            touchpad(tpOffset.then(tpSize))
+
+            if (editing) {
+                // 触摸板编辑覆盖层：点选+拖动（位于触摸板之上、按钮之下）
+                Box(
+                    modifier = tpOffset
+                        .then(tpSize)
+                        .border(
+                            width = 2.dp,
+                            color = if (selectedId == WorkspaceGeometry.TOUCHPAD_WIDGET_ID) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                        )
+                        .combinedClickable(onClick = { selectedId = WorkspaceGeometry.TOUCHPAD_WIDGET_ID })
+                        .pointerInput(editing) {
+                            if (!editing) return@pointerInput
+                            detectDragGestures(
+                                onDragStart = { selectedId = WorkspaceGeometry.TOUCHPAD_WIDGET_ID },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    onDraftChange(
+                                        latestScheme.moveWidget(
+                                            WorkspaceGeometry.TOUCHPAD_WIDGET_ID,
+                                            amount.x / canvasW,
+                                            amount.y / canvasH,
+                                        )
+                                    )
+                                },
+                            )
+                        },
+                )
+            } else {
+                // 手势提示覆盖（无 pointerInput，不拦截触摸）
+                Box(modifier = tpOffset.then(tpSize), contentAlignment = Alignment.BottomCenter) {
+                    Text(
+                        "单指滑动=移动 · 点按=左键 · 长按=拖拽 · 双指点按=右键 · 双指滑动=滚轮 · 三指点按=中键",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
+            }
+
+            visibleButtons.forEach { b ->
+                WorkspaceButton(
+                    widget = b,
+                    canvasW = canvasW,
+                    canvasH = canvasH,
+                    label = buttonLabel(b, latestCustomHotkeys),
+                    editing = editing,
+                    selected = selectedId == b.id,
+                    enabled = widgetEnabled(b, caps, latestCustomHotkeys),
+                    onSelect = { selectedId = b.id },
+                    onClick = { sendClick(channel, b, latestCustomHotkeys) },
+                    onLongClick = if (!editing && b.kind == ButtonKind.CUSTOM) {
+                        { latestCustomHotkeys.firstOrNull { it.id == b.refId }?.let(onEditCustom) }
+                    } else {
+                        null
+                    },
+                    onDrag = { amount ->
+                        onDraftChange(
+                            latestScheme.moveWidget(b.id, amount.x / canvasW, amount.y / canvasH)
+                        )
+                    },
+                )
+            }
+        }
+
+        if (editing) {
+            EditToolbar(
+                scheme = scheme,
+                selectedId = selectedId,
+                aspect = aspect,
+                onResize = { newW -> selectedId?.let { onDraftChange(latestScheme.resizeWidget(it, newW, aspect)) } },
+                onSelectShape = { shape -> selectedId?.let { onDraftChange(latestScheme.withButtonShape(it, shape)) } },
+                onAddClick = { showAddPicker = true },
+                onDeleteClick = {
+                    selectedId?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }?.let {
+                        onDraftChange(latestScheme.withoutButton(it))
+                        selectedId = null
+                    }
+                },
+                onSave = onSave,
+                onCancel = onCancel,
+                onSaveAs = { showSaveAs = true },
+            )
+        }
+    }
+
+    if (showAddPicker) {
+        AddButtonPicker(
+            scheme = scheme,
+            caps = caps,
+            customHotkeys = customHotkeys,
+            onAdd = { widget ->
+                onDraftChange(latestScheme.withAddedButton(widget))
+                showAddPicker = false
+            },
+            onCreateCustom = {
+                showAddPicker = false
+                onCreateCustom()
+            },
+            onDismiss = { showAddPicker = false },
+        )
+    }
+
+    if (showSaveAs) {
+        SaveAsDialog(
+            onConfirm = { name ->
+                if (onSaveAsNew(name)) showSaveAs = false
+            },
+            onDismiss = { showSaveAs = false },
+        )
+    }
+}
+
+// ---------- 按钮 ----------
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun WorkspaceButton(
+    widget: ButtonWidget,
+    canvasW: Float,
+    canvasH: Float,
+    label: String,
+    editing: Boolean,
+    selected: Boolean,
+    enabled: Boolean,
+    onSelect: () -> Unit,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
+    onDrag: (Offset) -> Unit,
+) {
+    val shape = if (widget.shape == ButtonShape.RECT) {
+        RoundedCornerShape(10.dp)
+    } else {
+        RoundedCornerShape(percent = 50)
+    }
+    val colors = if (editing || enabled) {
+        MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val density = LocalDensity.current
+    Box(
+        modifier = Modifier
+            .offset { IntOffset((widget.x * canvasW).roundToInt(), (widget.y * canvasH).roundToInt()) }
+            .size(
+                with(density) { (widget.w * canvasW).toDp() },
+                with(density) { (widget.h * canvasH).toDp() },
+            )
+            .testTag(buttonTag(widget.kind, widget.refId))
+            .clip(shape)
+            .background(colors.first)
+            .border(
+                width = 2.dp,
+                color = if (selected) MaterialTheme.colorScheme.tertiary else Color.Transparent,
+                shape = shape,
+            )
+            .combinedClickable(
+                enabled = editing || enabled,
+                onClick = { if (editing) onSelect() else onClick() },
+                onLongClick = onLongClick,
+            )
+            .pointerInput(editing, widget.id) {
+                if (!editing) return@pointerInput
+                detectDragGestures(
+                    onDragStart = { onSelect() },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        onDrag(amount)
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.second,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun buttonLabel(widget: ButtonWidget, customHotkeys: List<CustomHotkey>): String =
+    when (widget.kind) {
+        ButtonKind.PRESET -> WorkspacePresets.byId(widget.refId)?.label ?: "未知键"
+        ButtonKind.CUSTOM -> customHotkeys.firstOrNull { it.id == widget.refId }?.label ?: "已失效"
+        else -> "未知键"
+    }
+
+private fun widgetEnabled(widget: ButtonWidget, caps: Capabilities, customHotkeys: List<CustomHotkey>): Boolean =
+    when (widget.kind) {
+        ButtonKind.PRESET -> WorkspacePresets.byId(widget.refId)?.let {
+            if (it.consumer) caps.consumer else caps.macros
+        } ?: false
+        ButtonKind.CUSTOM -> caps.customKeys && customHotkeys.any { it.id == widget.refId }
+        else -> false
+    }
+
+private fun sendClick(channel: InputChannel, widget: ButtonWidget, customHotkeys: List<CustomHotkey>) {
+    when (widget.kind) {
+        ButtonKind.PRESET -> channel.send(InputEvent.HotkeyTrigger(widget.refId.toInt()))
+        ButtonKind.CUSTOM ->
+            customHotkeys.firstOrNull { it.id == widget.refId }?.let {
+                channel.send(InputEvent.HotkeyKeys(it.steps))
+            }
+    }
+}
+
+// ---------- 编辑工具栏 ----------
+
+@Composable
+private fun EditToolbar(
+    scheme: LayoutScheme,
+    selectedId: Long?,
+    aspect: Float,
+    onResize: (Float) -> Unit,
+    onSelectShape: (String) -> Unit,
+    onAddClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+    onSave: () -> Unit,
+    onCancel: () -> Unit,
+    onSaveAs: () -> Unit,
+) {
+    val isButton = selectedId != null && selectedId != WorkspaceGeometry.TOUCHPAD_WIDGET_ID
+    val selectedW = when (selectedId) {
+        null -> 0f
+        WorkspaceGeometry.TOUCHPAD_WIDGET_ID -> scheme.touchpad.w
+        else -> scheme.findButton(selectedId)?.w ?: 0f
+    }
+    val range = if (isButton) {
+        WorkspaceGeometry.BUTTON_MIN..WorkspaceGeometry.BUTTON_MAX
+    } else {
+        WorkspaceGeometry.TOUCHPAD_MIN_W..1f
+    }
+    Surface(tonalElevation = 2.dp) {
+        Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onAddClick) { Text("＋ 添加按键") }
+                if (isButton) TextButton(onClick = onDeleteClick) { Text("删除") }
+                Spacer(modifier = Modifier.weight(1f))
+                TextButton(onClick = onSaveAs) { Text("另存为") }
+                TextButton(onClick = onCancel) { Text("取消") }
+                Button(onClick = onSave) { Text("保存") }
+            }
+            if (selectedId != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (isButton) {
+                        Text("形状", style = MaterialTheme.typography.labelMedium)
+                        FilterChip(
+                            selected = scheme.findButton(selectedId)?.shape == ButtonShape.PILL,
+                            onClick = { onSelectShape(ButtonShape.PILL) },
+                            label = { Text("胶囊") },
+                        )
+                        FilterChip(
+                            selected = scheme.findButton(selectedId)?.shape == ButtonShape.RECT,
+                            onClick = { onSelectShape(ButtonShape.RECT) },
+                            label = { Text("方角") },
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text("尺寸", style = MaterialTheme.typography.labelMedium)
+                    Slider(
+                        value = selectedW.coerceIn(range.start, range.endInclusive),
+                        onValueChange = onResize,
+                        valueRange = range.start..range.endInclusive,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+// ---------- 添加按键 picker ----------
+
+@Composable
+private fun AddButtonPicker(
+    scheme: LayoutScheme,
+    caps: Capabilities,
+    customHotkeys: List<CustomHotkey>,
+    onAdd: (ButtonWidget) -> Unit,
+    onCreateCustom: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val placedRefs = remember(scheme) {
+        scheme.buttons.map { it.kind to it.refId }.toSet()
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text("添加按键", style = MaterialTheme.typography.titleMedium)
+                Text("预置（HOTKEY → PC 映射表）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                WorkspacePresets.ALL.forEach { preset ->
+                    val placed = (ButtonKind.PRESET to preset.id.toLong()) in placedRefs
+                    val capOk = if (preset.consumer) caps.consumer else caps.macros
+                    PickerRow(
+                        label = preset.label + if (capOk) "" else "（PC 不支持）",
+                        trailing = if (placed) "已放置" else null,
+                        enabled = !placed && capOk,
+                        onClick = {
+                            onAdd(
+                                ButtonWidget(
+                                    id = WorkspaceGeometry.newWidgetId(scheme.buttons),
+                                    kind = ButtonKind.PRESET,
+                                    refId = preset.id.toLong(),
+                                    shape = ButtonShape.PILL,
+                                    x = defaultX(scheme.buttons.size),
+                                    y = defaultY(scheme.buttons.size),
+                                    w = WorkspaceGeometry.DEFAULT_BUTTON_RECT.w,
+                                    h = WorkspaceGeometry.DEFAULT_BUTTON_RECT.h,
+                                )
+                            )
+                        },
+                    )
+                }
+                Text("自定义（键序直传）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                if (!caps.customKeys) {
+                    Text(
+                        "PC Agent 版本较低（<0.7.0），自定义快捷键不可用——升级 PC 端并重连后启用",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    customHotkeys.forEach { custom ->
+                        val placed = (ButtonKind.CUSTOM to custom.id) in placedRefs
+                        PickerRow(
+                            label = custom.label,
+                            trailing = if (placed) "已放置" else null,
+                            enabled = !placed,
+                            onClick = {
+                                onAdd(
+                                    ButtonWidget(
+                                        id = WorkspaceGeometry.newWidgetId(scheme.buttons),
+                                        kind = ButtonKind.CUSTOM,
+                                        refId = custom.id,
+                                        shape = ButtonShape.PILL,
+                                        x = defaultX(scheme.buttons.size),
+                                        y = defaultY(scheme.buttons.size),
+                                        w = WorkspaceGeometry.DEFAULT_BUTTON_RECT.w,
+                                        h = WorkspaceGeometry.DEFAULT_BUTTON_RECT.h,
+                                    )
+                                )
+                            },
+                        )
+                    }
+                    TextButton(onClick = onCreateCustom) { Text("＋ 新建自定义按键") }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PickerRow(label: String, trailing: String?, enabled: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .combinedClickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.alpha(if (enabled) 1f else 0.5f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.weight(1f))
+        if (trailing != null) {
+            Text(trailing, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** 新增按钮默认落位：按已有数量错开，避免堆叠（normalizeScheme 会钳制）。 */
+private fun defaultX(count: Int): Float = 0.45f + (count % 4) * 0.11f
+private fun defaultY(count: Int): Float = 0.08f + (count % 3) * 0.22f
+
+// ---------- 另存为 ----------
+
+@Composable
+private fun SaveAsDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
+    var name by remember { mutableStateOf("") }
+    var limitHit by remember { mutableStateOf(false) }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("另存为新方案", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it.take(WorkspaceGeometry.MAX_NAME_LENGTH) },
+                    label = { Text("方案名") },
+                    singleLine = true,
+                )
+                if (limitHit) {
+                    Text(
+                        "方案数已达上限（${WorkspaceGeometry.MAX_SCHEMES}）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.align(Alignment.End)) {
+                    TextButton(onClick = onDismiss) { Text("取消") }
+                    Button(
+                        onClick = {
+                            if (name.isNotBlank()) onConfirm(name.trim())
+                        },
+                        enabled = name.isNotBlank(),
+                    ) { Text("保存") }
+                }
+            }
+        }
+    }
+}
+
+/** 画布 testTag（androidTest 定位）。 */
+const val WORKSPACE_CANVAS_TAG = "workspace_canvas"

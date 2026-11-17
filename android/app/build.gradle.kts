@@ -21,8 +21,8 @@ android {
         applicationId = "com.simpletouch.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 8
-        versionName = "0.9.0" // 全局抽屉导航（ModalNavigationDrawer + 全局顶栏，工作台竖条/各页返回退役）；安卓独有，无协议变更
+        versionCode = 9
+        versionName = "0.10.0" // 自定义工作台（触摸板+快捷键画布组件化，王者式编辑态+方案管理，方案绑定朝向自动旋转）；安卓独有，无协议变更
     }
 
     signingConfigs {
@@ -74,4 +74,5 @@ dependencies {
     implementation(project(":feature:hotkeys"))
     implementation(project(":feature:keyboard"))
     implementation(project(":feature:files"))
+    implementation(project(":feature:workspace"))
 }

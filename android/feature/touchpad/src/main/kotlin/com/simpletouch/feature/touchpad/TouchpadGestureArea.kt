@@ -1,31 +1,16 @@
 package com.simpletouch.feature.touchpad
 
-import android.app.Activity
-import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.simpletouch.protocol.InputChannel
@@ -35,129 +20,38 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * 触摸板工作台：
- * - 主区=触摸板（横屏时占左半，竖屏时占上部）；右半/下部=快捷按钮区（[quickPanel] 槽位，app 层注入快捷键网格）
- * - 0.9.0 起连接状态角标与页面导航上移 app 层全局顶栏/抽屉（原四区布局的状态角标+功能竖条移除）
- * - 横竖屏自适应（BoxWithConstraints）：横屏左右分区，竖屏上下堆叠
- * - 手势：单指滑动=指针移动；单指点按=左键；单指长按=拖拽锁定（按住左键移动，抬起释放）
- * - 双指点按=右键；双指滑动=滚轮（方向随 [TouchpadConfig.naturalScroll]）；三指点按=中键
- * - 灵敏度/滚动阈值来自 [TouchpadConfig]（设置页可调，JSON 持久化）
- * - 事件统一走 [InputChannel]（特征层零传输依赖）；点按 down/up 间隙由 RfcommChannel 消费侧保证
+ * 触摸板手势表面（0.10.0 起为唯一公开入口；原 TouchpadScreen 两区布局退役，布局职责
+ * 移交 feature/workspace 工作台画布——本组件仅承载手势识别，不感知布局位置，画布按
+ * 方案几何任意放置，testTag 供 androidTest 精准注入）。
+ *
+ * 手势（语义不变）：单指滑动=指针移动；单指点按=左键；单指长按=拖拽锁定（按住左键移动，抬起释放）；
+ * 双指点按=右键；双指滑动=滚轮（方向随 [TouchpadConfig.naturalScroll]）；三指点按=中键。
+ * 灵敏度/滚动阈值来自 [TouchpadConfig]（设置页可调，JSON 持久化）。
+ * 事件统一走 [InputChannel]（特征层零传输依赖）；点按 down/up 间隙由 RfcommChannel 消费侧保证。
  */
 @Composable
-fun TouchpadScreen(
+fun TouchpadGestureArea(
     channel: InputChannel,
     config: TouchpadConfig,
-    quickPanel: (@Composable () -> Unit)? = null,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
 ) {
-    val view = LocalView.current
-    LaunchedEffect(Unit) {
-        (view.context as? Activity)?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-    }
-    DisposableEffect(Unit) {
-        onDispose {
-            (view.context as? Activity)?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        }
-    }
-
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        if (maxWidth > maxHeight) {
-            LandscapeLayout(
-                channel = channel,
-                config = config,
-                quickPanel = quickPanel,
-            )
-        } else {
-            PortraitLayout(
-                channel = channel,
-                config = config,
-                quickPanel = quickPanel,
-            )
-        }
-    }
-}
-
-/** 横屏：左半=触摸区+手势提示，右半=快捷按钮区。（0.9.0 起状态角标与导航竖条上移 app 层全局顶栏/抽屉） */
-@Composable
-private fun LandscapeLayout(
-    channel: InputChannel,
-    config: TouchpadConfig,
-    quickPanel: (@Composable () -> Unit)?,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            TouchArea(channel, config, modifier = Modifier.weight(1f).fillMaxHeight())
-            Text(
-                "单指滑动=移动 · 点按=左键 · 长按=拖拽 · 双指点按=右键 · 双指滑动=滚轮 · 三指点按=中键",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        QuickPanelContainer(quickPanel, modifier = Modifier.weight(1f).fillMaxHeight())
-    }
-}
-
-/** 竖屏：触摸区占上部主体，快捷按钮区堆叠在下部。（0.9.0 起状态角标与导航竖条上移 app 层全局顶栏/抽屉） */
-@Composable
-private fun PortraitLayout(
-    channel: InputChannel,
-    config: TouchpadConfig,
-    quickPanel: (@Composable () -> Unit)?,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        TouchArea(channel, config, modifier = Modifier.weight(1.1f).fillMaxWidth())
-        Text(
-            "单指滑动=移动 · 点按=左键 · 长按=拖拽 · 双指点按=右键 · 双指滑动=滚轮 · 三指点按=中键",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        QuickPanelContainer(quickPanel, modifier = Modifier.weight(0.9f).fillMaxWidth())
-    }
-}
-
-/** 快捷按钮区容器：圆角 Surface，内容（快捷键网格）由 app 层经 [quickPanel] 槽位注入。 */
-@Composable
-private fun QuickPanelContainer(quickPanel: (@Composable () -> Unit)?, modifier: Modifier = Modifier) {
-    if (quickPanel == null) return
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 1.dp,
-    ) {
-        Box(modifier = Modifier.fillMaxSize().padding(12.dp)) {
-            quickPanel()
-        }
-    }
-}
-
-/**
- * 触摸区：仅承载手势识别，不感知布局位置（testTag 供 androidTest 精准注入）。
- * channel.send 为非阻塞调用，可安全运行在 awaitEachGesture 的受限挂起作用域内。
- */
-@Composable
-private fun TouchArea(channel: InputChannel, config: TouchpadConfig, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier
             .testTag(TOUCH_AREA_TAG)
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant)
-            .pointerInput(channel, config) {
-                awaitEachGesture {
-                    gestureLoop(channel, config, viewConfiguration.longPressTimeoutMillis)
+            .then(
+                if (enabled) {
+                    Modifier.pointerInput(channel, config) {
+                        awaitEachGesture {
+                            gestureLoop(channel, config, viewConfiguration.longPressTimeoutMillis)
+                        }
+                    }
+                } else {
+                    Modifier // 编辑态：手势停用（工作台画布的编辑覆盖层接管点选/拖动）
                 }
-            },
+            ),
     )
 }
 
@@ -173,7 +67,9 @@ private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.ges
     config: TouchpadConfig,
     longPressMs: Long,
 ) {
-    var startTime = awaitFirstDown(requireUnconsumed = false).uptimeMillis
+    // requireUnconsumed=true：0.10.0 起按钮可与触摸板组件叠放（z 序在上）——叠放按钮点按时
+    // 会消费 down，此处不再误触发指针手势；无叠放时行为不变
+    var startTime = awaitFirstDown(requireUnconsumed = true).uptimeMillis
     var lastUptime = startTime
     var maxPointers = 1
     var totalMove = 0f

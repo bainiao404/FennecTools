@@ -1,0 +1,79 @@
+# 0.10.0 自定义工作台验收（安卓独有，无协议变更）
+
+> 日期：2026-11-18 ｜ 分支：`feature/workspace-editor` ｜ 测试机：Xiaomi Pad 5 Pro（M2105K81AC，Android 11）｜ PC Agent（console，协议 v1.2）在线
+> 主题：触摸板+快捷键「王者式」画布组件化——组件可拖动/调大小/选形状；方案库可保存/切换，**方案绑定场景朝向、切换自动旋转**
+
+## 1. 改动范围
+
+- **协议**：无任何变更（纯安卓 UI 改版；PC 端零改动；HOTKEY(0x22)/HOTKEY_KEYS(0x23) 发送链语义不变）
+- **新增模块 `feature/workspace`**（只依赖 core:protocol）：
+  - `LayoutScheme.kt`：方案模型（orientation 绑定 + 触摸板 rect + buttons[{kind,refId,shape,x,y,w,h}]，全部画布比例坐标）
+  - `WorkspaceGeometry.kt`：钳制/上限（按钮 6%–50%、触摸板 ≥30%×15%、refId 去重、27 键/20 方案上限）+ 孤儿过滤
+  - `SchemeOps.kt`：moveWidget/resizeWidget/withButtonShape/withoutButton/withAddedButton（编辑态不可变变换，纯函数可测）
+  - `DefaultSchemes.kt`：出厂双方案——「默认」（横屏，触摸板底部全宽 {0,0.55,1,0.45} 无按键）+「经典」（横屏，触摸板左半 + 11 预置键右半 4×3 网格，还原 0.6.0 两区布局）
+  - `WorkspacePresets.kt`：11 预置键表自 HotkeyButtonGrid 迁入
+  - `WorkspaceScreen.kt`：画布（运行态渲染/按钮发送/caps 门控 + 编辑态拖动/选中/尺寸滑杆/形状切换/删除/添加按键 picker/另存为/网格背景）+ 屏幕常亮迁移
+- **`feature/touchpad`**：`TouchpadScreen` 两区布局退役；导出公开 `TouchpadGestureArea(channel, config, modifier, enabled)`——gestureLoop 手势逻辑零改动；`awaitFirstDown` 改 `requireUnconsumed=true`（按钮可与触摸板叠放：叠放按钮消费 down 后不再误触发指针手势）；新增 `enabled` 参数（编辑态停用手势）
+- **`feature/hotkeys`**：`HotkeyButtonGrid` 删除（被画布取代）；`CustomHotkey`+`MAX_*` **迁至 core/protocol**（画布与编辑器共用纯数据）；HotkeyEditorDialog/HotkeyKeyCatalog 保留
+- **`core/protocol`**：+`CustomHotkey.kt`（HOTKEY_KEYS 手机端实体，随协议语义归位）
+- **`app/SettingsStore.kt`**：**版本化重构**——settings.json 带 `version: 3`；版本不符/解析失败**整体重置出厂默认（不向后兼容，按用户决策）**；+schemes/activeSchemeId 持久化 + draftScheme（内存草稿：编辑态=非 null，旋转/切页不丢，进程死亡丢弃）
+- **`app/MainActivity.kt`**：触摸板页装配=方案行（方案 chip→SchemeManagementSheet + 编辑布局）+ WorkspaceScreen（触摸板槽位 lambda 注入 TouchpadGestureArea）；**方案绑定朝向 LaunchedEffect**（进页锁定 SENSOR_LANDSCAPE/PORTRAIT、离页恢复 FULL_SENSOR）；编辑态 BackHandler→保存/放弃确认弹窗；+SchemeManagementSheet/NewSchemeDialog/RenameSchemeDialog
+- **`AndroidManifest.xml`**：MainActivity +`configChanges="orientation|screenSize|screenLayout|smallestScreenSize"`（**关键前置**：方案切换自动旋转时不重建 Activity，否则页面/草稿状态丢失）
+- `versionCode 9 / versionName 0.10.0`
+- **关键设计决策**：
+  1. 方案绑定单朝向（用户选定）：坐标只存一份、旋转零形变；编辑器永远编辑「当前画布」
+  2. 几何全部画布比例坐标（0..1），x/w 相对宽、y/h 相对高——不同分辨率自适应
+  3. 按钮形状二选（胶囊/方角）跟随主题色；按钮 z 序=列表顺序，允许与触摸板叠放（tap 优先命中上层按钮）
+  4. 触摸板组件每方案有且仅有一个（不可删），可拖动/滑杆调大小
+  5. 「默认」方案 id=1 保留不可删；删除激活方案回落默认
+
+## 2. 自动化验证数据（真机 + JVM，全部通过）
+
+| 项 | 结果 |
+| ---- | ---- |
+| `:feature:workspace:test` + `:core:protocol:test`（JVM） | ✓ 15 用例全绿（钳制/出厂方案幂等/孤儿过滤/refId 去重/截断上限；其中 1 例抓出 clampButton 上限未用 BUTTON_MAX 的真 bug，已修） |
+| `assembleDebug` | ✓ BUILD SUCCESSFUL |
+| `:feature:touchpad:connectedAndroidTest` | ✓ 3/3（手势回归：双指滚动双向/右键点按，TouchpadGestureArea 改造后语义不变） |
+| `:feature:workspace:connectedAndroidTest` | ✓ 5/5（画布按方案落位底部全宽/预置键 HotkeyTrigger/自定义键 HotkeyKeys/caps 缺失禁用不发/编辑态拖动产生草稿几何变化） |
+| 运行态·默认方案 | ✓ 触摸板底部全宽渲染；滑动（800,1250→1500,900）→ PC 光标 960,540→1919,0（方向/灵敏度正确） |
+| 方案切换 | ✓ Sheet 列表/「当前」高亮/「默认」删除灰显；默认↔经典↔Portrait 三方案互切 |
+| 经典方案 | ✓ 触摸板左半 + 11 预置键右半网格渲染还原 0.6.0；点「音量+」→ PC 日志 `HOTKEY presetId=1 → 音量+ (vk=0xAF mods=0x00)`；左半滑动→ `吞吐: 4 move/s` |
+| 编辑态 | ✓ 「正在编辑「经典」」提示/触摸板编辑边框/网格背景；音量+ 拖至左半（叠放触摸板上方）；形状胶囊→方角实时切换；尺寸滑杆放大（h 撞 0.5 上限被钳制）；保存→退出编辑态 |
+| 持久化 | ✓ settings.json `version=3` + activeSchemeId + 双方案几何（拖动/形状/尺寸全部落盘，button0={shape:rect, x:0.209, w:0.226}）；force-stop 重启后布局原样恢复、自动重连 |
+| 新建方案+自动旋转 | ✓ 新建「Portrait」竖屏方案→设备**自动旋转至竖屏**（screencap 变 1249×2000 竖版）；方案行「Portrait · 竖屏」；再切经典→**自动旋转回横屏**（往返双向验证） |
+| 连接维持 | ✓ 方案切换/旋转全程 PC 会话不断（configChanges 生效，未重建 Activity） |
+
+## 3. 已知限制
+
+1. **编辑草稿仅内存**：旋转/切页不丢（SettingsStore 进程级托管），但进程死亡（force-stop/被杀）后草稿丢弃、回到已保存方案。
+2. 组件重叠允许（z 序=添加顺序），无磁吸对齐（王者同款简化）；编辑器画布在编辑态比运行态矮一行工具栏，比例坐标下无像素级对齐影响。
+3. 方案数上限 20、每方案按键上限 27（11 预置+16 自定义 refId 唯一）；自定义按键**定义**数仍受 16 上限（0.7.0 惯例）。
+4. 搜狗 IME 弹起时新建方案对话框的「创建」按钮被遮挡（需先收键盘）；横屏 IME 会把对话框顶出上半屏——`BACK` 收键盘不关对话框（Android 11 行为）。
+5. 旋转期间（横↔竖切换瞬间）画布有一帧重排，BT 会话不受影响。
+
+## 4. 人工复核清单
+
+- [ ] 真实手指手感：拖动跟手度、滑杆步进粒度、长按编辑（自定义键）在叠放/非叠放两种布局下的体验
+- [ ] 双指滚动/三指中键在「触摸板底部全宽」与「经典左半」两种布局下的复核（自动化已覆盖双指滚动单布局）
+- [ ] 竖屏方案实际使用手感（Pad 竖屏握持下的按钮可达性）
+- [ ] 16 个自定义键全部放置 + 触摸板叠放满配时的画布性能（重组频率）
+- [ ] 「另存为」上限（20 方案）路径 + 提示文案
+
+## 5. 自动化坐标速查（2560×1600 横屏；方案行高度≈56dp，画布区域随之偏移——自动化前先 screencap 确认）
+
+```
+方案行（触摸板页顶）: 方案 chip(128,241) · 编辑布局(2441,242)
+方案 Sheet（打开后）: 经典行(649,1330) · 新建方案按钮(1280,1420)（2 方案时；随方案数下移）
+新建方案对话框: 方案名(1280,621) · 竖屏 chip(1178,761) · 创建(1493,1100)
+  ⚠ IME 弹起会顶起对话框并遮挡创建按钮——先 BACK 收键盘（不 dismiss 对话框）再点创建
+编辑态工具栏: ＋添加按键(128,1505) · 形状 胶囊(320,1470) 方角(457,1470) · 尺寸滑杆(405..1970,1470) · 保存(2457,1399)
+经典方案（横屏）: 音量+ 默认位(1508,546) · F5(1508,1341)
+默认方案（横屏）: 触摸板区中心≈(1280,1250)
+竖屏（Portrait 方案激活）: 物理屏 1600×2560，坐标空间随之旋转——方案行 chip(54,247)、经典行(173,2171)
+```
+
+## 6. 回归确认
+
+- 文本/文件/设置页装配零改动（仅触摸板页分支重写）；IME 触摸条不受影响
+- 协议单测（16 向量）+ PC 端零改动
+- 0.7.0 HotkeyEditorDialog 接线保持（画布长按自定义键/添加按键「新建自定义按键」入口均路由到该弹窗）

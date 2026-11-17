@@ -4,20 +4,31 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simpletouch.feature.hotkeys.CustomHotkey
-import com.simpletouch.feature.hotkeys.MAX_CUSTOM_HOTKEYS
-import com.simpletouch.feature.hotkeys.MAX_HOTKEY_STEPS
-import com.simpletouch.protocol.HotkeyStep
 import com.simpletouch.feature.touchpad.TouchpadConfig
+import com.simpletouch.feature.workspace.ButtonKind
+import com.simpletouch.feature.workspace.ButtonShape
+import com.simpletouch.feature.workspace.ButtonWidget
+import com.simpletouch.feature.workspace.DefaultSchemes
+import com.simpletouch.feature.workspace.LayoutRect
+import com.simpletouch.feature.workspace.LayoutScheme
+import com.simpletouch.feature.workspace.SchemeOrientation
+import com.simpletouch.feature.workspace.WorkspaceGeometry
+import com.simpletouch.protocol.CustomHotkey
+import com.simpletouch.protocol.HotkeyStep
+import com.simpletouch.protocol.MAX_CUSTOM_HOTKEYS
+import com.simpletouch.protocol.MAX_HOTKEY_STEPS
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * M2 设置持久化（执行文档 §5：JSON 持久化，双端各自一份）。
- * 存 filesDir/settings.json；写盘走单线程执行器，主线程只改内存态。
- * 0.7.0 起增 [customHotkeys]（自定义快捷键：id/label/steps[mods+vk]），CRUD 即时生效异步落盘。
+ * 设置持久化（0.10.0 版本化重构）：
+ * - settings.json 带 [SETTINGS_VERSION] 版本号；读取时版本不符或解析失败 → **整体重置出厂默认**
+ *   （0.10.0 起不向后兼容旧格式，数据以可维护和规范为准）
+ * - 内容：触摸板参数 / 自定义快捷键 / 工作台布局方案库（默认+经典双方案）+ 当前激活方案 id
+ * - 写盘走单线程执行器，主线程只改内存态（Compose mutableStateOf），异步落盘全量
+ * - [draftScheme] 仅内存：布局编辑草稿（编辑态=draftScheme!=null），旋转/切页不丢、进程死亡丢弃
  */
 class SettingsStore(context: Context) {
 
@@ -27,6 +38,23 @@ class SettingsStore(context: Context) {
     var customHotkeys by mutableStateOf<List<CustomHotkey>>(emptyList())
         private set
 
+    /** 方案库（已规整：名称截断/几何钳制/refId 去重）。 */
+    var schemes by mutableStateOf(DefaultSchemes.createDefaults())
+        private set
+
+    var activeSchemeId by mutableStateOf(DefaultSchemes.DEFAULT_SCHEME_ID)
+        private set
+
+    /** 编辑草稿（内存态）；null=非编辑态。 */
+    var draftScheme by mutableStateOf<LayoutScheme?>(null)
+        private set
+
+    /** 当前生效方案：编辑态返回草稿（画布实时预览），否则激活方案；兜底首方案。 */
+    val activeScheme: LayoutScheme
+        get() = draftScheme
+            ?: schemes.firstOrNull { it.id == activeSchemeId }
+            ?: schemes.first()
+
     private val file = File(context.filesDir, "settings.json")
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "settings-writer") }
 
@@ -34,14 +62,25 @@ class SettingsStore(context: Context) {
         runCatching {
             if (file.exists()) {
                 val json = JSONObject(file.readText())
-                config = TouchpadConfig(
-                    sensitivity = json.optDouble(KEY_SENSITIVITY, TouchpadConfig().sensitivity.toDouble())
-                        .toFloat().coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY),
-                    naturalScroll = json.optBoolean(KEY_NATURAL_SCROLL, false),
-                    scrollThreshold = json.optDouble(KEY_SCROLL_THRESHOLD, TouchpadConfig().scrollThreshold.toDouble())
-                        .toFloat().coerceIn(MIN_THRESHOLD, MAX_THRESHOLD),
-                )
-                customHotkeys = parseCustomHotkeys(json.optJSONArray(KEY_CUSTOM_HOTKEYS))
+                if (json.optInt(KEY_VERSION, 0) == SETTINGS_VERSION) {
+                    val touchpad = json.optJSONObject(KEY_TOUCHPAD)
+                    config = TouchpadConfig(
+                        sensitivity = touchpad?.optDouble("sensitivity", TouchpadConfig().sensitivity.toDouble())
+                            ?.toFloat()?.coerceIn(MIN_SENSITIVITY, MAX_SENSITIVITY)
+                            ?: TouchpadConfig().sensitivity,
+                        naturalScroll = touchpad?.optBoolean("naturalScroll", false) ?: false,
+                        scrollThreshold = touchpad?.optDouble("scrollThreshold", TouchpadConfig().scrollThreshold.toDouble())
+                            ?.toFloat()?.coerceIn(MIN_THRESHOLD, MAX_THRESHOLD)
+                            ?: TouchpadConfig().scrollThreshold,
+                    )
+                    customHotkeys = parseCustomHotkeys(json.optJSONArray(KEY_CUSTOM_HOTKEYS))
+                    schemes = parseSchemes(json.optJSONArray(KEY_SCHEMES))
+                    activeSchemeId = schemes.firstOrNull { it.id == json.optLong(KEY_ACTIVE_SCHEME_ID, -1) }?.id
+                        ?: DefaultSchemes.DEFAULT_SCHEME_ID
+                } else {
+                    // 版本不符（旧格式或未来版本）→ 整体重置，不向后兼容
+                    resetToDefaults()
+                }
             }
         }.onFailure {
             // 坏文件不阻塞启动，保留默认值；下次保存时覆盖
@@ -49,7 +88,17 @@ class SettingsStore(context: Context) {
         }
     }
 
-    /** 更新触摸板设置：立即生效（Compose 状态），异步落盘（含 customHotkeys 全量）。 */
+    /** 版本不符/解析失败：方案库恢复出厂双方案，旧数据不迁移。 */
+    private fun resetToDefaults() {
+        schemes = DefaultSchemes.createDefaults()
+        activeSchemeId = DefaultSchemes.DEFAULT_SCHEME_ID
+        customHotkeys = emptyList()
+        config = TouchpadConfig()
+    }
+
+    // ---------- 触摸板参数 ----------
+
+    /** 更新触摸板设置：立即生效（Compose 状态），异步落盘。 */
     fun update(
         sensitivity: Float = config.sensitivity,
         naturalScroll: Boolean = config.naturalScroll,
@@ -62,6 +111,8 @@ class SettingsStore(context: Context) {
         )
         persist()
     }
+
+    // ---------- 自定义快捷键 ----------
 
     /** 新增或更新自定义快捷键（按 id 匹配）；到上限时替换仍允许、新增忽略。 */
     fun upsertCustomHotkey(entry: CustomHotkey) {
@@ -81,16 +132,118 @@ class SettingsStore(context: Context) {
         persist()
     }
 
+    // ---------- 方案管理 ----------
+
+    /** 切换激活方案（方案须存在）。朝向自动切换由 MainActivity 监听 activeScheme 实现。 */
+    fun selectScheme(id: Long) {
+        if (draftScheme != null) return // 编辑态禁止切换（保存/取消后再切）
+        if (schemes.none { it.id == id }) return
+        activeSchemeId = id
+        persist()
+    }
+
+    /** 进入编辑态：草稿=当前激活方案的副本。 */
+    fun startEdit() {
+        if (draftScheme == null) draftScheme = activeScheme
+    }
+
+    /** 更新草稿（画布拖动/滑杆/形状/增删按键实时预览）；统一规整钳制。 */
+    fun updateDraft(scheme: LayoutScheme) {
+        if (draftScheme == null) return
+        draftScheme = WorkspaceGeometry.normalizeScheme(scheme)
+    }
+
+    /** 保存草稿：写回方案库并激活；仍处编辑态布局变化时需重新 startEdit。 */
+    fun saveDraft() {
+        val draft = draftScheme ?: return
+        val normalized = WorkspaceGeometry.normalizeScheme(draft)
+        schemes = upsertInList(schemes, normalized)
+        activeSchemeId = normalized.id
+        draftScheme = null
+        persist()
+    }
+
+    /** 草稿另存为新方案（复制+改名+新 id）：到 [WorkspaceGeometry.MAX_SCHEMES] 上限返回 false。 */
+    fun saveDraftAsNew(name: String): Boolean {
+        val draft = draftScheme ?: return false
+        if (schemes.size >= WorkspaceGeometry.MAX_SCHEMES) return false
+        val copy = WorkspaceGeometry.normalizeScheme(
+            draft.copy(id = newSchemeId(), name = name)
+        )
+        schemes = schemes + copy
+        activeSchemeId = copy.id
+        draftScheme = null
+        persist()
+        return true
+    }
+
+    /** 放弃编辑：丢弃草稿。 */
+    fun discardDraft() {
+        draftScheme = null
+    }
+
+    /** 新建方案（空白模板或复制几何，由调用方组装）；到上限返回 false。 */
+    fun addScheme(scheme: LayoutScheme): Boolean {
+        if (schemes.size >= WorkspaceGeometry.MAX_SCHEMES) return false
+        val normalized = WorkspaceGeometry.normalizeScheme(
+            scheme.copy(id = newSchemeId())
+        )
+        schemes = schemes + normalized
+        activeSchemeId = normalized.id
+        persist()
+        return true
+    }
+
+    fun renameScheme(id: Long, name: String) {
+        schemes = schemes.map { if (it.id == id) it.copy(name = name) else it }
+        persist()
+    }
+
+    /**
+     * 删除方案：「默认」(id=1) 不可删；仅剩 1 个不可删；删除当前激活方案回落「默认」。
+     * @return 是否实际删除。
+     */
+    fun deleteScheme(id: Long): Boolean {
+        if (id == DefaultSchemes.DEFAULT_SCHEME_ID) return false
+        if (schemes.size <= 1) return false
+        if (schemes.none { it.id == id }) return false
+        schemes = schemes.filterNot { it.id == id }
+        if (activeSchemeId == id) activeSchemeId = DefaultSchemes.DEFAULT_SCHEME_ID
+        persist()
+        return true
+    }
+
+    /** 新方案 id：时间戳，与现有方案冲突时递增。 */
+    private fun newSchemeId(): Long {
+        var id = System.currentTimeMillis()
+        while (schemes.any { it.id == id } || id == DefaultSchemes.DEFAULT_SCHEME_ID) id++
+        return id
+    }
+
+    private fun upsertInList(list: List<LayoutScheme>, scheme: LayoutScheme): List<LayoutScheme> =
+        if (list.any { it.id == scheme.id }) list.map { if (it.id == scheme.id) scheme else it }
+        else list + scheme
+
+    // ---------- 落盘 ----------
+
     private fun persist() {
         val snapshot = config
         val hotkeys = customHotkeys
+        val schemeSnapshot = schemes
+        val activeId = activeSchemeId
         executor.execute {
             runCatching {
                 file.writeText(
                     JSONObject().apply {
-                        put(KEY_SENSITIVITY, snapshot.sensitivity.toDouble())
-                        put(KEY_NATURAL_SCROLL, snapshot.naturalScroll)
-                        put(KEY_SCROLL_THRESHOLD, snapshot.scrollThreshold.toDouble())
+                        put(KEY_VERSION, SETTINGS_VERSION)
+                        put(
+                            KEY_TOUCHPAD,
+                            JSONObject().apply {
+                                put("sensitivity", snapshot.sensitivity.toDouble())
+                                put("naturalScroll", snapshot.naturalScroll)
+                                put("scrollThreshold", snapshot.scrollThreshold.toDouble())
+                            },
+                        )
                         put(
                             KEY_CUSTOM_HOTKEYS,
                             JSONArray().apply {
@@ -115,13 +268,54 @@ class SettingsStore(context: Context) {
                                         }
                                     )
                                 }
-                            }
+                            },
                         )
+                        put(KEY_ACTIVE_SCHEME_ID, activeId)
+                        put(KEY_SCHEMES, JSONArray().apply {
+                            schemeSnapshot.forEach { scheme ->
+                                put(
+                                    JSONObject().apply {
+                                        put("id", scheme.id)
+                                        put("name", scheme.name)
+                                        put("orientation", scheme.orientation.name.lowercase())
+                                        put("touchpad", rectJson(scheme.touchpad))
+                                        put(
+                                            "buttons",
+                                            JSONArray().apply {
+                                                scheme.buttons.forEach { b ->
+                                                    put(
+                                                        JSONObject().apply {
+                                                            put("id", b.id)
+                                                            put("kind", b.kind)
+                                                            put("refId", b.refId)
+                                                            put("shape", b.shape)
+                                                            put("x", b.x.toDouble())
+                                                            put("y", b.y.toDouble())
+                                                            put("w", b.w.toDouble())
+                                                            put("h", b.h.toDouble())
+                                                        }
+                                                    )
+                                                }
+                                            },
+                                        )
+                                    }
+                                )
+                            }
+                        })
                     }.toString()
                 )
             }
         }
     }
+
+    private fun rectJson(rect: LayoutRect) = JSONObject().apply {
+        put("x", rect.x.toDouble())
+        put("y", rect.y.toDouble())
+        put("w", rect.w.toDouble())
+        put("h", rect.h.toDouble())
+    }
+
+    // ---------- 解析（畸形条目跳过+钳制：健壮性而非向后兼容） ----------
 
     /** 解析 customHotkeys 数组；畸形条目（步数/vk 越界、空标签）跳过，总量截到上限。 */
     private fun parseCustomHotkeys(array: JSONArray?): List<CustomHotkey> {
@@ -146,11 +340,72 @@ class SettingsStore(context: Context) {
         return parsed
     }
 
+    /** 解析方案库；畸形方案（缺 id/朝向非法/缺触摸板）整条跳过，按钮畸形项跳过，总量截到上限。 */
+    private fun parseSchemes(array: JSONArray?): List<LayoutScheme> {
+        if (array == null) return emptyList()
+        val parsed = mutableListOf<LayoutScheme>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val id = obj.optLong("id", 0L)
+            if (id == 0L) continue
+            val orientation = when (obj.optString("orientation")) {
+                "landscape" -> SchemeOrientation.LANDSCAPE
+                "portrait" -> SchemeOrientation.PORTRAIT
+                else -> continue
+            }
+            val name = obj.optString("name", "").trim().ifEmpty { "未命名" }
+            val touchpadJson = obj.optJSONObject("touchpad") ?: continue
+            val touchpad = parseRect(touchpadJson) ?: continue
+            val buttons = mutableListOf<ButtonWidget>()
+            obj.optJSONArray("buttons")?.let { buttonsJson ->
+                for (j in 0 until buttonsJson.length()) {
+                    val b = buttonsJson.optJSONObject(j) ?: continue
+                    val kind = when (b.optString("kind")) {
+                        ButtonKind.PRESET -> ButtonKind.PRESET
+                        ButtonKind.CUSTOM -> ButtonKind.CUSTOM
+                        else -> continue
+                    }
+                    val refId = b.optLong("refId", 0L)
+                    if (refId == 0L) continue
+                    val x = b.optDouble("x", Double.NaN).toFloat()
+                    val y = b.optDouble("y", Double.NaN).toFloat()
+                    val w = b.optDouble("w", Double.NaN).toFloat()
+                    val h = b.optDouble("h", Double.NaN).toFloat()
+                    if (listOf(x, y, w, h).any { it.isNaN() || !it.isFinite() }) continue
+                    buttons.add(
+                        ButtonWidget(
+                            id = b.optLong("id", refId),
+                            kind = kind,
+                            refId = refId,
+                            shape = if (b.optString("shape") == ButtonShape.RECT) ButtonShape.RECT else ButtonShape.PILL,
+                            x = x, y = y, w = w, h = h,
+                        )
+                    )
+                }
+            }
+            parsed.add(WorkspaceGeometry.normalizeScheme(LayoutScheme(id, name, orientation, touchpad, buttons)))
+            if (parsed.size >= WorkspaceGeometry.MAX_SCHEMES) break
+        }
+        // 全部畸形 → 出厂双方案兜底
+        return parsed.ifEmpty { DefaultSchemes.createDefaults() }
+    }
+
+    private fun parseRect(obj: JSONObject): LayoutRect? {
+        val x = obj.optDouble("x", Double.NaN).toFloat()
+        val y = obj.optDouble("y", Double.NaN).toFloat()
+        val w = obj.optDouble("w", Double.NaN).toFloat()
+        val h = obj.optDouble("h", Double.NaN).toFloat()
+        if (!floatArrayOf(x, y, w, h).all { !it.isNaN() && it.isFinite() }) return null
+        return LayoutRect(x, y, w, h)
+    }
+
     private companion object {
-        const val KEY_SENSITIVITY = "sensitivity"
-        const val KEY_NATURAL_SCROLL = "naturalScroll"
-        const val KEY_SCROLL_THRESHOLD = "scrollThreshold"
+        const val SETTINGS_VERSION = 3
+        const val KEY_VERSION = "version"
+        const val KEY_TOUCHPAD = "touchpad"
         const val KEY_CUSTOM_HOTKEYS = "customHotkeys"
+        const val KEY_ACTIVE_SCHEME_ID = "activeSchemeId"
+        const val KEY_SCHEMES = "schemes"
         const val MIN_SENSITIVITY = 0.5f
         const val MAX_SENSITIVITY = 3f
         const val MIN_THRESHOLD = 8f
