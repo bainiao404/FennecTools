@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -150,73 +151,67 @@ class MainActivity : ComponentActivity() {
                     },
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
+                        // 0.10.2 触摸板页顶栏右侧（原方案行退役上移）：方案切换 chip + 编辑布局入口；编辑态=提示文本
+                        val scheme = settingsStore.activeScheme
+                        val editing = settingsStore.draftScheme != null
                         AppTopBar(
                             title = pageTitle(effectivePage),
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                             statusText = session.status.value,
                             connected = channel != null,
                             listening = session.listening.value,
+                            actions = {
+                                if (effectivePage == "touchpad" && channel != null) {
+                                    if (editing) {
+                                        Text(
+                                            "正在编辑「${scheme.name}」",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            modifier = Modifier.padding(end = 4.dp),
+                                        )
+                                    } else {
+                                        TextButton(onClick = { schemeSheetVisible = true }) {
+                                            Text(
+                                                "${scheme.name} · ${
+                                                    if (scheme.orientation == SchemeOrientation.LANDSCAPE) "横屏" else "竖屏"
+                                                } ▾"
+                                            )
+                                        }
+                                        TextButton(onClick = { settingsStore.startEdit() }) { Text("编辑布局") }
+                                    }
+                                }
+                            },
                         )
                         Box(modifier = Modifier.weight(1f)) {
                             when {
-                                // 自定义工作台（0.10.0）：方案行 + 画布（触摸板/快捷键组件化，王者式编辑态）
+                                // 自定义工作台（0.10.0）：画布满高（0.10.2 方案行退役，入口上移顶栏）
                                 page == "touchpad" && channel != null -> {
-                                    val scheme = settingsStore.activeScheme
-                                    val editing = settingsStore.draftScheme != null
-                                    Column(modifier = Modifier.fillMaxSize()) {
-                                        // 方案行：方案切换入口 + 编辑布局入口（编辑态替换为提示文本）
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(horizontal = 12.dp, vertical = 2.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            if (editing) {
-                                                Text(
-                                                    "正在编辑「${scheme.name}」",
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                    modifier = Modifier.weight(1f),
-                                                )
-                                            } else {
-                                                TextButton(onClick = { schemeSheetVisible = true }) {
-                                                    Text(
-                                                        "${scheme.name} · ${
-                                                            if (scheme.orientation == SchemeOrientation.LANDSCAPE) "横屏" else "竖屏"
-                                                        } ▾"
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.weight(1f))
-                                                TextButton(onClick = { settingsStore.startEdit() }) { Text("编辑布局") }
-                                            }
-                                        }
-                                        WorkspaceScreen(
-                                            channel = channel,
-                                            caps = session.peerCaps.value,
-                                            scheme = scheme,
-                                            editing = editing,
-                                            customHotkeys = settingsStore.customHotkeys,
-                                            touchpad = { mod ->
-                                                TouchpadGestureArea(
-                                                    channel = channel,
-                                                    config = settingsStore.config,
-                                                    enabled = !editing,
-                                                    modifier = mod,
-                                                )
-                                            },
-                                            onDraftChange = { settingsStore.updateDraft(it) },
-                                            onSave = { settingsStore.saveDraft() },
-                                            onCancel = { settingsStore.discardDraft() },
-                                            onSaveAsNew = { settingsStore.saveDraftAsNew(it) },
-                                            onEditCustom = {
-                                                editorTarget = it
-                                                editorVisible = true
-                                            },
-                                            onCreateCustom = {
-                                                editorTarget = null
-                                                editorVisible = true
-                                            },
-                                        )
-                                    }
+                                    WorkspaceScreen(
+                                        channel = channel,
+                                        caps = session.peerCaps.value,
+                                        scheme = scheme,
+                                        editing = editing,
+                                        customHotkeys = settingsStore.customHotkeys,
+                                        touchpad = { mod ->
+                                            TouchpadGestureArea(
+                                                channel = channel,
+                                                config = settingsStore.config,
+                                                enabled = !editing,
+                                                modifier = mod,
+                                            )
+                                        },
+                                        onDraftChange = { settingsStore.updateDraft(it) },
+                                        onSave = { settingsStore.saveDraft() },
+                                        onCancel = { settingsStore.discardDraft() },
+                                        onSaveAsNew = { settingsStore.saveDraftAsNew(it) },
+                                        onEditCustom = {
+                                            editorTarget = it
+                                            editorVisible = true
+                                        },
+                                        onCreateCustom = {
+                                            editorTarget = null
+                                            editorVisible = true
+                                        },
+                                    )
                                     if (editorVisible) {
                                         HotkeyEditorDialog(
                                             initial = editorTarget,
@@ -447,6 +442,8 @@ private fun ConnectionScreen(
 
 /**
  * 0.9.0 全局顶栏：≡ 呼出抽屉 + 页面标题 + 连接状态角标（自触摸板工作台上移，状态显示单一来源）。
+ * 0.10.2 重排：状态角标紧随页面标题（不再独占行尾）；新增 [actions] 槽位承载页面级行尾操作
+ * （触摸板页=方案切换 chip + 编辑布局入口，编辑态=提示文本）。
  * 全工程无 Scaffold 惯例下手写 Row；≡ 用 Unicode 字符避免引入 icons 依赖。
  */
 @Composable
@@ -456,6 +453,7 @@ private fun AppTopBar(
     statusText: String,
     connected: Boolean,
     listening: Boolean,
+    actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
         modifier = Modifier
@@ -473,8 +471,10 @@ private fun AppTopBar(
         ) {
             Text("≡", style = MaterialTheme.typography.titleLarge)
         }
-        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text(title, style = MaterialTheme.typography.titleMedium)
         StatusBadge(statusText, connected, listening)
+        Spacer(modifier = Modifier.weight(1f))
+        actions()
     }
 }
 
