@@ -17,6 +17,14 @@ public sealed record HotkeyStep(byte Mods, ushort Vk);
 /// <summary>自定义快捷键键序直传（协议 v1.1/0.7.0）：1..8 步，逐步 TapKey 注入。</summary>
 public sealed record HotkeyKeysMessage(IReadOnlyList<HotkeyStep> Steps) : ProtocolMessage;
 public sealed record ClipboardSetMessage(bool Fin, byte[] Data) : ProtocolMessage;
+
+/// <summary>文件互传消息族（协议 v1.2/0.8.0，docs/protocol.md §4 FILE_*）。tid=传输 id，发起方分配。</summary>
+public sealed record FileOfferMessage(byte TransferId, string Name, long Size, byte[] Sha256) : ProtocolMessage;
+public sealed record FileAcceptMessage(byte TransferId, byte Result) : ProtocolMessage;
+public sealed record FileDataMessage(byte TransferId, byte[] Data) : ProtocolMessage;
+public sealed record FileCancelMessage(byte TransferId, byte Reason) : ProtocolMessage;
+public sealed record FileResultMessage(byte TransferId, byte Result) : ProtocolMessage;
+
 public sealed record PingMessage(long Timestamp) : ProtocolMessage;
 public sealed record PongMessage(long Timestamp) : ProtocolMessage;
 public sealed record ByeMessage(byte Reason) : ProtocolMessage;

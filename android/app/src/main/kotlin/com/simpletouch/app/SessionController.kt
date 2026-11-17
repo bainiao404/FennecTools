@@ -46,6 +46,14 @@ class SessionController(context: Context) {
     private val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
     private var server: RfcommServer? = null
 
+    /** 0.8.0 文件互传控制器（不走 RfcommChannel 事件队列；直调 RfcommServer.send 阻塞写=背压）。 */
+    val fileTransfers = FileTransferController(
+        context.applicationContext,
+        mainHandler,
+        log = { msg -> log(msg) },
+        send = { msg -> fileSend(msg) },
+    )
+
     /** 监听重试计数（连接成功归零；驱动 2s×n 封顶 15s 的重听退避）。 */
     private var listenRetryAttempt = 0
 
@@ -61,6 +69,18 @@ class SessionController(context: Context) {
     private fun setStatus(text: String) {
         status.value = text
         onStatusChanged?.invoke(text)
+    }
+
+    /** 文件互传发送出口（server 为空或写入异常都返回 false，调用方按链路断开处理）。 */
+    private fun fileSend(message: StMessage): Boolean {
+        val s = server ?: return false
+        return try {
+            s.send(message)
+            true
+        } catch (e: Exception) {
+            log("FILE 消息发送失败: ${e.message}")
+            false
+        }
     }
 
     fun onPermissionDenied() {
@@ -136,6 +156,9 @@ class SessionController(context: Context) {
                             }
                         }
                     }
+                    is StMessage.FileOffer, is StMessage.FileAccept, is StMessage.FileData,
+                    is StMessage.FileCancel, is StMessage.FileResult,
+                    -> fileTransfers.handleFrame(message)
                     is StMessage.Bye -> log("PC 优雅断开 (reason=${message.reason})")
                     is StMessage.Unknown -> Unit // 兼容规则：未知类型丢弃
                     else -> Unit
@@ -146,6 +169,8 @@ class SessionController(context: Context) {
                 log("连接断开: ${error?.message ?: "对端正常关闭"}")
                 // 半包残留清理，防止跨会话污染
                 clipboardBuffer.reset()
+                // 0.8.0：文件互传状态重置 + 半成品丢弃（协议 §4 清理规则）
+                fileTransfers.abort("连接断开")
                 mainHandler.post {
                     channel.value?.close()
                     channel.value = null
@@ -184,10 +209,12 @@ class SessionController(context: Context) {
         }, delayMs)
     }
 
-    /** 协议 §5：双方各自立即发 HELLO。M0 手机端 caps=0（尚无可用能力）。 */
+    /** 协议 §5：双方各自立即发 HELLO。caps=FILE(0x20)：手机端 0.8.0 起具备文件互传能力。 */
     private fun sendHello() {
         try {
-            server?.send(StMessage.Hello(ProtocolConsts.PROTOCOL_VERSION, caps = 0, name = Build.MODEL ?: "Android"))
+            server?.send(
+                StMessage.Hello(ProtocolConsts.PROTOCOL_VERSION, caps = ProtocolConsts.CapsBits.FILE, name = Build.MODEL ?: "Android"),
+            )
         } catch (e: Exception) {
             log("发送 HELLO 失败: ${e.message}")
         }
@@ -197,6 +224,7 @@ class SessionController(context: Context) {
         // 先落最终状态再关 server：onDisconnected 回调据此区分「用户停止」与「意外断开」
         listening.value = false
         setStatus("已停止")
+        fileTransfers.abort("已停止")
         channel.value?.close()
         channel.value = null
         KeyboardChannelHolder.channel = null

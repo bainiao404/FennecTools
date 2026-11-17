@@ -17,6 +17,11 @@ public static class FrameCodec
         HotkeyMessage => ProtocolConsts.MsgType.Hotkey,
         HotkeyKeysMessage => ProtocolConsts.MsgType.HotkeyKeys,
         ClipboardSetMessage => ProtocolConsts.MsgType.ClipboardSet,
+        FileOfferMessage => ProtocolConsts.MsgType.FileOffer,
+        FileAcceptMessage => ProtocolConsts.MsgType.FileAccept,
+        FileDataMessage => ProtocolConsts.MsgType.FileData,
+        FileCancelMessage => ProtocolConsts.MsgType.FileCancel,
+        FileResultMessage => ProtocolConsts.MsgType.FileResult,
         PingMessage => ProtocolConsts.MsgType.Ping,
         PongMessage => ProtocolConsts.MsgType.Pong,
         ByeMessage => ProtocolConsts.MsgType.Bye,
@@ -68,6 +73,11 @@ public static class FrameCodec
         HotkeyMessage hk => Bytes16((short)hk.PresetId),
         HotkeyKeysMessage k => EncodeHotkeyKeys(k),
         ClipboardSetMessage c => EncodeFragment(c.Fin, c.Data),
+        FileOfferMessage o => EncodeFileOffer(o),
+        FileAcceptMessage a => [a.TransferId, a.Result],
+        FileDataMessage d => EncodeFileData(d),
+        FileCancelMessage c => [c.TransferId, c.Reason],
+        FileResultMessage r => [r.TransferId, r.Result],
         PingMessage p => BitConverter.GetBytes(p.Timestamp),
         PongMessage p => BitConverter.GetBytes(p.Timestamp),
         ByeMessage b => [b.Reason],
@@ -89,6 +99,13 @@ public static class FrameCodec
         ProtocolConsts.MsgType.Hotkey => RequireLen(p, 2, new HotkeyMessage(BinaryPrimitives.ReadUInt16LittleEndian(p))),
         ProtocolConsts.MsgType.HotkeyKeys => DecodeHotkeyKeys(p),
         ProtocolConsts.MsgType.ClipboardSet => DecodeFragment(p, static (fin, data) => new ClipboardSetMessage(fin, data)),
+        ProtocolConsts.MsgType.FileOffer => DecodeFileOffer(p),
+        ProtocolConsts.MsgType.FileAccept => RequireLen(p, 2, new FileAcceptMessage(p[0], p[1])),
+        ProtocolConsts.MsgType.FileData => p.Length < 1
+            ? throw new InvalidDataException("FILE_DATA 载荷缺少 tid")
+            : new FileDataMessage(p[0], p.AsSpan(1).ToArray()),
+        ProtocolConsts.MsgType.FileCancel => RequireLen(p, 2, new FileCancelMessage(p[0], p[1])),
+        ProtocolConsts.MsgType.FileResult => RequireLen(p, 2, new FileResultMessage(p[0], p[1])),
         ProtocolConsts.MsgType.Ping => RequireLen(p, 8, new PingMessage(BinaryPrimitives.ReadInt64LittleEndian(p))),
         ProtocolConsts.MsgType.Pong => RequireLen(p, 8, new PongMessage(BinaryPrimitives.ReadInt64LittleEndian(p))),
         ProtocolConsts.MsgType.Bye => RequireLen(p, 1, new ByeMessage(p[0])),
@@ -188,4 +205,50 @@ public static class FrameCodec
     }
 
     private static ProtocolMessage RequireEmpty(byte[] p, ProtocolMessage message) => RequireLen(p, 0, message);
+
+    /// <summary>FILE_OFFER 编码：[tid][nameLen][name UTF-8][size:u64 LE][sha256:32B]（协议 v1.2/0.8.0）。</summary>
+    private static byte[] EncodeFileOffer(FileOfferMessage o)
+    {
+        var name = System.Text.Encoding.UTF8.GetBytes(o.Name);
+        if (name.Length == 0 || name.Length > ProtocolConsts.FileTransfer.MaxNameBytes)
+            throw new InvalidOperationException($"FILE_OFFER 文件名 {name.Length} 字节越界（1..{ProtocolConsts.FileTransfer.MaxNameBytes}）");
+        if (o.Sha256.Length != ProtocolConsts.FileTransfer.Sha256Bytes)
+            throw new InvalidOperationException($"FILE_OFFER sha256 必须 {ProtocolConsts.FileTransfer.Sha256Bytes} 字节");
+        if (o.Size < 0)
+            throw new InvalidOperationException("FILE_OFFER size 不能为负");
+
+        var payload = new byte[2 + name.Length + 8 + ProtocolConsts.FileTransfer.Sha256Bytes];
+        payload[0] = o.TransferId;
+        payload[1] = (byte)name.Length;
+        name.CopyTo(payload, 2);
+        BinaryPrimitives.WriteUInt64LittleEndian(payload.AsSpan(2 + name.Length), (ulong)o.Size);
+        o.Sha256.CopyTo(payload, 2 + name.Length + 8);
+        return payload;
+    }
+
+    private static FileOfferMessage DecodeFileOffer(byte[] p)
+    {
+        const int fixedTail = 8 + ProtocolConsts.FileTransfer.Sha256Bytes; // size + sha256
+        if (p.Length < 2 + fixedTail) throw new InvalidDataException("FILE_OFFER 载荷过短");
+        int nameLen = p[1];
+        if (p.Length != 2 + nameLen + fixedTail)
+            throw new InvalidDataException($"FILE_OFFER 载荷长度 {p.Length} 与 nameLen {nameLen} 不符");
+        var name = System.Text.Encoding.UTF8.GetString(p, 2, nameLen);
+        ulong size = BinaryPrimitives.ReadUInt64LittleEndian(p.AsSpan(2 + nameLen));
+        if (size > long.MaxValue) throw new InvalidDataException("FILE_OFFER size 超出 long 范围");
+        var sha = new byte[ProtocolConsts.FileTransfer.Sha256Bytes];
+        Buffer.BlockCopy(p, 2 + nameLen + 8, sha, 0, ProtocolConsts.FileTransfer.Sha256Bytes);
+        return new FileOfferMessage(p[0], name, (long)size, sha);
+    }
+
+    /// <summary>FILE_DATA 编码：[tid][data ≤4095B]；空数据块无意义（结束由累计字节数判定）。</summary>
+    private static byte[] EncodeFileData(FileDataMessage d)
+    {
+        if (d.Data.Length == 0 || d.Data.Length > ProtocolConsts.FileTransfer.MaxChunkDataBytes)
+            throw new InvalidOperationException($"FILE_DATA 数据块 {d.Data.Length} 字节越界（1..{ProtocolConsts.FileTransfer.MaxChunkDataBytes}）");
+        var payload = new byte[1 + d.Data.Length];
+        payload[0] = d.TransferId;
+        d.Data.CopyTo(payload, 1);
+        return payload;
+    }
 }

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 0.8.0 文件互传 UI：无新组件/权限；选文件走系统 SAF picker，存文件走 MediaStore（:app 层） -->
+</manifest>

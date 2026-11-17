@@ -57,4 +57,35 @@ public class AgentSettingsTests
         }
         finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
     }
+
+    /// <summary>旧版 settings.json（无 fileSaveDir 字段）：容忍缺失，回退空串（运行时解析默认下载目录）。</summary>
+    [Fact]
+    public void 旧版配置_缺失fileSaveDir_容忍并返回空()
+    {
+        var path = TempPath();
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "{\n  \"moveScale\": 1.0\n}");
+
+            var settings = AgentSettings.LoadOrCreate(path);
+            Assert.Equal("", settings.FileSaveDir);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
+    }
+
+    /// <summary>fileSaveDir 含反斜杠（Windows 路径）的转义安全（0.8.0 文件互传）。</summary>
+    [Fact]
+    public void 保存后加载_特殊字符保存目录_往返一致()
+    {
+        var path = TempPath();
+        try
+        {
+            var settings = new AgentSettings { MoveScale = 1f, FileSaveDir = "C:\\Users\\下载\\新建文件夹\\" };
+            settings.Save(path);
+            var loaded = AgentSettings.LoadOrCreate(path);
+            Assert.Equal("C:\\Users\\下载\\新建文件夹\\", loaded.FileSaveDir);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
+    }
 }

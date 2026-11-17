@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using SimpleTouch.Core;
 using SimpleTouch.Core.Config;
+using SimpleTouch.Core.FileTransfer;
 using SimpleTouch.Core.Protocol;
 using SimpleTouch.Host;
 using SimpleTouch.Platform.Windows;
@@ -18,6 +19,22 @@ using var cts = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) => { e.Cancel = true; cts.Cancel(); };
 
 var argsList = args.ToList();
+
+// 0.8.0 文件互传：--send <文件路径>（先摘除参数，避免路径被设备名解析误认）
+string? sendPath = null;
+var sendIdx = argsList.IndexOf("--send");
+if (sendIdx >= 0)
+{
+    if (sendIdx + 1 >= argsList.Count)
+    {
+        Console.Error.WriteLine("--send 需要文件路径参数：SimpleTouch.Agent --send <文件路径> [设备名]");
+        return 2;
+    }
+    sendPath = argsList[sendIdx + 1];
+    argsList.RemoveAt(sendIdx + 1);
+    argsList.RemoveAt(sendIdx);
+}
+
 if (argsList.Contains("--list"))
 {
     Console.WriteLine("已配对蓝牙设备:");
@@ -83,6 +100,50 @@ try
         Log.Info($"RTT 统计: N={sorted.Count} P50={Percentile(sorted, 50):F1}ms P95={Percentile(sorted, 95):F1}ms Max={sorted[^1]:F1}ms");
         await pingSession.SendAsync(new ByeMessage(ProtocolConsts.ByeReason.Normal), CancellationToken.None);
         return 0;
+    }
+
+    if (sendPath is not null)
+    {
+        // 文件发送模式（0.8.0）：连接 → 握手 → OFFER/DATA/RESULT → BYE。自动化验收通道，不进重连循环
+        await using var sendTransport = await WinRfcommTransport.ConnectAsync(deviceName, ProtocolConsts.RfcommServiceUuid, cts.Token);
+        await using var sendSession = new ProtocolSession(sendTransport);
+        await sendTransport.StartReceivingAsync();
+
+        if (!await sendSession.HandshakeAsync("SimpleTouch.PC", AgentHost.HandshakeCaps, sendReady: true, cts.Token))
+        {
+            Log.Error("握手失败（版本不兼容或 5s 内未收到对端 HELLO）");
+            return 1;
+        }
+        Log.Info($"握手完成: peer={sendSession.PeerName} ver={sendSession.PeerVersion} caps=0x{sendSession.PeerCaps:X}");
+        if ((sendSession.PeerCaps & ProtocolConsts.CapsBits.File) == 0)
+        {
+            Log.Error("对端不支持文件互传（caps 缺少 FILE 位）——请升级手机端 App 后重试");
+            await sendSession.SendAsync(new ByeMessage(ProtocolConsts.ByeReason.Normal), CancellationToken.None);
+            return 1;
+        }
+
+        var manager = new FileTransferManager(sendSession,
+            () => Path.Combine(AppContext.BaseDirectory, "received"));
+        // 会话帧 → 状态机（AgentHost 路径在 RunSessionAsync 的 switch 里委托，此处独立接线）
+        sendSession.MessageReceived += m => manager.HandleFrame(m);
+        manager.TransferUpdated += p =>
+            Log.Info($"[FILE {p.State}] {p.FileName} {p.BytesDone}/{p.TotalBytes}" +
+                     (string.IsNullOrEmpty(p.Error) ? "" : $" — {p.Error}"));
+
+        var sw = Stopwatch.StartNew();
+        var result = await manager.SendFileAsync(sendPath, cts.Token);
+        sw.Stop();
+        var seconds = Math.Max(sw.Elapsed.TotalSeconds, 0.001);
+        if (result.State == FileTransferState.Completed)
+            Log.Info($"发送成功: {result.FileName} ({result.TotalBytes} 字节, {sw.Elapsed.TotalMilliseconds:F0}ms, {result.TotalBytes / seconds / 1024:F0} KB/s)");
+        else
+            Log.Error($"发送失败: {result.FileName} — {result.Error}");
+        try
+        {
+            await sendSession.SendAsync(new ByeMessage(ProtocolConsts.ByeReason.Normal), CancellationToken.None);
+        }
+        catch { /* 链路已断开（传输失败场景常见） */ }
+        return result.State == FileTransferState.Completed ? 0 : 1;
     }
 
     // M4.5 主模式：内核已解耦至 SimpleTouch.Agent.Host（与 WPF UI 共用同一 AgentHost）

@@ -33,6 +33,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,6 +46,7 @@ import androidx.core.app.ActivityCompat
 import com.simpletouch.feature.hotkeys.CustomHotkey
 import com.simpletouch.feature.hotkeys.HotkeyButtonGrid
 import com.simpletouch.feature.hotkeys.HotkeyEditorDialog
+import com.simpletouch.feature.files.FileTransferScreen
 import com.simpletouch.feature.keyboard.TextInjectScreen
 import com.simpletouch.feature.touchpad.TouchpadScreen
 
@@ -67,8 +69,11 @@ class MainActivity : ComponentActivity() {
         // session/settings 由进程级 SimpleTouchApp 托管（IME 服务同进程共享）
         session = (application as SimpleTouchApp).session
         settingsStore = (application as SimpleTouchApp).settingsStore
-        // 调试/自动化入口：-e auto_touchpad true → 连接建立后自动进入触摸板页
+        // 调试/自动化入口：-e auto_touchpad true → 连接建立后自动进入触摸板页；
+        // -e auto_send <uri> → 连接+caps 就绪后自动发送该文件（绕过 SAF picker：
+        // MIUI documentsui 不响应 adb 注入点按，实测 0.8.0 踩坑，同 auto_touchpad 先例）
         val autoTouchpad = intent?.getBooleanExtra("auto_touchpad", false) == true
+        val autoSend = intent?.getStringExtra("auto_send")
         setContent {
             MaterialTheme {
                 // 必须 remember：否则每次重组都会重置页面状态，点击导航永远失效
@@ -90,6 +95,7 @@ class MainActivity : ComponentActivity() {
                             rail = {
                                 RailButton("返回", onClick = { page = "connection" })
                                 RailButton("文本", onClick = { page = "text" })
+                                RailButton("文件", onClick = { page = "files" })
                                 RailButton("设置", onClick = { page = "settings" })
                             },
                             quickPanel = {
@@ -147,6 +153,15 @@ class MainActivity : ComponentActivity() {
                             onCopyPcToPhone = { copyToPhoneClipboard(it) },
                             onBack = { page = "connection" },
                         )
+                    page == "files" && channel != null ->
+                        FileTransferScreen(
+                            caps = session.peerCaps.value,
+                            transfer = session.fileTransfers.transfer.value,
+                            history = session.fileTransfers.history,
+                            onSendFile = { session.fileTransfers.sendFile(it) },
+                            onCancelTransfer = { session.fileTransfers.cancelTransfer() },
+                            onBack = { page = "connection" },
+                        )
                     page == "settings" ->
                         SettingsScreen(
                             store = settingsStore,
@@ -161,10 +176,21 @@ class MainActivity : ComponentActivity() {
                         },
                         touchpadEnabled = channel != null,
                         textEnabled = channel != null,
+                        filesEnabled = channel != null,
                         onOpenTouchpad = { page = "touchpad" },
                         onOpenText = { page = "text" },
+                        onOpenFiles = { page = "files" },
                         onOpenSettings = { page = "settings" },
                     )
+                }
+                if (autoSend != null) {
+                    val autoSent = remember { mutableStateOf(false) }
+                    LaunchedEffect(channel, session.peerCaps.value.file) {
+                        if (!autoSent.value && channel != null && session.peerCaps.value.file) {
+                            autoSent.value = true
+                            session.fileTransfers.sendFile(Uri.parse(autoSend))
+                        }
+                    }
                 }
             }
         }
@@ -210,8 +236,10 @@ private fun ConnectionScreen(
     onStop: () -> Unit,
     touchpadEnabled: Boolean,
     textEnabled: Boolean,
+    filesEnabled: Boolean,
     onOpenTouchpad: () -> Unit,
     onOpenText: () -> Unit,
+    onOpenFiles: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val status = session.status
@@ -258,6 +286,14 @@ private fun ConnectionScreen(
         }
 
         // 快捷键网格已并入触摸板工作台右半区（0.6.0），连接页不再单设入口
+        Button(
+            onClick = onOpenFiles,
+            enabled = filesEnabled,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (filesEnabled) "文件互传" else "文件互传（连接后可用）")
+        }
+
         Button(
             onClick = onOpenSettings,
             modifier = Modifier.fillMaxWidth(),

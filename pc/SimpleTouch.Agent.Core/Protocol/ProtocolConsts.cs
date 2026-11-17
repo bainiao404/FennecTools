@@ -22,6 +22,11 @@ public static class ProtocolConsts
         public const byte Hotkey = 0x22;
         public const byte HotkeyKeys = 0x23;
         public const byte ClipboardSet = 0x30;
+        public const byte FileOffer = 0x31;
+        public const byte FileAccept = 0x32;
+        public const byte FileData = 0x33;
+        public const byte FileCancel = 0x34;
+        public const byte FileResult = 0x35;
         public const byte Ping = 0x40;
         public const byte Pong = 0x41;
         public const byte Bye = 0x50;
@@ -64,6 +69,41 @@ public static class ProtocolConsts
         public const int Macros = 0x04;
         public const int Consumer = 0x08;
         public const int CustomKeys = 0x10;
+        public const int File = 0x20;
+    }
+
+    /// <summary>FILE_* (0x31–0x35) 文件互传常量（协议 v1.2/0.8.0）。</summary>
+    public static class FileTransfer
+    {
+        /// <summary>文件名 UTF-8 字节数上限（FILE_OFFER nameLen:u8）。</summary>
+        public const int MaxNameBytes = 255;
+        /// <summary>单帧文件数据上限（payload 4096 − tid 1 字节）。</summary>
+        public const int MaxChunkDataBytes = MaxPayloadSize - 1;
+        /// <summary>SHA-256 摘要字节数。</summary>
+        public const int Sha256Bytes = 32;
+
+        public static class AcceptResult
+        {
+            public const byte Accepted = 0;
+            public const byte Declined = 1;
+            public const byte Busy = 2;
+        }
+
+        public static class ResultCode
+        {
+            public const byte Ok = 0;
+            public const byte HashMismatch = 1;
+            public const byte SizeMismatch = 2;
+            public const byte IoError = 3;
+        }
+
+        public static class CancelReason
+        {
+            public const byte UserCancel = 0;
+            public const byte SourceError = 1;
+            public const byte ReceiverError = 2;
+            public const byte Timeout = 3;
+        }
     }
 
     /// <summary>HOTKEY_KEYS (0x23) 键序步数上限（协议 v1.1；0 或超限为协议错误）。</summary>

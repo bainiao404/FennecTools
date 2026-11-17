@@ -1,5 +1,6 @@
 using SimpleTouch.Core;
 using SimpleTouch.Core.Config;
+using SimpleTouch.Core.FileTransfer;
 using SimpleTouch.Core.Protocol;
 using SimpleTouch.Platform.Windows;
 
@@ -28,7 +29,7 @@ public sealed class AgentHost : IAsyncDisposable
     /// <summary>本机握手 caps 组合（--ping 与事件循环共用）。</summary>
     public const int HandshakeCaps = ProtocolConsts.CapsBits.TextInject | ProtocolConsts.CapsBits.Clipboard
                                    | ProtocolConsts.CapsBits.Macros | ProtocolConsts.CapsBits.Consumer
-                                   | ProtocolConsts.CapsBits.CustomKeys;
+                                   | ProtocolConsts.CapsBits.CustomKeys | ProtocolConsts.CapsBits.File;
 
     /// <summary>点按 down/up 目标按住时长（M1 验收报告建议 40–60ms）；设 55 补偿 Thread.Sleep ~15ms 定时器粒度。</summary>
     private const int TapGapMs = 55;
@@ -49,6 +50,9 @@ public sealed class AgentHost : IAsyncDisposable
     private string? _lastClipboardFromPhone;
     private ProtocolSession? _currentSession;
 
+    /// <summary>volatile：当前会话的文件互传状态机（随会话重建，防跨会话污染）。</summary>
+    private volatile FileTransferManager? _currentFileTransfer;
+
     public string DeviceName { get; }
     public AgentSettings Settings { get; }
     public string SettingsPath => _settingsPath;
@@ -62,6 +66,8 @@ public sealed class AgentHost : IAsyncDisposable
     public event Action<AgentState, string>? StateChanged;
     /// <summary>握手完成/会话结束。</summary>
     public event Action<PeerInfo?>? PeerChanged;
+    /// <summary>文件互传进度/终态（接收方向在接收线程触发，UI 需自行切线程）。</summary>
+    public event Action<FileTransferProgress>? TransferUpdated;
 
     public AgentHost(string deviceName, string? configDir = null)
     {
@@ -72,6 +78,24 @@ public sealed class AgentHost : IAsyncDisposable
         Settings = AgentSettings.LoadOrCreate(_settingsPath);
         _hotkeys = HotkeyMap.LoadOrCreate(HotkeysPath);
         Log.Info($"配置: hotkeys.json {_hotkeys.Count} 项预设, moveScale={Settings.MoveScale:0.##}");
+
+        // 0.8.0 文件互传：清理上次进程退出残留的半成品（优雅断线已清理，此处兜底进程被杀场景）
+        try
+        {
+            var saveDir = ResolveFileSaveDir();
+            if (Directory.Exists(saveDir))
+            {
+                foreach (var leftover in Directory.GetFiles(saveDir, "*.stpart"))
+                {
+                    File.Delete(leftover);
+                    Log.Info($"清理上次残留半成品: {leftover}");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"半成品清理失败: {ex.Message}");
+        }
 
         // M3 剪贴板：轮询监听 + 双向同步（防回环：手机刚推来的内容不回推）。
         // 推送目标用 currentSession 间接引用——断线期间 PC 剪贴板变更静默跳过，重连后恢复推送
@@ -147,6 +171,9 @@ public sealed class AgentHost : IAsyncDisposable
                 finally
                 {
                     _currentSession = null;
+                    // 0.8.0：断线重置文件互传状态并清理半成品（协议 §4 FILE_* 清理规则）
+                    _currentFileTransfer?.Abort("连接断开");
+                    _currentFileTransfer = null;
                 }
             }
         }
@@ -190,12 +217,42 @@ public sealed class AgentHost : IAsyncDisposable
         Settings.Save(_settingsPath);
     }
 
+    /// <summary>调整文件接收保存目录并落盘（UI 设置页入口）。</summary>
+    public void SetFileSaveDir(string dir)
+    {
+        if (string.IsNullOrWhiteSpace(dir) || dir == Settings.FileSaveDir) return;
+        Settings.FileSaveDir = dir;
+        Settings.Save(_settingsPath);
+        Log.Info($"文件保存目录已调整: {dir}");
+    }
+
+    /// <summary>生效的文件保存目录（settings 留空时回退 下载\SimpleTouch）。</summary>
+    public string ResolveFileSaveDir() =>
+        string.IsNullOrWhiteSpace(Settings.FileSaveDir)
+            ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "SimpleTouch")
+            : Settings.FileSaveDir;
+
+    /// <summary>发送文件到手机（会话中才可用）。返回最终进度快照（终态）。</summary>
+    public Task<FileTransferProgress> SendFileAsync(string path, CancellationToken ct = default)
+    {
+        var manager = _currentFileTransfer ?? throw new InvalidOperationException("未连接（文件互传需要活动会话）");
+        return manager.SendFileAsync(path, ct);
+    }
+
+    /// <summary>取消当前文件传输（双向；无进行中传输时为空操作）。</summary>
+    public void CancelFileTransfer() => _currentFileTransfer?.Cancel();
+
     // 单个会话：消息处理 + 吞吐统计，直到断开/BYE/取消才返回
     private async Task RunSessionAsync(ProtocolSession session, CancellationToken ct)
     {
         // M3 TEXT/CLIPBOARD_SET 分帧重组缓冲（仅接收线程访问；随会话重建，防止跨会话污染）
         var pendingText = new List<byte>();
         var pendingClipboard = new List<byte>();
+
+        // 0.8.0 文件互传：每会话一个状态机（同上跨会话隔离原则）；保存目录走 Settings 实时解析
+        var fileTransfer = new FileTransferManager(session, ResolveFileSaveDir);
+        fileTransfer.TransferUpdated += p => TransferUpdated?.Invoke(p);
+        _currentFileTransfer = fileTransfer;
 
         var exitTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         long moveCount = 0;
@@ -284,6 +341,9 @@ public sealed class AgentHost : IAsyncDisposable
                             if (i < steps.Count - 1) Thread.Sleep(HotkeyKeysStepGapMs);
                         }
                     });
+                    break;
+                case FileOfferMessage or FileAcceptMessage or FileDataMessage or FileCancelMessage or FileResultMessage:
+                    fileTransfer.HandleFrame(m);
                     break;
                 case ByeMessage:
                     exitTcs.TrySetResult();

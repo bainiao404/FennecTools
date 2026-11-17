@@ -1,6 +1,6 @@
 # SimpleTouch 通信协议规范
 
-> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
+> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
 > 本文件是协议的**唯一权威来源**。任何变更必须先改本文件与 `test-vectors.json`，再动双端实现（三同步原则）。
 > 双端编解码单测必须加载同一份 `docs/protocol/test-vectors.json`。
 
@@ -44,6 +44,11 @@
 | 0x22 | HOTKEY | 手机→PC | 2 | 预置快捷键/媒体动作（PC 端映射表决定实际键序） |
 | 0x23 | HOTKEY_KEYS | 手机→PC | 3+2n | 自定义快捷键键序直传（v1.1/0.7.0，n=count 步数） |
 | 0x30 | CLIPBOARD_SET | 双向 | ≥1 | 剪贴板同步（可分帧） |
+| 0x31 | FILE_OFFER | 发起→接收 | 可变（≤297） | 文件互传元数据通告（v1.2/0.8.0，见 §4） |
+| 0x32 | FILE_ACCEPT | 接收→发起 | 2 | 文件互传应答（同意/拒绝/忙） |
+| 0x33 | FILE_DATA | 发起→接收 | 1..4096 | 文件数据块（数据 ≤4095B） |
+| 0x34 | FILE_CANCEL | 双向 | 2 | 取消进行中的传输 |
+| 0x35 | FILE_RESULT | 接收→发起 | 2 | 传输结果（校验/写入） |
 | 0x40 | PING | 双向 | 8 | RTT 测量 |
 | 0x41 | PONG | 双向 | 8 | 原样回显 PING 的 payload |
 | 0x50 | BYE | 双向 | 1 | 优雅断开 |
@@ -68,6 +73,7 @@
 | 2 | MACROS (0x04) | 支持宏 |
 | 3 | CONSUMER (0x08) | 支持媒体/consumer 动作（经 HOTKEY 通道） |
 | 4 | CUSTOM_KEYS (0x10) | 支持自定义快捷键键序直传（HOTKEY_KEYS，v1.1/0.7.0 起） |
+| 5 | FILE (0x20) | 支持文件互传（FILE_* 家族 0x31–0x35，v1.2/0.8.0 起） |
 
 ### MOUSE_MOVE (0x10)：`dx:i16, dy:i16`（已含加速度的最终增量）
 
@@ -135,6 +141,40 @@ presetId 枚举表（协议 v1，M2 定稿）：
 - 门控：PC HELLO.caps bit4（CUSTOM_KEYS）；手机端自定义面板在未握到位时禁用并发提示
 - 兼容：旧 PC 按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；双方主版本仍为 1 不触发 BYE(3)
 
+### FILE_* (0x31–0x35)：文件互传（v1.2/0.8.0 新增，双向）
+
+**单 RFCOMM 会话内多路复用**；同一时刻只允许一个传输进行，新的 OFFER 回「忙」。所有消息首字节均为 `tid:u8`（发起方分配，会话内自增）。
+
+| type | 名称 | 方向 | payload |
+| ---- | ---- | ---- | ---- |
+| 0x31 | FILE_OFFER | 发起→接收 | `[tid:u8][nameLen:u8][name:UTF-8≤255B][size:u64 LE][sha256:32B]` |
+| 0x32 | FILE_ACCEPT | 接收→发起 | `[tid:u8][result:u8]` |
+| 0x33 | FILE_DATA | 发起→接收 | `[tid:u8][data:≤4095B]` |
+| 0x34 | FILE_CANCEL | 双向 | `[tid:u8][reason:u8]` |
+| 0x35 | FILE_RESULT | 接收→发起 | `[tid:u8][result:u8]` |
+
+- nameLen：文件名 UTF-8 字节数，≤255；接收方须**消毒**（剥离路径分隔符）并处理重名后落盘
+- size：文件字节数；接收方累计 DATA 字节 == size 即传输结束（**无 FIN 位**，结束由累计字节数判定）
+- sha256：源文件完整内容的 SHA-256（发起方发送前一次性算好）；接收方边写边算，完成后比对得出 RESULT
+- ACCEPT result：`0`=同意，`1`=拒绝，`2`=忙（已有传输进行中）
+- RESULT result：`0`=校验通过，`1`=哈希不符，`2`=大小不符，`3`=写入失败
+- CANCEL reason：`0`=用户取消，`1`=源读取失败，`2`=接收端错误，`3`=超时
+
+时序：
+
+```text
+发起方(先整文件 SHA-256) → FILE_OFFER → 接收方应答 FILE_ACCEPT
+  → (同意) FILE_DATA × n → (累计字节==size) 接收方校验 → FILE_RESULT → 结束
+  → (拒绝/忙/超时) 结束
+任一方可随时 FILE_CANCEL；断线时双方重置传输状态并删除未完成文件
+```
+
+- **两端均自动接收**（0.8.0 产品决策：PC 存入设置目录，手机存入系统下载；手机端交互退化为互传历史界面）：ACCEPT 应在秒级返回，发起方应答超时设 5s（超时即视为链路异常）
+
+- FILE_DATA **不经**输入事件通道：安卓端直走 `RfcommServer.send`（阻塞写即天然背压，避免 UNLIMITED 队列堆积），PC 端走 `SendAsync` 同理
+- 门控：HELLO.caps bit5（FILE）；两端各自按**对端** caps 门控发送入口
+- 兼容：旧端按「未知 type 丢弃」忽略（见 §6）
+
 ### PING (0x40) / PONG (0x41)：`ts:u64`（发送方毫秒时间戳）。PONG 必须逐字节回显 payload
 
 ### BYE (0x50)：`reason:u8`：`0`=正常，`1`=应用退出，`2`=会话被替换，`3`=版本不兼容，`4`=协议错误
@@ -166,4 +206,4 @@ presetId 枚举表（协议 v1，M2 定稿）：
 
 - hex 为**完整帧**（含帧头）的十六进制串
 - 双端单测要求：① 解码字段断言正确；② 以相同 seq 重新编码后与向量逐字节一致
-- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、CLIPBOARD_SET（中文）、PING/PONG、BYE
+- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、CLIPBOARD_SET（中文）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、PING/PONG、BYE

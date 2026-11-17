@@ -9,8 +9,10 @@ using System.Windows.Threading;
 using Application = System.Windows.Application;
 using MessageBox = System.Windows.MessageBox;
 using MessageBoxResult = System.Windows.MessageBoxResult;
+using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 using SimpleTouch.Core;
 using SimpleTouch.Core.Config;
+using SimpleTouch.Core.FileTransfer;
 using SimpleTouch.Core.Protocol;
 using SimpleTouch.Host;
 using SimpleTouch.Platform.Windows;
@@ -62,6 +64,9 @@ public sealed class RelayCommand : ICommand
 /// <summary>设置页只读快捷键行。</summary>
 public sealed record HotkeyRow(string IdHex, string Name, string Vk, string Mods, string HoldMs);
 
+/// <summary>文件页互传历史行（0.8.0）。</summary>
+public sealed record FileHistoryRow(string Time, string Direction, string FileName, string Size, string Result);
+
 /// <summary>
 /// 主窗口 VM：连接/设置/日志三页数据 + AgentHost 生命周期。
 /// AgentHost 事件在 socket/线程池线程触发，统一经 Dispatcher 切回 UI。
@@ -105,6 +110,34 @@ public sealed class MainViewModel : ObservableObject
     }
     public ObservableCollection<HotkeyRow> Hotkeys { get; } = new();
 
+    // 文件页（0.8.0 文件互传）
+    private static string DefaultSaveDir =>
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "SimpleTouch");
+
+    private FileTransferProgress? _lastTransfer;
+    private string _fileTransferText = "暂无传输";
+    public string FileTransferText { get => _fileTransferText; private set => Set(ref _fileTransferText, value); }
+    private double _fileProgress;
+    public double FileProgress { get => _fileProgress; private set => Set(ref _fileProgress, value); }
+    public bool FileIsBusy => _lastTransfer is { State: FileTransferState.WaitingAccept or FileTransferState.Active };
+    private bool _peerSupportsFile;
+    public bool PeerSupportsFile { get => _peerSupportsFile; private set => Set(ref _peerSupportsFile, value); }
+
+    private string _fileSaveDir = "";
+    public string FileSaveDir
+    {
+        get => _fileSaveDir;
+        set
+        {
+            if (!Set(ref _fileSaveDir, value)) return;
+            if (_host is not null) _host.SetFileSaveDir(value);
+            else { _localSettings.FileSaveDir = value; _localSettings.Save(_settingsPath); }
+        }
+    }
+
+    /// <summary>互传历史（终态追加，最新在前；UI 进程内保留最近 100 条，跨重连保留）。</summary>
+    public ObservableCollection<FileHistoryRow> FileHistory { get; } = new();
+
     // 日志页
     public ObservableCollection<string> LogLines { get; } = new();
 
@@ -115,6 +148,9 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand OpenConfigFolderCommand { get; }
     public RelayCommand DiagnoseCommand { get; }
     public RelayCommand RepairCommand { get; }
+    public RelayCommand SendFileCommand { get; }
+    public RelayCommand CancelTransferCommand { get; }
+    public RelayCommand BrowseSaveDirCommand { get; }
 
     private readonly AgentSettings _localSettings;
     private readonly string _settingsPath;
@@ -135,8 +171,12 @@ public sealed class MainViewModel : ObservableObject
         OpenConfigFolderCommand = new RelayCommand(OpenConfigFolder);
         DiagnoseCommand = new RelayCommand(Diagnose, () => !IsBusy);
         RepairCommand = new RelayCommand(Repair, () => !IsBusy);
+        SendFileCommand = new RelayCommand(SendFile, () => _state == AgentState.Connected && PeerSupportsFile && !FileIsBusy);
+        CancelTransferCommand = new RelayCommand(CancelTransfer, () => FileIsBusy);
+        BrowseSaveDirCommand = new RelayCommand(BrowseSaveDir);
 
         _selectedDevice = _localSettings.DeviceName;
+        _fileSaveDir = string.IsNullOrWhiteSpace(_localSettings.FileSaveDir) ? DefaultSaveDir : _localSettings.FileSaveDir;
         ReloadHotkeys();
         _ = RefreshDevicesAsync();
         AppendLog("SimpleTouch Agent UI 已就绪（托盘常驻，关闭窗口不退出）");
@@ -176,6 +216,7 @@ public sealed class MainViewModel : ObservableObject
         _host = host;
         host.StateChanged += (state, text) => _ = _dispatcher.BeginInvoke(() => OnStateChanged(state, text));
         host.PeerChanged += peer => _ = _dispatcher.BeginInvoke(() => OnPeerChanged(peer));
+        host.TransferUpdated += p => _ = _dispatcher.BeginInvoke(() => OnTransferUpdated(p));
         host.RememberDevice(device);
         // 宿主随重连循环结束（Stop/取消）自释放；实例不可复用，下次 Start 新建
         _ = Task.Run(() => host.RunAsync(CancellationToken.None))
@@ -205,6 +246,8 @@ public sealed class MainViewModel : ObservableObject
         _state = state;
         StatusText = text;
         Raise(nameof(IsBusy)); // CanExecute 经 CommandManager 自动重查
+        if (state is not AgentState.Connected) PeerSupportsFile = false;
+        CommandManager.InvalidateRequerySuggested();
         // 托盘气泡仅在状态转移时提示，退避循环内的重复状态不刷屏
         if (state == _lastNotifyState) return;
         switch (state)
@@ -239,7 +282,10 @@ public sealed class MainViewModel : ObservableObject
             $"剪贴板 {((c & ProtocolConsts.CapsBits.Clipboard) != 0 ? "✓" : "✗")}",
             $"宏 {((c & ProtocolConsts.CapsBits.Macros) != 0 ? "✓" : "✗")}",
             $"媒体键 {((c & ProtocolConsts.CapsBits.Consumer) != 0 ? "✓" : "✗")}",
+            $"文件互传 {((c & ProtocolConsts.CapsBits.File) != 0 ? "✓" : "✗")}",
         });
+        PeerSupportsFile = (c & ProtocolConsts.CapsBits.File) != 0;
+        CommandManager.InvalidateRequerySuggested();
     }
 
     // ===== 诊断 / 修复（输出经 Log.Emitted 落入日志页） =====
@@ -278,6 +324,101 @@ public sealed class MainViewModel : ObservableObject
             }
         });
     }
+
+    // ===== 文件互传（0.8.0）=====
+
+    private void SendFile()
+    {
+        var host = _host;
+        if (host is null || _state != AgentState.Connected) return;
+        // 文件选择框须在 UI（STA）线程弹出，后续传输在后台跑
+        var dialog = new OpenFileDialog { Title = "选择要发送到手机的文件", Filter = "所有文件|*.*" };
+        if (dialog.ShowDialog() != true) return;
+        var path = dialog.FileName;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                Log.Info($"[UI] 发送文件: {path}");
+                await host.SendFileAsync(path); // 终态经 TransferUpdated 呈现
+            }
+            catch (Exception ex)
+            {
+                Log.Error($"[UI] 发送失败: {ex.Message}");
+            }
+        });
+    }
+
+    private void CancelTransfer()
+    {
+        var host = _host;
+        if (host is null) return;
+        Log.Info("[UI] 请求取消文件传输");
+        host.CancelFileTransfer();
+    }
+
+    private void BrowseSaveDir()
+    {
+        using var dialog = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "选择手机发来文件的保存目录",
+            ShowNewFolderButton = true,
+        };
+        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+        FileSaveDir = dialog.SelectedPath;
+        Log.Info($"[UI] 文件接收保存目录: {FileSaveDir}");
+    }
+
+    private void OnTransferUpdated(FileTransferProgress p)
+    {
+        _lastTransfer = p;
+        FileProgress = p.TotalBytes > 0 ? Math.Min(100.0, 100.0 * p.BytesDone / p.TotalBytes) : 0;
+        var direction = p.Direction == FileTransferDirection.Send ? "发送到手机" : "从手机接收";
+        var stateText = p.State switch
+        {
+            FileTransferState.WaitingAccept => "等待对端应答…",
+            FileTransferState.Active => "传输中",
+            FileTransferState.Completed => "完成 ✓（SHA-256 校验通过）",
+            FileTransferState.Failed => $"失败 ✗（{p.Error}）",
+            FileTransferState.Cancelled => $"已取消（{p.Error}）",
+            _ => p.State.ToString(),
+        };
+        FileTransferText = $"[{direction}] {p.FileName} — {stateText} {FormatBytes(p.BytesDone)}/{FormatBytes(p.TotalBytes)}";
+        Raise(nameof(FileIsBusy));
+        CommandManager.InvalidateRequerySuggested();
+
+        // 终态：历史行 + 气泡（窗口可能收在托盘）
+        switch (p.State)
+        {
+            case FileTransferState.Completed:
+                FileHistory.Insert(0, new FileHistoryRow(
+                    DateTime.Now.ToString("HH:mm:ss"),
+                    p.Direction == FileTransferDirection.Send ? "发出" : "收到",
+                    p.FileName,
+                    FormatBytes(p.TotalBytes),
+                    "完成 ✓"));
+                while (FileHistory.Count > 100) FileHistory.RemoveAt(FileHistory.Count - 1);
+                TrayNotify?.Invoke("文件互传", $"{(p.Direction == FileTransferDirection.Send ? "已发送" : "已接收")}: {p.FileName}", false);
+                break;
+            case FileTransferState.Failed or FileTransferState.Cancelled:
+                FileHistory.Insert(0, new FileHistoryRow(
+                    DateTime.Now.ToString("HH:mm:ss"),
+                    p.Direction == FileTransferDirection.Send ? "发出" : "收到",
+                    p.FileName,
+                    FormatBytes(p.TotalBytes),
+                    $"{(p.State == FileTransferState.Failed ? "失败" : "取消")}（{p.Error}）"));
+                while (FileHistory.Count > 100) FileHistory.RemoveAt(FileHistory.Count - 1);
+                TrayNotify?.Invoke("文件互传", $"{p.FileName} 传输未完成: {p.Error}", true);
+                break;
+        }
+    }
+
+    private static string FormatBytes(long bytes) => bytes switch
+    {
+        >= 1 << 20 => $"{bytes / (double)(1 << 20):0.##} MB",
+        >= 1 << 10 => $"{bytes / (double)(1 << 10):0.#} KB",
+        _ => $"{bytes} B",
+    };
 
     // ===== 设置页 =====
 

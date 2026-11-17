@@ -21,6 +21,23 @@ sealed class StMessage {
             other is ClipboardSet && other.fin == fin && other.data.contentEquals(data)
         override fun hashCode(): Int = fin.hashCode() * 31 + data.contentHashCode()
     }
+
+    /** 文件互传消息族（协议 v1.2/0.8.0，docs/protocol.md §4 FILE_*）。tid=传输 id，发起方分配。 */
+    data class FileOffer(val tid: Int, val name: String, val size: Long, val sha256: ByteArray) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is FileOffer && other.tid == tid && other.name == name &&
+                other.size == size && other.sha256.contentEquals(sha256)
+        override fun hashCode(): Int = tid * 31 + name.hashCode() * 31 + size.hashCode() + sha256.contentHashCode()
+    }
+    data class FileAccept(val tid: Int, val result: Int) : StMessage()
+    data class FileData(val tid: Int, val data: ByteArray) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is FileData && other.tid == tid && other.data.contentEquals(data)
+        override fun hashCode(): Int = tid * 31 + data.contentHashCode()
+    }
+    data class FileCancel(val tid: Int, val reason: Int) : StMessage()
+    data class FileResult(val tid: Int, val result: Int) : StMessage()
+
     data class Ping(val timestamp: Long) : StMessage()
     data class Pong(val timestamp: Long) : StMessage()
     data class Bye(val reason: Int) : StMessage()
