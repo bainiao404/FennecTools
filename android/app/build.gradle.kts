@@ -21,8 +21,8 @@ android {
         applicationId = "com.simpletouch.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.11.1" // 文本组件输入实时同步：IME 提交逐段 TEXT+回删 KEY 退格（镜像语义，去发送按钮）；安卓独有，无协议变更
+        versionCode = 14
+        versionName = "0.12.0" // 画布旋钮组件：旋转按方向触发绑定按键+灵敏度(弧度/格)+抬手重置段弧度；安卓独有，无协议变更
     }
 
     signingConfigs {

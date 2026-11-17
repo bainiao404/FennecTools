@@ -152,4 +152,49 @@ class WorkspaceGeometryTest {
         val buttons = listOf(button(ButtonKind.TEXT, WorkspaceGeometry.TEXT_WIDGET_REF_ID))
         assertEquals(1, WorkspaceGeometry.filterOrphans(buttons, emptyList()).size)
     }
+
+    // ---------- 旋钮组件（0.12.0） ----------
+
+    private fun knob(id: Long, stepDegrees: Int = KnobConfig.DEFAULT_STEP_DEGREES) = ButtonWidget(
+        id = id, kind = ButtonKind.KNOB, refId = id,
+        x = 0.4f, y = 0.3f, w = 0.2f, h = 0.2f,
+        knob = KnobConfig(stepDegrees = stepDegrees),
+    )
+
+    @Test
+    fun `normalizeScheme 保留多个旋钮且去重不塌缩`() {
+        // 旋钮 refId=创建时 widget id（方案内唯一）：多个旋钮经 (kind, refId) 去重后应全部保留
+        val scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f),
+            buttons = listOf(knob(9L), knob(10L), button(ButtonKind.PRESET, 1L)),
+        )
+        val normalized = WorkspaceGeometry.normalizeScheme(scheme)
+        assertEquals(3, normalized.buttons.size)
+        assertEquals(2, normalized.buttons.count { it.kind == ButtonKind.KNOB })
+    }
+
+    @Test
+    fun `normalizeScheme 钳制旋钮灵敏度到合法域`() {
+        val normalized = WorkspaceGeometry.normalizeScheme(
+            LayoutScheme(
+                id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+                touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f),
+                buttons = listOf(knob(9L, stepDegrees = 200)),
+            )
+        )
+        assertEquals(KnobConfig.STEP_MAX_DEGREES, normalized.buttons[0].knob!!.stepDegrees)
+    }
+
+    @Test
+    fun `filterOrphans 旋钮恒保留（单侧绑定失效不丢组件）`() {
+        // 旋钮绑定的自定义键被删 → 组件不消失（该向运行态无操作，配置弹层可重绑）
+        val buttons = listOf(
+            ButtonWidget(
+                id = 9L, kind = ButtonKind.KNOB, refId = 9L, x = 0.4f, y = 0.3f, w = 0.2f, h = 0.2f,
+                knob = KnobConfig(cw = KnobBinding(ButtonKind.CUSTOM, 999L), ccw = null),
+            )
+        )
+        assertEquals(1, WorkspaceGeometry.filterOrphans(buttons, emptyList()).size)
+    }
 }

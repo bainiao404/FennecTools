@@ -64,6 +64,7 @@ import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.CustomHotkey
 import com.simpletouch.protocol.InputChannel
 import com.simpletouch.protocol.InputEvent
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
@@ -115,6 +116,9 @@ fun WorkspaceScreen(
     var showAddPicker by remember { mutableStateOf(false) }
     var showSaveAs by remember { mutableStateOf(false) }
     var showTextInput by remember { mutableStateOf(false) }
+
+    // 旋钮配置弹层（0.12.0）：null=关闭；editingId=null=picker 新建流程，否则=编辑既有组件
+    var knobSheet by remember { mutableStateOf<KnobSheetRequest?>(null) }
 
     // 孤儿按钮渲染过滤（custom refId 无定义）
     val visibleButtons = remember(scheme.buttons, customHotkeys) {
@@ -206,33 +210,54 @@ fun WorkspaceScreen(
             }
 
             visibleButtons.forEach { b ->
-                WorkspaceButton(
-                    widget = b,
-                    canvasW = canvasW,
-                    canvasH = canvasH,
-                    label = buttonLabel(b, latestCustomHotkeys),
-                    editing = editing,
-                    selected = selectedId == b.id,
-                    enabled = widgetEnabled(b, caps, latestCustomHotkeys),
-                    onSelect = { selectedId = b.id },
-                    onClick = {
-                        if (b.kind == ButtonKind.TEXT) {
-                            showTextInput = true
+                if (b.kind == ButtonKind.KNOB) {
+                    // 旋钮组件（0.12.0）：运行态旋转手势按方向触发，不走点按发送
+                    KnobWidget(
+                        widget = b,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        editing = editing,
+                        selected = selectedId == b.id,
+                        enabled = widgetEnabled(b, caps, latestCustomHotkeys),
+                        onSelect = { selectedId = b.id },
+                        onDrag = { amount ->
+                            onDraftChange(
+                                latestScheme.moveWidget(b.id, amount.x / canvasW, amount.y / canvasH)
+                            )
+                        },
+                        onRotate = { triggers ->
+                            sendKnobTriggers(channel, b, triggers, latestCustomHotkeys)
+                        },
+                    )
+                } else {
+                    WorkspaceButton(
+                        widget = b,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        label = buttonLabel(b, latestCustomHotkeys),
+                        editing = editing,
+                        selected = selectedId == b.id,
+                        enabled = widgetEnabled(b, caps, latestCustomHotkeys),
+                        onSelect = { selectedId = b.id },
+                        onClick = {
+                            if (b.kind == ButtonKind.TEXT) {
+                                showTextInput = true
+                            } else {
+                                sendClick(channel, b, latestCustomHotkeys)
+                            }
+                        },
+                        onLongClick = if (!editing && b.kind == ButtonKind.CUSTOM) {
+                            { latestCustomHotkeys.firstOrNull { it.id == b.refId }?.let(onEditCustom) }
                         } else {
-                            sendClick(channel, b, latestCustomHotkeys)
-                        }
-                    },
-                    onLongClick = if (!editing && b.kind == ButtonKind.CUSTOM) {
-                        { latestCustomHotkeys.firstOrNull { it.id == b.refId }?.let(onEditCustom) }
-                    } else {
-                        null
-                    },
-                    onDrag = { amount ->
-                        onDraftChange(
-                            latestScheme.moveWidget(b.id, amount.x / canvasW, amount.y / canvasH)
-                        )
-                    },
-                )
+                            null
+                        },
+                        onDrag = { amount ->
+                            onDraftChange(
+                                latestScheme.moveWidget(b.id, amount.x / canvasW, amount.y / canvasH)
+                            )
+                        },
+                    )
+                }
             }
         }
 
@@ -243,6 +268,17 @@ fun WorkspaceScreen(
                 onResizeW = { newW -> selectedId?.let { onDraftChange(latestScheme.resizeWidget(it, newW = newW, newH = null)) } },
                 onResizeH = { newH -> selectedId?.let { onDraftChange(latestScheme.resizeWidget(it, newW = null, newH = newH)) } },
                 onSelectShape = { shape -> selectedId?.let { onDraftChange(latestScheme.withButtonShape(it, shape)) } },
+                onKnobSettings = selectedId
+                    ?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }
+                    ?.takeIf { scheme.findButton(it)?.kind == ButtonKind.KNOB }
+                    ?.let { id ->
+                        {
+                            knobSheet = KnobSheetRequest(
+                                editingId = id,
+                                initial = scheme.findButton(id)?.knob ?: KnobConfig.DEFAULT,
+                            )
+                        }
+                    },
                 onAddClick = { showAddPicker = true },
                 onDeleteClick = {
                     selectedId?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }?.let {
@@ -265,6 +301,10 @@ fun WorkspaceScreen(
             onAdd = { widget ->
                 onDraftChange(latestScheme.withAddedButton(widget))
                 showAddPicker = false
+            },
+            onAddKnob = {
+                showAddPicker = false
+                knobSheet = KnobSheetRequest(editingId = null, initial = KnobConfig.DEFAULT)
             },
             onCreateCustom = {
                 showAddPicker = false
@@ -296,7 +336,45 @@ fun WorkspaceScreen(
             onDismiss = { showTextInput = false },
         )
     }
+
+    knobSheet?.let { request ->
+        KnobConfigSheet(
+            initial = request.initial,
+            caps = caps,
+            customHotkeys = customHotkeys,
+            isCreate = request.editingId == null,
+            onConfirm = { config ->
+                val target = request.editingId
+                if (target == null) {
+                    // 新建旋钮：refId=创建时的 widget id（方案内唯一、无外部语义，去重不塌缩）
+                    val newId = WorkspaceGeometry.newWidgetId(latestScheme.buttons)
+                    onDraftChange(
+                        latestScheme.withAddedButton(
+                            ButtonWidget(
+                                id = newId,
+                                kind = ButtonKind.KNOB,
+                                refId = newId,
+                                shape = ButtonShape.PILL,
+                                x = defaultX(latestScheme.buttons.size),
+                                y = defaultY(latestScheme.buttons.size),
+                                w = WorkspaceGeometry.DEFAULT_BUTTON_RECT.w,
+                                h = WorkspaceGeometry.DEFAULT_BUTTON_RECT.h,
+                                knob = config,
+                            )
+                        )
+                    )
+                } else {
+                    onDraftChange(latestScheme.withKnobConfig(target, config))
+                }
+                knobSheet = null
+            },
+            onDismiss = { knobSheet = null },
+        )
+    }
 }
+
+/** 旋钮配置弹层打开状态（0.12.0）：[editingId]=null 表示 picker 新建流程，否则为编辑既有组件 id。 */
+private data class KnobSheetRequest(val editingId: Long?, val initial: KnobConfig)
 
 // ---------- 按钮 ----------
 
@@ -373,6 +451,7 @@ private fun buttonLabel(widget: ButtonWidget, customHotkeys: List<CustomHotkey>)
         ButtonKind.PRESET -> WorkspacePresets.byId(widget.refId)?.label ?: "未知键"
         ButtonKind.CUSTOM -> customHotkeys.firstOrNull { it.id == widget.refId }?.label ?: "已失效"
         ButtonKind.TEXT -> "文本"
+        ButtonKind.KNOB -> "旋钮"
         else -> "未知键"
     }
 
@@ -383,6 +462,7 @@ private fun widgetEnabled(widget: ButtonWidget, caps: Capabilities, customHotkey
         } ?: false
         ButtonKind.CUSTOM -> caps.customKeys && customHotkeys.any { it.id == widget.refId }
         ButtonKind.TEXT -> caps.textInject
+        ButtonKind.KNOB -> knobEnabled(widget.knob, caps, customHotkeys)
         else -> false
     }
 
@@ -396,6 +476,43 @@ private fun sendClick(channel: InputChannel, widget: ButtonWidget, customHotkeys
     }
 }
 
+/** 旋钮可用=任一方向绑定可解析且 caps 允许（0.12.0）；单侧失效只影响该向，另一向照常触发。 */
+private fun knobEnabled(knob: KnobConfig?, caps: Capabilities, customHotkeys: List<CustomHotkey>): Boolean {
+    if (knob == null) return false
+    return listOf(knob.cw, knob.ccw).any { bindingEnabled(it, caps, customHotkeys) }
+}
+
+/** 方向绑定是否可触发（预置查 consumer/macros、自定义查 customKeys；语义同画布按钮）。 */
+private fun bindingEnabled(binding: KnobBinding?, caps: Capabilities, customHotkeys: List<CustomHotkey>): Boolean =
+    when (binding?.kind) {
+        ButtonKind.PRESET -> WorkspacePresets.byId(binding.refId)?.let {
+            if (it.consumer) caps.consumer else caps.macros
+        } ?: false
+        ButtonKind.CUSTOM -> caps.customKeys && customHotkeys.any { it.id == binding.refId }
+        else -> false
+    }
+
+/**
+ * 旋钮触发发送（0.12.0）：方向绑定解析为 HOTKEY/HOTKEY_KEYS 逐格发送（与按钮点按同路径，
+ * 零协议变更）；[triggers] 带符号（正=顺时针、负=逆时针），单事件多格连发一次算清。
+ */
+private fun sendKnobTriggers(
+    channel: InputChannel,
+    widget: ButtonWidget,
+    triggers: Int,
+    customHotkeys: List<CustomHotkey>,
+) {
+    if (triggers == 0) return
+    val knob = widget.knob ?: return
+    val binding = if (triggers > 0) knob.cw else knob.ccw
+    val event = when (binding?.kind) {
+        ButtonKind.PRESET -> WorkspacePresets.byId(binding.refId)?.let { InputEvent.HotkeyTrigger(it.id) }
+        ButtonKind.CUSTOM -> customHotkeys.firstOrNull { it.id == binding.refId }?.let { InputEvent.HotkeyKeys(it.steps) }
+        else -> null
+    } ?: return
+    repeat(abs(triggers)) { channel.send(event) }
+}
+
 // ---------- 编辑工具栏 ----------
 
 @Composable
@@ -405,6 +522,7 @@ private fun EditToolbar(
     onResizeW: (Float) -> Unit,
     onResizeH: (Float) -> Unit,
     onSelectShape: (String) -> Unit,
+    onKnobSettings: (() -> Unit)?,
     onAddClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onSave: () -> Unit,
@@ -412,6 +530,8 @@ private fun EditToolbar(
     onSaveAs: () -> Unit,
 ) {
     val isButton = selectedId != null && selectedId != WorkspaceGeometry.TOUCHPAD_WIDGET_ID
+    // 旋钮组件：形状恒为圆形（隐藏形状 chips），配置入口走「旋钮设置」弹层
+    val isKnob = isButton && selectedId?.let { scheme.findButton(it)?.kind == ButtonKind.KNOB } == true
     val selectedW = when (selectedId) {
         null -> 0f
         WorkspaceGeometry.TOUCHPAD_WIDGET_ID -> scheme.touchpad.w
@@ -441,6 +561,7 @@ private fun EditToolbar(
             ) {
                 TextButton(onClick = onAddClick) { Text("＋ 添加按键") }
                 if (isButton) TextButton(onClick = onDeleteClick) { Text("删除") }
+                onKnobSettings?.let { settings -> TextButton(onClick = settings) { Text("旋钮设置") } }
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(onClick = onSaveAs) { Text("另存为") }
                 TextButton(onClick = onCancel) { Text("取消") }
@@ -452,7 +573,7 @@ private fun EditToolbar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (isButton) {
+                    if (isButton && !isKnob) {
                         Text("形状", style = MaterialTheme.typography.labelMedium)
                         FilterChip(
                             selected = scheme.findButton(selectedId)?.shape == ButtonShape.PILL,
@@ -494,6 +615,7 @@ private fun AddButtonPicker(
     caps: Capabilities,
     customHotkeys: List<CustomHotkey>,
     onAdd: (ButtonWidget) -> Unit,
+    onAddKnob: () -> Unit,
     onCreateCustom: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -511,62 +633,26 @@ private fun AddButtonPicker(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text("添加按键", style = MaterialTheme.typography.titleMedium)
-                Text("预置（HOTKEY → PC 映射表）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                WorkspacePresets.ALL.forEach { preset ->
-                    val placed = (ButtonKind.PRESET to preset.id.toLong()) in placedRefs
-                    val capOk = if (preset.consumer) caps.consumer else caps.macros
-                    PickerRow(
-                        label = preset.label + if (capOk) "" else "（PC 不支持）",
-                        trailing = if (placed) "已放置" else null,
-                        enabled = !placed && capOk,
-                        onClick = {
-                            onAdd(
-                                ButtonWidget(
-                                    id = WorkspaceGeometry.newWidgetId(scheme.buttons),
-                                    kind = ButtonKind.PRESET,
-                                    refId = preset.id.toLong(),
-                                    shape = ButtonShape.PILL,
-                                    x = defaultX(scheme.buttons.size),
-                                    y = defaultY(scheme.buttons.size),
-                                    w = WorkspaceGeometry.DEFAULT_BUTTON_RECT.w,
-                                    h = WorkspaceGeometry.DEFAULT_BUTTON_RECT.h,
-                                )
+                KeyPickList(
+                    caps = caps,
+                    customHotkeys = customHotkeys,
+                    placedRefs = placedRefs,
+                    onPick = { kind, refId ->
+                        onAdd(
+                            ButtonWidget(
+                                id = WorkspaceGeometry.newWidgetId(scheme.buttons),
+                                kind = kind,
+                                refId = refId,
+                                shape = ButtonShape.PILL,
+                                x = defaultX(scheme.buttons.size),
+                                y = defaultY(scheme.buttons.size),
+                                w = WorkspaceGeometry.DEFAULT_BUTTON_RECT.w,
+                                h = WorkspaceGeometry.DEFAULT_BUTTON_RECT.h,
                             )
-                        },
-                    )
-                }
-                Text("自定义（键序直传）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                if (!caps.customKeys) {
-                    Text(
-                        "PC Agent 版本较低（<0.7.0），自定义快捷键不可用——升级 PC 端并重连后启用",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    customHotkeys.forEach { custom ->
-                        val placed = (ButtonKind.CUSTOM to custom.id) in placedRefs
-                        PickerRow(
-                            label = custom.label,
-                            trailing = if (placed) "已放置" else null,
-                            enabled = !placed,
-                            onClick = {
-                                onAdd(
-                                    ButtonWidget(
-                                        id = WorkspaceGeometry.newWidgetId(scheme.buttons),
-                                        kind = ButtonKind.CUSTOM,
-                                        refId = custom.id,
-                                        shape = ButtonShape.PILL,
-                                        x = defaultX(scheme.buttons.size),
-                                        y = defaultY(scheme.buttons.size),
-                                        w = WorkspaceGeometry.DEFAULT_BUTTON_RECT.w,
-                                        h = WorkspaceGeometry.DEFAULT_BUTTON_RECT.h,
-                                    )
-                                )
-                            },
                         )
-                    }
-                    TextButton(onClick = onCreateCustom) { Text("＋ 新建自定义按键") }
-                }
+                    },
+                    onCreateCustom = onCreateCustom,
+                )
 
                 Text("文本输入（TEXT 直注）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
                 val textPlaced = (ButtonKind.TEXT to WorkspaceGeometry.TEXT_WIDGET_REF_ID) in placedRefs
@@ -589,6 +675,15 @@ private fun AddButtonPicker(
                             )
                         )
                     },
+                )
+
+                Text("旋钮（旋转触发，可设灵敏度）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                PickerRow(
+                    label = "旋钮",
+                    trailing = null,
+                    enabled = true,
+                    modifier = Modifier.testTag(PICKER_KNOB_ROW_TAG),
+                    onClick = onAddKnob,
                 )
             }
         }
@@ -631,6 +726,52 @@ private fun PickerRow(
 /** 新增按钮默认落位：按已有数量错开，避免堆叠（normalizeScheme 会钳制）。 */
 private fun defaultX(count: Int): Float = 0.45f + (count % 4) * 0.11f
 private fun defaultY(count: Int): Float = 0.08f + (count % 3) * 0.22f
+
+// ---------- 选键列表（0.12.0 从添加按键 picker 抽出共用） ----------
+
+/**
+ * 预置+自定义两分组的选键列表（不含文本行）：caps 门控灰显、「PC 不支持」文案、
+ * [placedRefs] 已放置去重（旋钮方向绑定弹层传空集）。点击经 [onPick] 回传 (kind, refId)。
+ */
+@Composable
+internal fun KeyPickList(
+    caps: Capabilities,
+    customHotkeys: List<CustomHotkey>,
+    onPick: (kind: String, refId: Long) -> Unit,
+    placedRefs: Set<Pair<String, Long>> = emptySet(),
+    onCreateCustom: (() -> Unit)? = null,
+) {
+    Text("预置（HOTKEY → PC 映射表）", style = MaterialTheme.typography.titleSmall)
+    WorkspacePresets.ALL.forEach { preset ->
+        val placed = (ButtonKind.PRESET to preset.id.toLong()) in placedRefs
+        val capOk = if (preset.consumer) caps.consumer else caps.macros
+        PickerRow(
+            label = preset.label + if (capOk) "" else "（PC 不支持）",
+            trailing = if (placed) "已放置" else null,
+            enabled = !placed && capOk,
+            onClick = { onPick(ButtonKind.PRESET, preset.id.toLong()) },
+        )
+    }
+    Text("自定义（键序直传）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    if (!caps.customKeys) {
+        Text(
+            "PC Agent 版本较低（<0.7.0），自定义快捷键不可用——升级 PC 端并重连后启用",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        customHotkeys.forEach { custom ->
+            val placed = (ButtonKind.CUSTOM to custom.id) in placedRefs
+            PickerRow(
+                label = custom.label,
+                trailing = if (placed) "已放置" else null,
+                enabled = !placed,
+                onClick = { onPick(ButtonKind.CUSTOM, custom.id) },
+            )
+        }
+        onCreateCustom?.let { create -> TextButton(onClick = create) { Text("＋ 新建自定义按键") } }
+    }
+}
 
 // ---------- 另存为 ----------
 
@@ -742,3 +883,6 @@ const val TEXT_INPUT_FIELD_TAG = "workspace_text_input_field"
 
 /** 添加按键 picker 的文本输入行 testTag（androidTest 定位）。 */
 const val PICKER_TEXT_ROW_TAG = "workspace_picker_text_row"
+
+/** 添加按键 picker 的旋钮行 testTag（androidTest 定位）。 */
+const val PICKER_KNOB_ROW_TAG = "workspace_picker_knob_row"
