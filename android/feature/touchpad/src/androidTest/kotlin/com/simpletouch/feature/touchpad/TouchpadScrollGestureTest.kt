@@ -1,5 +1,6 @@
 package com.simpletouch.feature.touchpad
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -42,7 +43,16 @@ class TouchpadScrollGestureTest {
     private fun setContent(channel: InputChannel) {
         composeRule.setContent {
             MaterialTheme {
-                TouchpadScreen(channel = channel, config = TouchpadConfig(scrollThreshold = 24f))
+                // 0.10.0：TouchpadScreen 两区布局退役，直接全屏承载手势表面（语义不变）
+                androidx.compose.foundation.layout.Box(
+                    modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                ) {
+                    TouchpadGestureArea(
+                        channel = channel,
+                        config = TouchpadConfig(scrollThreshold = 24f),
+                        modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+                    )
+                }
             }
         }
     }

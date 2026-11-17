@@ -26,7 +26,10 @@
 
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize">
+            <!-- 0.10.0：方案绑定朝向、切换方案自动旋转——拦截朝向重建，
+                 否则旋转会重建 Activity 并把页面/编辑草稿状态打回初始态（组合内状态存活由 Compose 承担） -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

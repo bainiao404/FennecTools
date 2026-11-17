@@ -1,0 +1,113 @@
+package com.simpletouch.feature.workspace
+
+import com.simpletouch.protocol.CustomHotkey
+import com.simpletouch.protocol.HotkeyStep
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 工作台几何约束单测（纯 JVM）：钳制/规整/孤儿过滤。 */
+class WorkspaceGeometryTest {
+
+    // ---------- clampRect ----------
+
+    @Test
+    fun `clampRect 正常矩形原样保留`() {
+        val r = LayoutRect(0.1f, 0.2f, 0.3f, 0.4f)
+        assertEquals(r, WorkspaceGeometry.clampRect(r, 0.06f, 0.06f))
+    }
+
+    @Test
+    fun `clampRect 越出右下边界收回画布内`() {
+        val r = WorkspaceGeometry.clampRect(LayoutRect(0.8f, 0.9f, 0.4f, 0.3f), 0.06f, 0.06f)
+        assertTrue(r.x + r.w <= 1f)
+        assertTrue(r.y + r.h <= 1f)
+        assertEquals(0.4f, r.w, 1e-4f)
+        assertEquals(0.3f, r.h, 1e-4f)
+    }
+
+    @Test
+    fun `clampRect 过小尺寸抬到下限`() {
+        val r = WorkspaceGeometry.clampRect(LayoutRect(0.5f, 0.5f, 0.01f, 0f), 0.06f, 0.06f)
+        assertEquals(0.06f, r.w, 1e-4f)
+        assertEquals(0.06f, r.h, 1e-4f)
+    }
+
+    @Test
+    fun `clampRect 负坐标收回画布内`() {
+        val r = WorkspaceGeometry.clampRect(LayoutRect(-0.2f, -0.5f, 0.3f, 0.3f), 0.06f, 0.06f)
+        assertEquals(0f, r.x, 1e-4f)
+        assertEquals(0f, r.y, 1e-4f)
+    }
+
+    @Test
+    fun `clampTouchpad 高度下限 0_15`() {
+        val r = WorkspaceGeometry.clampTouchpad(LayoutRect(0f, 0f, 1f, 0.05f))
+        assertTrue(r.h >= WorkspaceGeometry.TOUCHPAD_MIN_H)
+    }
+
+    // ---------- normalizeScheme ----------
+
+    private fun button(kind: String, refId: Long, x: Float = 0f) =
+        ButtonWidget(id = refId, kind = kind, refId = refId, x = x, y = 0f, w = 0.1f, h = 0.1f)
+
+    @Test
+    fun `normalizeScheme 同 refId 去重保留先出现者`() {
+        val scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f),
+            buttons = listOf(button(ButtonKind.PRESET, 1L), button(ButtonKind.PRESET, 1L, x = 0.5f)),
+        )
+        val normalized = WorkspaceGeometry.normalizeScheme(scheme)
+        assertEquals(1, normalized.buttons.size)
+        assertEquals(0f, normalized.buttons[0].x, 1e-4f)
+    }
+
+    @Test
+    fun `normalizeScheme 按钮数截断到上限`() {
+        val buttons = (1..40L).map { button(ButtonKind.PRESET, it) }
+        val scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f), buttons = buttons,
+        )
+        assertEquals(WorkspaceGeometry.MAX_BUTTONS_PER_SCHEME, WorkspaceGeometry.normalizeScheme(scheme).buttons.size)
+    }
+
+    @Test
+    fun `normalizeScheme 名称截断且空白回退`() {
+        val longName = LayoutScheme(
+            id = 10L, name = "a".repeat(30), orientation = SchemeOrientation.LANDSCAPE,
+            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f), buttons = emptyList(),
+        )
+        assertEquals(WorkspaceGeometry.MAX_NAME_LENGTH, WorkspaceGeometry.normalizeScheme(longName).name.length)
+        val blank = longName.copy(name = "   ")
+        assertEquals("未命名", WorkspaceGeometry.normalizeScheme(blank).name)
+    }
+
+    @Test
+    fun `normalizeScheme 全部按钮被钳制`() {
+        val wild = ButtonWidget(id = 1L, kind = ButtonKind.PRESET, refId = 1L, x = 0.9f, y = 0.9f, w = 2f, h = -1f)
+        val scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            touchpad = LayoutRect(0f, 0f, 10f, 10f), buttons = listOf(wild),
+        )
+        val normalized = WorkspaceGeometry.normalizeScheme(scheme)
+        assertTrue(normalized.touchpad.w <= 1f)
+        assertTrue(normalized.buttons[0].w in WorkspaceGeometry.BUTTON_MIN..WorkspaceGeometry.BUTTON_MAX)
+        assertTrue(normalized.buttons[0].x + normalized.buttons[0].w <= 1f)
+    }
+
+    // ---------- filterOrphans ----------
+
+    @Test
+    fun `filterOrphans 无定义的 custom 按钮被过滤 preset 保留`() {
+        val customs = listOf(CustomHotkey(7L, "静音组合", listOf(HotkeyStep(0, 0x41))))
+        val buttons = listOf(
+            button(ButtonKind.PRESET, 1L),
+            button(ButtonKind.CUSTOM, 7L),
+            button(ButtonKind.CUSTOM, 999L),
+        )
+        val kept = WorkspaceGeometry.filterOrphans(buttons, customs)
+        assertEquals(listOf(1L, 7L), kept.map { it.refId })
+    }
+}

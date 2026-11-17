@@ -1,0 +1,64 @@
+package com.simpletouch.feature.workspace
+
+/**
+ * 方案组件操作（0.10.0）：编辑态画布对方案做的不可变变换，全部经 [WorkspaceGeometry]
+ * 钳制；纯 Kotlin，JVM 可测。
+ *
+ * 组件寻址：[WorkspaceGeometry.TOUCHPAD_WIDGET_ID]=触摸板，其余=ButtonWidget.id。
+ */
+
+/** 平移组件（触摸板或按钮）：位移为画布比例增量，钳制收回画布内。 */
+fun LayoutScheme.moveWidget(id: Long, dxFrac: Float, dyFrac: Float): LayoutScheme {
+    if (id == WorkspaceGeometry.TOUCHPAD_WIDGET_ID) {
+        val t = touchpad
+        return copy(
+            touchpad = WorkspaceGeometry.clampTouchpad(
+                t.copy(x = t.x + dxFrac, y = t.y + dyFrac)
+            )
+        )
+    }
+    val b = buttons.firstOrNull { it.id == id } ?: return this
+    val moved = b.copy(x = b.x + dxFrac, y = b.y + dyFrac)
+    return copy(buttons = buttons.map { if (it.id == id) WorkspaceGeometry.clampButton(moved) else it })
+}
+
+/**
+ * 调整组件宽度（尺寸滑杆）：高度按选中时刻的宽高比 [aspect]（比例坐标语义）联动，
+ * 位置保持左上角，钳制收回画布内。
+ */
+fun LayoutScheme.resizeWidget(id: Long, newW: Float, aspect: Float): LayoutScheme {
+    if (aspect <= 0f) return this
+    if (id == WorkspaceGeometry.TOUCHPAD_WIDGET_ID) {
+        val w = newW.coerceIn(WorkspaceGeometry.TOUCHPAD_MIN_W, 1f)
+        val h = (w / aspect).coerceIn(WorkspaceGeometry.TOUCHPAD_MIN_H, 1f)
+        return copy(touchpad = WorkspaceGeometry.clampTouchpad(LayoutRect(touchpad.x, touchpad.y, w, h)))
+    }
+    val b = buttons.firstOrNull { it.id == id } ?: return this
+    val w = newW.coerceIn(WorkspaceGeometry.BUTTON_MIN, WorkspaceGeometry.BUTTON_MAX)
+    val h = (w / aspect).coerceIn(WorkspaceGeometry.BUTTON_MIN, WorkspaceGeometry.BUTTON_MAX)
+    return copy(
+        buttons = buttons.map {
+            if (it.id == id) WorkspaceGeometry.clampButton(b.copy(w = w, h = h)) else it
+        }
+    )
+}
+
+/** 切换按钮形状（仅按钮；触摸板无形状概念）。 */
+fun LayoutScheme.withButtonShape(id: Long, shape: String): LayoutScheme = copy(
+    buttons = buttons.map { if (it.id == id) it.copy(shape = shape) else it }
+)
+
+/** 删除按钮（触摸板不可删——调用方以 id 守卫）。 */
+fun LayoutScheme.withoutButton(id: Long): LayoutScheme = copy(
+    buttons = buttons.filterNot { it.id == id }
+)
+
+/** 添加按钮（追加到列表尾=最上层）。 */
+fun LayoutScheme.withAddedButton(widget: ButtonWidget): LayoutScheme = copy(
+    buttons = buttons + widget
+)
+
+fun LayoutScheme.findButton(id: Long): ButtonWidget? = buttons.firstOrNull { it.id == id }
+
+/** 按钮 testTag（androidTest 与运行时共用；kind∈preset/custom）。 */
+fun buttonTag(kind: String, refId: Long): String = "workspace_btn_${kind}_$refId"
