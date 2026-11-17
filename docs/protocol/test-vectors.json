@@ -18,6 +18,12 @@
     { "name": "clipboard_set", "desc": "CLIPBOARD_SET FIN 内容=剪贴板", "hex": "0A00300C01E589AAE8B4B4E69DBF" },
     { "name": "ping", "desc": "PING ts=1000", "hex": "0800400DE803000000000000" },
     { "name": "pong", "desc": "PONG 回显 ts=1000", "hex": "0800410EE803000000000000" },
-    { "name": "bye", "desc": "BYE reason=0 正常断开", "hex": "0100500F00" }
+    { "name": "bye", "desc": "BYE reason=0 正常断开", "hex": "0100500F00" },
+    { "name": "file_offer", "desc": "FILE_OFFER tid=1 name=报告.txt size=4096 sha256=32B 占位(空输入摘要)", "hex": "34003110010AE68AA5E5918A2E7478740010000000000000E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855" },
+    { "name": "file_accept", "desc": "FILE_ACCEPT tid=1 result=0 同意", "hex": "020032110100" },
+    { "name": "file_data_1", "desc": "FILE_DATA tid=1 数据块1 内容=文件", "hex": "0700331201E69687E4BBB6" },
+    { "name": "file_data_2", "desc": "FILE_DATA tid=1 数据块2(末块) 内容=!", "hex": "020033130121" },
+    { "name": "file_cancel", "desc": "FILE_CANCEL tid=1 reason=0 用户取消", "hex": "020034140100" },
+    { "name": "file_result", "desc": "FILE_RESULT tid=1 result=0 校验通过", "hex": "020035150100" }
   ]
 }

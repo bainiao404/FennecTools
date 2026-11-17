@@ -20,6 +20,11 @@ object ProtocolConsts {
         const val HOTKEY = 0x22
         const val HOTKEY_KEYS = 0x23
         const val CLIPBOARD_SET = 0x30
+        const val FILE_OFFER = 0x31
+        const val FILE_ACCEPT = 0x32
+        const val FILE_DATA = 0x33
+        const val FILE_CANCEL = 0x34
+        const val FILE_RESULT = 0x35
         const val PING = 0x40
         const val PONG = 0x41
         const val BYE = 0x50
@@ -57,6 +62,39 @@ object ProtocolConsts {
         const val MACROS = 0x04
         const val CONSUMER = 0x08
         const val CUSTOM_KEYS = 0x10
+        const val FILE = 0x20
+    }
+
+    /** FILE_* (0x31–0x35) 文件互传常量（协议 v1.2/0.8.0）。 */
+    object FileTransfer {
+        /** 文件名 UTF-8 字节数上限（FILE_OFFER nameLen:u8）。 */
+        const val MAX_NAME_BYTES = 255
+
+        /** 单帧文件数据上限（payload 4096 − tid 1 字节）。 */
+        const val MAX_CHUNK_DATA_BYTES = MAX_PAYLOAD - 1
+
+        /** SHA-256 摘要字节数。 */
+        const val SHA256_BYTES = 32
+
+        object AcceptResult {
+            const val ACCEPTED = 0
+            const val DECLINED = 1
+            const val BUSY = 2
+        }
+
+        object ResultCode {
+            const val OK = 0
+            const val HASH_MISMATCH = 1
+            const val SIZE_MISMATCH = 2
+            const val IO_ERROR = 3
+        }
+
+        object CancelReason {
+            const val USER_CANCEL = 0
+            const val SOURCE_ERROR = 1
+            const val RECEIVER_ERROR = 2
+            const val TIMEOUT = 3
+        }
     }
 
     /** HOTKEY_KEYS (0x23) 键序步数上限（协议 v1.1；0 或 >MAX_STEPS 为协议错误）。 */

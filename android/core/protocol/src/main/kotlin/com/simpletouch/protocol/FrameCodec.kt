@@ -17,6 +17,11 @@ object FrameCodec {
         is StMessage.Hotkey -> ProtocolConsts.MsgType.HOTKEY
         is StMessage.HotkeyKeys -> ProtocolConsts.MsgType.HOTKEY_KEYS
         is StMessage.ClipboardSet -> ProtocolConsts.MsgType.CLIPBOARD_SET
+        is StMessage.FileOffer -> ProtocolConsts.MsgType.FILE_OFFER
+        is StMessage.FileAccept -> ProtocolConsts.MsgType.FILE_ACCEPT
+        is StMessage.FileData -> ProtocolConsts.MsgType.FILE_DATA
+        is StMessage.FileCancel -> ProtocolConsts.MsgType.FILE_CANCEL
+        is StMessage.FileResult -> ProtocolConsts.MsgType.FILE_RESULT
         is StMessage.Ping -> ProtocolConsts.MsgType.PING
         is StMessage.Pong -> ProtocolConsts.MsgType.PONG
         is StMessage.Bye -> ProtocolConsts.MsgType.BYE
@@ -81,6 +86,11 @@ object FrameCodec {
             p
         }
         is StMessage.ClipboardSet -> fragment(m.fin, m.data)
+        is StMessage.FileOffer -> encodeFileOffer(m)
+        is StMessage.FileAccept -> byteArrayOf(m.tid.toByte(), m.result.toByte())
+        is StMessage.FileData -> encodeFileData(m)
+        is StMessage.FileCancel -> byteArrayOf(m.tid.toByte(), m.reason.toByte())
+        is StMessage.FileResult -> byteArrayOf(m.tid.toByte(), m.result.toByte())
         is StMessage.Ping -> long8(m.timestamp)
         is StMessage.Pong -> long8(m.timestamp)
         is StMessage.Bye -> byteArrayOf(m.reason.toByte())
@@ -141,6 +151,23 @@ object FrameCodec {
             requireMin(p, 1)
             StMessage.ClipboardSet(p[0].toInt() and 0x01 != 0, p.copyOfRange(1, p.size))
         }
+        ProtocolConsts.MsgType.FILE_OFFER -> decodeFileOffer(p)
+        ProtocolConsts.MsgType.FILE_ACCEPT -> {
+            requireLen(p, 2)
+            StMessage.FileAccept(p[0].toInt() and 0xFF, p[1].toInt() and 0xFF)
+        }
+        ProtocolConsts.MsgType.FILE_DATA -> {
+            requireMin(p, 1)
+            StMessage.FileData(p[0].toInt() and 0xFF, p.copyOfRange(1, p.size))
+        }
+        ProtocolConsts.MsgType.FILE_CANCEL -> {
+            requireLen(p, 2)
+            StMessage.FileCancel(p[0].toInt() and 0xFF, p[1].toInt() and 0xFF)
+        }
+        ProtocolConsts.MsgType.FILE_RESULT -> {
+            requireLen(p, 2)
+            StMessage.FileResult(p[0].toInt() and 0xFF, p[1].toInt() and 0xFF)
+        }
         ProtocolConsts.MsgType.PING -> {
             requireLen(p, 8)
             StMessage.Ping(ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN).long)
@@ -160,6 +187,51 @@ object FrameCodec {
         val payload = ByteArray(1 + data.size)
         payload[0] = if (fin) 0x01 else 0x00
         data.copyInto(payload, 1)
+        return payload
+    }
+
+    /** FILE_OFFER 编码：[tid][nameLen][name UTF-8][size:u64 LE][sha256:32B]（协议 v1.2/0.8.0）。 */
+    private fun encodeFileOffer(m: StMessage.FileOffer): ByteArray {
+        val name = m.name.toByteArray(Charsets.UTF_8)
+        check(name.size in 1..ProtocolConsts.FileTransfer.MAX_NAME_BYTES) {
+            "FILE_OFFER 文件名 ${name.size} 字节越界（1..${ProtocolConsts.FileTransfer.MAX_NAME_BYTES}）"
+        }
+        check(m.sha256.size == ProtocolConsts.FileTransfer.SHA256_BYTES) {
+            "FILE_OFFER sha256 必须 ${ProtocolConsts.FileTransfer.SHA256_BYTES} 字节"
+        }
+        check(m.size >= 0) { "FILE_OFFER size 不能为负" }
+        return ByteBuffer.allocate(2 + name.size + 8 + ProtocolConsts.FileTransfer.SHA256_BYTES)
+            .order(ByteOrder.LITTLE_ENDIAN)
+            .put(m.tid.toByte())
+            .put(name.size.toByte())
+            .put(name)
+            .putLong(m.size)
+            .put(m.sha256)
+            .array()
+    }
+
+    private fun decodeFileOffer(p: ByteArray): StMessage {
+        val fixedTail = 8 + ProtocolConsts.FileTransfer.SHA256_BYTES // size + sha256
+        requireMin(p, 2 + fixedTail)
+        val nameLen = p[1].toInt() and 0xFF
+        requireLen(p, 2 + nameLen + fixedTail)
+        val sha = p.copyOfRange(2 + nameLen + 8, p.size)
+        return StMessage.FileOffer(
+            tid = p[0].toInt() and 0xFF,
+            name = String(p, 2, nameLen, Charsets.UTF_8),
+            size = ByteBuffer.wrap(p, 2 + nameLen, 8).order(ByteOrder.LITTLE_ENDIAN).long,
+            sha256 = sha,
+        )
+    }
+
+    /** FILE_DATA 编码：[tid][data ≤4095B]；空数据块无意义（结束由累计字节数判定）。 */
+    private fun encodeFileData(m: StMessage.FileData): ByteArray {
+        check(m.data.size in 1..ProtocolConsts.FileTransfer.MAX_CHUNK_DATA_BYTES) {
+            "FILE_DATA 数据块 ${m.data.size} 字节越界（1..${ProtocolConsts.FileTransfer.MAX_CHUNK_DATA_BYTES}）"
+        }
+        val payload = ByteArray(1 + m.data.size)
+        payload[0] = m.tid.toByte()
+        m.data.copyInto(payload, 1)
         return payload
     }
 

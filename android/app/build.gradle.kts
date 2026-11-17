@@ -21,8 +21,8 @@ android {
         applicationId = "com.simpletouch.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 6
-        versionName = "0.7.0" // 自定义快捷键（HOTKEY_KEYS 协议 v1.1 + 编辑器）；双端一致 0.7.0
+        versionCode = 7
+        versionName = "0.8.0" // 文件互传（FILE_* 协议 v1.2 + 双端自动接收 + 互传历史）；双端一致 0.8.0
     }
 
     signingConfigs {
@@ -73,4 +73,5 @@ dependencies {
     implementation(project(":feature:touchpad"))
     implementation(project(":feature:hotkeys"))
     implementation(project(":feature:keyboard"))
+    implementation(project(":feature:files"))
 }
