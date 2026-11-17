@@ -55,6 +55,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -71,7 +72,7 @@ import kotlin.math.roundToInt
  *
  * - 运行态：触摸板槽位（app 注入 [com.simpletouch.feature.touchpad.TouchpadGestureArea]）
  *   承载手势语义；快捷键按钮点按发 HOTKEY/HOTKEY_KEYS，文本组件（0.11.0）点按唤出底部输入层
- *   直注 TEXT（caps.textInject 门控灰显）；z 序=按钮列表顺序
+ *   实时同步输入到 PC（0.11.1：提交逐段 TEXT+回删 KEY 退格，caps.textInject 门控灰显）；z 序=按钮列表顺序
  * - 编辑态（[editing]=true，草稿由 app 层 SettingsStore.draftScheme 托管）：运行态手势停用
  *   （触摸板槽位以 enabled=false 注入），画布铺网格，组件可拖动/选中；保存/取消/另存为回调 app
  * - 按钮覆盖在触摸板上时（z 序在上）点按优先命中按钮——触摸板手势层 awaitFirstDown
@@ -284,9 +285,13 @@ fun WorkspaceScreen(
 
     if (showTextInput) {
         TextInputSheet(
-            onSend = { text ->
-                channel.send(InputEvent.TextInput(text))
-                showTextInput = false
+            onInput = { inserted, deleted ->
+                // 回删先发（KEY 退格 down/up 对，与自研 IME 触摸条同模式），插入后发（TEXT 直注）
+                repeat(deleted) {
+                    channel.send(InputEvent.KeyPress(HID_BACKSPACE_USAGE, down = true, mods = 0))
+                    channel.send(InputEvent.KeyPress(HID_BACKSPACE_USAGE, down = false, mods = 0))
+                }
+                if (inserted.isNotEmpty()) channel.send(InputEvent.TextInput(inserted))
             },
             onDismiss = { showTextInput = false },
         )
@@ -664,16 +669,26 @@ private fun SaveAsDialog(onConfirm: (String) -> Unit, onDismiss: () -> Unit) {
     }
 }
 
-// ---------- 文本输入弹层（0.11.0） ----------
+// ---------- 文本输入弹层（0.11.0；0.11.1 实时同步） ----------
+
+/** KEY 退格的 HID 用法码（与 SimpleTouchIme 触摸条 ⌫ 同值）。 */
+private const val HID_BACKSPACE_USAGE = 0x2A
 
 /**
- * 文本输入底部弹层（运行态点按文本组件唤出）：输入文字 → [onSend]（TEXT 直注 PC 焦点窗口）。
+ * 文本输入底部弹层（运行态点按文本组件唤出）：输入**实时同步**到 PC 焦点窗口——
+ * IME 候选上屏即逐段 TEXT 直注、回删逐码点 KEY 退格（差分见 [TextSyncDiff]），
+ * 手机输入框与 PC 端保持镜像，无发送按钮（一次性直注由「文本」页承担）。
  * 底部锚定 + imePadding：规避横屏 IME 弹起把居中对话框顶出上半屏（任务继承.md 经验 #35）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun TextInputSheet(onSend: (String) -> Unit, onDismiss: () -> Unit) {
-    var text by remember { mutableStateOf("") }
+private fun TextInputSheet(
+    onInput: (inserted: String, deletedCount: Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var value by remember { mutableStateOf(TextFieldValue("")) }
+    // 本轮弹层内已同步到 PC 的提交文本（弹层关闭即重置，重开从空镜像开始）
+    var synced by remember { mutableStateOf("") }
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
@@ -682,26 +697,37 @@ private fun TextInputSheet(onSend: (String) -> Unit, onDismiss: () -> Unit) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("文本输入到 PC 焦点窗口", style = MaterialTheme.typography.titleMedium)
+            Text("实时输入到 PC 焦点窗口", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
+                value = value,
+                onValueChange = { v ->
+                    // 提交文本=剔除 IME 组词区：组词中的拼音不上屏 PC，候选上屏才参与同步
+                    val committed = v.composition?.takeIf { it.length > 0 }
+                        ?.let { v.text.removeRange(it.start, it.end) }
+                        ?: v.text
+                    val (deleted, inserted) = TextSyncDiff.diff(synced, committed)
+                    if (deleted > 0 || inserted.isNotEmpty()) {
+                        synced = committed
+                        onInput(inserted, deleted)
+                    }
+                    value = v
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(120.dp)
                     .testTag(TEXT_INPUT_FIELD_TAG),
-                placeholder = { Text("在此输入要打到 PC 的文字…") },
+                placeholder = { Text("在此打字，逐字同步到 PC（含中文）…") },
+            )
+            Text(
+                "输入/回删实时镜像到 PC；组词中的拼音不同步",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.align(Alignment.End),
             ) {
-                TextButton(onClick = onDismiss) { Text("取消") }
-                Button(
-                    onClick = { onSend(text) },
-                    enabled = text.isNotEmpty(),
-                    modifier = Modifier.testTag(TEXT_INPUT_SEND_TAG),
-                ) { Text("直注发送 (TEXT)") }
+                TextButton(onClick = onDismiss) { Text("关闭") }
             }
             Spacer(modifier = Modifier.size(8.dp))
         }
@@ -713,7 +739,6 @@ const val WORKSPACE_CANVAS_TAG = "workspace_canvas"
 
 /** 文本输入弹层 testTag（androidTest 定位）。 */
 const val TEXT_INPUT_FIELD_TAG = "workspace_text_input_field"
-const val TEXT_INPUT_SEND_TAG = "workspace_text_input_send"
 
 /** 添加按键 picker 的文本输入行 testTag（androidTest 定位）。 */
 const val PICKER_TEXT_ROW_TAG = "workspace_picker_text_row"

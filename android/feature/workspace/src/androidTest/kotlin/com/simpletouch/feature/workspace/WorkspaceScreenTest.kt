@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -27,16 +28,17 @@ import com.simpletouch.protocol.InputChannel
 import com.simpletouch.protocol.InputEvent
 import java.util.concurrent.CopyOnWriteArrayList
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 工作台画布 androidTest（0.10.0；0.11.0 补文本组件）：
+ * 工作台画布 androidTest（0.10.0；0.11.0 补文本组件，0.11.1 实时同步）：
  * - 运行态渲染：触摸板槽位按方案几何落位（默认方案=底部全宽）
- * - 按钮点按发送：预置→HotkeyTrigger、自定义→HotkeyKeys、文本→TextInputSheet；caps 门控灰显不发
- * - 编辑态：拖动按钮 → 草稿几何变化（onDraftChange 回调）；picker 放置文本组件+已放置去重
+ * - 按钮点按发送：预置→HotkeyTrigger、自定义→HotkeyKeys、文本→弹层实时同步（TEXT/KEY 退格）
+ * - caps 门控灰显不发；编辑态：拖动按钮→草稿几何变化、picker 放置文本组件+已放置去重
  *
  * 触摸板手势表面以假槽位注入（画布模块不依赖 feature-touchpad，真手势回归在
  * feature/touchpad 的 TouchpadScrollGestureTest + 真机 E2E 覆盖）。
@@ -181,10 +183,10 @@ class WorkspaceScreenTest {
         )
     }
 
-    // ---------- 文本输入组件（0.11.0） ----------
+    // ---------- 文本输入组件（0.11.0；0.11.1 实时同步） ----------
 
     @Test
-    fun runMode_点按文本组件弹出输入层_发送TextInput() {
+    fun runMode_点按文本组件弹出输入层_打字实时同步() {
         val channel = RecordingChannel()
         setContent(channel, CAPS_FULL)
         composeRule
@@ -192,12 +194,31 @@ class WorkspaceScreenTest {
             .assertIsEnabled()
             .performClick()
         composeRule.onNodeWithTag(TEXT_INPUT_FIELD_TAG).performTextInput("hello")
-        composeRule.onNodeWithTag(TEXT_INPUT_SEND_TAG).assertIsEnabled().performClick()
-        assertEquals(1, channel.events.size)
-        val event = channel.events[0] as InputEvent.TextInput
-        assertEquals("hello", event.text)
-        // 发送后弹层关闭
-        composeRule.onNodeWithTag(TEXT_INPUT_FIELD_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(TEXT_INPUT_FIELD_TAG).performTextInput("123")
+        // 提交即同步：两次输入各自产生 TEXT 事件（无发送按钮、弹层保持打开）
+        val inserts = channel.events.filterIsInstance<InputEvent.TextInput>()
+        assertEquals(listOf("hello", "123"), inserts.map { it.text })
+        composeRule.onNodeWithTag(TEXT_INPUT_FIELD_TAG).assertExists()
+    }
+
+    @Test
+    fun runMode_弹层内回删同步为KEY退格() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL)
+        composeRule
+            .onNodeWithTag(buttonTag(ButtonKind.TEXT, WorkspaceGeometry.TEXT_WIDGET_REF_ID))
+            .performClick()
+        val field = composeRule.onNodeWithTag(TEXT_INPUT_FIELD_TAG)
+        field.performTextInput("abc")
+        field.performTextClearance()
+        // 清空 3 字符 → 3 码点 → KEY 退格 down/up 对（先回删后无插入）
+        val backspaces = channel.events.filterIsInstance<InputEvent.KeyPress>()
+            .filter { it.hidUsage == 0x2A }
+        assertEquals(6, backspaces.size)
+        assertTrue(backspaces[0].down)
+        assertFalse(backspaces[1].down)
+        assertEquals(0, channel.events.filterIsInstance<InputEvent.TextInput>()
+            .count { it.text.isEmpty() })
     }
 
     @Test
