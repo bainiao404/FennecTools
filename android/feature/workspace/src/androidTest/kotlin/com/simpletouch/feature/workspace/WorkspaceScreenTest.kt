@@ -591,4 +591,183 @@ class WorkspaceScreenTest {
         assertEquals(KnobBinding(ButtonKind.PRESET, 0x0003L), wheel.positive)
         assertEquals("切朝向保留负向绑定", KnobBinding(ButtonKind.PRESET, 0x0002L), wheel.negative)
     }
+
+    // ---------- 摇杆组件（0.14.0，按住式 KEY down/up 语义） ----------
+
+    private fun joystickWidget(
+        id: Long = 13L,
+        joystick: JoystickConfig? = JoystickConfig.DEFAULT,
+        x: Float = 0.4f,
+        y: Float = 0.05f,
+    ) = ButtonWidget(id = id, kind = ButtonKind.JOYSTICK, refId = id, x = x, y = y, w = 0.2f, h = 0.2f, joystick = joystick)
+
+    private fun joystickScheme(widget: ButtonWidget) = scheme().copy(buttons = listOf(widget))
+
+    /** 过滤出 KEY 事件（摇杆按住语义的载体）。 */
+    private fun keyPresses(channel: RecordingChannel) = channel.events.filterIsInstance<InputEvent.KeyPress>()
+
+    /** 推动摇杆：down 中心 → 沿 [dx,dy]（短边比例）推到 0.4×短边半径（必越过 25% 死区）→ 抬手。 */
+    private fun pushJoystick(id: Long = 13L, dx: Float, dy: Float) {
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, id)).performTouchInput {
+            val r = minOf(width, height)
+            down(center)
+            moveBy(Offset(r * dx, r * dy))
+            up()
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun runMode_摇杆推上方按住W_抬手抬起() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = joystickScheme(joystickWidget()))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, 13L)).assertIsEnabled()
+        pushJoystick(dx = 0f, dy = -0.4f)
+        // 按住式语义：down W → up W（无点按/HOTKEY 事件）
+        val keys = keyPresses(channel)
+        assertEquals(listOf(0x1A to true, 0x1A to false), keys.map { it.hidUsage to it.down })
+        assertTrue(channel.events.all { it is InputEvent.KeyPress })
+    }
+
+    @Test
+    fun runMode_摇杆斜向组合相邻两键() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = joystickScheme(joystickWidget()))
+        // 推右上（NE）= 按住 W+D，抬手两键抬起（先纵后横顺序稳定）
+        pushJoystick(dx = 0.283f, dy = -0.283f)
+        val keys = keyPresses(channel)
+        assertEquals(
+            listOf(0x1A to true, 0x07 to true, 0x1A to false, 0x07 to false),
+            keys.map { it.hidUsage to it.down },
+        )
+    }
+
+    @Test
+    fun runMode_摇杆方位切换_旧键抬起新键按下() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = joystickScheme(joystickWidget()))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, 13L)).performTouchInput {
+            val r = minOf(width, height)
+            down(center)
+            moveBy(Offset(0f, -r * 0.4f))                     // 推上方 → W down
+            moveTo(Offset(center.x + r * 0.4f, center.y))     // 单事件直推右方（跨 NE 不经停）→ W up + D down
+            up()                                              // 抬手 → D up
+        }
+        composeRule.waitForIdle()
+        val keys = keyPresses(channel)
+        assertEquals(
+            listOf(0x1A to true, 0x1A to false, 0x07 to true, 0x07 to false),
+            keys.map { it.hidUsage to it.down },
+        )
+    }
+
+    @Test
+    fun runMode_死区内按下不触发_推出死区才触发() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = joystickScheme(joystickWidget()))
+        // 死区=短边半宽×25%；推入 0.1×宽 < 0.125×短边 → 不触发
+        pushJoystick(dx = 0.1f, dy = 0f)
+        assertEquals("死区内推入不应产生任何事件", 0, channel.events.size)
+        // 推出死区（0.4×短边）→ 触发
+        pushJoystick(dx = 0f, dy = -0.4f)
+        val keys = keyPresses(channel)
+        assertEquals(listOf(0x1A to true, 0x1A to false), keys.map { it.hidUsage to it.down })
+    }
+
+    @Test
+    fun runMode_中心键按住语义() {
+        val channel = RecordingChannel()
+        val withCenter = JoystickConfig(center = 0x2C) // 中心=空格，方向仍 W/A/S/D
+        setContent(channel, CAPS_FULL, scheme = joystickScheme(joystickWidget(joystick = withCenter)))
+        // 原地按下+抬手（不推出死区）→ 中心键按住/抬起
+        pushJoystick(dx = 0f, dy = 0f)
+        val keys = keyPresses(channel)
+        assertEquals(listOf(0x2C to true, 0x2C to false), keys.map { it.hidUsage to it.down })
+    }
+
+    @Test
+    fun runMode_摇杆无caps门控_仅看绑定有效性() {
+        val channel = RecordingChannel()
+        // KEY(0x20) 是协议 v1 核心能力：CAPS_NONE 下摇杆仍可用（与旋钮/滚轮的差异点）
+        setContent(channel, CAPS_NONE, scheme = joystickScheme(joystickWidget()))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, 13L)).assertIsEnabled()
+        pushJoystick(dx = 0f, dy = -0.4f)
+        assertEquals(2, keyPresses(channel).size)
+    }
+
+    @Test
+    fun runMode_全空绑定摇杆禁用不触发() {
+        val channel = RecordingChannel()
+        val unbound = JoystickConfig(up = null, down = null, left = null, right = null, center = null)
+        setContent(channel, CAPS_FULL, scheme = joystickScheme(joystickWidget(joystick = unbound)))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, 13L)).assertIsNotEnabled()
+        pushJoystick(dx = 0f, dy = -0.4f)
+        assertEquals(0, channel.events.size)
+    }
+
+    @Test
+    fun editMode_拖动摇杆产生草稿几何变化() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, editing = true, drafts = drafts, scheme = joystickScheme(joystickWidget()))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, 13L)).performTouchInput {
+            down(center)
+            moveBy(Offset(300f, 0f))
+            moveBy(Offset(300f, 0f))
+            up()
+        }
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("拖动应产生草稿更新")
+        val moved = last.findButton(13L) ?: error("草稿应包含被拖动摇杆")
+        assertTrue("摇杆 x 应向右移动（原始 0.4，实际 ${moved.x}）", moved.x > 0.4f)
+        // 编辑态无摇杆手势：拖动不发键
+        assertTrue(channel.events.isEmpty())
+    }
+
+    @Test
+    fun editMode_picker放置摇杆_经配置弹层预绑定WASD() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts)
+        composeRule.onNodeWithText("＋ 添加按键").performClick()
+        composeRule.waitForIdle()
+        // 摇杆行位于 picker 列表底部，需先滚动到可见
+        composeRule.onNodeWithTag(PICKER_JOYSTICK_ROW_TAG).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        // 配置弹层打开（默认预绑定 WASD、死区 25%），直接放置
+        composeRule.onNodeWithTag(JOYSTICK_DEADZONE_SLIDER_TAG).assertExists()
+        composeRule.onNodeWithText("放置").performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("放置应产生草稿更新")
+        val joystick = last.buttons.firstOrNull { it.kind == ButtonKind.JOYSTICK } ?: error("草稿应包含摇杆组件")
+        assertEquals(JoystickConfig.DEFAULT, joystick.joystick)
+        assertEquals("refId=创建时 widget id（方案内唯一）", joystick.id, joystick.refId)
+    }
+
+    @Test
+    fun editMode_摇杆设置改死区与换绑() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, scheme = joystickScheme(joystickWidget()))
+        // 选中摇杆 → 工具栏「摇杆设置」打开配置弹层
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, 13L)).performClick()
+        composeRule.onNodeWithText("摇杆设置").performClick()
+        composeRule.waitForIdle()
+        // 死区拉满 → 50%（同旋钮：Slider 走 a11y SetProgress）
+        composeRule.onNodeWithTag(JOYSTICK_DEADZONE_SLIDER_TAG)
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(JoystickConfig.DEAD_ZONE_MAX_PERCENT.toFloat()) }
+        composeRule.waitForIdle()
+        // 「上」换绑为 K（单键目录字母分组 FilterChip）
+        composeRule.onNodeWithTag(JOYSTICK_UP_ROW_TAG).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("K").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("确定").performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("摇杆设置应产生草稿更新")
+        val joystick = last.findButton(13L)?.joystick ?: error("草稿应包含摇杆配置")
+        assertEquals(JoystickConfig.DEAD_ZONE_MAX_PERCENT, joystick.deadZonePercent)
+        assertEquals("K 的 HID usage=0x0E（A=0x04 起算，非 ASCII 码）", 0x0E, joystick.up)
+        assertEquals("其余向保留出厂绑定", JoystickConfig.DEFAULT_DOWN, joystick.down)
+        assertEquals(JoystickConfig.DEFAULT_LEFT, joystick.left)
+        assertEquals(JoystickConfig.DEFAULT_RIGHT, joystick.right)
+    }
 }

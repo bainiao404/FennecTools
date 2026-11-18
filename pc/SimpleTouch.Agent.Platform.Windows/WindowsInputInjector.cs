@@ -97,19 +97,38 @@ public sealed class WindowsInputInjector : IInputInjector
             return;
         }
 
-        if (down)
+        lock (_vksDownLock)
         {
-            foreach (var modVk in ModsToVks(mods))
-                if (_vksDown.Add(modVk)) SendVk(modVk, down: true);
-            if (_vksDown.Add(vk.Value)) SendVk(vk.Value, down: true);
-        }
-        else
-        {
-            if (_vksDown.Remove(vk.Value)) SendVk(vk.Value, down: false);
-            foreach (var modVk in ModsToVks(mods))
-                if (_vksDown.Remove(modVk)) SendVk(modVk, down: false);
+            if (down)
+            {
+                foreach (var modVk in ModsToVks(mods))
+                    if (_vksDown.Add(modVk)) SendVk(modVk, down: true);
+                if (_vksDown.Add(vk.Value)) SendVk(vk.Value, down: true);
+            }
+            else
+            {
+                if (_vksDown.Remove(vk.Value)) SendVk(vk.Value, down: false);
+                foreach (var modVk in ModsToVks(mods))
+                    if (_vksDown.Remove(modVk)) SendVk(modVk, down: false);
+            }
         }
     }
+
+    /// <summary>
+    /// 抬起全部仍处于按下态的按键（_vksDown 清空逐个注入 UP）——会话断开/结束时调用，
+    /// 防止摇杆等按住型语义（0.14.0）在断线后把按键永久卡在按下态。
+    /// </summary>
+    public void ReleaseAllKeys()
+    {
+        lock (_vksDownLock)
+        {
+            foreach (var vk in _vksDown.ToArray())
+                if (_vksDown.Remove(vk)) SendVk(vk, down: false);
+        }
+    }
+
+    /// <summary>KeyPress/ReleaseAllKeys 共享的按下态锁（保护 _vksDown 与注入顺序）。</summary>
+    private readonly object _vksDownLock = new();
 
     public void Text(string text)
     {

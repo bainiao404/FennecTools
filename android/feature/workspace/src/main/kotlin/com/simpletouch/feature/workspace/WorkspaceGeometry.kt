@@ -61,10 +61,11 @@ object WorkspaceGeometry {
         val h = button.h.coerceIn(BUTTON_MIN, BUTTON_MAX)
         val r = clampRect(LayoutRect(button.x, button.y, w, h), BUTTON_MIN, BUTTON_MIN)
         val clamped = button.copy(x = r.x, y = r.y, w = r.w, h = r.h)
-        // 旋钮/滚轮配置钳制兜底（0.12.0/0.13.0：畸形 step 在规整路径统一收回合法域）
+        // 旋钮/滚轮/摇杆配置钳制兜底（0.12.0/0.13.0/0.14.0：畸形参数在规整路径统一收回合法域）
         return when {
             clamped.knob != null -> clamped.copy(knob = clamped.knob.normalized())
             clamped.wheel != null -> clamped.copy(wheel = clamped.wheel.normalized())
+            clamped.joystick != null -> clamped.copy(joystick = clamped.joystick.normalized())
             else -> clamped
         }
     }

@@ -14,4 +14,7 @@ public interface IInputInjector
 
     /// <summary>组合键整段注入（HOTKEY 映射用）：修饰键+VK 按下 → holdMs → 按相反序抬起。调用方须在线程池执行（内部阻塞）。</summary>
     void TapKey(ushort vk, byte mods, int holdMs);
+
+    /// <summary>抬起全部仍处于按下态的按键（会话断开时防按住型语义——摇杆——卡键，0.14.0）。</summary>
+    void ReleaseAllKeys();
 }

@@ -9,6 +9,8 @@ import com.simpletouch.feature.workspace.ButtonKind
 import com.simpletouch.feature.workspace.ButtonShape
 import com.simpletouch.feature.workspace.ButtonWidget
 import com.simpletouch.feature.workspace.DefaultSchemes
+import com.simpletouch.feature.workspace.JoystickConfig
+import com.simpletouch.feature.workspace.JoystickKeys
 import com.simpletouch.feature.workspace.KnobBinding
 import com.simpletouch.feature.workspace.KnobConfig
 import com.simpletouch.feature.workspace.LayoutRect
@@ -297,13 +299,16 @@ class SettingsStore(context: Context) {
                                                             put("y", b.y.toDouble())
                                                             put("w", b.w.toDouble())
                                                             put("h", b.h.toDouble())
-                                                            // 旋钮/滚轮配置（0.12.0/0.13.0）：kind 对应时追加
+                                                            // 旋钮/滚轮/摇杆配置（0.12.0/0.13.0/0.14.0）：kind 对应时追加
                                                             // （settings.json v3 可加性兼容，旧版 App 读到未知 kind 静默跳过）
                                                             if (b.kind == ButtonKind.KNOB) {
                                                                 b.knob?.let { put("knob", knobJson(it)) }
                                                             }
                                                             if (b.kind == ButtonKind.WHEEL) {
                                                                 b.wheel?.let { put("wheel", wheelJson(it)) }
+                                                            }
+                                                            if (b.kind == ButtonKind.JOYSTICK) {
+                                                                b.joystick?.let { put("joystick", joystickJson(it)) }
                                                             }
                                                         }
                                                     )
@@ -389,6 +394,36 @@ class SettingsStore(context: Context) {
         )
     }
 
+    // ---------- 摇杆配置序列化（0.14.0） ----------
+
+    /**
+     * 摇杆配置：deadZone 存百分比，各向存 HID usage（0=未绑定，与 null 等价）；
+     * usage 合法性以 JoystickKeys 目录（PC HidToVk 镜像）为准，无效视为未绑定。
+     */
+    private fun joystickJson(joystick: JoystickConfig) = JSONObject().apply {
+        put("deadZone", joystick.deadZonePercent)
+        put("up", joystick.up ?: 0)
+        put("down", joystick.down ?: 0)
+        put("left", joystick.left ?: 0)
+        put("right", joystick.right ?: 0)
+        put("center", joystick.center ?: 0)
+    }
+
+    /** 解析摇杆配置；块缺失回退出厂默认（预绑定 WASD），deadZone 钳制、usage 无效/0 置空（该向无操作不丢组件）。 */
+    private fun parseJoystick(obj: JSONObject?): JoystickConfig {
+        if (obj == null) return JoystickConfig.DEFAULT
+        fun usage(key: String): Int? = obj.optInt(key, 0).takeIf { it != 0 && JoystickKeys.isValid(it) }
+        return JoystickConfig(
+            deadZonePercent = obj.optInt("deadZone", JoystickConfig.DEFAULT_DEAD_ZONE_PERCENT)
+                .coerceIn(JoystickConfig.DEAD_ZONE_MIN_PERCENT, JoystickConfig.DEAD_ZONE_MAX_PERCENT),
+            up = usage("up"),
+            down = usage("down"),
+            left = usage("left"),
+            right = usage("right"),
+            center = usage("center"),
+        )
+    }
+
     // ---------- 解析（畸形条目跳过+钳制：健壮性而非向后兼容） ----------
 
     /** 解析 customHotkeys 数组；畸形条目（步数/vk 越界、空标签）跳过，总量截到上限。 */
@@ -440,6 +475,7 @@ class SettingsStore(context: Context) {
                         ButtonKind.TEXT -> ButtonKind.TEXT
                         ButtonKind.KNOB -> ButtonKind.KNOB
                         ButtonKind.WHEEL -> ButtonKind.WHEEL
+                        ButtonKind.JOYSTICK -> ButtonKind.JOYSTICK
                         else -> continue
                     }
                     val refId = b.optLong("refId", 0L)
@@ -449,9 +485,10 @@ class SettingsStore(context: Context) {
                     val w = b.optDouble("w", Double.NaN).toFloat()
                     val h = b.optDouble("h", Double.NaN).toFloat()
                     if (listOf(x, y, w, h).any { it.isNaN() || !it.isFinite() }) continue
-                    // 旋钮/滚轮配置（0.12.0/0.13.0）：缺失/畸形回退出厂默认，不丢组件位置
+                    // 旋钮/滚轮/摇杆配置（0.12.0/0.13.0/0.14.0）：缺失/畸形回退出厂默认，不丢组件位置
                     val knob = if (kind == ButtonKind.KNOB) parseKnob(b.optJSONObject("knob")) else null
                     val wheel = if (kind == ButtonKind.WHEEL) parseWheel(b.optJSONObject("wheel")) else null
+                    val joystick = if (kind == ButtonKind.JOYSTICK) parseJoystick(b.optJSONObject("joystick")) else null
                     buttons.add(
                         ButtonWidget(
                             id = b.optLong("id", refId),
@@ -461,6 +498,7 @@ class SettingsStore(context: Context) {
                             x = x, y = y, w = w, h = h,
                             knob = knob,
                             wheel = wheel,
+                            joystick = joystick,
                         )
                     )
                 }
