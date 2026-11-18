@@ -54,6 +54,13 @@ fun LayoutScheme.withKnobConfig(id: Long, knob: KnobConfig): LayoutScheme = copy
     }
 )
 
+/** 更新滚轮组件配置（0.13.0：朝向/灵敏度/方向绑定；仅对 kind=wheel 组件生效，经 [WheelConfig.normalized] 钳制）。 */
+fun LayoutScheme.withWheelConfig(id: Long, wheel: WheelConfig): LayoutScheme = copy(
+    buttons = buttons.map {
+        if (it.id == id && it.kind == ButtonKind.WHEEL) it.copy(wheel = wheel.normalized()) else it
+    }
+)
+
 /** 删除按钮（触摸板不可删——调用方以 id 守卫）。 */
 fun LayoutScheme.withoutButton(id: Long): LayoutScheme = copy(
     buttons = buttons.filterNot { it.id == id }
@@ -66,5 +73,5 @@ fun LayoutScheme.withAddedButton(widget: ButtonWidget): LayoutScheme = copy(
 
 fun LayoutScheme.findButton(id: Long): ButtonWidget? = buttons.firstOrNull { it.id == id }
 
-/** 按钮 testTag（androidTest 与运行时共用；kind∈preset/custom/text/knob）。 */
+/** 按钮 testTag（androidTest 与运行时共用；kind∈preset/custom/text/knob/wheel）。 */
 fun buttonTag(kind: String, refId: Long): String = "workspace_btn_${kind}_$refId"

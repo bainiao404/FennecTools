@@ -197,4 +197,49 @@ class WorkspaceGeometryTest {
         )
         assertEquals(1, WorkspaceGeometry.filterOrphans(buttons, emptyList()).size)
     }
+
+    // ---------- 滚轮组件（0.13.0） ----------
+
+    private fun wheel(id: Long, stepDp: Int = WheelConfig.DEFAULT_STEP_DP) = ButtonWidget(
+        id = id, kind = ButtonKind.WHEEL, refId = id,
+        x = 0.4f, y = 0.1f, w = 0.1f, h = 0.3f,
+        wheel = WheelConfig(stepDp = stepDp),
+    )
+
+    @Test
+    fun `normalizeScheme 保留多个滚轮且去重不塌缩`() {
+        // 滚轮 refId=创建时 widget id（同旋钮，方案内唯一）：多个滚轮经 (kind, refId) 去重后应全部保留
+        val scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f),
+            buttons = listOf(wheel(11L), wheel(12L), button(ButtonKind.PRESET, 1L)),
+        )
+        val normalized = WorkspaceGeometry.normalizeScheme(scheme)
+        assertEquals(3, normalized.buttons.size)
+        assertEquals(2, normalized.buttons.count { it.kind == ButtonKind.WHEEL })
+    }
+
+    @Test
+    fun `normalizeScheme 钳制滚轮灵敏度到合法域`() {
+        val normalized = WorkspaceGeometry.normalizeScheme(
+            LayoutScheme(
+                id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+                touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f),
+                buttons = listOf(wheel(11L, stepDp = 500)),
+            )
+        )
+        assertEquals(WheelConfig.STEP_MAX_DP, normalized.buttons[0].wheel!!.stepDp)
+    }
+
+    @Test
+    fun `filterOrphans 滚轮恒保留（单侧绑定失效不丢组件）`() {
+        // 滚轮绑定的自定义键被删 → 组件不消失（该向运行态无操作，配置弹层可重绑）
+        val buttons = listOf(
+            ButtonWidget(
+                id = 11L, kind = ButtonKind.WHEEL, refId = 11L, x = 0.4f, y = 0.1f, w = 0.1f, h = 0.3f,
+                wheel = WheelConfig(positive = KnobBinding(ButtonKind.CUSTOM, 999L), negative = null),
+            )
+        )
+        assertEquals(1, WorkspaceGeometry.filterOrphans(buttons, emptyList()).size)
+    }
 }

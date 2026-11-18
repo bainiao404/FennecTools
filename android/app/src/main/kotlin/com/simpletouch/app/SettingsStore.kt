@@ -14,6 +14,8 @@ import com.simpletouch.feature.workspace.KnobConfig
 import com.simpletouch.feature.workspace.LayoutRect
 import com.simpletouch.feature.workspace.LayoutScheme
 import com.simpletouch.feature.workspace.SchemeOrientation
+import com.simpletouch.feature.workspace.WheelConfig
+import com.simpletouch.feature.workspace.WheelOrientation
 import com.simpletouch.feature.workspace.WorkspaceGeometry
 import com.simpletouch.protocol.CustomHotkey
 import com.simpletouch.protocol.HotkeyStep
@@ -295,10 +297,13 @@ class SettingsStore(context: Context) {
                                                             put("y", b.y.toDouble())
                                                             put("w", b.w.toDouble())
                                                             put("h", b.h.toDouble())
-                                                            // 旋钮配置（0.12.0）：kind=knob 时追加（settings.json v3 可加性兼容，
-                                                            // 旧版 App 读到未知 kind 静默跳过）
+                                                            // 旋钮/滚轮配置（0.12.0/0.13.0）：kind 对应时追加
+                                                            // （settings.json v3 可加性兼容，旧版 App 读到未知 kind 静默跳过）
                                                             if (b.kind == ButtonKind.KNOB) {
                                                                 b.knob?.let { put("knob", knobJson(it)) }
+                                                            }
+                                                            if (b.kind == ButtonKind.WHEEL) {
+                                                                b.wheel?.let { put("wheel", wheelJson(it)) }
                                                             }
                                                         }
                                                     )
@@ -357,6 +362,33 @@ class SettingsStore(context: Context) {
         return KnobBinding(kind, refId)
     }
 
+    // ---------- 滚轮配置序列化（0.13.0） ----------
+
+    private fun wheelJson(wheel: WheelConfig) = JSONObject().apply {
+        put("orientation", wheel.orientation)
+        put("step", wheel.stepDp)
+        put("positive", bindingJson(wheel.positive))
+        put("negative", bindingJson(wheel.negative))
+    }
+
+    /** 解析滚轮配置；字段缺失/畸形回退出厂默认（预绑定音量+/−），step 钳制、朝向非法回退纵向。 */
+    private fun parseWheel(obj: JSONObject?): WheelConfig {
+        if (obj == null) return WheelConfig.DEFAULT
+        val step = obj.optInt("step", WheelConfig.DEFAULT_STEP_DP)
+            .coerceIn(WheelConfig.STEP_MIN_DP, WheelConfig.STEP_MAX_DP)
+        val orientation = when (obj.optString("orientation")) {
+            WheelOrientation.VERTICAL -> WheelOrientation.VERTICAL
+            WheelOrientation.HORIZONTAL -> WheelOrientation.HORIZONTAL
+            else -> WheelConfig.DEFAULT.orientation
+        }
+        return WheelConfig(
+            orientation = orientation,
+            stepDp = step,
+            positive = parseBinding(obj.optJSONObject("positive")),
+            negative = parseBinding(obj.optJSONObject("negative")),
+        )
+    }
+
     // ---------- 解析（畸形条目跳过+钳制：健壮性而非向后兼容） ----------
 
     /** 解析 customHotkeys 数组；畸形条目（步数/vk 越界、空标签）跳过，总量截到上限。 */
@@ -407,6 +439,7 @@ class SettingsStore(context: Context) {
                         ButtonKind.CUSTOM -> ButtonKind.CUSTOM
                         ButtonKind.TEXT -> ButtonKind.TEXT
                         ButtonKind.KNOB -> ButtonKind.KNOB
+                        ButtonKind.WHEEL -> ButtonKind.WHEEL
                         else -> continue
                     }
                     val refId = b.optLong("refId", 0L)
@@ -416,8 +449,9 @@ class SettingsStore(context: Context) {
                     val w = b.optDouble("w", Double.NaN).toFloat()
                     val h = b.optDouble("h", Double.NaN).toFloat()
                     if (listOf(x, y, w, h).any { it.isNaN() || !it.isFinite() }) continue
-                    // 旋钮配置（0.12.0）：缺失/畸形回退出厂默认，不丢组件位置
+                    // 旋钮/滚轮配置（0.12.0/0.13.0）：缺失/畸形回退出厂默认，不丢组件位置
                     val knob = if (kind == ButtonKind.KNOB) parseKnob(b.optJSONObject("knob")) else null
+                    val wheel = if (kind == ButtonKind.WHEEL) parseWheel(b.optJSONObject("wheel")) else null
                     buttons.add(
                         ButtonWidget(
                             id = b.optLong("id", refId),
@@ -426,6 +460,7 @@ class SettingsStore(context: Context) {
                             shape = if (b.optString("shape") == ButtonShape.RECT) ButtonShape.RECT else ButtonShape.PILL,
                             x = x, y = y, w = w, h = h,
                             knob = knob,
+                            wheel = wheel,
                         )
                     )
                 }
