@@ -258,7 +258,12 @@ public sealed class AgentHost : IAsyncDisposable
         long moveCount = 0;
         long lastButtonDownTicks = 0;
         byte lastDownBtn = 0xFF;
-        session.Disconnected += _ => exitTcs.TrySetResult();
+        session.Disconnected += _ =>
+        {
+            // 摇杆按住型语义（0.14.0）：断开时抬起全部仍按住的键，防按键永久卡在按下态
+            _injector.ReleaseAllKeys();
+            exitTcs.TrySetResult();
+        };
         session.MessageReceived += m =>
         {
             switch (m)
