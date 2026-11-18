@@ -119,4 +119,48 @@ class SchemeOpsTest {
         val unchanged = knobScheme().withKnobConfig(1L, KnobConfig(stepDegrees = 90))
         assertEquals(null, unchanged.findButton(1L)!!.knob)
     }
+
+    // ---------- withWheelConfig（0.13.0） ----------
+
+    private fun wheelScheme() = LayoutScheme(
+        id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+        touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
+        buttons = listOf(
+            ButtonWidget(id = 1L, kind = ButtonKind.PRESET, refId = 1L, x = 0.2f, y = 0.2f, w = 0.2f, h = 0.2f),
+            ButtonWidget(
+                id = 3L, kind = ButtonKind.WHEEL, refId = 3L, x = 0.4f, y = 0.1f, w = 0.1f, h = 0.3f,
+                wheel = WheelConfig.DEFAULT,
+            ),
+        ),
+    )
+
+    @Test
+    fun `withWheelConfig 更新指定滚轮且不影响其他组件`() {
+        val updated = wheelScheme().withWheelConfig(
+            3L,
+            WheelConfig(orientation = WheelOrientation.HORIZONTAL, stepDp = 64, positive = null),
+        )
+        val wheel = updated.findButton(3L)!!
+        assertEquals(WheelOrientation.HORIZONTAL, wheel.wheel!!.orientation)
+        assertEquals(64, wheel.wheel!!.stepDp)
+        assertEquals(null, wheel.wheel!!.positive)
+        assertEquals(WheelConfig.DEFAULT.negative, wheel.wheel!!.negative)
+        // 其他组件与滚轮位置不动
+        assertEquals(0.2f, updated.findButton(1L)!!.x, 1e-4f)
+        assertEquals(0.4f, wheel.x, 1e-4f)
+    }
+
+    @Test
+    fun `withWheelConfig 灵敏度与朝向钳制到合法域`() {
+        val updated = wheelScheme().withWheelConfig(3L, WheelConfig(stepDp = 500, orientation = "bogus"))
+        val wheel = updated.findButton(3L)!!.wheel!!
+        assertEquals(WheelConfig.STEP_MAX_DP, wheel.stepDp)
+        assertEquals(WheelOrientation.VERTICAL, wheel.orientation)
+    }
+
+    @Test
+    fun `withWheelConfig 对非滚轮 id 无操作`() {
+        val unchanged = wheelScheme().withWheelConfig(1L, WheelConfig(stepDp = 96))
+        assertEquals(null, unchanged.findButton(1L)!!.wheel)
+    }
 }

@@ -40,10 +40,23 @@ object ButtonKind {
      * 不塌缩多个旋钮），配置在 [ButtonWidget.knob]。
      */
     const val KNOB = "knob"
+
+    /**
+     * 滚轮（0.13.0）：沿组件轴向拖动，每滑过固定距离按滚动方向触发绑定按键
+     * （正/负向各绑一键，纵向上/下、横向左/右）；refId=创建时的 widget id（同旋钮，
+     * 方案内唯一、可多个），配置在 [ButtonWidget.wheel]。
+     */
+    const val WHEEL = "wheel"
 }
 
-/** 旋钮方向绑定（0.12.0）：[kind] 限 preset/custom，refId 语义与画布按钮一致。 */
+/** 旋钮方向绑定（0.12.0；0.13.0 起滚轮方向绑定共用）：[kind] 限 preset/custom，refId 语义与画布按钮一致。 */
 data class KnobBinding(val kind: String, val refId: Long)
+
+/** 滚轮组件轴向（0.13.0）：纵向=上下拖动、横向=左右拖动。 */
+object WheelOrientation {
+    const val VERTICAL = "vertical"
+    const val HORIZONTAL = "horizontal"
+}
 
 /**
  * 旋钮组件配置（0.12.0）：[stepDegrees]=触发灵敏度（每转过 N° 触发一次方向绑定按键，
@@ -71,6 +84,39 @@ data class KnobConfig(
     }
 }
 
+/**
+ * 滚轮组件配置（0.13.0）：[stepDp]=触发灵敏度（每沿轴滑过 N dp 触发一次方向绑定按键，
+ * 手抬起后重置当前段已走距离）；[positive]/[negative]=方向绑定，null=该向不触发。
+ * 方向语义：纵向 向上=正/向下=负、横向 向左=正/向右=负（轴向取负号，朝起点方向为正），
+ * 切换朝向时两槽绑定保留、仅配置弹层行标签随朝向变化。
+ */
+data class WheelConfig(
+    val orientation: String = WheelOrientation.VERTICAL,
+    val stepDp: Int = DEFAULT_STEP_DP,
+    val positive: KnobBinding? = DEFAULT.positive,
+    val negative: KnobBinding? = DEFAULT.negative,
+) {
+    /** step 钳制到合法域、orientation 非法回退纵向（settings.json 解析与编辑输入统一走此兜底）。 */
+    fun normalized(): WheelConfig = copy(
+        orientation = if (orientation == WheelOrientation.HORIZONTAL) WheelOrientation.HORIZONTAL else WheelOrientation.VERTICAL,
+        stepDp = stepDp.coerceIn(STEP_MIN_DP, STEP_MAX_DP),
+    )
+
+    companion object {
+        const val STEP_MIN_DP = 16
+        const val STEP_MAX_DP = 96
+        const val DEFAULT_STEP_DP = 32
+
+        /** 出厂默认配置：预绑定 音量+（向上/向左）/音量−（向下/向右），开箱即用、可改绑。 */
+        val DEFAULT = WheelConfig(
+            orientation = WheelOrientation.VERTICAL,
+            stepDp = DEFAULT_STEP_DP,
+            positive = KnobBinding(ButtonKind.PRESET, ProtocolConsts.HotkeyPreset.VOLUME_UP.toLong()),
+            negative = KnobBinding(ButtonKind.PRESET, ProtocolConsts.HotkeyPreset.VOLUME_DOWN.toLong()),
+        )
+    }
+}
+
 /** 画布矩形（比例坐标）。 */
 data class LayoutRect(val x: Float, val y: Float, val w: Float, val h: Float)
 
@@ -86,6 +132,8 @@ data class ButtonWidget(
     val h: Float,
     /** 旋钮配置（0.12.0）：仅 kind=[ButtonKind.KNOB] 非空。 */
     val knob: KnobConfig? = null,
+    /** 滚轮配置（0.13.0）：仅 kind=[ButtonKind.WHEEL] 非空。 */
+    val wheel: WheelConfig? = null,
 ) {
     val rect: LayoutRect get() = LayoutRect(x, y, w, h)
 }

@@ -24,6 +24,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToLog
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.CustomHotkey
@@ -409,5 +410,185 @@ class WorkspaceScreenTest {
         assertEquals(KnobConfig.STEP_MAX_DEGREES, knob.stepDegrees)
         assertEquals(KnobBinding(ButtonKind.PRESET, 0x0003L), knob.cw)
         assertEquals(KnobBinding(ButtonKind.PRESET, 0x0002L), knob.ccw)
+    }
+
+    // ---------- 滚轮组件（0.13.0） ----------
+
+    private fun wheelWidget(
+        id: Long = 11L,
+        wheel: WheelConfig? = WheelConfig.DEFAULT,
+        x: Float = 0.4f,
+        y: Float = 0.05f,
+        w: Float = 0.1f,
+        h: Float = 0.4f,
+    ) = ButtonWidget(id = id, kind = ButtonKind.WHEEL, refId = id, x = x, y = y, w = w, h = h, wheel = wheel)
+
+    private fun wheelScheme(wheel: ButtonWidget) = scheme().copy(buttons = listOf(wheel))
+
+    /**
+     * 沿轴向注入拖动手势：[axisSteps] 为格数（带符号：正=正方向[纵向上/横左]、负=负方向），
+     * 分 [chunks] 段 move（chunks=1 即单事件大位移）。
+     */
+    private fun dragWheelGesture(
+        axisSteps: Float,
+        stepDp: Int = WheelConfig.DEFAULT_STEP_DP,
+        vertical: Boolean = true,
+        chunks: Int = 6,
+    ) {
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.WHEEL, 11L)).performTouchInput {
+            val stepPx = with(density) { stepDp.dp.toPx() }
+            down(center)
+            repeat(chunks) {
+                val delta = axisSteps * stepPx / chunks
+                moveBy(if (vertical) Offset(0f, -delta) else Offset(-delta, 0f))
+            }
+            up()
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun runMode_纵向滚轮上滑按灵敏度连发绑定键() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = wheelScheme(wheelWidget()))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.WHEEL, 11L)).assertIsEnabled()
+        // 上滑 3.5 格（32dp/格，0.5 格余量防 flaky）→ 音量+ ×3
+        dragWheelGesture(axisSteps = 3.5f)
+        val triggers = channel.events.filterIsInstance<InputEvent.HotkeyTrigger>()
+        assertEquals(3, triggers.size)
+        assertTrue(triggers.all { it.presetId == 1 })
+    }
+
+    @Test
+    fun runMode_纵向滚轮下滑触发反向绑定键() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = wheelScheme(wheelWidget()))
+        // 下滑 3.5 格 → 音量− ×3
+        dragWheelGesture(axisSteps = -3.5f)
+        val triggers = channel.events.filterIsInstance<InputEvent.HotkeyTrigger>()
+        assertEquals(3, triggers.size)
+        assertTrue(triggers.all { it.presetId == 2 })
+    }
+
+    @Test
+    fun runMode_横向滚轮左右滑动触发对应绑定键() {
+        val channel = RecordingChannel()
+        val horizontal = WheelConfig(orientation = WheelOrientation.HORIZONTAL)
+        setContent(channel, CAPS_FULL, scheme = wheelScheme(wheelWidget(wheel = horizontal)))
+        // 左滑 2.5 格 → 音量+ ×2；右滑 2.5 格 → 音量− ×2
+        dragWheelGesture(axisSteps = 2.5f, vertical = false)
+        dragWheelGesture(axisSteps = -2.5f, vertical = false)
+        val triggers = channel.events.filterIsInstance<InputEvent.HotkeyTrigger>()
+        assertEquals(4, triggers.size)
+        assertEquals(2, triggers.count { it.presetId == 1 })
+        assertEquals(2, triggers.count { it.presetId == 2 })
+    }
+
+    @Test
+    fun runMode_滚轮单事件大位移一次算清多格() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = wheelScheme(wheelWidget()))
+        // 单次 move 事件跨 5.5 格：多格连发一次算清
+        dragWheelGesture(axisSteps = 5.5f, chunks = 1)
+        val triggers = channel.events.filterIsInstance<InputEvent.HotkeyTrigger>()
+        assertEquals(5, triggers.size)
+    }
+
+    @Test
+    fun runMode_滚轮手抬起重置段内余量() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = wheelScheme(wheelWidget()))
+        // 两次手势各 1.4 格（各触发 1 格）：若段内距离未重置则累计 2.8 格=2 格 → 共 2 次
+        dragWheelGesture(axisSteps = 1.4f)
+        dragWheelGesture(axisSteps = 1.4f)
+        val triggers = channel.events.filterIsInstance<InputEvent.HotkeyTrigger>()
+        assertEquals("抬手后余量应丢弃（两次各 1 格）", 2, triggers.size)
+    }
+
+    @Test
+    fun runMode_caps缺失滚轮禁用且拖动不触发() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_NONE, scheme = wheelScheme(wheelWidget()))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.WHEEL, 11L)).assertIsNotEnabled()
+        dragWheelGesture(axisSteps = 3.5f)
+        assertEquals(0, channel.events.size)
+    }
+
+    @Test
+    fun runMode_无绑定滚轮禁用不触发() {
+        val channel = RecordingChannel()
+        val unbound = WheelConfig(positive = null, negative = null)
+        setContent(channel, CAPS_FULL, scheme = wheelScheme(wheelWidget(wheel = unbound)))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.WHEEL, 11L)).assertIsNotEnabled()
+        dragWheelGesture(axisSteps = 3.5f)
+        assertEquals(0, channel.events.size)
+    }
+
+    @Test
+    fun editMode_拖动滚轮产生草稿几何变化() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, editing = true, drafts = drafts, scheme = wheelScheme(wheelWidget()))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.WHEEL, 11L)).performTouchInput {
+            down(center)
+            moveBy(Offset(300f, 0f))
+            moveBy(Offset(300f, 0f))
+            up()
+        }
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("拖动应产生草稿更新")
+        val moved = last.findButton(11L) ?: error("草稿应包含被拖动滚轮")
+        assertTrue("滚轮 x 应向右移动（原始 0.4，实际 ${moved.x}）", moved.x > 0.4f)
+        // 编辑态无滚动手势：拖动不发键
+        assertTrue(channel.events.isEmpty())
+    }
+
+    @Test
+    fun editMode_picker放置滚轮_经配置弹层预绑定音量() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts)
+        composeRule.onNodeWithText("＋ 添加按键").performClick()
+        composeRule.waitForIdle()
+        // 滚轮行位于 picker 列表底部，需先滚动到可见
+        composeRule.onNodeWithTag(PICKER_WHEEL_ROW_TAG).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        // 配置弹层打开（默认预绑定音量+/−、32dp/格纵向），直接放置
+        composeRule.onNodeWithTag(WHEEL_STEP_SLIDER_TAG).assertExists()
+        composeRule.onNodeWithText("放置").performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("放置应产生草稿更新")
+        val wheel = last.buttons.firstOrNull { it.kind == ButtonKind.WHEEL } ?: error("草稿应包含滚轮组件")
+        assertEquals(WheelConfig.DEFAULT, wheel.wheel)
+        assertEquals("refId=创建时 widget id（方案内唯一）", wheel.id, wheel.refId)
+    }
+
+    @Test
+    fun editMode_滚轮设置改灵敏度换绑与切横向() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, scheme = wheelScheme(wheelWidget()))
+        // 选中滚轮 → 工具栏「滚轮设置」打开配置弹层
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.WHEEL, 11L)).performClick()
+        composeRule.onNodeWithText("滚轮设置").performClick()
+        composeRule.waitForIdle()
+        // 灵敏度拉满 → 96dp/格（同旋钮：Slider 走 a11y SetProgress）
+        composeRule.onNodeWithTag(WHEEL_STEP_SLIDER_TAG)
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(WheelConfig.STEP_MAX_DP.toFloat()) }
+        composeRule.waitForIdle()
+        // 切横向（两向绑定保留，行标签变向左/向右）
+        composeRule.onNodeWithTag(WHEEL_ORIENTATION_HORIZONTAL_TAG).performClick()
+        composeRule.waitForIdle()
+        // 正方向（向左）换绑为「静音」（preset 3）
+        composeRule.onNodeWithTag(WHEEL_POSITIVE_ROW_TAG).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("静音").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("确定").performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("滚轮设置应产生草稿更新")
+        val wheel = last.findButton(11L)?.wheel ?: error("草稿应包含滚轮配置")
+        assertEquals(WheelConfig.STEP_MAX_DP, wheel.stepDp)
+        assertEquals(WheelOrientation.HORIZONTAL, wheel.orientation)
+        assertEquals(KnobBinding(ButtonKind.PRESET, 0x0003L), wheel.positive)
+        assertEquals("切朝向保留负向绑定", KnobBinding(ButtonKind.PRESET, 0x0002L), wheel.negative)
     }
 }

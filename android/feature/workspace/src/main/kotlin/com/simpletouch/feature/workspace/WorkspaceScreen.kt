@@ -120,6 +120,9 @@ fun WorkspaceScreen(
     // 旋钮配置弹层（0.12.0）：null=关闭；editingId=null=picker 新建流程，否则=编辑既有组件
     var knobSheet by remember { mutableStateOf<KnobSheetRequest?>(null) }
 
+    // 滚轮配置弹层（0.13.0）：同旋钮双层语义
+    var wheelSheet by remember { mutableStateOf<WheelSheetRequest?>(null) }
+
     // 孤儿按钮渲染过滤（custom refId 无定义）
     val visibleButtons = remember(scheme.buttons, customHotkeys) {
         WorkspaceGeometry.filterOrphans(scheme.buttons, customHotkeys)
@@ -229,6 +232,25 @@ fun WorkspaceScreen(
                             sendKnobTriggers(channel, b, triggers, latestCustomHotkeys)
                         },
                     )
+                } else if (b.kind == ButtonKind.WHEEL) {
+                    // 滚轮组件（0.13.0）：运行态轴向拖动按方向触发，不走点按发送
+                    WheelWidget(
+                        widget = b,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        editing = editing,
+                        selected = selectedId == b.id,
+                        enabled = widgetEnabled(b, caps, latestCustomHotkeys),
+                        onSelect = { selectedId = b.id },
+                        onDrag = { amount ->
+                            onDraftChange(
+                                latestScheme.moveWidget(b.id, amount.x / canvasW, amount.y / canvasH)
+                            )
+                        },
+                        onWheel = { triggers ->
+                            sendWheelTriggers(channel, b, triggers, latestCustomHotkeys)
+                        },
+                    )
                 } else {
                     WorkspaceButton(
                         widget = b,
@@ -279,6 +301,17 @@ fun WorkspaceScreen(
                             )
                         }
                     },
+                onWheelSettings = selectedId
+                    ?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }
+                    ?.takeIf { scheme.findButton(it)?.kind == ButtonKind.WHEEL }
+                    ?.let { id ->
+                        {
+                            wheelSheet = WheelSheetRequest(
+                                editingId = id,
+                                initial = scheme.findButton(id)?.wheel ?: WheelConfig.DEFAULT,
+                            )
+                        }
+                    },
                 onAddClick = { showAddPicker = true },
                 onDeleteClick = {
                     selectedId?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }?.let {
@@ -305,6 +338,10 @@ fun WorkspaceScreen(
             onAddKnob = {
                 showAddPicker = false
                 knobSheet = KnobSheetRequest(editingId = null, initial = KnobConfig.DEFAULT)
+            },
+            onAddWheel = {
+                showAddPicker = false
+                wheelSheet = WheelSheetRequest(editingId = null, initial = WheelConfig.DEFAULT)
             },
             onCreateCustom = {
                 showAddPicker = false
@@ -371,10 +408,49 @@ fun WorkspaceScreen(
             onDismiss = { knobSheet = null },
         )
     }
+
+    wheelSheet?.let { request ->
+        WheelConfigSheet(
+            initial = request.initial,
+            caps = caps,
+            customHotkeys = customHotkeys,
+            isCreate = request.editingId == null,
+            onConfirm = { config ->
+                val target = request.editingId
+                if (target == null) {
+                    // 新建滚轮：refId=创建时的 widget id（同旋钮，方案内唯一、去重不塌缩）；
+                    // 默认尺寸=纵向长条（横向由宽/高滑杆自行调整）
+                    val newId = WorkspaceGeometry.newWidgetId(latestScheme.buttons)
+                    onDraftChange(
+                        latestScheme.withAddedButton(
+                            ButtonWidget(
+                                id = newId,
+                                kind = ButtonKind.WHEEL,
+                                refId = newId,
+                                shape = ButtonShape.PILL,
+                                x = defaultX(latestScheme.buttons.size),
+                                y = defaultY(latestScheme.buttons.size),
+                                w = WHEEL_DEFAULT_W,
+                                h = WHEEL_DEFAULT_H,
+                                wheel = config,
+                            )
+                        )
+                    )
+                } else {
+                    onDraftChange(latestScheme.withWheelConfig(target, config))
+                }
+                wheelSheet = null
+            },
+            onDismiss = { wheelSheet = null },
+        )
+    }
 }
 
 /** 旋钮配置弹层打开状态（0.12.0）：[editingId]=null 表示 picker 新建流程，否则为编辑既有组件 id。 */
 private data class KnobSheetRequest(val editingId: Long?, val initial: KnobConfig)
+
+/** 滚轮配置弹层打开状态（0.13.0）：语义同 [KnobSheetRequest]。 */
+private data class WheelSheetRequest(val editingId: Long?, val initial: WheelConfig)
 
 // ---------- 按钮 ----------
 
@@ -452,6 +528,7 @@ private fun buttonLabel(widget: ButtonWidget, customHotkeys: List<CustomHotkey>)
         ButtonKind.CUSTOM -> customHotkeys.firstOrNull { it.id == widget.refId }?.label ?: "已失效"
         ButtonKind.TEXT -> "文本"
         ButtonKind.KNOB -> "旋钮"
+        ButtonKind.WHEEL -> "滚轮"
         else -> "未知键"
     }
 
@@ -463,6 +540,7 @@ private fun widgetEnabled(widget: ButtonWidget, caps: Capabilities, customHotkey
         ButtonKind.CUSTOM -> caps.customKeys && customHotkeys.any { it.id == widget.refId }
         ButtonKind.TEXT -> caps.textInject
         ButtonKind.KNOB -> knobEnabled(widget.knob, caps, customHotkeys)
+        ButtonKind.WHEEL -> wheelEnabled(widget.wheel, caps, customHotkeys)
         else -> false
     }
 
@@ -480,6 +558,12 @@ private fun sendClick(channel: InputChannel, widget: ButtonWidget, customHotkeys
 private fun knobEnabled(knob: KnobConfig?, caps: Capabilities, customHotkeys: List<CustomHotkey>): Boolean {
     if (knob == null) return false
     return listOf(knob.cw, knob.ccw).any { bindingEnabled(it, caps, customHotkeys) }
+}
+
+/** 滚轮可用=任一方向绑定可解析且 caps 允许（0.13.0，语义同 [knobEnabled]）。 */
+private fun wheelEnabled(wheel: WheelConfig?, caps: Capabilities, customHotkeys: List<CustomHotkey>): Boolean {
+    if (wheel == null) return false
+    return listOf(wheel.positive, wheel.negative).any { bindingEnabled(it, caps, customHotkeys) }
 }
 
 /** 方向绑定是否可触发（预置查 consumer/macros、自定义查 customKeys；语义同画布按钮）。 */
@@ -513,6 +597,28 @@ private fun sendKnobTriggers(
     repeat(abs(triggers)) { channel.send(event) }
 }
 
+/**
+ * 滚轮触发发送（0.13.0）：方向绑定解析为 HOTKEY/HOTKEY_KEYS 逐格发送（与按钮点按同路径，
+ * 零协议变更）；[triggers] 带符号（正=正方向[纵向上/横左]、负=负方向[纵向下/横右]），
+ * 单事件多格连发一次算清。
+ */
+private fun sendWheelTriggers(
+    channel: InputChannel,
+    widget: ButtonWidget,
+    triggers: Int,
+    customHotkeys: List<CustomHotkey>,
+) {
+    if (triggers == 0) return
+    val wheel = widget.wheel ?: return
+    val binding = if (triggers > 0) wheel.positive else wheel.negative
+    val event = when (binding?.kind) {
+        ButtonKind.PRESET -> WorkspacePresets.byId(binding.refId)?.let { InputEvent.HotkeyTrigger(it.id) }
+        ButtonKind.CUSTOM -> customHotkeys.firstOrNull { it.id == binding.refId }?.let { InputEvent.HotkeyKeys(it.steps) }
+        else -> null
+    } ?: return
+    repeat(abs(triggers)) { channel.send(event) }
+}
+
 // ---------- 编辑工具栏 ----------
 
 @Composable
@@ -523,6 +629,7 @@ private fun EditToolbar(
     onResizeH: (Float) -> Unit,
     onSelectShape: (String) -> Unit,
     onKnobSettings: (() -> Unit)?,
+    onWheelSettings: (() -> Unit)?,
     onAddClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onSave: () -> Unit,
@@ -530,8 +637,10 @@ private fun EditToolbar(
     onSaveAs: () -> Unit,
 ) {
     val isButton = selectedId != null && selectedId != WorkspaceGeometry.TOUCHPAD_WIDGET_ID
-    // 旋钮组件：形状恒为圆形（隐藏形状 chips），配置入口走「旋钮设置」弹层
-    val isKnob = isButton && selectedId?.let { scheme.findButton(it)?.kind == ButtonKind.KNOB } == true
+    val selectedKind = selectedId?.takeIf { isButton }?.let { scheme.findButton(it)?.kind }
+    // 旋钮/滚轮组件：形状恒定（隐藏形状 chips），配置入口走各自的「设置」弹层
+    val isKnob = selectedKind == ButtonKind.KNOB
+    val isWheel = selectedKind == ButtonKind.WHEEL
     val selectedW = when (selectedId) {
         null -> 0f
         WorkspaceGeometry.TOUCHPAD_WIDGET_ID -> scheme.touchpad.w
@@ -562,6 +671,7 @@ private fun EditToolbar(
                 TextButton(onClick = onAddClick) { Text("＋ 添加按键") }
                 if (isButton) TextButton(onClick = onDeleteClick) { Text("删除") }
                 onKnobSettings?.let { settings -> TextButton(onClick = settings) { Text("旋钮设置") } }
+                onWheelSettings?.let { settings -> TextButton(onClick = settings) { Text("滚轮设置") } }
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(onClick = onSaveAs) { Text("另存为") }
                 TextButton(onClick = onCancel) { Text("取消") }
@@ -573,7 +683,7 @@ private fun EditToolbar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (isButton && !isKnob) {
+                    if (isButton && !isKnob && !isWheel) {
                         Text("形状", style = MaterialTheme.typography.labelMedium)
                         FilterChip(
                             selected = scheme.findButton(selectedId)?.shape == ButtonShape.PILL,
@@ -616,6 +726,7 @@ private fun AddButtonPicker(
     customHotkeys: List<CustomHotkey>,
     onAdd: (ButtonWidget) -> Unit,
     onAddKnob: () -> Unit,
+    onAddWheel: () -> Unit,
     onCreateCustom: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -684,6 +795,15 @@ private fun AddButtonPicker(
                     enabled = true,
                     modifier = Modifier.testTag(PICKER_KNOB_ROW_TAG),
                     onClick = onAddKnob,
+                )
+
+                Text("滚轮（拖动触发，可设灵敏度与横竖向）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                PickerRow(
+                    label = "滚轮",
+                    trailing = null,
+                    enabled = true,
+                    modifier = Modifier.testTag(PICKER_WHEEL_ROW_TAG),
+                    onClick = onAddWheel,
                 )
             }
         }
@@ -886,3 +1006,10 @@ const val PICKER_TEXT_ROW_TAG = "workspace_picker_text_row"
 
 /** 添加按键 picker 的旋钮行 testTag（androidTest 定位）。 */
 const val PICKER_KNOB_ROW_TAG = "workspace_picker_knob_row"
+
+/** 添加按键 picker 的滚轮行 testTag（androidTest 定位）。 */
+const val PICKER_WHEEL_ROW_TAG = "workspace_picker_wheel_row"
+
+/** 滚轮新建默认尺寸（画布比例）：纵向长条，横向由宽/高滑杆自行调整。 */
+private const val WHEEL_DEFAULT_W = 0.10f
+private const val WHEEL_DEFAULT_H = 0.30f

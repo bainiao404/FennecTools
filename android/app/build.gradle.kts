@@ -21,8 +21,8 @@ android {
         applicationId = "com.simpletouch.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.12.0" // 画布旋钮组件：旋转按方向触发绑定按键+灵敏度(弧度/格)+抬手重置段弧度；安卓独有，无协议变更
+        versionCode = 15
+        versionName = "0.13.0" // 画布滚轮组件：拖动按方向触发绑定按键+固定距离灵敏度分格+横竖向配置；安卓独有，无协议变更
     }
 
     signingConfigs {
