@@ -47,6 +47,14 @@ object ButtonKind {
      * 方案内唯一、可多个），配置在 [ButtonWidget.wheel]。
      */
     const val WHEEL = "wheel"
+
+    /**
+     * 方向摇杆（0.14.0）：从中心推向 8 方位，**按住式**语义——推住方向=绑定按键按下
+     * （KEY 0x20 down/up，真 WASD 手感）、回中/松手=抬起；4 向绑定（上/下/左/右各一单键）
+     * + 斜向=相邻两键组合（推左上=按住 上+左 两键）；中心圆可另绑一键（按住中心）。
+     * refId=创建时的 widget id（同旋钮，方案内唯一、可多个），配置在 [ButtonWidget.joystick]。
+     */
+    const val JOYSTICK = "joystick"
 }
 
 /** 旋钮方向绑定（0.12.0；0.13.0 起滚轮方向绑定共用）：[kind] 限 preset/custom，refId 语义与画布按钮一致。 */
@@ -117,6 +125,51 @@ data class WheelConfig(
     }
 }
 
+/**
+ * 方向摇杆组件配置（0.14.0）：[deadZonePercent]=死区半径占组件短边半宽的百分比
+ * （推入死区内=回中不触发，防误触）；[up]/[down]/[left]/[right]/[center]=各向绑定的
+ * 单键 HID usage（Keyboard 页，取值域见 [JoystickKeys]），null=该向不触发。
+ *
+ * 键位语义为**按住式**（推住方向=按键按下、回中/松手=抬起），出厂默认预绑 WASD
+ * （上=W、下=S、左=A、右=D）开箱即用、可改绑；斜向（NE/SE/SW/NW）无需配置，
+ * 自动展开为相邻两向的组合键（推左上=按住 上+左）。
+ */
+data class JoystickConfig(
+    val deadZonePercent: Int = DEFAULT_DEAD_ZONE_PERCENT,
+    val up: Int? = DEFAULT_UP,
+    val down: Int? = DEFAULT_DOWN,
+    val left: Int? = DEFAULT_LEFT,
+    val right: Int? = DEFAULT_RIGHT,
+    val center: Int? = null,
+) {
+    /** deadZone 钳制到合法域；usage 合法性由触发/解析路径校验（无效视为未绑定）。 */
+    fun normalized(): JoystickConfig = copy(
+        deadZonePercent = deadZonePercent.coerceIn(DEAD_ZONE_MIN_PERCENT, DEAD_ZONE_MAX_PERCENT),
+    )
+
+    companion object {
+        const val DEAD_ZONE_MIN_PERCENT = 10
+        const val DEAD_ZONE_MAX_PERCENT = 50
+        const val DEFAULT_DEAD_ZONE_PERCENT = 25
+
+        /** 出厂默认键位（HID usage，Keyboard 页）：W/A/S/D（与 PC HidToVk 字母段一致）。 */
+        const val DEFAULT_UP = 0x1A      // W
+        const val DEFAULT_DOWN = 0x16    // S
+        const val DEFAULT_LEFT = 0x04    // A
+        const val DEFAULT_RIGHT = 0x07   // D
+
+        /** 出厂默认配置：预绑定 WASD，中心不绑定（纯回中死区）。 */
+        val DEFAULT = JoystickConfig(
+            deadZonePercent = DEFAULT_DEAD_ZONE_PERCENT,
+            up = DEFAULT_UP,
+            down = DEFAULT_DOWN,
+            left = DEFAULT_LEFT,
+            right = DEFAULT_RIGHT,
+            center = null,
+        )
+    }
+}
+
 /** 画布矩形（比例坐标）。 */
 data class LayoutRect(val x: Float, val y: Float, val w: Float, val h: Float)
 
@@ -134,6 +187,8 @@ data class ButtonWidget(
     val knob: KnobConfig? = null,
     /** 滚轮配置（0.13.0）：仅 kind=[ButtonKind.WHEEL] 非空。 */
     val wheel: WheelConfig? = null,
+    /** 方向摇杆配置（0.14.0）：仅 kind=[ButtonKind.JOYSTICK] 非空。 */
+    val joystick: JoystickConfig? = null,
 ) {
     val rect: LayoutRect get() = LayoutRect(x, y, w, h)
 }

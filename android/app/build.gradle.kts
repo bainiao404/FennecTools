@@ -21,8 +21,8 @@ android {
         applicationId = "com.simpletouch.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 16
-        versionName = "0.13.1" // 滚轮视觉改版：去数字改仿真刻度标线（主刻度每格+半格密齿+近中心加长）；纯视觉无行为变更
+        versionCode = 17
+        versionName = "0.14.0" // 画布方向摇杆组件：按住式 WASD 语义（KEY down/up 零协议变更）+ 中心可绑键 + PC 断线抬起全部按键
     }
 
     signingConfigs {

@@ -123,6 +123,12 @@ fun WorkspaceScreen(
     // 滚轮配置弹层（0.13.0）：同旋钮双层语义
     var wheelSheet by remember { mutableStateOf<WheelSheetRequest?>(null) }
 
+    // 摇杆配置弹层（0.14.0）：同旋钮双层语义
+    var joystickSheet by remember { mutableStateOf<JoystickSheetRequest?>(null) }
+
+    // 摇杆按住键跨组件计数（0.14.0）：Screen 级共享，防多摇杆绑同一键时 down/up 竞态
+    val joystickHoldTracker = remember { JoystickHoldTracker() }
+
     // 孤儿按钮渲染过滤（custom refId 无定义）
     val visibleButtons = remember(scheme.buttons, customHotkeys) {
         WorkspaceGeometry.filterOrphans(scheme.buttons, customHotkeys)
@@ -251,6 +257,25 @@ fun WorkspaceScreen(
                             sendWheelTriggers(channel, b, triggers, latestCustomHotkeys)
                         },
                     )
+                } else if (b.kind == ButtonKind.JOYSTICK) {
+                    // 摇杆组件（0.14.0）：运行态推向按住触发（KEY down/up 按住语义），不走点按发送
+                    JoystickWidget(
+                        widget = b,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        editing = editing,
+                        selected = selectedId == b.id,
+                        enabled = widgetEnabled(b, caps, latestCustomHotkeys),
+                        onSelect = { selectedId = b.id },
+                        onDrag = { amount ->
+                            onDraftChange(
+                                latestScheme.moveWidget(b.id, amount.x / canvasW, amount.y / canvasH)
+                            )
+                        },
+                        onHeldKeys = { keys ->
+                            sendJoystickKeys(channel, joystickHoldTracker, b.id, keys)
+                        },
+                    )
                 } else {
                     WorkspaceButton(
                         widget = b,
@@ -312,6 +337,17 @@ fun WorkspaceScreen(
                             )
                         }
                     },
+                onJoystickSettings = selectedId
+                    ?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }
+                    ?.takeIf { scheme.findButton(it)?.kind == ButtonKind.JOYSTICK }
+                    ?.let { id ->
+                        {
+                            joystickSheet = JoystickSheetRequest(
+                                editingId = id,
+                                initial = scheme.findButton(id)?.joystick ?: JoystickConfig.DEFAULT,
+                            )
+                        }
+                    },
                 onAddClick = { showAddPicker = true },
                 onDeleteClick = {
                     selectedId?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }?.let {
@@ -342,6 +378,10 @@ fun WorkspaceScreen(
             onAddWheel = {
                 showAddPicker = false
                 wheelSheet = WheelSheetRequest(editingId = null, initial = WheelConfig.DEFAULT)
+            },
+            onAddJoystick = {
+                showAddPicker = false
+                joystickSheet = JoystickSheetRequest(editingId = null, initial = JoystickConfig.DEFAULT)
             },
             onCreateCustom = {
                 showAddPicker = false
@@ -444,6 +484,40 @@ fun WorkspaceScreen(
             onDismiss = { wheelSheet = null },
         )
     }
+
+    joystickSheet?.let { request ->
+        JoystickConfigSheet(
+            initial = request.initial,
+            isCreate = request.editingId == null,
+            onConfirm = { config ->
+                val target = request.editingId
+                if (target == null) {
+                    // 新建摇杆：refId=创建时的 widget id（同旋钮，方案内唯一、去重不塌缩）；
+                    // 默认尺寸=近似方形圆盘（宽/高滑杆自行调整）
+                    val newId = WorkspaceGeometry.newWidgetId(latestScheme.buttons)
+                    onDraftChange(
+                        latestScheme.withAddedButton(
+                            ButtonWidget(
+                                id = newId,
+                                kind = ButtonKind.JOYSTICK,
+                                refId = newId,
+                                shape = ButtonShape.PILL,
+                                x = defaultX(latestScheme.buttons.size),
+                                y = defaultY(latestScheme.buttons.size),
+                                w = JOYSTICK_DEFAULT_W,
+                                h = JOYSTICK_DEFAULT_H,
+                                joystick = config,
+                            )
+                        )
+                    )
+                } else {
+                    onDraftChange(latestScheme.withJoystickConfig(target, config))
+                }
+                joystickSheet = null
+            },
+            onDismiss = { joystickSheet = null },
+        )
+    }
 }
 
 /** 旋钮配置弹层打开状态（0.12.0）：[editingId]=null 表示 picker 新建流程，否则为编辑既有组件 id。 */
@@ -451,6 +525,9 @@ private data class KnobSheetRequest(val editingId: Long?, val initial: KnobConfi
 
 /** 滚轮配置弹层打开状态（0.13.0）：语义同 [KnobSheetRequest]。 */
 private data class WheelSheetRequest(val editingId: Long?, val initial: WheelConfig)
+
+/** 摇杆配置弹层打开状态（0.14.0）：语义同 [KnobSheetRequest]。 */
+private data class JoystickSheetRequest(val editingId: Long?, val initial: JoystickConfig)
 
 // ---------- 按钮 ----------
 
@@ -529,6 +606,7 @@ private fun buttonLabel(widget: ButtonWidget, customHotkeys: List<CustomHotkey>)
         ButtonKind.TEXT -> "文本"
         ButtonKind.KNOB -> "旋钮"
         ButtonKind.WHEEL -> "滚轮"
+        ButtonKind.JOYSTICK -> "摇杆"
         else -> "未知键"
     }
 
@@ -541,6 +619,7 @@ private fun widgetEnabled(widget: ButtonWidget, caps: Capabilities, customHotkey
         ButtonKind.TEXT -> caps.textInject
         ButtonKind.KNOB -> knobEnabled(widget.knob, caps, customHotkeys)
         ButtonKind.WHEEL -> wheelEnabled(widget.wheel, caps, customHotkeys)
+        ButtonKind.JOYSTICK -> joystickEnabled(widget.joystick)
         else -> false
     }
 
@@ -575,6 +654,17 @@ private fun bindingEnabled(binding: KnobBinding?, caps: Capabilities, customHotk
         ButtonKind.CUSTOM -> caps.customKeys && customHotkeys.any { it.id == binding.refId }
         else -> false
     }
+
+/**
+ * 摇杆可用=任一方向/中心绑定有效单键（0.14.0）。KEY(0x20) 是协议 v1 核心能力
+ * （自研 IME 直通模式同路径），PC 端恒支持——**无 caps 门控**，与旋钮/滚轮的
+ * 预置/自定义键路径不同。
+ */
+private fun joystickEnabled(joystick: JoystickConfig?): Boolean {
+    if (joystick == null) return false
+    return listOf(joystick.up, joystick.down, joystick.left, joystick.right, joystick.center)
+        .any { it != null && JoystickKeys.isValid(it) }
+}
 
 /**
  * 旋钮触发发送（0.12.0）：方向绑定解析为 HOTKEY/HOTKEY_KEYS 逐格发送（与按钮点按同路径，
@@ -619,6 +709,22 @@ private fun sendWheelTriggers(
     repeat(abs(triggers)) { channel.send(event) }
 }
 
+/**
+ * 摇杆触发发送（0.14.0）：按住式语义——目标键集经 [JoystickHoldTracker] 跨组件计数差分，
+ * 抬起先于按下逐键发 KEY(0x20) down/up（协议 v1 核心能力，与自研 IME 直通模式同路径，
+ * 零协议变更）；目标集未变化时 tracker 返回空差分、零发送。
+ */
+private fun sendJoystickKeys(
+    channel: InputChannel,
+    tracker: JoystickHoldTracker,
+    widgetId: Long,
+    targetKeys: Set<Int>,
+) {
+    val (ups, downs) = tracker.update(widgetId, targetKeys)
+    ups.forEach { channel.send(InputEvent.KeyPress(it, down = false, mods = 0)) }
+    downs.forEach { channel.send(InputEvent.KeyPress(it, down = true, mods = 0)) }
+}
+
 // ---------- 编辑工具栏 ----------
 
 @Composable
@@ -630,6 +736,7 @@ private fun EditToolbar(
     onSelectShape: (String) -> Unit,
     onKnobSettings: (() -> Unit)?,
     onWheelSettings: (() -> Unit)?,
+    onJoystickSettings: (() -> Unit)?,
     onAddClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onSave: () -> Unit,
@@ -638,9 +745,10 @@ private fun EditToolbar(
 ) {
     val isButton = selectedId != null && selectedId != WorkspaceGeometry.TOUCHPAD_WIDGET_ID
     val selectedKind = selectedId?.takeIf { isButton }?.let { scheme.findButton(it)?.kind }
-    // 旋钮/滚轮组件：形状恒定（隐藏形状 chips），配置入口走各自的「设置」弹层
+    // 旋钮/滚轮/摇杆组件：形状恒定（隐藏形状 chips），配置入口走各自的「设置」弹层
     val isKnob = selectedKind == ButtonKind.KNOB
     val isWheel = selectedKind == ButtonKind.WHEEL
+    val isJoystick = selectedKind == ButtonKind.JOYSTICK
     val selectedW = when (selectedId) {
         null -> 0f
         WorkspaceGeometry.TOUCHPAD_WIDGET_ID -> scheme.touchpad.w
@@ -672,6 +780,7 @@ private fun EditToolbar(
                 if (isButton) TextButton(onClick = onDeleteClick) { Text("删除") }
                 onKnobSettings?.let { settings -> TextButton(onClick = settings) { Text("旋钮设置") } }
                 onWheelSettings?.let { settings -> TextButton(onClick = settings) { Text("滚轮设置") } }
+                onJoystickSettings?.let { settings -> TextButton(onClick = settings) { Text("摇杆设置") } }
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(onClick = onSaveAs) { Text("另存为") }
                 TextButton(onClick = onCancel) { Text("取消") }
@@ -683,7 +792,7 @@ private fun EditToolbar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (isButton && !isKnob && !isWheel) {
+                    if (isButton && !isKnob && !isWheel && !isJoystick) {
                         Text("形状", style = MaterialTheme.typography.labelMedium)
                         FilterChip(
                             selected = scheme.findButton(selectedId)?.shape == ButtonShape.PILL,
@@ -727,6 +836,7 @@ private fun AddButtonPicker(
     onAdd: (ButtonWidget) -> Unit,
     onAddKnob: () -> Unit,
     onAddWheel: () -> Unit,
+    onAddJoystick: () -> Unit,
     onCreateCustom: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -804,6 +914,15 @@ private fun AddButtonPicker(
                     enabled = true,
                     modifier = Modifier.testTag(PICKER_WHEEL_ROW_TAG),
                     onClick = onAddWheel,
+                )
+
+                Text("摇杆（按方向按住触发，类似 WASD）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                PickerRow(
+                    label = "摇杆",
+                    trailing = null,
+                    enabled = true,
+                    modifier = Modifier.testTag(PICKER_JOYSTICK_ROW_TAG),
+                    onClick = onAddJoystick,
                 )
             }
         }
@@ -1010,6 +1129,13 @@ const val PICKER_KNOB_ROW_TAG = "workspace_picker_knob_row"
 /** 添加按键 picker 的滚轮行 testTag（androidTest 定位）。 */
 const val PICKER_WHEEL_ROW_TAG = "workspace_picker_wheel_row"
 
+/** 添加按键 picker 的摇杆行 testTag（androidTest 定位）。 */
+const val PICKER_JOYSTICK_ROW_TAG = "workspace_picker_joystick_row"
+
 /** 滚轮新建默认尺寸（画布比例）：纵向长条，横向由宽/高滑杆自行调整。 */
 private const val WHEEL_DEFAULT_W = 0.10f
 private const val WHEEL_DEFAULT_H = 0.30f
+
+/** 摇杆新建默认尺寸（画布比例）：近似方形圆盘，宽/高滑杆自行调整。 */
+private const val JOYSTICK_DEFAULT_W = 0.12f
+private const val JOYSTICK_DEFAULT_H = 0.20f
