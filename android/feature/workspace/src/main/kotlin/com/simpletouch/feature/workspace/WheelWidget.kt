@@ -33,12 +33,8 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlin.math.abs
@@ -53,9 +49,10 @@ import kotlin.math.roundToInt
  * - 运行态：自定义 awaitEachGesture 轴向拖动识别，只取轴向分量（纵向=dy、横向=dx），
  *   逐 move 消费（叠放在触摸板上时防指针手势误触发——同画布按钮，任务继承.md #33）；
  *   只跟踪起始 pointerId；参考轴坐标从 down 事件就位，首个 move 位移不丢失（经验 #39）
- * - 视觉：胶囊圆角条带=数字刻度带（参考用户样图），格数数值带随手拖动平移，中央高亮当前
- *   净格数（跨手势累计，可正可负），**松手回弹对齐最近刻度**（同旋钮 140ms 阻尼）；触发
- *   与数值同一把尺（分格数学复用 [knobStep]，px 单位）
+ * - 视觉（0.13.1 改版）：胶囊圆角条带=**仿真刻度标线带**（每触发格一根主刻度、半格密齿小刻度，
+ *   近中心刻度加长，随格距衰减透明度；中央高亮指示线标记当前位置），刻度带随手拖动平移，
+ *   **松手回弹对齐最近刻度**（同旋钮 140ms 阻尼）；触发与刻度同一把尺（分格数学复用 [knobStep]，
+ *   px 单位）
  * - 编辑态：点按选中+拖动（同 WorkspaceButton），无滚动手势；形状恒为胶囊条带（宽/高滑杆
  *   只影响尺寸），禁用态（无可用方向绑定）灰显
  */
@@ -74,11 +71,10 @@ internal fun WheelWidget(
 ) {
     val wheel = widget.wheel ?: return
     val density = LocalDensity.current
-    val textMeasurer = rememberTextMeasurer()
 
     // 刻度带视觉位置（单位=格）：手势期间=起始刻度+连续累计；静止=已完成整格数（松手回弹目标）
     var visualSteps by remember(widget.id) { mutableFloatStateOf(0f) }
-    // 已完成整格数（带符号，跨手势保留=数值带停在上一刻度；仅驱动视觉，触发以手势内 triggers 为准）
+    // 已完成整格数（带符号，跨手势保留=刻度带停在上一刻度；仅驱动视觉，触发以手势内 triggers 为准）
     var restSteps by remember(widget.id) { mutableIntStateOf(0) }
     var gestureActive by remember(widget.id) { mutableStateOf(false) }
 
@@ -97,7 +93,7 @@ internal fun WheelWidget(
 
     val active = editing || enabled
     val bodyColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-    val numberColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+    val tickColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
     val centerColor = if (active) {
         MaterialTheme.colorScheme.tertiary
     } else {
@@ -185,45 +181,71 @@ internal fun WheelWidget(
                     val halfSteps = axisLen / 2f / stepPx + 1f
                     val start = floor(displaySteps - halfSteps).toInt()
                     val end = (displaySteps + halfSteps).toInt()
-                    // 字号钳制：不超过格距（相邻数值不重叠）、不超过条带厚度
-                    val baseFont = min(stepPx * NUMBER_SIZE_OF_STEP, crossLen * NUMBER_SIZE_OF_THICKNESS)
-                    val centerN = displaySteps.roundToInt()
-                    val centerStyle = TextStyle(fontSize = (baseFont * CENTER_FONT_SCALE).sp, color = numberColor)
-                    val sideStyle = TextStyle(fontSize = baseFont.sp, color = numberColor)
-                    for (n in start..end) {
-                        val offsetSteps = n - displaySteps
-                        val distance = abs(offsetSteps)
-                        val alpha = (1f - distance / NUMBER_FADE_RANGE).coerceIn(0f, 1f)
-                        if (alpha <= 0.02f) continue
-                        val layout = textMeasurer.measure(
-                            n.toString(),
-                            if (n == centerN) centerStyle else sideStyle,
-                        )
-                        // 正方向（纵上/横左）刻度位于中心前侧：n 越大越靠前
-                        val axisPos = axisLen / 2f - offsetSteps * stepPx
-                        val topLeft = if (vertical) {
-                            Offset(crossLen / 2f - layout.size.width / 2f, axisPos - layout.size.height / 2f)
+                    val crossMid = crossLen / 2f
+                    val axisMid = axisLen / 2f
+                    val majorWidth = TICK_MAJOR_WIDTH_DP.dp.toPx()
+                    val minorWidth = TICK_MINOR_WIDTH_DP.dp.toPx()
+
+                    // 刻度线垂直于轴向：纵向=水平线、横向=垂直线；正方向（纵上/横左）刻度靠中心前侧
+                    fun tick(stepPos: Float, lengthFraction: Float, fade: Float, width: Float) {
+                        if (fade <= 0.02f) return
+                        val axisPos = axisMid - (stepPos - displaySteps) * stepPx
+                        val half = crossLen * lengthFraction / 2f
+                        val color = tickColor.copy(alpha = tickColor.alpha * fade)
+                        if (vertical) {
+                            drawLine(
+                                color,
+                                Offset(crossMid - half, axisPos),
+                                Offset(crossMid + half, axisPos),
+                                strokeWidth = width,
+                                cap = StrokeCap.Round,
+                            )
                         } else {
-                            Offset(axisPos - layout.size.width / 2f, crossLen / 2f - layout.size.height / 2f)
+                            drawLine(
+                                color,
+                                Offset(axisPos, crossMid - half),
+                                Offset(axisPos, crossMid + half),
+                                strokeWidth = width,
+                                cap = StrokeCap.Round,
+                            )
                         }
-                        drawText(layout, topLeft = topLeft, alpha = if (n == centerN) 1f else alpha)
                     }
+
+                    // 仿真刻度带：主刻度=每触发格一根（近中心加长），半格密齿小刻度
+                    for (n in start..end) {
+                        val distance = abs(n - displaySteps)
+                        val fade = (1f - distance / TICK_FADE_RANGE).coerceIn(0f, 1f)
+                        val proximity = 1f - min(distance, 1f)
+                        tick(
+                            n.toFloat(),
+                            TICK_MAJOR_FRACTION + TICK_PROXIMITY_BOOST * proximity,
+                            fade,
+                            majorWidth,
+                        )
+                        tick(
+                            n + 0.5f,
+                            TICK_MINOR_FRACTION,
+                            fade * TICK_MINOR_FADE_FACTOR,
+                            minorWidth,
+                        )
+                    }
+
                     // 中央指示线（当前位置参考线，同参考图的中心小标）
                     val halfCross = crossLen * CENTER_LINE_FRACTION / 2f
                     if (vertical) {
                         drawLine(
                             centerColor,
-                            Offset(crossLen / 2f - halfCross, axisLen / 2f),
-                            Offset(crossLen / 2f + halfCross, axisLen / 2f),
-                            strokeWidth = 2.dp.toPx(),
+                            Offset(crossMid - halfCross, axisMid),
+                            Offset(crossMid + halfCross, axisMid),
+                            strokeWidth = majorWidth,
                             cap = StrokeCap.Round,
                         )
                     } else {
                         drawLine(
                             centerColor,
-                            Offset(axisLen / 2f, crossLen / 2f - halfCross),
-                            Offset(axisLen / 2f, crossLen / 2f + halfCross),
-                            strokeWidth = 2.dp.toPx(),
+                            Offset(axisMid, crossMid - halfCross),
+                            Offset(axisMid, crossMid + halfCross),
+                            strokeWidth = majorWidth,
                             cap = StrokeCap.Round,
                         )
                     }
@@ -239,17 +261,26 @@ internal fun WheelWidget(
     )
 }
 
-/** 中央数值相对侧边数值的字号放大比例。 */
-private const val CENTER_FONT_SCALE = 1.3f
+/** 主刻度长度占条带厚度比例（近中心再按 [TICK_PROXIMITY_BOOST] 加长）。 */
+private const val TICK_MAJOR_FRACTION = 0.42f
 
-/** 数值字号占格距上限比例（保证相邻数值不重叠）。 */
-private const val NUMBER_SIZE_OF_STEP = 0.62f
+/** 主刻度近中心的加长量（占条带厚度比例）。 */
+private const val TICK_PROXIMITY_BOOST = 0.18f
 
-/** 数值字号占条带厚度上限比例。 */
-private const val NUMBER_SIZE_OF_THICKNESS = 0.34f
+/** 半格密齿小刻度长度占条带厚度比例。 */
+private const val TICK_MINOR_FRACTION = 0.20f
 
-/** 数值透明度随格距衰减范围（格）。 */
-private const val NUMBER_FADE_RANGE = 3f
+/** 小刻度透明度相对主刻度衰减曲线的折减系数。 */
+private const val TICK_MINOR_FADE_FACTOR = 0.55f
+
+/** 主刻度线宽（dp）。 */
+private const val TICK_MAJOR_WIDTH_DP = 2
+
+/** 小刻度线宽（dp）。 */
+private const val TICK_MINOR_WIDTH_DP = 1
+
+/** 刻度透明度随格距衰减范围（格）。 */
+private const val TICK_FADE_RANGE = 3f
 
 /** 中央指示线长度占条带厚度比例。 */
 private const val CENTER_LINE_FRACTION = 0.6f
