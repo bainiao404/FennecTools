@@ -54,6 +54,8 @@ public sealed class WindowsInputInjector : IInputInjector
     private const uint MouseEventfWheel = 0x0800, MouseEventfHWheel = 0x1000;
     private const uint KeyEventfKeyUp = 0x0002;
     private const uint KeyEventfUnicode = 0x0004;
+    private const uint KeyEventfScanCode = 0x0008;
+    private const uint KeyEventfExtendedKey = 0x0001;
 
     [DllImport("user32.dll", SetLastError = true)]
     private static extern uint SendInput(uint count, Input[] inputs, int size);
@@ -121,24 +123,72 @@ public sealed class WindowsInputInjector : IInputInjector
         SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<Input>());
     }
 
-    /// <summary>组合键整段注入：修饰键→VK 按下，保持 holdMs，反序抬起（HOTKEY 媒体键/快捷键路径）。</summary>
+    /// <summary>
+    /// 组合键整段注入：修饰键→VK 按下，保持 holdMs，反序抬起（HOTKEY 媒体键/快捷键路径）。
+    /// 媒体/扩展键（音量±/静音/播放等）走**扫描码路由**（wVk=0 + SCANCODE|EXTENDED）：系统音量
+    /// 等处理在 AppCommand 路径上只认 E0 前缀扫描码——wVk 路由的 VK_VOLUME_DOWN 被系统静默
+    /// 忽略（VOLUME_UP 恰好有效，不对称行为致 0.13.2 前音量−恒失效，实证见任务继承.md #41）。
+    /// </summary>
     public void TapKey(ushort vk, byte mods, int holdMs)
     {
-        var modVks = ModsToVks(mods).ToArray();
-        var down = new List<Input>(modVks.Length + 1);
-        foreach (var m in modVks) down.Add(VkInput(m, down: true));
-        down.Add(VkInput(vk, down: true));
-        SendInput((uint)down.Count, down.ToArray(), Marshal.SizeOf<Input>());
+        // 串行化：HOTKEY 逐格连发经 Task.Run 并发进入时，同一键的 down 会在上一个 up 前
+        // 再次到达——Windows 把「未抬起的重复按下」视为按住不放（只算一步），快速滚轮
+        // 连发的步数会被吞（0.13.2 实证：3 同毫秒 down=1 步）。锁保证 down→up 配对完整。
+        lock (_tapLock)
+        {
+            bool scanRouted = ExtendedKeyScans.TryGetValue(vk, out var scan);
+            var modVks = ModsToVks(mods).ToArray();
+            var down = new List<Input>(modVks.Length + 1);
+            foreach (var m in modVks) down.Add(VkInput(m, down: true));
+            down.Add(scanRouted ? ScanInput(scan, down: true) : VkInput(vk, down: true));
+            SendInputs(down);
 
-        // 媒体键消费太快部分应用不识别，保持一小段按下时长（可经 hotkeys.json holdMs 调整）
-        Thread.Sleep(Math.Clamp(holdMs, 10, 200));
+            // 媒体键消费太快部分应用不识别，保持一小段按下时长（可经 hotkeys.json holdMs 调整）
+            Thread.Sleep(Math.Clamp(holdMs, 10, 200));
 
-        var up = new List<Input>(modVks.Length + 1) { VkInput(vk, down: false) };
-        foreach (var m in modVks) up.Add(VkInput(m, down: false));
-        SendInput((uint)up.Count, up.ToArray(), Marshal.SizeOf<Input>());
+            var up = new List<Input>(modVks.Length + 1);
+            up.Add(scanRouted ? ScanInput(scan, down: false) : VkInput(vk, down: false));
+            foreach (var m in modVks) up.Add(VkInput(m, down: false));
+            SendInputs(up);
+        }
     }
 
+    /** TapKey 串行化锁（见方法注释）。 */
+    private readonly object _tapLock = new();
+
     // ---- 内部 ----
+
+    /// <summary>带失败告警的 SendInput 包装（注入被拒=0 时记 Warn，便于排障）。</summary>
+    private static void SendInputs(List<Input> inputs)
+    {
+        uint ret = SendInput((uint)inputs.Count, inputs.ToArray(), Marshal.SizeOf<Input>());
+        if (ret != inputs.Count)
+            Log.Warn($"SendInput 注入不完整: {ret}/{inputs.Count}（GetLastError={Marshal.GetLastWin32Error()}）");
+    }
+
+    /// <summary>扫描码路由输入（媒体/扩展键专用）：wVk=0 + SCANCODE|EXTENDED。</summary>
+    private static Input ScanInput(ushort scan, bool down) =>
+        new()
+        {
+            Type = InputKeyboard,
+            U = new InputUnion { Keyboard = new KeyboardInput { Scan = scan, Flags = KeyEventfScanCode | KeyEventfExtendedKey | (down ? 0u : KeyEventfKeyUp) } },
+        };
+
+    /// <summary>
+    /// 多媒体/扩展键 VK → Set1 E0 前缀扫描码（0.13.2：系统音量/媒体命令走 AppCommand 路径，
+    /// 只认扫描码路由——wVk 路由的 VK_VOLUME_DOWN 被系统忽略、VOLUME_UP 恰好有效的不对称行为
+    /// 实证见任务继承.md #41）。未收录的键回退 wVk 路由。
+    /// </summary>
+    private static readonly Dictionary<ushort, ushort> ExtendedKeyScans = new()
+    {
+        [0xAD] = 0x20, // VK_VOLUME_MUTE
+        [0xAF] = 0x30, // VK_VOLUME_UP
+        [0xB0] = 0x2E, // VK_VOLUME_DOWN
+        [0xB1] = 0x10, // VK_MEDIA_PREV_TRACK
+        [0xB2] = 0x19, // VK_MEDIA_NEXT_TRACK
+        [0xB3] = 0x22, // VK_MEDIA_PLAY_PAUSE
+        [0xB4] = 0x24, // VK_MEDIA_STOP
+    };
 
     private static Input MouseWheelInput(uint flag, int delta) =>
         new() { Type = InputMouse, U = new InputUnion { Mouse = new MouseInput { MouseData = (uint)delta, Flags = flag } } };
