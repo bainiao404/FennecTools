@@ -21,8 +21,8 @@ android {
         applicationId = "com.simpletouch.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.13.0" // 画布滚轮组件：拖动按方向触发绑定按键+固定距离灵敏度分格+横竖向配置；安卓独有，无协议变更
+        versionCode = 16
+        versionName = "0.13.1" // 滚轮视觉改版：去数字改仿真刻度标线（主刻度每格+半格密齿+近中心加长）；纯视觉无行为变更
     }
 
     signingConfigs {
