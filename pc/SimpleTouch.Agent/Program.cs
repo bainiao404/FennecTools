@@ -78,7 +78,7 @@ try
         await using var pingSession = new ProtocolSession(pingTransport);
         await pingTransport.StartReceivingAsync();
 
-        if (!await pingSession.HandshakeAsync("SimpleTouch.PC", AgentHost.HandshakeCaps, sendReady: true, cts.Token))
+        if (!await pingSession.HandshakeAsync("SimpleTouch.PC", AgentHost.BaseHandshakeCaps, sendReady: true, cts.Token))
         {
             Log.Error("握手失败（版本不兼容或 5s 内未收到对端 HELLO）");
             return 1;
@@ -109,7 +109,7 @@ try
         await using var sendSession = new ProtocolSession(sendTransport);
         await sendTransport.StartReceivingAsync();
 
-        if (!await sendSession.HandshakeAsync("SimpleTouch.PC", AgentHost.HandshakeCaps, sendReady: true, cts.Token))
+        if (!await sendSession.HandshakeAsync("SimpleTouch.PC", AgentHost.BaseHandshakeCaps, sendReady: true, cts.Token))
         {
             Log.Error("握手失败（版本不兼容或 5s 内未收到对端 HELLO）");
             return 1;

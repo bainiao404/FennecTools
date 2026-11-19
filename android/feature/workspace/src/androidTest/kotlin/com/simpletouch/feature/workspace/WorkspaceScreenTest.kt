@@ -32,9 +32,12 @@ import com.simpletouch.protocol.CustomHotkey
 import com.simpletouch.protocol.HotkeyStep
 import com.simpletouch.protocol.InputChannel
 import com.simpletouch.protocol.InputEvent
+import com.simpletouch.protocol.ProtocolConsts
 import java.util.concurrent.CopyOnWriteArrayList
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -69,7 +72,7 @@ class WorkspaceScreenTest {
         const val CUSTOM_ID = 77L
         val CAPS_FULL = Capabilities(
             textInject = true, clipboard = false,
-            macros = true, consumer = true, customKeys = true,
+            macros = true, consumer = true, customKeys = true, gamepad = true,
         )
         val CAPS_NONE = Capabilities(
             textInject = false, clipboard = false,
@@ -80,6 +83,7 @@ class WorkspaceScreenTest {
         fun presetTag(presetId: Long) = "workspace_btn_preset_$presetId"
         fun customTag(id: Long) = "workspace_btn_custom_$id"
         fun textTag() = "workspace_btn_text_1"
+        fun gamepadTag(buttonId: Long) = "workspace_btn_gamepad_$buttonId"
         fun knobTag(id: Long) = "workspace_btn_knob_$id"
         fun wheelTag(id: Long) = "workspace_btn_wheel_$id"
         fun joystickTag(id: Long) = "workspace_btn_joystick_$id"
@@ -231,6 +235,63 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(customTag(CUSTOM_ID)).assertIsNotEnabled()
         composeRule.onNodeWithTag(presetTag(1L)).performClick()
         assertEquals(0, channel.events.size)
+    }
+
+    // ---------- 手柄按键（0.21.0 GAMEPAD_TAP 直传） ----------
+
+    /** 手柄按键方案：把 fixture 的 id=1 预置键换成手柄键（默认 A）。 */
+    private fun gamepadScheme(buttonId: Int = ProtocolConsts.GamepadButton.A) = scheme().copy(
+        widgets = scheme().widgets.map {
+            if (it.id == 1L) (it as Action).copy(trigger = HotkeyBinding.Gamepad(buttonId)) else it
+        },
+    )
+
+    @Test
+    fun runMode_点按手柄按钮发送GamepadTap() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = gamepadScheme())
+        composeRule.onNodeWithTag(gamepadTag(ProtocolConsts.GamepadButton.A.toLong()))
+            .assertIsEnabled()
+            .performClick()
+        assertEquals(1, channel.events.size)
+        val event = channel.events[0] as InputEvent.GamepadTap
+        assertEquals(ProtocolConsts.GamepadButton.A, event.buttonId)
+    }
+
+    @Test
+    fun runMode_caps未接手柄按钮禁用且不发事件() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_NONE, scheme = gamepadScheme())
+        composeRule.onNodeWithTag(gamepadTag(ProtocolConsts.GamepadButton.A.toLong())).assertIsNotEnabled()
+        composeRule.onNodeWithTag(gamepadTag(ProtocolConsts.GamepadButton.A.toLong())).performClick()
+        assertEquals(0, channel.events.size)
+    }
+
+    @Test
+    fun runMode_旋钮绑定手柄键连发GamepadTap() {
+        val channel = RecordingChannel()
+        val config = KnobConfig(
+            stepDegrees = 15,
+            cw = HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.RT),
+            ccw = HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.LT),
+        )
+        setContent(channel, CAPS_FULL, scheme = knobScheme(knobWidget(knob = config)))
+        // 顺时针 100°（15°/格 → 6 格）→ RT ×6
+        rotateGesture(startDeg = 0f, endDeg = 100f, steps = 10)
+        val taps = channel.events.filterIsInstance<InputEvent.GamepadTap>()
+        assertEquals(6, taps.size)
+        assertTrue(taps.all { it.buttonId == ProtocolConsts.GamepadButton.RT })
+    }
+
+    @Test
+    fun settings_手柄绑定serde往返与值域拒绝() {
+        val binding = HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.DPAD_RIGHT)
+        assertEquals(binding, WorkspaceJson.parseBinding(WorkspaceJson.writeBinding(binding)))
+        // 值域外 serde 拒绝（settings v4 容错语义：畸形置 null）
+        assertNull(WorkspaceJson.parseBinding(JSONObject().put(HotkeyBinding.KEY_GAMEPAD, 0x11)))
+        // Action 组件多态 serde 往返
+        val widget = Action(id = 5L, rect = LayoutRect(0.1f, 0.1f, 0.15f, 0.1f), trigger = binding)
+        assertEquals(widget, WorkspaceJson.parseWidget(WorkspaceJson.writeWidget(widget)))
     }
 
     // ---------- 触发反馈（0.18.0 统一单回调；0.15.0/0.17.0 语义等价） ----------
@@ -758,6 +819,34 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithText("＋ 添加组件").performClick()
         composeRule.onNodeWithTag(PICKER_TEXT_ROW_TAG).assertIsNotEnabled()
     }
+
+    @Test
+    fun editMode_picker手柄区放置与重复放置禁用() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts)
+        composeRule.onNodeWithText("＋ 添加组件").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PICKER_GAMEPAD_CHIP_PREFIX + "A").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("手柄 chip 放置应产生草稿更新")
+        last.widgets.filterIsInstance<Action>().firstOrNull { it.trigger is HotkeyBinding.Gamepad }
+            ?: error("草稿应包含手柄按键组件")
+
+        // 再次打开 picker：A 键已放置且禁用
+        composeRule.onNodeWithText("＋ 添加组件").performClick()
+        composeRule.onNodeWithTag(PICKER_GAMEPAD_CHIP_PREFIX + "A").assertIsNotEnabled()
+    }
+
+    @Test
+    fun editMode_picker_caps未接手柄区降级提示() {
+        setContent(RecordingChannel(), CAPS_FULL.copy(gamepad = false), editing = true)
+        composeRule.onNodeWithText("＋ 添加组件").performClick()
+        composeRule.waitForIdle()
+        composeRule
+            .onNodeWithText("PC 端虚拟手柄不可用（未安装 ViGEmBus 驱动）——安装驱动并重连后启用")
+            .assertExists()
+        composeRule.onNodeWithTag(PICKER_GAMEPAD_CHIP_PREFIX + "A").assertDoesNotExist()
+    }
     @Test
     fun runMode_旋钮顺时针旋转按灵敏度连发绑定键() {
         val channel = RecordingChannel()
@@ -908,6 +997,27 @@ class WorkspaceScreenTest {
         assertEquals(KnobConfig.STEP_MAX_DEGREES, knob.stepDegrees)
         assertEquals(HotkeyBinding.Preset(0x0003), knob.cw)
         assertEquals(HotkeyBinding.Preset(0x0002), knob.ccw)
+    }
+
+    @Test
+    fun editMode_属性面板旋钮换绑手柄键() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, scheme = knobScheme(knobWidget()))
+        // 选中旋钮 → 属性面板 → 顺时针行换绑
+        composeRule.onNodeWithTag(knobTag(9L)).performClick()
+        composeRule.onNodeWithText("属性").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(KNOB_CW_ROW_TAG).performClick()
+        composeRule.waitForIdle()
+        // 选键面板手柄区：点「RT」（PickerRow 精确匹配；手柄区在 560dp 限高滚动列底部，
+        // 需先滚入视口再点击——经验 #49 底部内容被裁剪）
+        composeRule.onNodeWithText("RT").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("换绑手柄键应产生草稿更新")
+        assertEquals(
+            HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.RT),
+            (last.findWidget(9L) as Knob).config.cw,
+        )
     }
     @Test
     fun runMode_纵向滚轮上滑按灵敏度连发绑定键() {

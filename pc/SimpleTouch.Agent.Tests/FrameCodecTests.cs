@@ -168,4 +168,37 @@ public class FrameCodecTests
     {
         Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("080040")));
     }
+
+    [Fact]
+    public void GamepadTap_往返一致_全值域()
+    {
+        for (byte button = ProtocolConsts.GamepadButton.Min; button <= ProtocolConsts.GamepadButton.Max; button++)
+        {
+            var encoded = FrameCodec.Encode(new GamepadTapMessage(button), 0x2A);
+            var frame = FrameCodec.Decode(encoded);
+            var tap = Assert.IsType<GamepadTapMessage>(frame.Message);
+            Assert.Equal(button, tap.Button);
+            Assert.Equal(0x2A, frame.Seq);
+            Assert.Equal(encoded, FrameCodec.Encode(tap, frame.Seq));
+        }
+    }
+
+    [Fact]
+    public void GamepadTap_button越下界_抛InvalidData()
+    {
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("0100240100")));
+    }
+
+    [Fact]
+    public void GamepadTap_button越上界_抛InvalidData()
+    {
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("0100240211")));
+    }
+
+    [Fact]
+    public void GamepadTap_button越界_编码抛InvalidOperation()
+    {
+        Assert.Throws<InvalidOperationException>(() => FrameCodec.Encode(new GamepadTapMessage(0), 1));
+        Assert.Throws<InvalidOperationException>(() => FrameCodec.Encode(new GamepadTapMessage(0x11), 1));
+    }
 }

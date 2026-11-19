@@ -249,3 +249,30 @@ androidTest 运行自身会卸载被测 App（AGP connectedAndroidTest 常规行
 - **改动**：`drawTouchpadFace` 的 verticalGradient 收敛为顶缘内凹阴影单段（0→10% 高衰减），`rimBottom` 字段退役；炭黑机身/点阵/四角角标/提示文字浅色均不变；手势语义/testTag/API 零改动
 - **验证**：真机 androidTest 全量 **106/106 全绿**；终验截图均匀炭黑（`tools/tp_norim_final.png`）；E2E 滑动 4 move/s + 点按 BUTTON down/up ✓
 - **新流程实践**：本轮用户已在测试机编辑过方案——回归前先 `run-as cat files/settings.json` 备份、androidTest 卸载重装后经 `adb push /data/local/tmp + run-as cp` 恢复（新装 App 须先启动一次落盘默认 settings 再覆盖，否则 cp 报 No such file；/data/local/tmp 清理须 MSYS_NO_PATHCONV=1 防 Git 路径转换，#21 同款）——androidTest 回归不再必然丢测试机自定义数据
+
+## 0.21.0 附录：快捷键系统引入手柄按键（协议 v1.3 additive，双端）
+
+> 分支 `feature/gamepad-buttons`。设计三决策经用户确认：**ViGEm 虚拟 XInput 手柄注入 + 16 键全量 + 单键逐个放置**（每方案每键一枚去重，同预置键语义）。动因：快捷键系统六类组件触发全部落在键盘/鼠标语义（HOTKEY/HOTKEY_KEYS/KEY），手柄游戏需要真手柄输入（SendInput 无法注入手柄）。
+
+### A. 改动内容
+
+- **协议 v1.3（三同步先行，经验 #6）**：新帧 `GAMEPAD_TAP 0x24 [button:u8]`（值域 1..16 越界双端协议异常）+ caps bit6 `GAMEPAD 0x40`（**动态能力**：仅 ViGEmBus 就绪时置位）+ 16 键枚举表（A/B/X/Y/LB/RB/BACK/START/LS/RS/LT/RT/DPAD×4，0x11–0xFF 预留）+ `test-vectors.json` +2 向量（gamepad_tap_a / gamepad_tap_dpad_right）；预留 0x25 GAMEPAD_BTN（down/up 按住语义，future 不实现）
+- **安卓 core/protocol**：`ProtocolConsts.GamepadButton` 表 + `InputEvent.GamepadTap` + `Capabilities.gamepad`（v1.3 additive 缺省 false）+ `StMessage.GamepadTap` + FrameCodec 三分支（encode check / decode ProtocolException）
+- **安卓 core/bluetooth**：`RfcommChannel` dispatch + GamepadTap 分支（单帧直发）
+- **安卓 feature/workspace**：`HotkeyBinding.Gamepad(buttonId)` 第四种绑定（resolveEvent/isSupported[caps.gamepad+值域]/label/dedupKey="gamepad" to id/fromJsonKeys 值域拒绝）+ `GamepadButtons` 目录（16 键/6 分组/isFaceKey 标记，镜像 WorkspacePresets 模式）+ WidgetJson serde `{"gamepad":N}`（值域外 null→旧版 App 按文本组件显示的前向兼容边界）+ `AddWidgetPicker`「手柄按键」区（GamepadChipGrid 镜像 PresetChipGrid、未接 caps 显示降级提示）+ `KeyPickList` 追加手柄区（旋钮/滚轮方向与 Action 换绑全体系承接）+ `WorkspaceButton` ABXY 标签着 Xbox 惯例色（禁用态回灰显）；**零改动确认**：WidgetCapabilities/TriggerSender/WidgetFactory/SchemeOps.withTrigger 走通用路径，编译器 exhaustive when 兜底
+- **PC Core**：ProtocolConsts/Messages/FrameCodec 同步 + `IInputInjector` +`TapGamepad`/`GamepadAvailable`
+- **PC Host**：握手 caps 常量拆分 `BaseHandshakeCaps`（--ping/--send 用）+ 实例属性 `HandshakeCaps`（基础位|GAMEPAD 位按 ViGEmBus 就绪叠加）+ `case GamepadTapMessage → Task.Run(TapGamepad)`（线程池，同 HOTKEY 模式）+ 启动手柄状态日志
+- **PC Platform.Windows**：新 `ViGEmGamepad`（ViGEmClient 构造期探测=驱动缺失/失败一律 Available=false 静默降级；Xbox360 目标 alloc+显式 Connect+AutoSubmitReport；Tap=down→30ms→up 经锁串行化防连发吞步[经验 #41 同机制]；LT/RT 数字按压=扳机轴 255↔0；映射表 16 键→Xbox360Button/Xbox360Slider 字段）+ WindowsInputInjector 聚合转发 + csproj 引 NuGet `Nefarius.ViGEm.Client 1.21.256`（**原生 ViGEmClient.dll 经 Costura 由包内嵌自动装载，无需单独分发**）
+
+### B. 验证
+
+- JVM：core/protocol 18 例（+2 向量自动覆盖+gamepadTap 往返/越界边界）+ workspace 183 例（+10：HotkeyBinding gamepad 组/TriggerSender 连发与越界/GamepadButtonsTest）全绿
+- PC：73/73（+4：GAMEPAD_TAP 全值域往返/解码越界×2/编码越界）；解决方案构建 0 警告
+- 真机 androidTest（Pad 5 Pro）：**workspace 80/80（+7：点按发送/caps 未接禁用/旋钮绑手柄键连发/serde 往返/picker 放置与重复禁用/caps 未接降级提示/属性面板换绑手柄键）+ app 30 + touchpad 3 = 113/113 全绿**；回归前备份/恢复测试机 settings（0.20.2 流程，用户自定义数据无损）
+- 真机 E2E（Pad 5 Pro + 本机 ViGEmBus）：Agent 启动日志「ViGEm 虚拟 Xbox 360 手柄就绪/握手将含 GAMEPAD 位」→ settings.json 直写默认方案 gamepad A/RT 两键 → 重启恢复渲染（工作台页 dump 见 "A"/"RT" 按钮）→ 点按 → **Agent `GAMEPAD_TAP button=0x01/0x0C` ×10 + XInputGetState 轮询读回：user0 虚拟手柄可见、A=0x1000 脉冲 ×4（每次 ~31ms 保持）、RT=255 拉满 ×1、A 连发 3 次独立脉冲无吞步**（Windows.Gaming/XInput 生态原生识别实证）→ 触摸板滑动吞吐 5 move/s（链路零影响）
+- **降级路径**（第一轮实测即天然覆盖）：ViGEmGamepad 构造期异常→Available=false→握手无 bit6，触摸板/快捷键/文本全链路正常（第一轮日志实证），平板手柄区显示「PC 端虚拟手柄不可用（未安装 ViGEmBus 驱动）」
+- 人工复核遗留：真实游戏内手柄识别（Steam 大屏幕模式/手柄游戏实测）、ABXY 着色在真实按钮上的观感、多键满配方案、ViGEmBus 未装机器的降级灰显 UI 走查
+
+### C. 新经验（并入 任务继承.md §5）
+
+- **#52 ViGEm 构造期不可读 UserIndex + 虚拟手柄 E2E 用 XInputGetState 轮询**：①`controller.Connect()` 成功后 `UserIndex` 在 XInput 子系统首次上报前访问抛 `Xbox360UserIndexNotReportedException`（挂载成功≠立即可读）——构造期日志不读它、注入不依赖它；②**PC 侧读回断言用 xinput1_4.dll XInputGetState P/Invoke 轮询**（同经验 #42 GetAsyncKeyState 思路：测「状态」而非日志，15ms 采样抓脉冲沿）；③Nefarius.ViGEm.Client NuGet 经 Costura 内嵌 native ViGEmClient.dll（x86+x64），发布产物零额外文件；工厂 `CreateXbox360Controller()` **不自动插拔**须显式 `Connect()`，`AutoSubmitReport` 默认 true（Set* 即提交）；PS5 跑 here-string 脚本必须 CRLF 行尾（LF 文件解析失败，#25 编码坑的行尾版）

@@ -16,6 +16,9 @@ sealed class StMessage {
 
     /** 自定义快捷键键序直传（协议 v1.1/0.7.0）：1..8 步，每步 mods+vk。 */
     data class HotkeyKeys(val steps: List<HotkeyStep>) : StMessage()
+
+    /** 手柄按键单次点按（协议 v1.3/0.21.0）：button 用 ProtocolConsts.GamepadButton（1..16）。 */
+    data class GamepadTap(val buttonId: Int) : StMessage()
     data class ClipboardSet(val fin: Boolean, val data: ByteArray) : StMessage() {
         override fun equals(other: Any?): Boolean =
             other is ClipboardSet && other.fin == fin && other.data.contentEquals(data)

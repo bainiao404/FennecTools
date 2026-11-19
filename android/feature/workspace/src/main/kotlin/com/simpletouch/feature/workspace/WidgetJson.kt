@@ -10,7 +10,7 @@ import org.json.JSONObject
  *
  * - 组件多态：type 标签（action/knob/wheel/joystick）分发，逐子类一对 write/parse；
  *   畸形条目跳过、配置块缺失/畸形回退出厂默认（健壮性而非向后兼容，与 0.10.0 前例一致）
- * - 触发绑定对象：`{"preset":N}` / `{"custom":id}`，null=文本组件（trigger 缺省）
+ * - 触发绑定对象：`{"preset":N}` / `{"custom":id}` / `{"gamepad":N}`（0.21.0 起），null=文本组件（trigger 缺省）
  * - 反馈对象：sound/soundGain/vibration/vibeGain 非空才写（空反馈不写 feedback 键）
  * - 旧 v3 settings.json 由 app SettingsStore 按版本号整体重置，本类不承担迁移
  *
@@ -161,9 +161,10 @@ object WorkspaceJson {
     fun writeBinding(binding: HotkeyBinding): JSONObject = when (binding) {
         is HotkeyBinding.Preset -> JSONObject().put(HotkeyBinding.KEY_PRESET, binding.presetId)
         is HotkeyBinding.Custom -> JSONObject().put(HotkeyBinding.KEY_CUSTOM, binding.hotkeyId)
+        is HotkeyBinding.Gamepad -> JSONObject().put(HotkeyBinding.KEY_GAMEPAD, binding.buttonId)
     }
 
-    /** 解析触发绑定对象（{"preset":N}|{"custom":id}）；缺对象/缺键/id=0 返回 null。 */
+    /** 解析触发绑定对象（{"preset":N}|{"custom":id}|{"gamepad":N}）；缺对象/缺键/畸形返回 null。 */
     fun parseBinding(obj: JSONObject?): HotkeyBinding? {
         if (obj == null) return null
         return when {
@@ -171,6 +172,8 @@ object WorkspaceJson {
                 HotkeyBinding.fromJsonKeys(HotkeyBinding.KEY_PRESET, obj.optLong(HotkeyBinding.KEY_PRESET, 0L))
             obj.has(HotkeyBinding.KEY_CUSTOM) ->
                 HotkeyBinding.fromJsonKeys(HotkeyBinding.KEY_CUSTOM, obj.optLong(HotkeyBinding.KEY_CUSTOM, 0L))
+            obj.has(HotkeyBinding.KEY_GAMEPAD) ->
+                HotkeyBinding.fromJsonKeys(HotkeyBinding.KEY_GAMEPAD, obj.optLong(HotkeyBinding.KEY_GAMEPAD, 0L))
             else -> null
         }
     }

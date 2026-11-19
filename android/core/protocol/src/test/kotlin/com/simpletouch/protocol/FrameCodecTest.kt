@@ -85,4 +85,21 @@ class FrameCodecTest {
     fun 截断帧抛ProtocolException() {
         assertFailsWith<ProtocolException> { FrameCodec.decode(hexToBytes("080040")) }
     }
+
+    @Test
+    fun gamepadTap往返与值域校验() {
+        // 往返：1..16 全值域
+        (ProtocolConsts.GamepadButton.MIN..ProtocolConsts.GamepadButton.MAX).forEach { button ->
+            val frame = FrameCodec.decode(FrameCodec.encode(StMessage.GamepadTap(button), seq = 0x2A))
+            val tap = assertIs<StMessage.GamepadTap>(frame.message)
+            assertEquals(button, tap.buttonId)
+            assertEquals(0x2A, frame.seq)
+        }
+        // 解码越界（0x00 / 0x11）=协议异常
+        assertFailsWith<ProtocolException> { FrameCodec.decode(hexToBytes("0100240100")) }
+        assertFailsWith<ProtocolException> { FrameCodec.decode(hexToBytes("0100240211")) }
+        // 编码越界同样拒绝（check 语义，与 HOTKEY_KEYS 编码校验同风格）
+        assertFailsWith<IllegalStateException> { FrameCodec.encode(StMessage.GamepadTap(0), 0) }
+        assertFailsWith<IllegalStateException> { FrameCodec.encode(StMessage.GamepadTap(0x11), 0) }
+    }
 }

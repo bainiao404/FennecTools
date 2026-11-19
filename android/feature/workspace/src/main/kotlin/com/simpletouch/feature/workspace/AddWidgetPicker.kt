@@ -49,6 +49,9 @@ const val PICKER_JOYSTICK_ROW_TAG = "workspace_picker_joystick_row"
 /** 添加组件 picker 弹层 testTag（androidTest 定位）。 */
 const val WIDGET_ADD_PICKER_TAG = "workspace_add_picker"
 
+/** 手柄按键 chip 的 testTag 前缀（androidTest 定位，完整 tag=前缀+按键标签，如 workspace_picker_gp_A）。 */
+const val PICKER_GAMEPAD_CHIP_PREFIX = "workspace_picker_gp_"
+
 /** 预置键占位 id（能力门控检查用，不入方案）。 */
 private const val PREVIEW_WIDGET_ID = -1L
 
@@ -115,6 +118,22 @@ internal fun AddWidgetPicker(
                         atLimit = atLimit,
                         onPick = { customId -> onAdd(WidgetFactory.action(scheme, HotkeyBinding.Custom(customId))) },
                         onCreateCustom = onCreateCustom,
+                    )
+                }
+
+                // ---- 手柄按键区：GAMEPAD_TAP 直传（caps bit6=ViGEmBus 就绪） ----
+                Text("手柄按键", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                if (!caps.gamepad) {
+                    Text(
+                        "PC 端虚拟手柄不可用（未安装 ViGEmBus 驱动）——安装驱动并重连后启用",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    GamepadChipGrid(
+                        placedKeys = placedKeys,
+                        atLimit = atLimit,
+                        onPick = { buttonId -> onAdd(WidgetFactory.action(scheme, HotkeyBinding.Gamepad(buttonId))) },
                     )
                 }
 
@@ -294,6 +313,44 @@ private fun CustomChipRow(
     TextButton(onClick = onCreateCustom) { Text("＋ 新建自定义按键") }
 }
 
+/** 手柄按键 chip 网格（caps.gamepad 已由调用方守卫）：已放置灰显，点击即添加（先放置后配置）。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun GamepadChipGrid(
+    placedKeys: Set<Any>,
+    atLimit: Boolean,
+    onPick: (Int) -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        GamepadButtons.ALL.forEach { button ->
+            val placed = HotkeyBinding.Gamepad(button.id).dedupKey in placedKeys
+            FilterChip(
+                selected = false,
+                onClick = { onPick(button.id) },
+                enabled = !atLimit && !placed,
+                modifier = Modifier.testTag(PICKER_GAMEPAD_CHIP_PREFIX + button.label),
+                label = {
+                    if (placed) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text(button.label)
+                            Text(
+                                "已放置",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    } else {
+                        Text(button.label)
+                    }
+                },
+            )
+        }
+    }
+}
+
 /** 功能组件预览卡：迷你预览视觉（与画布同源）+ 名称 + 说明/状态角标；禁用整体半透明。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -384,6 +441,24 @@ internal fun KeyPickList(
             )
         }
         onCreateCustom?.let { create -> TextButton(onClick = create) { Text("＋ 新建自定义按键") } }
+    }
+    Text("手柄按键（ViGEm 虚拟手柄）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+    if (!caps.gamepad) {
+        Text(
+            "PC 端虚拟手柄不可用（未安装 ViGEmBus 驱动）——安装驱动并重连后启用",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    } else {
+        GamepadButtons.ALL.forEach { button ->
+            val placed = HotkeyBinding.Gamepad(button.id).dedupKey in placedKeys
+            PickerRow(
+                label = button.label,
+                trailing = if (placed) "已放置" else null,
+                enabled = !placed,
+                onClick = { onPick(HotkeyBinding.Gamepad(button.id)) },
+            )
+        }
     }
 }
 
