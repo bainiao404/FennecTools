@@ -1,6 +1,7 @@
 package com.simpletouch.feature.workspace
 
 import android.app.Activity
+import android.net.Uri
 import android.view.WindowManager
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -94,6 +95,14 @@ fun WorkspaceScreen(
     onSaveAsNew: (String) -> Boolean,
     onEditCustom: (CustomHotkey) -> Unit,
     onCreateCustom: () -> Unit,
+    // 触发音效（0.15.0）：全部带默认值（既有测试/调用点零改动）；播放/试听/导入由 app 层装配
+    // （SoundEffectPlayer 在 app 模块，workspace 只回传音效标识——触摸板槽位注入同款解耦）
+    sounds: List<SoundItem> = emptyList(),
+    onTriggerSound: (String?) -> Unit = {},
+    onPreviewSound: (String) -> Unit = {},
+    onDeleteSound: (String) -> Unit = {},
+    /** null=音效弹层隐藏导入入口（SAF 导入能力在 app 层装配时才提供）。 */
+    onImportSound: ((Uri) -> String?)? = null,
 ) {
     // 屏幕常亮（沿袭原 TouchpadScreen 惯例）
     val view = LocalView.current
@@ -125,6 +134,9 @@ fun WorkspaceScreen(
 
     // 摇杆配置弹层（0.14.0）：同旋钮双层语义
     var joystickSheet by remember { mutableStateOf<JoystickSheetRequest?>(null) }
+
+    // 音效选择弹层（0.15.0）：仅编辑态、preset/custom 按钮；initial=当前音效标识（null=静音）
+    var soundSheet by remember { mutableStateOf<SoundSheetRequest?>(null) }
 
     // 摇杆按住键跨组件计数（0.14.0）：Screen 级共享，防多摇杆绑同一键时 down/up 竞态
     val joystickHoldTracker = remember { JoystickHoldTracker() }
@@ -290,7 +302,7 @@ fun WorkspaceScreen(
                             if (b.kind == ButtonKind.TEXT) {
                                 showTextInput = true
                             } else {
-                                sendClick(channel, b, latestCustomHotkeys)
+                                sendClick(channel, b, latestCustomHotkeys) { onTriggerSound(it) }
                             }
                         },
                         onLongClick = if (!editing && b.kind == ButtonKind.CUSTOM) {
@@ -345,6 +357,20 @@ fun WorkspaceScreen(
                             joystickSheet = JoystickSheetRequest(
                                 editingId = id,
                                 initial = scheme.findButton(id)?.joystick ?: JoystickConfig.DEFAULT,
+                            )
+                        }
+                    },
+                onSoundSettings = selectedId
+                    ?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }
+                    ?.takeIf {
+                        scheme.findButton(it)?.kind == ButtonKind.PRESET ||
+                            scheme.findButton(it)?.kind == ButtonKind.CUSTOM
+                    }
+                    ?.let { id ->
+                        {
+                            soundSheet = SoundSheetRequest(
+                                editingId = id,
+                                initial = scheme.findButton(id)?.sound,
                             )
                         }
                     },
@@ -518,6 +544,18 @@ fun WorkspaceScreen(
             onDismiss = { joystickSheet = null },
         )
     }
+
+    soundSheet?.let { request ->
+        SoundPickSheet(
+            request = request,
+            sounds = sounds,
+            onPreview = onPreviewSound,
+            onDelete = onDeleteSound,
+            onImport = onImportSound,
+            onSave = { sound -> onDraftChange(latestScheme.withWidgetSound(request.editingId, sound)) },
+            onDismiss = { soundSheet = null },
+        )
+    }
 }
 
 /** 旋钮配置弹层打开状态（0.12.0）：[editingId]=null 表示 picker 新建流程，否则为编辑既有组件 id。 */
@@ -623,13 +661,28 @@ private fun widgetEnabled(widget: ButtonWidget, caps: Capabilities, customHotkey
         else -> false
     }
 
-private fun sendClick(channel: InputChannel, widget: ButtonWidget, customHotkeys: List<CustomHotkey>) {
+/**
+ * 快捷键按钮点按发送：PRESET→HOTKEY(0x22) / CUSTOM→HOTKEY_KEYS(0x23)，发送成功后回调
+ * [onTriggerSound]（0.15.0 触发音效，传组件音效标识、null=静音——app 层播放器静默兜底）。
+ * 灰显按钮（caps 门控/快捷键已删）combinedClickable enabled=false 不进本函数，天然不响。
+ */
+private fun sendClick(
+    channel: InputChannel,
+    widget: ButtonWidget,
+    customHotkeys: List<CustomHotkey>,
+    onTriggerSound: (String?) -> Unit,
+) {
     when (widget.kind) {
-        ButtonKind.PRESET -> channel.send(InputEvent.HotkeyTrigger(widget.refId.toInt()))
+        ButtonKind.PRESET -> {
+            channel.send(InputEvent.HotkeyTrigger(widget.refId.toInt()))
+            onTriggerSound(widget.sound)
+        }
         ButtonKind.CUSTOM ->
             customHotkeys.firstOrNull { it.id == widget.refId }?.let {
                 channel.send(InputEvent.HotkeyKeys(it.steps))
+                onTriggerSound(widget.sound)
             }
+        else -> {}
     }
 }
 
@@ -737,6 +790,7 @@ private fun EditToolbar(
     onKnobSettings: (() -> Unit)?,
     onWheelSettings: (() -> Unit)?,
     onJoystickSettings: (() -> Unit)?,
+    onSoundSettings: (() -> Unit)?,
     onAddClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onSave: () -> Unit,
@@ -781,6 +835,7 @@ private fun EditToolbar(
                 onKnobSettings?.let { settings -> TextButton(onClick = settings) { Text("旋钮设置") } }
                 onWheelSettings?.let { settings -> TextButton(onClick = settings) { Text("滚轮设置") } }
                 onJoystickSettings?.let { settings -> TextButton(onClick = settings) { Text("摇杆设置") } }
+                onSoundSettings?.let { settings -> TextButton(onClick = settings) { Text("音效") } }
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(onClick = onSaveAs) { Text("另存为") }
                 TextButton(onClick = onCancel) { Text("取消") }

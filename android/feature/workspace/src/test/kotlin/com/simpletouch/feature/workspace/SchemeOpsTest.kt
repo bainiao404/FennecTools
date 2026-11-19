@@ -163,4 +163,69 @@ class SchemeOpsTest {
         val unchanged = wheelScheme().withWheelConfig(1L, WheelConfig(stepDp = 96))
         assertEquals(null, unchanged.findButton(1L)!!.wheel)
     }
+
+    // ---------- withWidgetSound 触发音效（0.15.0） ----------
+
+    @Test
+    fun `withWidgetSound 设置预置按钮音效标识`() {
+        val updated = scheme().withWidgetSound(1L, "builtin:ding")
+        assertEquals("builtin:ding", updated.findButton(1L)!!.sound)
+    }
+
+    @Test
+    fun `withWidgetSound 设置自定义音效标识`() {
+        val updated = scheme().withWidgetSound(1L, "file:my_tone.mp3")
+        assertEquals("file:my_tone.mp3", updated.findButton(1L)!!.sound)
+    }
+
+    @Test
+    fun `withWidgetSound null 清除音效`() {
+        val withSound = scheme().withWidgetSound(1L, "builtin:ding")
+        assertEquals(null, withSound.withWidgetSound(1L, null).findButton(1L)!!.sound)
+    }
+
+    @Test
+    fun `withWidgetSound 空白标识归 null 静音`() {
+        assertEquals(null, scheme().withWidgetSound(1L, "   ").findButton(1L)!!.sound)
+        assertEquals(null, scheme().withWidgetSound(1L, "").findButton(1L)!!.sound)
+    }
+
+    @Test
+    fun `withWidgetSound 对旋钮滚轮摇杆组件不生效`() {
+        val mixed = scheme().copy(
+            buttons = scheme().buttons + listOf(
+                ButtonWidget(
+                    id = 2L, kind = ButtonKind.KNOB, refId = 2L,
+                    x = 0.5f, y = 0.3f, w = 0.2f, h = 0.2f, knob = KnobConfig.DEFAULT,
+                ),
+                ButtonWidget(
+                    id = 3L, kind = ButtonKind.WHEEL, refId = 3L,
+                    x = 0.6f, y = 0.3f, w = 0.2f, h = 0.2f, wheel = WheelConfig.DEFAULT,
+                ),
+                ButtonWidget(
+                    id = 4L, kind = ButtonKind.JOYSTICK, refId = 4L,
+                    x = 0.7f, y = 0.3f, w = 0.2f, h = 0.2f, joystick = JoystickConfig.DEFAULT,
+                ),
+                ButtonWidget(
+                    id = 5L, kind = ButtonKind.TEXT, refId = WorkspaceGeometry.TEXT_WIDGET_REF_ID,
+                    x = 0.8f, y = 0.3f, w = 0.2f, h = 0.2f,
+                ),
+            ),
+        )
+        val updated = mixed.withWidgetSound(2L, "builtin:ding")
+            .withWidgetSound(3L, "builtin:ding")
+            .withWidgetSound(4L, "builtin:ding")
+            .withWidgetSound(5L, "builtin:ding")
+        // 音效仅对 preset/custom 点按按钮有语义，手势/文本组件一律静音
+        assertEquals(null, updated.findButton(2L)!!.sound)
+        assertEquals(null, updated.findButton(3L)!!.sound)
+        assertEquals(null, updated.findButton(4L)!!.sound)
+        assertEquals(null, updated.findButton(5L)!!.sound)
+    }
+
+    @Test
+    fun `withWidgetSound 对不存在的 id 无操作`() {
+        val unchanged = scheme().withWidgetSound(99L, "builtin:ding")
+        assertEquals(null, unchanged.findButton(1L)!!.sound)
+    }
 }

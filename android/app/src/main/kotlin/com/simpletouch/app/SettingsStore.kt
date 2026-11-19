@@ -51,6 +51,10 @@ class SettingsStore(context: Context) {
     var activeSchemeId by mutableStateOf(DefaultSchemes.DEFAULT_SCHEME_ID)
         private set
 
+    /** 触发音效总开关（0.15.0）：关=所有快捷键触发静默（各组件音效配置保留、试听不受限）。 */
+    var soundEnabled by mutableStateOf(true)
+        private set
+
     /** 编辑草稿（内存态）；null=非编辑态。 */
     var draftScheme by mutableStateOf<LayoutScheme?>(null)
         private set
@@ -80,6 +84,7 @@ class SettingsStore(context: Context) {
                             ?: TouchpadConfig().scrollThreshold,
                     )
                     customHotkeys = parseCustomHotkeys(json.optJSONArray(KEY_CUSTOM_HOTKEYS))
+                    soundEnabled = json.optBoolean(KEY_SOUND_ENABLED, true)
                     schemes = parseSchemes(json.optJSONArray(KEY_SCHEMES))
                     activeSchemeId = schemes.firstOrNull { it.id == json.optLong(KEY_ACTIVE_SCHEME_ID, -1) }?.id
                         ?: DefaultSchemes.DEFAULT_SCHEME_ID
@@ -99,6 +104,7 @@ class SettingsStore(context: Context) {
         schemes = DefaultSchemes.createDefaults()
         activeSchemeId = DefaultSchemes.DEFAULT_SCHEME_ID
         customHotkeys = emptyList()
+        soundEnabled = true
         config = TouchpadConfig()
     }
 
@@ -115,6 +121,14 @@ class SettingsStore(context: Context) {
             naturalScroll = naturalScroll,
             scrollThreshold = scrollThreshold.coerceIn(MIN_THRESHOLD, MAX_THRESHOLD),
         )
+        persist()
+    }
+
+    // ---------- 触发音效（0.15.0） ----------
+
+    /** 更新触发音效总开关：立即生效（Compose 状态），异步落盘。 */
+    fun updateSoundEnabled(enabled: Boolean) {
+        soundEnabled = enabled
         persist()
     }
 
@@ -276,6 +290,7 @@ class SettingsStore(context: Context) {
                                 }
                             },
                         )
+                        put(KEY_SOUND_ENABLED, soundEnabled)
                         put(KEY_ACTIVE_SCHEME_ID, activeId)
                         put(KEY_SCHEMES, JSONArray().apply {
                             schemeSnapshot.forEach { scheme ->
@@ -299,6 +314,9 @@ class SettingsStore(context: Context) {
                                                             put("y", b.y.toDouble())
                                                             put("w", b.w.toDouble())
                                                             put("h", b.h.toDouble())
+                                                            // 触发音效（0.15.0）：非空才写（settings.json v3 可加性，
+                                                            // 旧版 App 读到未知字段忽略）
+                                                            b.sound?.let { put("sound", it) }
                                                             // 旋钮/滚轮/摇杆配置（0.12.0/0.13.0/0.14.0）：kind 对应时追加
                                                             // （settings.json v3 可加性兼容，旧版 App 读到未知 kind 静默跳过）
                                                             if (b.kind == ButtonKind.KNOB) {
@@ -496,6 +514,7 @@ class SettingsStore(context: Context) {
                             refId = refId,
                             shape = if (b.optString("shape") == ButtonShape.RECT) ButtonShape.RECT else ButtonShape.PILL,
                             x = x, y = y, w = w, h = h,
+                            sound = parseSound(b),
                             knob = knob,
                             wheel = wheel,
                             joystick = joystick,
@@ -519,12 +538,17 @@ class SettingsStore(context: Context) {
         return LayoutRect(x, y, w, h)
     }
 
+    /** 音效标识解析（0.15.0）：缺失/空/"null"（JSONObject.NULL 的 optString 产物）回 null 静音；非法标识播放侧静默兜底。 */
+    private fun parseSound(obj: JSONObject): String? =
+        obj.optString("sound").takeIf { it.isNotEmpty() && it != "null" }
+
     private companion object {
         const val SETTINGS_VERSION = 3
         const val KEY_VERSION = "version"
         const val KEY_TOUCHPAD = "touchpad"
         const val KEY_CUSTOM_HOTKEYS = "customHotkeys"
         const val KEY_ACTIVE_SCHEME_ID = "activeSchemeId"
+        const val KEY_SOUND_ENABLED = "soundEnabled"
         const val KEY_SCHEMES = "schemes"
         const val MIN_SENSITIVITY = 0.5f
         const val MAX_SENSITIVITY = 3f

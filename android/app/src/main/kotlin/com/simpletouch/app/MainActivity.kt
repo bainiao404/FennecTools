@@ -83,6 +83,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var session: SessionController
     private lateinit var settingsStore: SettingsStore
+    private lateinit var soundPlayer: SoundEffectPlayer
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -98,6 +99,7 @@ class MainActivity : ComponentActivity() {
         // session/settings 由进程级 SimpleTouchApp 托管（IME 服务同进程共享）
         session = (application as SimpleTouchApp).session
         settingsStore = (application as SimpleTouchApp).settingsStore
+        soundPlayer = (application as SimpleTouchApp).soundPlayer
         // 调试/自动化入口：-e auto_touchpad true → 连接建立后自动进入触摸板页；
         // -e auto_send <uri> → 连接+caps 就绪后自动发送该文件（绕过 SAF picker：
         // MIUI documentsui 不响应 adb 注入点按，实测 0.8.0 踩坑，同 auto_touchpad 先例）
@@ -212,6 +214,15 @@ class MainActivity : ComponentActivity() {
                                             editorTarget = null
                                             editorVisible = true
                                         },
+                                        // 触发音效（0.15.0）：播放/试听/导入/删除全走 app 层 SoundEffectPlayer；
+                                        // 总开关只管触发路径（settingsStore.soundEnabled），试听与导入不受限
+                                        sounds = soundPlayer.sounds,
+                                        onTriggerSound = { sound ->
+                                            if (settingsStore.soundEnabled) soundPlayer.play(sound)
+                                        },
+                                        onPreviewSound = { sound -> soundPlayer.play(sound) },
+                                        onDeleteSound = { soundId -> soundPlayer.deleteSound(soundId) },
+                                        onImportSound = { uri -> soundPlayer.importSound(uri) },
                                     )
                                     if (editorVisible) {
                                         HotkeyEditorDialog(
@@ -845,5 +856,24 @@ private fun SettingsScreen(store: SettingsStore) {
             valueRange = 8f..64f,
             steps = 13, // 4 px 步进
         )
+
+        // 触发音效总开关（0.15.0）：只管快捷键触发路径，编辑器里试听/导入不受限
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text("触发音效", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (store.soundEnabled) "开：快捷键触发时播放所配音效" else "关：触发静默（弹层试听不受影响）",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(
+                checked = store.soundEnabled,
+                onCheckedChange = { store.updateSoundEnabled(it) },
+            )
+        }
     }
 }

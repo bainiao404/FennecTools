@@ -68,6 +68,20 @@ fun LayoutScheme.withJoystickConfig(id: Long, joystick: JoystickConfig): LayoutS
     }
 )
 
+/**
+ * 设置按钮触发音效（0.15.0）：[sound]=音效标识（builtin:xxx / file:xxx），null=静音。
+ * 仅对 kind=preset/custom 的点按按钮生效（旋钮/滚轮/摇杆手势触发不播音效），其余组件原样返回。
+ */
+fun LayoutScheme.withWidgetSound(id: Long, sound: String?): LayoutScheme = copy(
+    buttons = buttons.map {
+        if (it.id == id && (it.kind == ButtonKind.PRESET || it.kind == ButtonKind.CUSTOM)) {
+            it.copy(sound = sound?.takeIf { s -> s.isNotBlank() })
+        } else {
+            it
+        }
+    }
+)
+
 /** 删除按钮（触摸板不可删——调用方以 id 守卫）。 */
 fun LayoutScheme.withoutButton(id: Long): LayoutScheme = copy(
     buttons = buttons.filterNot { it.id == id }

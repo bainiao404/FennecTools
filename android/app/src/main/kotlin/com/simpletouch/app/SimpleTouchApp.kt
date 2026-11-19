@@ -12,9 +12,14 @@ class SimpleTouchApp : Application() {
     lateinit var settingsStore: SettingsStore
         private set
 
+    /** 触发音效播放器（0.15.0）：进程级单例，启动即预加载内置+自定义音效。 */
+    lateinit var soundPlayer: SoundEffectPlayer
+        private set
+
     override fun onCreate() {
         super.onCreate()
         session = SessionController(this)
         settingsStore = SettingsStore(this)
+        soundPlayer = SoundEffectPlayer(this)
     }
 }

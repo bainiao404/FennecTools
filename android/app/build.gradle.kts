@@ -21,8 +21,9 @@ android {
         applicationId = "com.simpletouch.app"
         minSdk = 28
         targetSdk = 35
-        versionCode = 17
-        versionName = "0.14.0" // 画布方向摇杆组件：按住式 WASD 语义（KEY down/up 零协议变更）+ 中心可绑键 + PC 断线抬起全部按键
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        versionCode = 18
+        versionName = "0.15.0" // 画布快捷键触发音效（可自定义）：组件级音效标识+内置4款/SAF导入+设置页总开关，零协议变更
     }
 
     signingConfigs {
@@ -75,4 +76,11 @@ dependencies {
     implementation(project(":feature:keyboard"))
     implementation(project(":feature:files"))
     implementation(project(":feature:workspace"))
+
+    // SoundEffectPlayerTest（0.15.0）：真 SoundPool 导入/删除/列表 instrumented 用例
+    // （implementation 依赖不进 androidTest classpath，workspace 的 SoundItem 需显式声明）
+    androidTestImplementation(project(":feature:workspace"))
+    androidTestImplementation("junit:junit:4.13.2")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

@@ -189,6 +189,13 @@ data class ButtonWidget(
     val wheel: WheelConfig? = null,
     /** 方向摇杆配置（0.14.0）：仅 kind=[ButtonKind.JOYSTICK] 非空。 */
     val joystick: JoystickConfig? = null,
+    /**
+     * 触发音效（0.15.0）：运行态点按发送成功后本地播放的音效标识，null=静音。
+     * 内置音效 `builtin:<名>`（SoundEffectPlayer 内置表）、自定义 `file:<文件名>`
+     * （app filesDir/sounds/ 导入文件）；仅 kind=preset/custom 的点按按钮语义有效
+     * （旋钮/滚轮/摇杆手势触发不播）。标识无效时播放静默跳过，不影响组件与触发链路。
+     */
+    val sound: String? = null,
 ) {
     val rect: LayoutRect get() = LayoutRect(x, y, w, h)
 }

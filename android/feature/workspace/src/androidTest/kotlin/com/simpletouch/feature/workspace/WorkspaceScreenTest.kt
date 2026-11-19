@@ -94,6 +94,9 @@ class WorkspaceScreenTest {
         editing: Boolean = false,
         drafts: CopyOnWriteArrayList<LayoutScheme>? = null,
         scheme: LayoutScheme = scheme(),
+        sounds: List<SoundItem> = emptyList(),
+        triggerSounds: CopyOnWriteArrayList<String?>? = null,
+        withImport: Boolean = true,
     ) {
         composeRule.setContent {
             MaterialTheme {
@@ -114,6 +117,13 @@ class WorkspaceScreenTest {
                         onSaveAsNew = { true },
                         onEditCustom = {},
                         onCreateCustom = {},
+                        sounds = sounds,
+                        onTriggerSound = { triggerSounds?.add(it) },
+                        onImportSound = if (withImport) {
+                            { _ -> null } // 测试不真导入；仅让弹层渲染导入按钮
+                        } else {
+                            null
+                        },
                     )
                 }
             }
@@ -167,6 +177,83 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(buttonTag(ButtonKind.CUSTOM, CUSTOM_ID)).assertIsNotEnabled()
         composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
         assertEquals(0, channel.events.size)
+    }
+
+    // ---------- 触发音效（0.15.0） ----------
+
+    /** 给 PRESET(id=1) 配内置音效「叮」的方案。 */
+    private fun soundScheme() = scheme().copy(
+        buttons = scheme().buttons.map { if (it.id == 1L) it.copy(sound = "builtin:ding") else it },
+    )
+
+    @Test
+    fun runMode_点按预置按钮发送后回调音效标识() {
+        val channel = RecordingChannel()
+        val triggered = CopyOnWriteArrayList<String?>()
+        setContent(channel, CAPS_FULL, scheme = soundScheme(), triggerSounds = triggered)
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        // 发送与音效回调同路径：HOTKEY(0x22) 先发、音效标识随后（播放侧静默兜底）
+        assertEquals(1, channel.events.size)
+        assertTrue(channel.events[0] is InputEvent.HotkeyTrigger)
+        assertEquals(listOf<String?>("builtin:ding"), triggered.toList())
+    }
+
+    @Test
+    fun runMode_点按未配音效按钮回调null() {
+        val channel = RecordingChannel()
+        val triggered = CopyOnWriteArrayList<String?>()
+        setContent(channel, CAPS_FULL, triggerSounds = triggered)
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.CUSTOM, CUSTOM_ID)).performClick()
+        assertEquals(1, channel.events.size)
+        assertTrue(channel.events[0] is InputEvent.HotkeyKeys)
+        assertEquals(listOf<String?>(null), triggered.toList())
+    }
+
+    @Test
+    fun runMode_caps缺失灰显按钮不回调音效() {
+        val channel = RecordingChannel()
+        val triggered = CopyOnWriteArrayList<String?>()
+        setContent(channel, CAPS_NONE, scheme = soundScheme(), triggerSounds = triggered)
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        assertEquals(0, channel.events.size)
+        assertEquals(0, triggered.size)
+    }
+
+    @Test
+    fun editMode_选中预置按钮出音效入口_弹层选用保存回写草稿() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val sounds = listOf(
+            SoundItem("builtin:ding", "叮", builtin = true),
+            SoundItem("file:my.mp3", "my", builtin = false),
+        )
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, sounds = sounds)
+        // 触摸板选中（非点按按钮）无音效入口
+        composeRule.onNodeWithTag(FAKE_TP_TAG).performClick()
+        composeRule.onNodeWithText("音效").assertDoesNotExist()
+        // 选中 PRESET 按钮 → 「音效」入口出现 → 打开弹层
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithText("音效").performClick()
+        composeRule.onNodeWithTag("sound_pick_sheet").assertExists()
+        composeRule.onNodeWithTag("sound_import_btn").assertExists() // onImport 装配时导入入口可见
+        composeRule.onNodeWithTag("sound_row_builtin:ding").performClick()
+        composeRule.onNodeWithTag("sound_save_btn").performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("保存音效应产生草稿更新")
+        assertEquals("builtin:ding", last.findButton(1L)!!.sound)
+    }
+
+    @Test
+    fun editMode_弹层选无静音保存清除音效() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val sounds = listOf(SoundItem("builtin:ding", "叮", builtin = true))
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, sounds = sounds, scheme = soundScheme())
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithText("音效").performClick()
+        composeRule.onNodeWithTag("sound_row_none").performClick()
+        composeRule.onNodeWithTag("sound_save_btn").performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("保存静音应产生草稿更新")
+        assertEquals(null, last.findButton(1L)!!.sound)
     }
 
     @Test
