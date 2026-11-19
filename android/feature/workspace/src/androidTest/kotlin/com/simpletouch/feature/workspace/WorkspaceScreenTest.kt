@@ -467,6 +467,7 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("属性").performClick()
         composeRule.onNodeWithTag(WIDGET_PROPERTY_SHEET_TAG).assertExists()
+        composeRule.onNodeWithText("震动").performClick()
         composeRule.onNodeWithTag("vibe_new_btn").assertExists()
         composeRule.onNodeWithText("导入音频文件…").assertDoesNotExist()
         // 未动强度滑杆=跟随全局（无「跟随全局」按钮）
@@ -607,6 +608,7 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("属性").performClick()
         composeRule.onNodeWithTag(WIDGET_PROPERTY_SHEET_TAG).assertExists()
+        composeRule.onNodeWithText("图标").performClick()
         composeRule.onNodeWithTag("icon_import_btn").assertExists() // onImport 装配时导入入口可见
         composeRule.onNodeWithTag("icon_cell_builtin:volume_up").performClick()
         composeRule.waitForIdle()
@@ -629,6 +631,7 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("属性").performClick()
         composeRule.onNodeWithTag(WIDGET_PROPERTY_SHEET_TAG).assertExists()
+        composeRule.onNodeWithText("图标").performClick()
         // 删除已选自定义图标：先回落「无」并实时回写，再回调删除（防悬挂引用）
         composeRule.onNodeWithTag("icon_delete_selected_btn").performClick()
         composeRule.waitForIdle()
