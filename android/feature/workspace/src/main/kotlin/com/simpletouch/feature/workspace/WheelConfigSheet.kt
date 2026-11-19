@@ -12,7 +12,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,16 +27,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.CustomHotkey
-import kotlin.math.roundToInt
 
 /**
- * 滚轮配置弹层（0.13.0；居中 Dialog 呈现）：朝向二选一（纵向/横向，切换保留两向绑定、仅行标签变化）+
- * 灵敏度滑杆（[WheelConfig.STEP_MIN_DP]–[WheelConfig.STEP_MAX_DP] dp、8dp 步进）+
- * 方向绑定行（标签随朝向：向上/向下 或 向左/向右）。添加按键 picker 的新建流程与
- * 编辑态「滚轮设置」共用。
+ * 滚轮配置弹层（0.13.0；0.18.0 基于弹层共用件重构）：朝向二选一（纵向/横向，切换保留
+ * 两向绑定、仅行标签变化）+ 灵敏度滑杆（[WheelConfig.STEP_MIN_DP]–[WheelConfig.STEP_MAX_DP]
+ * dp、8dp 步进）+ 方向绑定行（标签随朝向：向上/向下 或 向左/向右）。
+ * 添加按键 picker 的新建流程与编辑态「滚轮设置」共用。
  *
- * 选键（预置键+自定义快捷键，复用 [KeyPickList]，caps 门控一致）在**同一弹层内切换内容**，
- * 不叠二级弹窗（嵌套弹窗 compose test 索引不到——0.12.0 instrumentation 实测）。
+ * 选键（预置键+自定义快捷键，[KeyPickPane]）在**同一弹层内切换内容**，
+ * 不叠二级弹窗（0.12.0 instrumentation 实测，经验 #36）。
  */
 @Composable
 internal fun WheelConfigSheet(
@@ -50,9 +48,9 @@ internal fun WheelConfigSheet(
 ) {
     var config by remember(initial) { mutableStateOf(initial) }
     var pickingDirection by remember { mutableStateOf<WheelDirection?>(null) }
+    // 选键态返回键/点外部=回到配置面板；配置态=关闭弹层
     Dialog(
         onDismissRequest = {
-            // 选键态返回键/点外部=回到配置面板；配置态=关闭弹层
             if (pickingDirection != null) pickingDirection = null else onDismiss()
         },
     ) {
@@ -89,16 +87,11 @@ internal fun WheelConfigSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text("灵敏度", style = MaterialTheme.typography.labelMedium)
-                        Slider(
+                        QuantizedSlider(
                             value = config.stepDp.toFloat(),
-                            onValueChange = { value ->
-                                config = config.copy(
-                                    stepDp = ((value / 8f).roundToInt() * 8)
-                                        .coerceIn(WheelConfig.STEP_MIN_DP, WheelConfig.STEP_MAX_DP),
-                                )
-                            },
-                            valueRange = WheelConfig.STEP_MIN_DP.toFloat()..WheelConfig.STEP_MAX_DP.toFloat(),
-                            steps = (WheelConfig.STEP_MAX_DP - WheelConfig.STEP_MIN_DP) / 8 - 1,
+                            onValueChange = { config = config.copy(stepDp = it.toInt()) },
+                            range = WheelConfig.STEP_MIN_DP.toFloat()..WheelConfig.STEP_MAX_DP.toFloat(),
+                            step = 8f,
                             modifier = Modifier.weight(1f).testTag(WHEEL_STEP_SLIDER_TAG),
                         )
                         Text("${config.stepDp}dp/格", style = MaterialTheme.typography.labelMedium)
@@ -138,31 +131,19 @@ internal fun WheelConfigSheet(
                     }
                 }
             } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                        .heightIn(max = CONFIG_DIALOG_MAX_HEIGHT)
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text("选择按键", style = MaterialTheme.typography.titleMedium)
-                    KeyPickList(
-                        caps = caps,
-                        customHotkeys = customHotkeys,
-                        onPick = { binding ->
-                            config = if (pickingDirection == WheelDirection.POSITIVE) {
-                                config.copy(positive = binding)
-                            } else {
-                                config.copy(negative = binding)
-                            }
-                            pickingDirection = null
-                        },
-                    )
-                    TextButton(
-                        onClick = { pickingDirection = null },
-                        modifier = Modifier.align(Alignment.End),
-                    ) { Text("返回") }
-                }
+                KeyPickPane(
+                    caps = caps,
+                    customHotkeys = customHotkeys,
+                    onPick = { binding ->
+                        config = if (pickingDirection == WheelDirection.POSITIVE) {
+                            config.copy(positive = binding)
+                        } else {
+                            config.copy(negative = binding)
+                        }
+                        pickingDirection = null
+                    },
+                    onBack = { pickingDirection = null },
+                )
             }
         }
     }

@@ -33,18 +33,18 @@ internal fun WidgetSheetHost(
     caps: Capabilities,
     customHotkeys: List<CustomHotkey>,
     // 音效弹层数据（app 层 SoundEffectPlayer 装配）
-    sounds: List<SoundItem>,
+    sounds: List<ResourceItem>,
     globalSoundVolume: Float,
     onPreviewSound: (String, Float?) -> Unit,
     onDeleteSound: (String) -> Unit,
     onImportSound: ((Uri) -> String?)?,
     // 图标弹层数据（app 层 IconStore 装配）
-    icons: List<IconItem>,
+    icons: List<ResourceItem>,
     resolveCustomIcon: ((String) -> ImageBitmap?)?,
     onDeleteIcon: (String) -> Unit,
     onImportIcon: ((Uri) -> String?)?,
     // 震动弹层数据（app 层 VibrationPlayer 装配）
-    patterns: List<VibeItem>,
+    patterns: List<ResourceItem>,
     globalVibeIntensity: Float,
     supportsAmplitudeControl: Boolean,
     onPreviewVibration: (String, Float?) -> Unit,

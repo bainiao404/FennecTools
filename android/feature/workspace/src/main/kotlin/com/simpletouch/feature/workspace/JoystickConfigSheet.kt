@@ -74,16 +74,11 @@ internal fun JoystickConfigSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text("死区", style = MaterialTheme.typography.labelMedium)
-                        Slider(
+                        QuantizedSlider(
                             value = config.deadZonePercent.toFloat(),
-                            onValueChange = { value ->
-                                config = config.copy(
-                                    deadZonePercent = ((value / 5f).roundToInt() * 5)
-                                        .coerceIn(JoystickConfig.DEAD_ZONE_MIN_PERCENT, JoystickConfig.DEAD_ZONE_MAX_PERCENT),
-                                )
-                            },
-                            valueRange = JoystickConfig.DEAD_ZONE_MIN_PERCENT.toFloat()..JoystickConfig.DEAD_ZONE_MAX_PERCENT.toFloat(),
-                            steps = (JoystickConfig.DEAD_ZONE_MAX_PERCENT - JoystickConfig.DEAD_ZONE_MIN_PERCENT) / 5 - 1,
+                            onValueChange = { config = config.copy(deadZonePercent = it.toInt()) },
+                            range = JoystickConfig.DEAD_ZONE_MIN_PERCENT.toFloat()..JoystickConfig.DEAD_ZONE_MAX_PERCENT.toFloat(),
+                            step = 5f,
                             modifier = Modifier.weight(1f).testTag(JOYSTICK_DEADZONE_SLIDER_TAG),
                         )
                         Text("${config.deadZonePercent}%", style = MaterialTheme.typography.labelMedium)

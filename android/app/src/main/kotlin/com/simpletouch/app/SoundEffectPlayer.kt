@@ -8,7 +8,7 @@ import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simpletouch.feature.workspace.SoundItem
+import com.simpletouch.feature.workspace.ResourceItem
 import java.io.File
 
 /**
@@ -24,7 +24,7 @@ import java.io.File
 class SoundEffectPlayer(context: Context) {
 
     /** 音效列表（内置在前 + 自定义按文件名序）：导入/删除/重启扫描后自动刷新。 */
-    var sounds by mutableStateOf<List<SoundItem>>(emptyList())
+    var sounds by mutableStateOf<List<ResourceItem>>(emptyList())
         private set
 
     /** 音效音量（0..1，0=静音）：设置页「音效音量」经 setVolume 同步，触发与试听同源生效。 */
@@ -148,8 +148,8 @@ class SoundEffectPlayer(context: Context) {
             val id = fileSoundId(f.name)
             if (id !in sampleIds) loadSample(id) { pool.load(f.absolutePath, 1) }
         }
-        sounds = BUILTINS.map { SoundItem(id = it.id, label = it.label, builtin = true) } +
-            files.map { SoundItem(id = fileSoundId(it.name), label = it.nameWithoutExtension, builtin = false) }
+        sounds = BUILTINS.map { ResourceItem(id = it.id, label = it.label, builtin = true) } +
+            files.map { ResourceItem(id = fileSoundId(it.name), label = it.nameWithoutExtension, builtin = false) }
     }
 
     private inline fun loadSample(soundId: String, load: () -> Int) {

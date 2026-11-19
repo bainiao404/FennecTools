@@ -66,3 +66,16 @@ data class TriggerFeedback(
     /** 两通道均未配置（静音且不震）。 */
     val isEmpty: Boolean get() = sound == null && vibration == null
 }
+
+/**
+ * 反馈资源条目（0.18.0 统一）：音效/图标/震动三弹层共用的目录条目——替代
+ * SoundItem/IconItem/VibeItem 三个同构兄弟类。id 为字符串标识域（`builtin:<名>`/
+ * `file:<名>`，与 app 层播放器/仓库列表键一致）；P4 随 Port 接口类型化。
+ */
+data class ResourceItem(
+    val id: String,
+    val label: String,
+    val builtin: Boolean,
+    /** 仅震动条目携带：自定义模式段序列（编辑器以已有模式为模板预填草稿）。 */
+    val segments: List<VibeSegment>? = null,
+)

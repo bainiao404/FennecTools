@@ -13,7 +13,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import com.simpletouch.feature.workspace.BUILTIN_ICON_PREFIX
 import com.simpletouch.feature.workspace.BuiltinIcons
 import com.simpletouch.feature.workspace.FILE_ICON_PREFIX
-import com.simpletouch.feature.workspace.IconItem
+import com.simpletouch.feature.workspace.ResourceItem
 import java.io.File
 import java.util.concurrent.Executors
 
@@ -31,7 +31,7 @@ import java.util.concurrent.Executors
 class IconStore(context: Context) {
 
     /** 图标列表（内置在前 + 自定义按文件名序）：导入/删除/重启扫描后自动刷新。 */
-    var icons by mutableStateOf<List<IconItem>>(emptyList())
+    var icons by mutableStateOf<List<ResourceItem>>(emptyList())
         private set
 
     private val appContext = context.applicationContext
@@ -121,8 +121,8 @@ class IconStore(context: Context) {
             if (cache.get(f.name) == null) decodeFile(f)?.let { cache.put(f.name, it) }
             if (cache.get(f.name) != null) f else null
         }
-        icons = BuiltinIcons.ALL.map { IconItem(id = BUILTIN_ICON_PREFIX + it.name, label = it.label, builtin = true) } +
-            decoded.map { IconItem(id = fileIconId(it.name), label = it.nameWithoutExtension, builtin = false) }
+        icons = BuiltinIcons.ALL.map { ResourceItem(id = BUILTIN_ICON_PREFIX + it.name, label = it.label, builtin = true) } +
+            decoded.map { ResourceItem(id = fileIconId(it.name), label = it.nameWithoutExtension, builtin = false) }
     }
 
     /**

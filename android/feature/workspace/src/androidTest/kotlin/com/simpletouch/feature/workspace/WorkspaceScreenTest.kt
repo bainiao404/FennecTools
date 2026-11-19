@@ -102,16 +102,16 @@ class WorkspaceScreenTest {
         editing: Boolean = false,
         drafts: CopyOnWriteArrayList<LayoutScheme>? = null,
         scheme: LayoutScheme = scheme(),
-        sounds: List<SoundItem> = emptyList(),
+        sounds: List<ResourceItem> = emptyList(),
         globalSoundVolume: Float = 1f,
         // 触发反馈（0.18.0）：单回调记录列表（音效+震动两通道一并透传）
         feedbacks: CopyOnWriteArrayList<TriggerFeedback>? = null,
         withImport: Boolean = true,
-        icons: List<IconItem> = emptyList(),
+        icons: List<ResourceItem> = emptyList(),
         resolveCustomIcon: ((String) -> ImageBitmap?)? = null,
         importIcons: CopyOnWriteArrayList<String>? = null,
         // 触发震动（0.17.0）：弹层装配参数（模式同音效）
-        patterns: List<VibeItem> = emptyList(),
+        patterns: List<ResourceItem> = emptyList(),
         globalVibeIntensity: Float = 1f,
         savedVibes: CopyOnWriteArrayList<Pair<String, List<VibeSegment>>>? = null,
     ) {
@@ -293,8 +293,8 @@ class WorkspaceScreenTest {
     fun editMode_选中预置按钮出音效入口_弹层选用保存回写草稿() {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         val sounds = listOf(
-            SoundItem("builtin:ding", "叮", builtin = true),
-            SoundItem("file:my.mp3", "my", builtin = false),
+            ResourceItem("builtin:ding", "叮", builtin = true),
+            ResourceItem("file:my.mp3", "my", builtin = false),
         )
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, sounds = sounds)
         // 触摸板选中（非点按组件）无音效入口
@@ -320,7 +320,7 @@ class WorkspaceScreenTest {
         // 0.15.4：音量滑杆拖动=自定义（Slider 经 a11y SetProgress——Material3 1.3 注入
         // drag/tap 失效，经验 #38）；「跟随全局」回退后保存=volume null
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
-        val sounds = listOf(SoundItem("builtin:ding", "叮", builtin = true))
+        val sounds = listOf(ResourceItem("builtin:ding", "叮", builtin = true))
         setContent(
             RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
             sounds = sounds, scheme = soundScheme(), globalSoundVolume = 0.8f,
@@ -351,7 +351,7 @@ class WorkspaceScreenTest {
     @Test
     fun editMode_弹层选无静音保存清除音效() {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
-        val sounds = listOf(SoundItem("builtin:ding", "叮", builtin = true))
+        val sounds = listOf(ResourceItem("builtin:ding", "叮", builtin = true))
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, sounds = sounds, scheme = soundScheme())
         composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("音效").performClick()
@@ -449,8 +449,8 @@ class WorkspaceScreenTest {
     fun editMode_选中预置按钮出震动入口_弹层选用保存回写草稿() {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         val patterns = listOf(
-            VibeItem("builtin:click", "咔哒", builtin = true),
-            VibeItem("file:我的震动", "我的震动", builtin = false),
+            ResourceItem("builtin:click", "咔哒", builtin = true),
+            ResourceItem("file:我的震动", "我的震动", builtin = false),
         )
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, patterns = patterns)
         // 触摸板选中（非点按组件）无震动入口；文本组件（开输入层语义）也不出震动入口
@@ -478,7 +478,7 @@ class WorkspaceScreenTest {
     fun editMode_弹层调强度保存回写_跟随全局按钮回退() {
         // 强度滑杆拖动=自定义（Slider 经 a11y SetProgress——经验 #38）；「跟随全局」回退=保存 null
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
-        val patterns = listOf(VibeItem("builtin:click", "咔哒", builtin = true))
+        val patterns = listOf(ResourceItem("builtin:click", "咔哒", builtin = true))
         setContent(
             RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
             patterns = patterns, scheme = vibeScheme(), globalVibeIntensity = 0.8f,
@@ -509,7 +509,7 @@ class WorkspaceScreenTest {
     @Test
     fun editMode_弹层选无不震保存清除() {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
-        val patterns = listOf(VibeItem("builtin:click", "咔哒", builtin = true))
+        val patterns = listOf(ResourceItem("builtin:click", "咔哒", builtin = true))
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, patterns = patterns, scheme = vibeScheme())
         composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("震动").performClick()
@@ -532,7 +532,7 @@ class WorkspaceScreenTest {
     fun editMode_新建自定义模式_编辑器保存自动选中回写草稿() {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         val saved = CopyOnWriteArrayList<Pair<String, List<VibeSegment>>>()
-        val patterns = listOf(VibeItem("builtin:click", "咔哒", builtin = true))
+        val patterns = listOf(ResourceItem("builtin:click", "咔哒", builtin = true))
         setContent(
             RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
             patterns = patterns, savedVibes = saved,
@@ -607,7 +607,7 @@ class WorkspaceScreenTest {
     @Test
     fun editMode_选中预置按钮出图标入口_弹层选用保存回写草稿() {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
-        val icons = BuiltinIcons.IDS.map { IconItem(it, it.removePrefix(BUILTIN_ICON_PREFIX), builtin = true) }
+        val icons = BuiltinIcons.IDS.map { ResourceItem(it, it.removePrefix(BUILTIN_ICON_PREFIX), builtin = true) }
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, icons = icons)
         // 触摸板选中无图标入口
         composeRule.onNodeWithTag(FAKE_TP_TAG).performClick()
@@ -629,8 +629,8 @@ class WorkspaceScreenTest {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         val deleted = CopyOnWriteArrayList<String>()
         val icons = listOf(
-            IconItem("builtin:star", "星标", builtin = true),
-            IconItem("file:my.png", "my", builtin = false),
+            ResourceItem("builtin:star", "星标", builtin = true),
+            ResourceItem("file:my.png", "my", builtin = false),
         )
         // 初始=自定义图标（删除行锚定当前选中的自定义项）
         setContent(
@@ -653,7 +653,7 @@ class WorkspaceScreenTest {
     @Test
     fun editMode_弹层选内置再选无保存清除图标() {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
-        val icons = listOf(IconItem("builtin:star", "星标", builtin = true))
+        val icons = listOf(ResourceItem("builtin:star", "星标", builtin = true))
         setContent(
             RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
             icons = icons, scheme = iconScheme(icon = ResourceRef.Builtin("volume_up")),

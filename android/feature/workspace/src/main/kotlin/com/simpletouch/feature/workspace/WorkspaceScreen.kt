@@ -79,21 +79,21 @@ fun WorkspaceScreen(
     // 触发反馈（0.18.0 统一）：触发发送成功后回调组件反馈（音效+震动两通道一并）
     onTriggerFeedback: (TriggerFeedback) -> Unit = { _ -> },
     // 音效弹层（0.15.0）：列表/试听/导入/删除由 app 层 SoundEffectPlayer 装配（触摸板槽位注入同款解耦）
-    sounds: List<SoundItem> = emptyList(),
+    sounds: List<ResourceItem> = emptyList(),
     globalSoundVolume: Float = 1f,
     onPreviewSound: (String, Float?) -> Unit = { _, _ -> },
     onDeleteSound: (String) -> Unit = {},
     /** null=音效弹层隐藏导入入口（SAF 导入能力在 app 层装配时才提供）。 */
     onImportSound: ((Uri) -> String?)? = null,
     // 自定义图标（0.16.0）：列表/位图解析/导入/删除由 app 层 IconStore 装配
-    icons: List<IconItem> = emptyList(),
+    icons: List<ResourceItem> = emptyList(),
     /** 自定义图标位图解析（`file:` 域文件名；null=弹层自定义组显示占位框）。 */
     resolveCustomIcon: ((String) -> ImageBitmap?)? = null,
     onDeleteIcon: (String) -> Unit = {},
     /** null=图标弹层隐藏导入入口（SAF 导入能力在 app 层装配时才提供）。 */
     onImportIcon: ((Uri) -> String?)? = null,
     // 触发震动（0.17.0）：列表/试震/编辑器保存/删除由 app 层 VibrationPlayer 装配
-    patterns: List<VibeItem> = emptyList(),
+    patterns: List<ResourceItem> = emptyList(),
     globalVibeIntensity: Float = 1f,
     onPreviewVibration: (String, Float?) -> Unit = { _, _ -> },
     /** 编辑器草稿试震（未保存段序列，app 层 playSegments 同源缩放）。 */

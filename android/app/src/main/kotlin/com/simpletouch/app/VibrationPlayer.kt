@@ -8,7 +8,7 @@ import android.os.VibratorManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.simpletouch.feature.workspace.VibeItem
+import com.simpletouch.feature.workspace.ResourceItem
 import com.simpletouch.feature.workspace.VibeSegment
 import org.json.JSONArray
 import org.json.JSONObject
@@ -33,7 +33,7 @@ import kotlin.math.roundToInt
 class VibrationPlayer(context: Context) {
 
     /** 模式列表（内置在前 + 自定义按文件名序）：编辑器保存/删除/重启扫描后自动刷新。 */
-    var patterns by mutableStateOf<List<VibeItem>>(emptyList())
+    var patterns by mutableStateOf<List<ResourceItem>>(emptyList())
         private set
 
     /** 震动强度（0..1，0=不震）：设置页「震动强度」经 [updateIntensity] 同步，触发与试震同源生效。 */
@@ -185,10 +185,10 @@ class VibrationPlayer(context: Context) {
     /** 扫描 vibes 目录刷新列表；畸形文件跳过不崩（健壮性，非向后兼容）。 */
     private fun refresh() {
         val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".json") }?.sortedBy { it.name } ?: emptyList()
-        patterns = BUILTINS.map { VibeItem(id = it.id, label = it.label, builtin = true) } +
+        patterns = BUILTINS.map { ResourceItem(id = it.id, label = it.label, builtin = true) } +
             files.mapNotNull { f ->
                 parsePatternFile(f)?.let { segs ->
-                    VibeItem(id = fileVibeId(f.name), label = f.nameWithoutExtension, builtin = false, segments = segs)
+                    ResourceItem(id = fileVibeId(f.name), label = f.nameWithoutExtension, builtin = false, segments = segs)
                 }
             }
     }
