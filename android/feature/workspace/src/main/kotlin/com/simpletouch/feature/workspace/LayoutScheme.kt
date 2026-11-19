@@ -210,8 +210,49 @@ data class ButtonWidget(
      * 不参与。标识无效/文件被删/解码失败时渲染回退文字标签，不影响组件与触发链路。
      */
     val icon: String? = null,
+    /**
+     * 触发震动（0.17.0）：运行态触发发送成功后本地震动的模式标识，null=不震。
+     * 内置模式 `builtin:<名>`（VibrationPlayer 内置表）、自定义 `file:<文件名>`
+     * （app filesDir/vibes/ 编辑器保存的波形文件）；对 kind=preset/custom（点按）
+     * 与 knob/wheel（手势触发，单事件一次——多格连发只震一次）语义有效，joystick
+     * （按住式无触发沿）/text 不震。标识无效时静默跳过，不影响组件与触发链路。
+     */
+    val vibration: String? = null,
+    /**
+     * 组件震动强度（0.17.0，0..1）：null=跟随设置页全局强度；配置后覆盖全局
+     * （试震与触发同源）。仅 [vibration] 非空时有实际语义（不震组件的强度配置无副作用）。
+     */
+    val vibrationIntensity: Float? = null,
 ) {
     val rect: LayoutRect get() = LayoutRect(x, y, w, h)
+}
+
+/**
+ * 震动波形段（0.17.0）：自定义震动模式的最小编排单元——[durationMs] 持续时长
+ * （10..1000ms）、[amplitude] 振幅（0..255，0=停顿段）。纯数据模型，编辑器
+ * （VibePickSheet）与播放器（app VibrationPlayer，序列化为 filesDir/vibes/ 目录 JSON）共用。
+ */
+data class VibeSegment(val durationMs: Int, val amplitude: Int) {
+    /** 钳制到合法域（编辑输入与 settings 外部文件解析统一走此兜底）。 */
+    fun normalized(): VibeSegment = copy(
+        durationMs = durationMs.coerceIn(DURATION_MIN_MS, DURATION_MAX_MS),
+        amplitude = amplitude.coerceIn(AMPLITUDE_MIN, AMPLITUDE_MAX),
+    )
+
+    val isPause: Boolean get() = amplitude <= 0
+
+    companion object {
+        const val DURATION_MIN_MS = 10
+        const val DURATION_MAX_MS = 1000
+        const val AMPLITUDE_MIN = 0
+        const val AMPLITUDE_MAX = 255
+
+        /** 单模式段数上限（编辑器「添加段」禁用阈值 + app 层保存/解析拒绝阈值，两侧同源）。 */
+        const val MAX_SEGMENTS = 12
+
+        /** 单模式总时长上限 ms（编辑器提示 + app 层保存/解析拒绝阈值，两侧同源）。 */
+        const val MAX_TOTAL_MS = 3000
+    }
 }
 
 /**

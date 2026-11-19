@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 23
-        versionName = "0.16.0" // 画布快捷键自定义图标（内置14款矢量+SAF导入，图标替代文字标签），零协议变更
+        versionCode = 24
+        versionName = "0.17.0" // 画布快捷键自定义震动反馈（内置6款+波形编辑器+强度设置，独立于音效通道），零协议变更
     }
 
     signingConfigs {

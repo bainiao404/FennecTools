@@ -313,4 +313,100 @@ class SchemeOpsTest {
         assertEquals("builtin:ding", updated.findButton(1L)!!.sound)
         assertEquals("builtin:star", updated.findButton(1L)!!.icon)
     }
+
+    // ---------- withWidgetVibration 触发震动（0.17.0） ----------
+
+    @Test
+    fun `withWidgetVibration 设置预置按钮震动标识`() {
+        val updated = scheme().withWidgetVibration(1L, "builtin:click")
+        assertEquals("builtin:click", updated.findButton(1L)!!.vibration)
+    }
+
+    @Test
+    fun `withWidgetVibration 设置自定义震动标识`() {
+        val updated = scheme().withWidgetVibration(1L, "file:我的震动")
+        assertEquals("file:我的震动", updated.findButton(1L)!!.vibration)
+    }
+
+    @Test
+    fun `withWidgetVibration null 清除震动`() {
+        val withVibe = scheme().withWidgetVibration(1L, "builtin:click")
+        assertEquals(null, withVibe.withWidgetVibration(1L, null).findButton(1L)!!.vibration)
+    }
+
+    @Test
+    fun `withWidgetVibration 空白标识归 null 不震`() {
+        assertEquals(null, scheme().withWidgetVibration(1L, "   ").findButton(1L)!!.vibration)
+        assertEquals(null, scheme().withWidgetVibration(1L, "").findButton(1L)!!.vibration)
+    }
+
+    @Test
+    fun `withWidgetVibration 强度回写且钳制到0到1`() {
+        val normal = scheme().withWidgetVibration(1L, "builtin:click", 0.4f).findButton(1L)!!
+        assertEquals("builtin:click", normal.vibration)
+        assertEquals(0.4f, normal.vibrationIntensity!!, 1e-4f)
+        // 组件强度超界钳制（null=跟随全局）
+        assertEquals(1f, scheme().withWidgetVibration(1L, "builtin:click", 1.5f).findButton(1L)!!.vibrationIntensity!!, 1e-4f)
+        assertEquals(0f, scheme().withWidgetVibration(1L, "builtin:click", -0.2f).findButton(1L)!!.vibrationIntensity!!, 1e-4f)
+        assertEquals(null, scheme().withWidgetVibration(1L, "builtin:click").findButton(1L)!!.vibrationIntensity)
+    }
+
+    @Test
+    fun `withWidgetVibration 对旋钮滚轮生效_摇杆文本不生效`() {
+        val mixed = scheme().copy(
+            buttons = scheme().buttons + listOf(
+                ButtonWidget(
+                    id = 2L, kind = ButtonKind.KNOB, refId = 2L,
+                    x = 0.5f, y = 0.3f, w = 0.2f, h = 0.2f, knob = KnobConfig.DEFAULT,
+                ),
+                ButtonWidget(
+                    id = 3L, kind = ButtonKind.WHEEL, refId = 3L,
+                    x = 0.6f, y = 0.3f, w = 0.2f, h = 0.2f, wheel = WheelConfig.DEFAULT,
+                ),
+                ButtonWidget(
+                    id = 4L, kind = ButtonKind.JOYSTICK, refId = 4L,
+                    x = 0.7f, y = 0.3f, w = 0.2f, h = 0.2f, joystick = JoystickConfig.DEFAULT,
+                ),
+                ButtonWidget(
+                    id = 5L, kind = ButtonKind.TEXT, refId = WorkspaceGeometry.TEXT_WIDGET_REF_ID,
+                    x = 0.8f, y = 0.3f, w = 0.2f, h = 0.2f,
+                ),
+            ),
+        )
+        val updated = mixed.withWidgetVibration(2L, "builtin:click")
+            .withWidgetVibration(3L, "builtin:click")
+            .withWidgetVibration(4L, "builtin:click")
+            .withWidgetVibration(5L, "builtin:click")
+        // 与音效域一致：knob/wheel 手势触发支持震动（单事件一次）；joystick（按住式）/text 不震
+        assertEquals("builtin:click", updated.findButton(2L)!!.vibration)
+        assertEquals("builtin:click", updated.findButton(3L)!!.vibration)
+        assertEquals(null, updated.findButton(4L)!!.vibration)
+        assertEquals(null, updated.findButton(5L)!!.vibration)
+    }
+
+    @Test
+    fun `withWidgetVibration 对不存在的 id 无操作`() {
+        val unchanged = scheme().withWidgetVibration(99L, "builtin:click")
+        assertEquals(null, unchanged.findButton(1L)!!.vibration)
+    }
+
+    @Test
+    fun `withWidgetVibration 与音效图标通道互不干扰`() {
+        // 三反馈通道独立：改震动不动 sound/icon，反之亦然
+        val updated = scheme()
+            .withWidgetSound(1L, "builtin:ding")
+            .withWidgetIcon(1L, "builtin:star")
+            .withWidgetVibration(1L, "builtin:click")
+        assertEquals("builtin:ding", updated.findButton(1L)!!.sound)
+        assertEquals("builtin:star", updated.findButton(1L)!!.icon)
+        assertEquals("builtin:click", updated.findButton(1L)!!.vibration)
+    }
+
+    @Test
+    fun `VibeSegment normalized 钳制时长与振幅_停顿判定`() {
+        assertEquals(VibeSegment(10, 0), VibeSegment(1, 0).normalized())
+        assertEquals(VibeSegment(1000, 255), VibeSegment(5000, 999).normalized())
+        assertTrue(VibeSegment(100, 0).isPause)
+        assertTrue(!VibeSegment(100, 1).isPause)
+    }
 }

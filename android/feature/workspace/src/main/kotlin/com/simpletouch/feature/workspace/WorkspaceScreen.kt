@@ -118,6 +118,20 @@ fun WorkspaceScreen(
     onDeleteIcon: (String) -> Unit = {},
     /** null=图标弹层隐藏导入入口（SAF 导入能力在 app 层装配时才提供）。 */
     onImportIcon: ((Uri) -> String?)? = null,
+    // 触发震动（0.17.0）：独立于音效的第二反馈通道；模式目录/编辑器保存/删除/试震由 app 层
+    // VibrationPlayer 装配（workspace 只回传模式标识与段序列——触摸板槽位注入同款解耦）
+    // 0.17.0：回调第二参=组件强度（null=跟随全局，见 ButtonWidget.vibrationIntensity）
+    patterns: List<VibeItem> = emptyList(),
+    globalVibeIntensity: Float = 1f,
+    onTriggerVibration: (String?, Float?) -> Unit = { _, _ -> },
+    onPreviewVibration: (String, Float?) -> Unit = { _, _ -> },
+    /** 编辑器草稿试震（未保存段序列，app 层 playSegments 同源缩放）。 */
+    onPreviewVibeDraft: (List<VibeSegment>, Float) -> Unit = { _, _ -> },
+    onDeleteVibe: (String) -> Unit = {},
+    /** 编辑器保存自定义模式（同步 IO，弹层内切线程）；返回实际标识（重名避让），失败 null。 */
+    onSaveVibe: (String, List<VibeSegment>) -> String? = { _, _ -> null },
+    /** 设备是否支持振幅调节（false=编辑面板提示强度将被忽略，仅节奏生效）。 */
+    supportsAmplitudeControl: Boolean = true,
 ) {
     // 屏幕常亮（沿袭原 TouchpadScreen 惯例）
     val view = LocalView.current
@@ -155,6 +169,9 @@ fun WorkspaceScreen(
 
     // 图标选择弹层（0.16.0）：仅编辑态、preset/custom/text 点按语义按钮；initial=当前图标标识（null=文字标签）
     var iconSheet by remember { mutableStateOf<IconSheetRequest?>(null) }
+
+    // 震动模式选择弹层（0.17.0）：仅编辑态、preset/custom/knob/wheel；initial=当前模式标识（null=不震）
+    var vibeSheet by remember { mutableStateOf<VibeSheetRequest?>(null) }
 
     // 摇杆按住键跨组件计数（0.14.0）：Screen 级共享，防多摇杆绑同一键时 down/up 竞态
     val joystickHoldTracker = remember { JoystickHoldTracker() }
@@ -265,7 +282,7 @@ fun WorkspaceScreen(
                             )
                         },
                         onRotate = { triggers ->
-                            sendKnobTriggers(channel, b, triggers, latestCustomHotkeys, onTriggerSound)
+                            sendKnobTriggers(channel, b, triggers, latestCustomHotkeys, onTriggerSound, onTriggerVibration)
                         },
                     )
                 } else if (b.kind == ButtonKind.WHEEL) {
@@ -284,7 +301,7 @@ fun WorkspaceScreen(
                             )
                         },
                         onWheel = { triggers ->
-                            sendWheelTriggers(channel, b, triggers, latestCustomHotkeys, onTriggerSound)
+                            sendWheelTriggers(channel, b, triggers, latestCustomHotkeys, onTriggerSound, onTriggerVibration)
                         },
                     )
                 } else if (b.kind == ButtonKind.JOYSTICK) {
@@ -321,7 +338,7 @@ fun WorkspaceScreen(
                             if (b.kind == ButtonKind.TEXT) {
                                 showTextInput = true
                             } else {
-                                sendClick(channel, b, latestCustomHotkeys, onTriggerSound)
+                                sendClick(channel, b, latestCustomHotkeys, onTriggerSound, onTriggerVibration)
                             }
                         },
                         onLongClick = if (!editing && b.kind == ButtonKind.CUSTOM) {
@@ -405,6 +422,21 @@ fun WorkspaceScreen(
                             iconSheet = IconSheetRequest(
                                 editingId = id,
                                 initial = scheme.findButton(id)?.icon,
+                            )
+                        }
+                    },
+                onVibeSettings = selectedId
+                    ?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }
+                    ?.takeIf {
+                        // 震动入口组件域（0.17.0）：与音效域一致——preset/custom 点按 + knob/wheel 手势
+                        scheme.findButton(it)?.kind in VIBE_WIDGET_KINDS
+                    }
+                    ?.let { id ->
+                        {
+                            vibeSheet = VibeSheetRequest(
+                                editingId = id,
+                                initial = scheme.findButton(id)?.vibration,
+                                initialIntensity = scheme.findButton(id)?.vibrationIntensity,
                             )
                         }
                     },
@@ -607,6 +639,23 @@ fun WorkspaceScreen(
             onDismiss = { iconSheet = null },
         )
     }
+
+    vibeSheet?.let { request ->
+        VibePickSheet(
+            request = request,
+            patterns = patterns,
+            globalIntensity = globalVibeIntensity,
+            supportsAmplitudeControl = supportsAmplitudeControl,
+            onPreview = onPreviewVibration,
+            onPreviewDraft = onPreviewVibeDraft,
+            onDelete = onDeleteVibe,
+            onSaveCustom = onSaveVibe,
+            onSave = { vibe, intensity ->
+                onDraftChange(latestScheme.withWidgetVibration(request.editingId, vibe, intensity))
+            },
+            onDismiss = { vibeSheet = null },
+        )
+    }
 }
 
 /** 旋钮配置弹层打开状态（0.12.0）：[editingId]=null 表示 picker 新建流程，否则为编辑既有组件 id。 */
@@ -625,6 +674,9 @@ private val SOUND_WIDGET_KINDS = setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, But
 
 /** 支持自定义图标的组件域（0.16.0）：preset/custom/text 点按语义按钮；knob/wheel/joystick 专属视觉不参与。 */
 private val ICON_WIDGET_KINDS = setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.TEXT)
+
+/** 支持触发震动的组件域（0.17.0）：与音效域一致——preset/custom 点按 + knob/wheel 手势（单事件一次）；joystick/text 不震。 */
+private val VIBE_WIDGET_KINDS = setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.KNOB, ButtonKind.WHEEL)
 
 /** 图标占按钮短边的比例（0.16.0：图标替代文字标签的渲染尺寸）。 */
 private const val ICON_SIZE_FRACTION = 0.6f
@@ -756,7 +808,8 @@ private fun widgetEnabled(widget: ButtonWidget, caps: Capabilities, customHotkey
 /**
  * 快捷键按钮点按发送：PRESET→HOTKEY(0x22) / CUSTOM→HOTKEY_KEYS(0x23)，发送成功后回调
  * [onTriggerSound]（0.15.0 触发音效：组件音效标识 null=静音；0.15.4 第二参=组件音量
- * null=跟随全局——app 层播放器静默兜底）。
+ * null=跟随全局——app 层播放器静默兜底）与 [onTriggerVibration]（0.17.0 触发震动：
+ * 组件模式标识 null=不震，第二参=组件强度 null=跟随全局，与音效独立互不影响）。
  * 灰显按钮（caps 门控/快捷键已删）combinedClickable enabled=false 不进本函数，天然不响。
  */
 private fun sendClick(
@@ -764,16 +817,19 @@ private fun sendClick(
     widget: ButtonWidget,
     customHotkeys: List<CustomHotkey>,
     onTriggerSound: (String?, Float?) -> Unit,
+    onTriggerVibration: (String?, Float?) -> Unit,
 ) {
     when (widget.kind) {
         ButtonKind.PRESET -> {
             channel.send(InputEvent.HotkeyTrigger(widget.refId.toInt()))
             onTriggerSound(widget.sound, widget.soundVolume)
+            onTriggerVibration(widget.vibration, widget.vibrationIntensity)
         }
         ButtonKind.CUSTOM ->
             customHotkeys.firstOrNull { it.id == widget.refId }?.let {
                 channel.send(InputEvent.HotkeyKeys(it.steps))
                 onTriggerSound(widget.sound, widget.soundVolume)
+                onTriggerVibration(widget.vibration, widget.vibrationIntensity)
             }
         else -> {}
     }
@@ -816,7 +872,8 @@ private fun joystickEnabled(joystick: JoystickConfig?): Boolean {
  * 旋钮触发发送（0.12.0）：方向绑定解析为 HOTKEY/HOTKEY_KEYS 逐格发送（与按钮点按同路径，
  * 零协议变更）；[triggers] 带符号（正=顺时针、负=逆时针），单事件多格连发一次算清。
  * 绑定可解析且发送成功后回调 [onTriggerSound]（0.15.2：旋钮手势音效，**单事件一次**——
- * 多格连发只播一声防刷屏；绑定无效/零格静默不播）。
+ * 多格连发只播一声防刷屏；绑定无效/零格静默不播）与 [onTriggerVibration]（0.17.0：旋钮
+ * 手势震动，同单事件一次粒度，与音效独立）。
  */
 private fun sendKnobTriggers(
     channel: InputChannel,
@@ -824,6 +881,7 @@ private fun sendKnobTriggers(
     triggers: Int,
     customHotkeys: List<CustomHotkey>,
     onTriggerSound: (String?, Float?) -> Unit,
+    onTriggerVibration: (String?, Float?) -> Unit,
 ) {
     if (triggers == 0) return
     val knob = widget.knob ?: return
@@ -835,13 +893,14 @@ private fun sendKnobTriggers(
     } ?: return
     repeat(abs(triggers)) { channel.send(event) }
     onTriggerSound(widget.sound, widget.soundVolume)
+    onTriggerVibration(widget.vibration, widget.vibrationIntensity)
 }
 
 /**
  * 滚轮触发发送（0.13.0）：方向绑定解析为 HOTKEY/HOTKEY_KEYS 逐格发送（与按钮点按同路径，
  * 零协议变更）；[triggers] 带符号（正=正方向[纵向上/横左]、负=负方向[纵向下/横右]），
  * 单事件多格连发一次算清。发送成功后回调 [onTriggerSound]（0.15.2：滚轮手势音效，
- * 语义同旋钮——单事件一次）。
+ * 语义同旋钮——单事件一次）与 [onTriggerVibration]（0.17.0：滚轮手势震动，同粒度）。
  */
 private fun sendWheelTriggers(
     channel: InputChannel,
@@ -849,6 +908,7 @@ private fun sendWheelTriggers(
     triggers: Int,
     customHotkeys: List<CustomHotkey>,
     onTriggerSound: (String?, Float?) -> Unit,
+    onTriggerVibration: (String?, Float?) -> Unit,
 ) {
     if (triggers == 0) return
     val wheel = widget.wheel ?: return
@@ -860,6 +920,7 @@ private fun sendWheelTriggers(
     } ?: return
     repeat(abs(triggers)) { channel.send(event) }
     onTriggerSound(widget.sound, widget.soundVolume)
+    onTriggerVibration(widget.vibration, widget.vibrationIntensity)
 }
 
 /**
@@ -892,6 +953,7 @@ private fun EditToolbar(
     onJoystickSettings: (() -> Unit)?,
     onSoundSettings: (() -> Unit)?,
     onIconSettings: (() -> Unit)?,
+    onVibeSettings: (() -> Unit)?,
     onAddClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onSave: () -> Unit,
@@ -938,6 +1000,7 @@ private fun EditToolbar(
                 onJoystickSettings?.let { settings -> TextButton(onClick = settings) { Text("摇杆设置") } }
                 onIconSettings?.let { settings -> TextButton(onClick = settings) { Text("图标") } }
                 onSoundSettings?.let { settings -> TextButton(onClick = settings) { Text("音效") } }
+                onVibeSettings?.let { settings -> TextButton(onClick = settings) { Text("震动") } }
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(onClick = onSaveAs) { Text("另存为") }
                 TextButton(onClick = onCancel) { Text("取消") }
