@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,38 +31,32 @@ import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /**
- * 图标选择弹层打开状态（0.16.0）：语义同 [SoundSheetRequest]（无音量维度）——
- * [editingId]=被编辑组件 id，[initial]=当前图标标识（null=文字标签模式）。
- */
-internal data class IconSheetRequest(val editingId: Long, val initial: String?)
-
-/**
- * 按钮图标选择弹层（0.16.0；0.18.0 基于弹层共用件重构，行为与 testTag 不变）：
+ * 图标选择面板（0.16.0 弹层；0.19.0 改为统一属性面板内切 pane，确认制→实时回写）：
  * 内置图标网格（矢量随主题色着色）+ 自定义图片网格（app 层位图缓存原样显示）+
  * 「无（显示文字）」+ SAF 导入图片文件。
  *
- * - 保存回写经 [onSave]（icon=null 清除图标回文字标签），由 WorkspaceScreen 落草稿
+ * - 点选/清除/导入/删除经 [onApply] **实时落草稿**（无面板内保存按钮），「返回」仅切回主面板
  * - [resolveCustom]=app 层 IconStore.resolveIcon（组合期纯缓存查询，未就绪项显示占位框）
  * - 导入在 [onImport]（app 层 IconStore.importIcon，同步 IO）内完成复制/消毒/限长/解码校验，
- *   结果主线程回填：成功自动选中新图标、失败弹层内提示（不关闭弹层）
- * - 删除自定义图标时若正被选中则自动回落「无」，防保存悬挂引用（渲染侧另有文字回退兜底）
- * - 弹层内不叠二级弹窗（0.12.0 经验 #36）；网格 4 列 chunked 行（等宽 fill，防行尾截断）
+ *   结果主线程回填：成功自动选中并回写、失败面板内提示
+ * - 删除自定义图标时若正被选中则自动回落「无」并回写，防悬挂引用（渲染侧另有文字回退兜底）
+ * - testTag 与 0.18.0 保持一致；「icon_save_btn」随确认制退役
  */
 @Composable
-internal fun IconPickSheet(
-    request: IconSheetRequest,
+internal fun IconPickPane(
+    initial: String?,
     icons: List<ResourceItem>,
     resolveCustom: ((String) -> ImageBitmap?)?,
     onDelete: (String) -> Unit,
     onImport: ((Uri) -> String?)?,
-    onSave: (String?) -> Unit,
-    onDismiss: () -> Unit,
+    onApply: (String?) -> Unit,
+    onBack: () -> Unit,
 ) {
-    var selected by remember(request) { mutableStateOf(request.initial) }
+    var selected by remember { mutableStateOf(initial) }
     var importError by remember { mutableStateOf<String?>(null) }
     val launchImport = rememberImportAction(
         mimeTypes = arrayOf("image/*"),
@@ -71,6 +64,7 @@ internal fun IconPickSheet(
         onSuccess = { newId ->
             selected = newId
             importError = null
+            onApply(selected)
         },
         onError = { importError = "导入失败：仅支持图片文件，且不超过 2MB" },
     )
@@ -79,86 +73,87 @@ internal fun IconPickSheet(
     // 删除行锚定当前选中的自定义图标（内置无删除语义）
     val selectedCustom = icons.firstOrNull { !it.builtin && it.id == selected }
 
-    SheetDialog(onDismiss = onDismiss, tag = "icon_pick_sheet") {
-        Text("按钮图标", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "设置后图标替代文字标签（内置随主题色着色、导入图片原样显示）；图标失效时自动回退文字",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Text("选择图标", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "设置后图标替代文字标签（内置随主题色着色、导入图片原样显示）；图标失效时自动回退文字",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 
-        // 已选自定义图标操作行：删除（防悬挂引用——先回落「无」再删）。
-        // 置于弹层顶部恒可见：内置网格撑高时底部内容会被 560dp 滚动区裁剪，
-        // 顶部操作行不依赖滚动即可点（删除/导入等关键操作不进裁剪区）
-        if (selectedCustom != null) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    "已选：${selectedCustom.label}",
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.weight(1f, fill = true),
-                )
-                TextButton(
-                    onClick = {
-                        selected = null
-                        onDelete(selectedCustom.id)
-                    },
-                    modifier = Modifier.testTag("icon_delete_selected_btn"),
-                ) { Text("删除") }
-            }
-        }
-
-        if (builtins.isNotEmpty()) {
-            Text(
-                "内置",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            IconGrid(items = builtins, selected = selected, resolveCustom = null, onPick = { selected = it })
-        }
-
-        if (customs.isNotEmpty()) {
-            Text(
-                "自定义",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            IconGrid(items = customs, selected = selected, resolveCustom = resolveCustom, onPick = { selected = it })
-        }
-
-        // 无（文字标签）：清除图标标识
-        ClearOptionRow(
-            label = "无（显示文字）",
-            selected = selected == null,
-            tag = "icon_row_none",
-            onClear = { selected = null },
-        )
-
-        if (onImport != null) {
-            TextButton(
-                onClick = launchImport,
-                modifier = Modifier.testTag("icon_import_btn"),
-            ) { Text("导入图片文件…") }
-        }
-        importError?.let {
-            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-
+    // 已选自定义图标操作行：删除（防悬挂引用——先回落「无」再删）。
+    // 置于面板顶部恒可见：内置网格撑高时底部内容会被 560dp 滚动区裁剪，
+    // 顶部操作行不依赖滚动即可点（删除/导入等关键操作不进裁剪区）
+    if (selectedCustom != null) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            TextButton(onClick = onDismiss) { Text("取消") }
-            Button(
+            Text(
+                "已选：${selectedCustom.label}",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f, fill = true),
+            )
+            TextButton(
                 onClick = {
-                    onSave(selected)
-                    onDismiss()
+                    selected = null
+                    onApply(null)
+                    onDelete(selectedCustom.id)
                 },
-                modifier = Modifier.testTag("icon_save_btn"),
-            ) { Text("保存") }
+                modifier = Modifier.testTag("icon_delete_selected_btn"),
+            ) { Text("删除") }
         }
+    }
+
+    if (builtins.isNotEmpty()) {
+        Text(
+            "内置",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        IconGrid(items = builtins, selected = selected, resolveCustom = null, onPick = {
+            selected = it
+            onApply(it)
+        })
+    }
+
+    if (customs.isNotEmpty()) {
+        Text(
+            "自定义",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        IconGrid(items = customs, selected = selected, resolveCustom = resolveCustom, onPick = {
+            selected = it
+            onApply(it)
+        })
+    }
+
+    // 无（文字标签）：清除图标标识
+    ClearOptionRow(
+        label = "无（显示文字）",
+        selected = selected == null,
+        tag = "icon_row_none",
+        onClear = {
+            selected = null
+            onApply(null)
+        },
+    )
+
+    if (onImport != null) {
+        TextButton(
+            onClick = launchImport,
+            modifier = Modifier.testTag("icon_import_btn"),
+        ) { Text("导入图片文件…") }
+    }
+    importError?.let {
+        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+    ) {
+        TextButton(onClick = onBack) { Text("返回") }
     }
 }
 

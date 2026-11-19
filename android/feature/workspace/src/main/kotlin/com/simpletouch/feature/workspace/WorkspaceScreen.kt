@@ -248,15 +248,9 @@ fun WorkspaceScreen(
                         selectedId = null
                     }
                 },
-                // 属性单入口（0.19.0 统一属性面板前过渡：按类型开既有弹层，P3 换 WidgetSheet.Property）
+                // 属性单入口（0.19.0）：统一属性面板，绑定/形状/图标/音效/震动/灵敏度按类型分组
                 onPropertiesClick = {
-                    when (val sel = selectedId?.let { latestScheme.findWidget(it) }) {
-                        is Knob -> sheet = WidgetSheet.Knob(sel.id, sel.config)
-                        is Wheel -> sheet = WidgetSheet.Wheel(sel.id, sel.config)
-                        is Joystick -> sheet = WidgetSheet.Joystick(sel.id, sel.config)
-                        is Action -> sheet = WidgetSheet.Icon(sel.id, sel.icon?.toTag())
-                        null -> Unit
-                    }
+                    selectedId?.takeIf { latestScheme.findWidget(it) != null }?.let { sheet = WidgetSheet.Property(it) }
                 },
                 onSave = editor::save,
                 onCancel = editor::cancel,
@@ -266,26 +260,22 @@ fun WorkspaceScreen(
     }
 
     if (showAddPicker) {
+        // 统一创建流（0.19.0 先放置后配置）：点选即以默认配置落位（智能空位）+ 自动选中；
+        // 手势组件（旋钮/滚轮/摇杆）随即自动打开属性面板（预填默认值），点按/文本落位即用
+        val addCreated: (CanvasWidget) -> Unit = { widget ->
+            editor.onDraftChange(latestScheme.withAddedWidget(widget))
+            selectedId = widget.id
+            showAddPicker = false
+            if (widget !is Action) sheet = WidgetSheet.Property(widget.id)
+        }
         AddWidgetPicker(
             scheme = scheme,
             caps = caps,
             customHotkeys = customHotkeys,
-            onAdd = { widget ->
-                editor.onDraftChange(latestScheme.withAddedWidget(widget))
-                showAddPicker = false
-            },
-            onAddKnob = {
-                showAddPicker = false
-                sheet = WidgetSheet.Knob(editingId = null, config = KnobConfig.DEFAULT)
-            },
-            onAddWheel = {
-                showAddPicker = false
-                sheet = WidgetSheet.Wheel(editingId = null, config = WheelConfig.DEFAULT)
-            },
-            onAddJoystick = {
-                showAddPicker = false
-                sheet = WidgetSheet.Joystick(editingId = null, config = JoystickConfig.DEFAULT)
-            },
+            onAdd = addCreated,
+            onAddKnob = { addCreated(WidgetFactory.knob(latestScheme)) },
+            onAddWheel = { addCreated(WidgetFactory.wheel(latestScheme)) },
+            onAddJoystick = { addCreated(WidgetFactory.joystick(latestScheme)) },
             onCreateCustom = {
                 showAddPicker = false
                 customKeys.create()
