@@ -1,25 +1,18 @@
 package com.simpletouch.feature.workspace
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -32,15 +25,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * 滚轮画布组件（0.13.0）：沿组件轴向拖动，每滑过 [WheelConfig.stepDp] 触发一次方向绑定按键
@@ -78,17 +66,14 @@ internal fun WheelWidget(
     var restSteps by remember(widget.id) { mutableIntStateOf(0) }
     var gestureActive by remember(widget.id) { mutableStateOf(false) }
 
-    // 松手回弹动画：从抬手时的刻度带位置收敛到最近整刻度（短促阻尼感）
-    val stepsAnim = remember(widget.id) { Animatable(0f) }
-    LaunchedEffect(widget.id, wheel) {
-        snapshotFlow { gestureActive }
-            .distinctUntilChanged()
-            .filter { active -> !active }
-            .collect {
-                stepsAnim.snapTo(visualSteps)
-                stepsAnim.animateTo(restSteps.toFloat(), tween(durationMillis = 140))
-            }
-    }
+    // 松手回弹动画：从抬手时的刻度带位置收敛到最近整刻度（短促阻尼感；通用样板见 CanvasNode）
+    val stepsAnim = rememberSnapBack(
+        key = widget.id,
+        gestureActive = gestureActive,
+        current = { visualSteps },
+        rest = { restSteps.toFloat() },
+        converter = Float.VectorConverter,
+    )
     val displaySteps = if (gestureActive) visualSteps else stepsAnim.value
 
     val active = editing || enabled
@@ -103,27 +88,17 @@ internal fun WheelWidget(
 
     Box(
         modifier = Modifier
-            .offset { IntOffset((widget.rect.x * canvasW).roundToInt(), (widget.rect.y * canvasH).roundToInt()) }
-            .size(
-                with(density) { (widget.rect.w * canvasW).toDp() },
-                with(density) { (widget.rect.h * canvasH).toDp() },
+            // 包装层（定位/尺寸/testTag/编辑态选中与拖动）收敛进 canvasNode；
+            // 运行态无点按语义（滚动手势层消费 down）
+            .canvasNode(
+                widget = widget,
+                canvasW = canvasW,
+                canvasH = canvasH,
+                editing = editing,
+                enabled = enabled,
+                onSelect = onSelect,
+                onDrag = onDrag,
             )
-            .testTag(widgetTag(widget))
-            // 运行态无点按语义（滚动手势层消费 down）；编辑态点按=选中
-            .combinedClickable(
-                enabled = editing || enabled,
-                onClick = { if (editing) onSelect() },
-            )
-            .pointerInput(editing, widget.id) {
-                if (!editing) return@pointerInput
-                detectDragGestures(
-                    onDragStart = { onSelect() },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        onDrag(amount)
-                    },
-                )
-            }
             .pointerInput(editing, enabled, widget.id, wheel) {
                 if (editing || !enabled) return@pointerInput
                 awaitEachGesture {
