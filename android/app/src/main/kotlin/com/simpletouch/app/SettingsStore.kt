@@ -332,6 +332,8 @@ class SettingsStore(context: Context) {
                                                             b.sound?.let { put("sound", it) }
                                                             // 组件音量（0.15.4）：非空才写，null=跟随全局
                                                             b.soundVolume?.let { put("soundVolume", it.toDouble()) }
+                                                            // 自定义图标（0.16.0）：非空才写（settings.json v3 可加性）
+                                                            b.icon?.let { put("icon", it) }
                                                             // 旋钮/滚轮/摇杆配置（0.12.0/0.13.0/0.14.0）：kind 对应时追加
                                                             // （settings.json v3 可加性兼容，旧版 App 读到未知 kind 静默跳过）
                                                             if (b.kind == ButtonKind.KNOB) {
@@ -531,6 +533,7 @@ class SettingsStore(context: Context) {
                             x = x, y = y, w = w, h = h,
                             sound = parseSound(b),
                             soundVolume = parseSoundVolume(b),
+                            icon = parseIcon(b),
                             knob = knob,
                             wheel = wheel,
                             joystick = joystick,
@@ -557,6 +560,10 @@ class SettingsStore(context: Context) {
     /** 音效标识解析（0.15.0）：缺失/空/"null"（JSONObject.NULL 的 optString 产物）回 null 静音；非法标识播放侧静默兜底。 */
     private fun parseSound(obj: JSONObject): String? =
         obj.optString("sound").takeIf { it.isNotEmpty() && it != "null" }
+
+    /** 图标标识解析（0.16.0）：缺失/空/"null" 回 null=文字标签；非法标识渲染侧静默回退文字。 */
+    private fun parseIcon(obj: JSONObject): String? =
+        obj.optString("icon").takeIf { it.isNotEmpty() && it != "null" }
 
     /** 组件音量解析（0.15.4）：缺失/null 回 null=跟随全局；超界钳制 0..1、NaN 视为未配置。 */
     private fun parseSoundVolume(obj: JSONObject): Float? {

@@ -87,6 +87,21 @@ fun LayoutScheme.withWidgetSound(id: Long, sound: String?, soundVolume: Float? =
     }
 )
 
+/**
+ * 设置按钮自定义图标（0.16.0）：[icon]=图标标识（builtin:xxx / file:xxx），null=清除
+ * （回退文字标签）。对 kind=preset/custom 与 text（点按语义按钮，ICON_WIDGET_KINDS）
+ * 生效；旋钮/滚轮/摇杆有专属视觉（圆盘/刻度带/摇杆球）不参与，触摸板与其余组件原样返回。
+ */
+fun LayoutScheme.withWidgetIcon(id: Long, icon: String?): LayoutScheme = copy(
+    buttons = buttons.map {
+        if (it.id == id && it.kind in setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.TEXT)) {
+            it.copy(icon = icon?.takeIf { s -> s.isNotBlank() })
+        } else {
+            it
+        }
+    }
+)
+
 /** 删除按钮（触摸板不可删——调用方以 id 守卫）。 */
 fun LayoutScheme.withoutButton(id: Long): LayoutScheme = copy(
     buttons = buttons.filterNot { it.id == id }

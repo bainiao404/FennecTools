@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 22
-        versionName = "0.15.4" // 单按键独立音效音量（弹层音量滑杆/跟随全局回退，null=覆盖全局），零协议变更
+        versionCode = 23
+        versionName = "0.16.0" // 画布快捷键自定义图标（内置14款矢量+SAF导入，图标替代文字标签），零协议变更
     }
 
     signingConfigs {

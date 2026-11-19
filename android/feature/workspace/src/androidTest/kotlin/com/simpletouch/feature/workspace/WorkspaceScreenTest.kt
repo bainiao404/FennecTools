@@ -9,6 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
@@ -98,6 +99,9 @@ class WorkspaceScreenTest {
         globalSoundVolume: Float = 1f,
         triggerSounds: CopyOnWriteArrayList<Pair<String?, Float?>>? = null,
         withImport: Boolean = true,
+        icons: List<IconItem> = emptyList(),
+        resolveCustomIcon: ((String) -> ImageBitmap?)? = null,
+        importIcons: CopyOnWriteArrayList<String>? = null,
     ) {
         composeRule.setContent {
             MaterialTheme {
@@ -122,6 +126,15 @@ class WorkspaceScreenTest {
                         globalSoundVolume = globalSoundVolume,
                         onTriggerSound = { sound, volume -> triggerSounds?.add(sound to volume) },
                         onImportSound = if (withImport) {
+                            { _ -> null } // 测试不真导入；仅让弹层渲染导入按钮
+                        } else {
+                            null
+                        },
+                        icons = icons,
+                        resolveCustomIcon = resolveCustomIcon,
+                        // 记录被删图标标识（断言回调参数用；生产侧删除行为由 IconStoreTest 覆盖）
+                        onDeleteIcon = { iconId -> importIcons?.add(iconId) },
+                        onImportIcon = if (withImport) {
                             { _ -> null } // 测试不真导入；仅让弹层渲染导入按钮
                         } else {
                             null
@@ -315,6 +328,132 @@ class WorkspaceScreenTest {
         setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = knobScheme(knobWidget()))
         composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performClick()
         composeRule.onNodeWithText("音效").assertExists()
+    }
+
+    // ---------- 自定义图标（0.16.0） ----------
+
+    /** 给 PRESET(id=1) 配内置图标「音量+」的方案。 */
+    private fun iconScheme(icon: String? = "builtin:volume_up") = scheme().copy(
+        buttons = scheme().buttons.map { if (it.id == 1L) it.copy(icon = icon) else it },
+    )
+
+    @Test
+    fun runMode_内置图标替代文字标签_点按发送链路不变() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = iconScheme())
+        // 图标模式：按钮文字标签（音量+）不再渲染，组件 testTag 保留
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).assertExists()
+        composeRule.onNodeWithText("音量+").assertDoesNotExist()
+        // 发送链路零影响：HOTKEY(0x22) 照常
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        assertEquals(1, channel.events.size)
+        assertTrue(channel.events[0] is InputEvent.HotkeyTrigger)
+    }
+
+    @Test
+    fun runMode_无效图标标识回退文字标签() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = iconScheme(icon = "builtin:nonexistent"))
+        composeRule.onNodeWithText("音量+").assertExists()
+    }
+
+    @Test
+    fun runMode_file图标经resolver渲染位图() {
+        val channel = RecordingChannel()
+        val bitmap = ImageBitmap(16, 16)
+        setContent(
+            channel, CAPS_FULL,
+            scheme = iconScheme(icon = "file:icon.png"),
+            resolveCustomIcon = { if (it == "file:icon.png") bitmap else null },
+        )
+        // 位图就绪：图标替代文字
+        composeRule.onNodeWithText("音量+").assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_resolver未就绪回退文字标签() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = iconScheme(icon = "file:icon.png"), resolveCustomIcon = { null })
+        composeRule.onNodeWithText("音量+").assertExists()
+    }
+
+    @Test
+    fun editMode_选中预置按钮出图标入口_弹层选用保存回写草稿() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val icons = BuiltinIcons.IDS.map { IconItem(it, it.removePrefix(BUILTIN_ICON_PREFIX), builtin = true) }
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, icons = icons)
+        // 触摸板选中无图标入口
+        composeRule.onNodeWithTag(FAKE_TP_TAG).performClick()
+        composeRule.onNodeWithText("图标").assertDoesNotExist()
+        // 选中 PRESET 按钮 → 「图标」入口出现 → 打开弹层 → 选内置 → 保存
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithText("图标").performClick()
+        composeRule.onNodeWithTag("icon_pick_sheet").assertExists()
+        composeRule.onNodeWithTag("icon_import_btn").assertExists() // onImportIcon 装配时导入入口可见
+        composeRule.onNodeWithTag("icon_cell_builtin:volume_up").performClick()
+        composeRule.onNodeWithTag("icon_save_btn").performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("保存图标应产生草稿更新")
+        assertEquals("builtin:volume_up", last.findButton(1L)!!.icon)
+    }
+
+    @Test
+    fun editMode_弹层删除已选自定义图标回落无() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val deleted = CopyOnWriteArrayList<String>()
+        val icons = listOf(
+            IconItem("builtin:star", "星标", builtin = true),
+            IconItem("file:my.png", "my", builtin = false),
+        )
+        // 初始=自定义图标（删除行锚定当前选中的自定义项）
+        setContent(
+            RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
+            icons = icons, scheme = iconScheme(icon = "file:my.png"), importIcons = deleted,
+        )
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithText("图标").performClick()
+        composeRule.onNodeWithTag("icon_pick_sheet").assertExists()
+        // 删除已选自定义图标：先回落「无」再回调删除（防悬挂引用）；断言记录列表收到该标识
+        composeRule.onNodeWithTag("icon_delete_selected_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue("deleted=$deleted", deleted.contains("file:my.png"))
+        composeRule.onNodeWithTag("icon_delete_selected_btn").assertDoesNotExist()
+        composeRule.onNodeWithTag("icon_save_btn").performClick()
+        composeRule.waitForIdle()
+        assertEquals(null, drafts.last().findButton(1L)!!.icon)
+    }
+
+    @Test
+    fun editMode_弹层选内置再选无保存清除图标() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val icons = listOf(IconItem("builtin:star", "星标", builtin = true))
+        setContent(
+            RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
+            icons = icons, scheme = iconScheme(icon = "builtin:volume_up"),
+        )
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithText("图标").performClick()
+        composeRule.onNodeWithTag("icon_cell_builtin:star").performClick()
+        composeRule.onNodeWithTag("icon_row_none").performClick()
+        composeRule.onNodeWithTag("icon_save_btn").performClick()
+        composeRule.waitForIdle()
+        assertEquals(null, drafts.last().findButton(1L)!!.icon)
+    }
+
+    @Test
+    fun editMode_图标入口组件域_text出旋钮不出() {
+        // 0.16.0 组件域：preset/custom/text 点按语义按钮；knob/wheel/joystick 专属视觉不参与
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = scheme()) // fixture 含 TEXT 组件
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.TEXT, WorkspaceGeometry.TEXT_WIDGET_REF_ID)).performClick()
+        composeRule.onNodeWithText("图标").assertExists()
+    }
+
+    @Test
+    fun editMode_图标入口组件域_旋钮不出音效对照在() {
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = knobScheme(knobWidget()))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performClick()
+        composeRule.onNodeWithText("图标").assertDoesNotExist()
+        composeRule.onNodeWithText("音效").assertExists() // 对照：音效入口仍在
     }
 
     @Test

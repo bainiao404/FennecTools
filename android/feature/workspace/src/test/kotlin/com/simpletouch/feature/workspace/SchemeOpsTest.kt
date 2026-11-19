@@ -239,4 +239,78 @@ class SchemeOpsTest {
         val unchanged = scheme().withWidgetSound(99L, "builtin:ding")
         assertEquals(null, unchanged.findButton(1L)!!.sound)
     }
+
+    // ---------- withWidgetIcon 自定义图标（0.16.0） ----------
+
+    @Test
+    fun `withWidgetIcon 设置预置按钮内置图标标识`() {
+        val updated = scheme().withWidgetIcon(1L, "builtin:volume_up")
+        assertEquals("builtin:volume_up", updated.findButton(1L)!!.icon)
+    }
+
+    @Test
+    fun `withWidgetIcon 设置自定义图片标识`() {
+        val updated = scheme().withWidgetIcon(1L, "file:icon.png")
+        assertEquals("file:icon.png", updated.findButton(1L)!!.icon)
+    }
+
+    @Test
+    fun `withWidgetIcon null 清除图标回文字标签`() {
+        val withIcon = scheme().withWidgetIcon(1L, "builtin:star")
+        assertEquals(null, withIcon.withWidgetIcon(1L, null).findButton(1L)!!.icon)
+    }
+
+    @Test
+    fun `withWidgetIcon 空白标识归 null`() {
+        assertEquals(null, scheme().withWidgetIcon(1L, "   ").findButton(1L)!!.icon)
+        assertEquals(null, scheme().withWidgetIcon(1L, "").findButton(1L)!!.icon)
+    }
+
+    @Test
+    fun `withWidgetIcon 对文本生效_旋钮滚轮摇杆不生效`() {
+        val mixed = scheme().copy(
+            buttons = scheme().buttons + listOf(
+                ButtonWidget(
+                    id = 2L, kind = ButtonKind.KNOB, refId = 2L,
+                    x = 0.5f, y = 0.3f, w = 0.2f, h = 0.2f, knob = KnobConfig.DEFAULT,
+                ),
+                ButtonWidget(
+                    id = 3L, kind = ButtonKind.WHEEL, refId = 3L,
+                    x = 0.6f, y = 0.3f, w = 0.2f, h = 0.2f, wheel = WheelConfig.DEFAULT,
+                ),
+                ButtonWidget(
+                    id = 4L, kind = ButtonKind.JOYSTICK, refId = 4L,
+                    x = 0.7f, y = 0.3f, w = 0.2f, h = 0.2f, joystick = JoystickConfig.DEFAULT,
+                ),
+                ButtonWidget(
+                    id = 5L, kind = ButtonKind.TEXT, refId = WorkspaceGeometry.TEXT_WIDGET_REF_ID,
+                    x = 0.8f, y = 0.3f, w = 0.2f, h = 0.2f,
+                ),
+            ),
+        )
+        val updated = mixed.withWidgetIcon(1L, "builtin:star")
+            .withWidgetIcon(2L, "builtin:star")
+            .withWidgetIcon(3L, "builtin:star")
+            .withWidgetIcon(4L, "builtin:star")
+            .withWidgetIcon(5L, "builtin:star")
+        // 0.16.0 组件域：preset/custom/text 点按语义按钮；knob/wheel/joystick 专属视觉不参与
+        assertEquals("builtin:star", updated.findButton(1L)!!.icon)
+        assertEquals(null, updated.findButton(2L)!!.icon)
+        assertEquals(null, updated.findButton(3L)!!.icon)
+        assertEquals(null, updated.findButton(4L)!!.icon)
+        assertEquals("builtin:star", updated.findButton(5L)!!.icon)
+    }
+
+    @Test
+    fun `withWidgetIcon 对不存在的 id 无操作`() {
+        val unchanged = scheme().withWidgetIcon(99L, "builtin:star")
+        assertEquals(null, unchanged.findButton(1L)!!.icon)
+    }
+
+    @Test
+    fun `withWidgetIcon 与 sound 互不干扰`() {
+        val updated = scheme().withWidgetSound(1L, "builtin:ding").withWidgetIcon(1L, "builtin:star")
+        assertEquals("builtin:ding", updated.findButton(1L)!!.sound)
+        assertEquals("builtin:star", updated.findButton(1L)!!.icon)
+    }
 }

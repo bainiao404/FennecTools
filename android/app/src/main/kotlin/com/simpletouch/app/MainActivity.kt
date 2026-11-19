@@ -85,6 +85,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var session: SessionController
     private lateinit var settingsStore: SettingsStore
     private lateinit var soundPlayer: SoundEffectPlayer
+    private lateinit var iconStore: IconStore
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -101,6 +102,7 @@ class MainActivity : ComponentActivity() {
         session = (application as SimpleTouchApp).session
         settingsStore = (application as SimpleTouchApp).settingsStore
         soundPlayer = (application as SimpleTouchApp).soundPlayer
+        iconStore = (application as SimpleTouchApp).iconStore
         // 调试/自动化入口：-e auto_touchpad true → 连接建立后自动进入触摸板页；
         // -e auto_send <uri> → 连接+caps 就绪后自动发送该文件（绕过 SAF picker：
         // MIUI documentsui 不响应 adb 注入点按，实测 0.8.0 踩坑，同 auto_touchpad 先例）
@@ -231,6 +233,12 @@ class MainActivity : ComponentActivity() {
                                         onPreviewSound = { sound, volume -> soundPlayer.play(sound, volume) },
                                         onDeleteSound = { soundId -> soundPlayer.deleteSound(soundId) },
                                         onImportSound = { uri -> soundPlayer.importSound(uri) },
+                                        // 自定义图标（0.16.0）：列表/位图解析/导入/删除全走 app 层 IconStore
+                                        //（内置目录在 workspace BuiltinIcons，IconStore 拼全量列表）
+                                        icons = iconStore.icons,
+                                        resolveCustomIcon = { iconId -> iconStore.resolveIcon(iconId) },
+                                        onDeleteIcon = { iconId -> iconStore.deleteIcon(iconId) },
+                                        onImportIcon = { uri -> iconStore.importIcon(uri) },
                                     )
                                     if (editorVisible) {
                                         HotkeyEditorDialog(

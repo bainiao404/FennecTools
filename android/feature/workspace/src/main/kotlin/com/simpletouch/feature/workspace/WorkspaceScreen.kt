@@ -4,6 +4,7 @@ import android.app.Activity
 import android.net.Uri
 import android.view.WindowManager
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -29,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -52,10 +54,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -105,6 +110,14 @@ fun WorkspaceScreen(
     onDeleteSound: (String) -> Unit = {},
     /** null=音效弹层隐藏导入入口（SAF 导入能力在 app 层装配时才提供）。 */
     onImportSound: ((Uri) -> String?)? = null,
+    // 自定义图标（0.16.0）：内置目录 + 自定义导入；渲染/回写在 workspace，能力在 app 层装配
+    // （IconStore 在 app 模块；组合期 resolveIcon 纯缓存查询——预解码在启动/刷新时后台完成）
+    icons: List<IconItem> = emptyList(),
+    /** 自定义图标位图解析（`file:` 域；null=弹层自定义组显示占位框）。 */
+    resolveCustomIcon: ((String) -> ImageBitmap?)? = null,
+    onDeleteIcon: (String) -> Unit = {},
+    /** null=图标弹层隐藏导入入口（SAF 导入能力在 app 层装配时才提供）。 */
+    onImportIcon: ((Uri) -> String?)? = null,
 ) {
     // 屏幕常亮（沿袭原 TouchpadScreen 惯例）
     val view = LocalView.current
@@ -139,6 +152,9 @@ fun WorkspaceScreen(
 
     // 音效选择弹层（0.15.0）：仅编辑态、preset/custom 按钮；initial=当前音效标识（null=静音）
     var soundSheet by remember { mutableStateOf<SoundSheetRequest?>(null) }
+
+    // 图标选择弹层（0.16.0）：仅编辑态、preset/custom/text 点按语义按钮；initial=当前图标标识（null=文字标签）
+    var iconSheet by remember { mutableStateOf<IconSheetRequest?>(null) }
 
     // 摇杆按住键跨组件计数（0.14.0）：Screen 级共享，防多摇杆绑同一键时 down/up 竞态
     val joystickHoldTracker = remember { JoystickHoldTracker() }
@@ -299,6 +315,7 @@ fun WorkspaceScreen(
                         editing = editing,
                         selected = selectedId == b.id,
                         enabled = widgetEnabled(b, caps, latestCustomHotkeys),
+                        resolveCustomIcon = resolveCustomIcon,
                         onSelect = { selectedId = b.id },
                         onClick = {
                             if (b.kind == ButtonKind.TEXT) {
@@ -374,6 +391,20 @@ fun WorkspaceScreen(
                                 editingId = id,
                                 initial = scheme.findButton(id)?.sound,
                                 initialVolume = scheme.findButton(id)?.soundVolume,
+                            )
+                        }
+                    },
+                onIconSettings = selectedId
+                    ?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }
+                    ?.takeIf {
+                        // 图标入口组件域（0.16.0）：preset/custom/text 点按语义按钮
+                        scheme.findButton(it)?.kind in ICON_WIDGET_KINDS
+                    }
+                    ?.let { id ->
+                        {
+                            iconSheet = IconSheetRequest(
+                                editingId = id,
+                                initial = scheme.findButton(id)?.icon,
                             )
                         }
                     },
@@ -562,6 +593,20 @@ fun WorkspaceScreen(
             onDismiss = { soundSheet = null },
         )
     }
+
+    iconSheet?.let { request ->
+        IconPickSheet(
+            request = request,
+            icons = icons,
+            resolveCustom = resolveCustomIcon,
+            onDelete = onDeleteIcon,
+            onImport = onImportIcon,
+            onSave = { icon ->
+                onDraftChange(latestScheme.withWidgetIcon(request.editingId, icon))
+            },
+            onDismiss = { iconSheet = null },
+        )
+    }
 }
 
 /** 旋钮配置弹层打开状态（0.12.0）：[editingId]=null 表示 picker 新建流程，否则为编辑既有组件 id。 */
@@ -578,6 +623,12 @@ private data class JoystickSheetRequest(val editingId: Long?, val initial: Joyst
 /** 支持触发音效的组件域（0.15.2）：preset/custom 点按 + knob/wheel 手势（单事件一次）；joystick/text 不播。 */
 private val SOUND_WIDGET_KINDS = setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.KNOB, ButtonKind.WHEEL)
 
+/** 支持自定义图标的组件域（0.16.0）：preset/custom/text 点按语义按钮；knob/wheel/joystick 专属视觉不参与。 */
+private val ICON_WIDGET_KINDS = setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.TEXT)
+
+/** 图标占按钮短边的比例（0.16.0：图标替代文字标签的渲染尺寸）。 */
+private const val ICON_SIZE_FRACTION = 0.6f
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WorkspaceButton(
@@ -588,6 +639,7 @@ private fun WorkspaceButton(
     editing: Boolean,
     selected: Boolean,
     enabled: Boolean,
+    resolveCustomIcon: ((String) -> ImageBitmap?)?,
     onSelect: () -> Unit,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?,
@@ -604,13 +656,12 @@ private fun WorkspaceButton(
         MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     }
     val density = LocalDensity.current
+    val widthDp = with(density) { (widget.w * canvasW).toDp() }
+    val heightDp = with(density) { (widget.h * canvasH).toDp() }
     Box(
         modifier = Modifier
             .offset { IntOffset((widget.x * canvasW).roundToInt(), (widget.y * canvasH).roundToInt()) }
-            .size(
-                with(density) { (widget.w * canvasW).toDp() },
-                with(density) { (widget.h * canvasH).toDp() },
-            )
+            .size(widthDp, heightDp)
             .testTag(buttonTag(widget.kind, widget.refId))
             .clip(shape)
             .background(colors.first)
@@ -636,13 +687,45 @@ private fun WorkspaceButton(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.second,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val labelText: @Composable () -> Unit = {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.second,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        when (val iconId = widget.icon) {
+            null -> labelText()
+            else -> {
+                // 图标替代文字标签（0.16.0）：内置矢量随主题色着色（灰显自动跟随）、导入图片
+                // 原样显示（灰显半透明）；尺寸=短边×0.6；标识无效/位图未就绪回退文字标签
+                val iconSize = minOf(widthDp, heightDp) * ICON_SIZE_FRACTION
+                val builtinDef = BuiltinIcons.byId(iconId)
+                val bitmap = if (builtinDef == null && iconId.startsWith(FILE_ICON_PREFIX)) {
+                    resolveCustomIcon?.invoke(iconId)
+                } else {
+                    null
+                }
+                when {
+                    builtinDef != null -> Icon(
+                        painter = painterResource(builtinDef.res),
+                        contentDescription = null,
+                        tint = colors.second,
+                        modifier = Modifier.size(iconSize),
+                    )
+                    bitmap != null -> Image(
+                        painter = BitmapPainter(bitmap),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(iconSize)
+                            .alpha(if (editing || enabled) 1f else 0.5f),
+                    )
+                    else -> labelText()
+                }
+            }
+        }
     }
 }
 
@@ -808,6 +891,7 @@ private fun EditToolbar(
     onWheelSettings: (() -> Unit)?,
     onJoystickSettings: (() -> Unit)?,
     onSoundSettings: (() -> Unit)?,
+    onIconSettings: (() -> Unit)?,
     onAddClick: () -> Unit,
     onDeleteClick: () -> Unit,
     onSave: () -> Unit,
@@ -852,6 +936,7 @@ private fun EditToolbar(
                 onKnobSettings?.let { settings -> TextButton(onClick = settings) { Text("旋钮设置") } }
                 onWheelSettings?.let { settings -> TextButton(onClick = settings) { Text("滚轮设置") } }
                 onJoystickSettings?.let { settings -> TextButton(onClick = settings) { Text("摇杆设置") } }
+                onIconSettings?.let { settings -> TextButton(onClick = settings) { Text("图标") } }
                 onSoundSettings?.let { settings -> TextButton(onClick = settings) { Text("音效") } }
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(onClick = onSaveAs) { Text("另存为") }
