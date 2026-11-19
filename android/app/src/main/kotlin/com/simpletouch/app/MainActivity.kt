@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -38,10 +39,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
@@ -66,11 +65,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.core.app.ActivityCompat
 import com.simpletouch.feature.hotkeys.HotkeyEditorDialog
 import com.simpletouch.feature.files.FileTransferScreen
 import com.simpletouch.feature.keyboard.TextInjectScreen
 import com.simpletouch.feature.touchpad.TouchpadGestureArea
+import com.simpletouch.feature.workspace.CONFIG_DIALOG_MAX_HEIGHT
 import com.simpletouch.feature.workspace.DefaultSchemes
 import com.simpletouch.feature.workspace.LayoutScheme
 import com.simpletouch.feature.workspace.SchemeOrientation
@@ -608,10 +609,9 @@ private fun BatteryOptimizationHint() {
 }
 
 /**
- * 0.10.0 方案管理 BottomSheet：切换（点行）/重命名/删除/新建。
+ * 0.10.0 方案管理弹层（居中 Dialog 呈现）：切换（点行）/重命名/删除/新建。
  * 「默认」(id=1) 不可删（SettingsStore.deleteScheme 兜底），编辑态禁止切换（守卫同 store）。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SchemeManagementSheet(
     schemes: List<LayoutScheme>,
@@ -625,69 +625,73 @@ private fun SchemeManagementSheet(
 ) {
     var showNewDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<LayoutScheme?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text("布局方案", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "每个方案绑定横屏/竖屏场景，切换时自动旋转",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            schemes.forEach { s ->
-                val active = s.id == activeId
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(enabled = !editing) { onSelect(s.id) }
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            s.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current,
-                        )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        Text(
-                            if (s.orientation == SchemeOrientation.LANDSCAPE) "横屏" else "竖屏",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (active) {
-                            Spacer(modifier = Modifier.size(8.dp))
-                            Text(
-                                "当前",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-                    TextButton(enabled = !editing, onClick = { renameTarget = s }) { Text("重命名") }
-                    TextButton(
-                        enabled = !editing && s.id != DefaultSchemes.DEFAULT_SCHEME_ID && schemes.size > 1,
-                        onClick = { onDelete(s.id) },
-                    ) { Text("删除") }
-                }
-            }
-            if (editing) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+            Column(
+                modifier = Modifier.fillMaxWidth()
+                    .heightIn(max = CONFIG_DIALOG_MAX_HEIGHT)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text("布局方案", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "编辑态不可切换方案——保存或取消后可切换",
+                    "每个方案绑定横屏/竖屏场景，切换时自动旋转",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                schemes.forEach { s ->
+                    val active = s.id == activeId
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = !editing) { onSelect(s.id) }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                s.name,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = if (active) MaterialTheme.colorScheme.primary else LocalContentColor.current,
+                            )
+                            Spacer(modifier = Modifier.size(8.dp))
+                            Text(
+                                if (s.orientation == SchemeOrientation.LANDSCAPE) "横屏" else "竖屏",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (active) {
+                                Spacer(modifier = Modifier.size(8.dp))
+                                Text(
+                                    "当前",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        TextButton(enabled = !editing, onClick = { renameTarget = s }) { Text("重命名") }
+                        TextButton(
+                            enabled = !editing && s.id != DefaultSchemes.DEFAULT_SCHEME_ID && schemes.size > 1,
+                            onClick = { onDelete(s.id) },
+                        ) { Text("删除") }
+                    }
+                }
+                if (editing) {
+                    Text(
+                        "编辑态不可切换方案——保存或取消后可切换",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Button(onClick = { showNewDialog = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                    Text("＋ 新建方案")
+                }
             }
-            Button(onClick = { showNewDialog = true }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                Text("＋ 新建方案")
-            }
-            Spacer(modifier = Modifier.size(16.dp))
         }
     }
     if (showNewDialog) {

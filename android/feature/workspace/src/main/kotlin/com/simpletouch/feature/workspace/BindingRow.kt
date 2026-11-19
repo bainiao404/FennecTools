@@ -69,3 +69,9 @@ internal fun bindingLabel(binding: KnobBinding?, customHotkeys: List<CustomHotke
         ButtonKind.CUSTOM -> customHotkeys.firstOrNull { it.id == binding.refId }?.label ?: "已失效"
         else -> "未绑定"
     }
+
+/**
+ * 居中配置弹层（0.12.0+ Dialog 容器：旋钮/滚轮/摇杆设置与方案管理）内容最大高度——
+ * 内容超高（选键面板/多方案列表）时容器内部滚动，弹层恒不出屏。
+ */
+val CONFIG_DIALOG_MAX_HEIGHT = 560.dp
