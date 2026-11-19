@@ -605,7 +605,7 @@ class WorkspaceScreenTest {
             channel, CAPS_FULL,
             scheme = iconScheme(icon = ResourceRef.File("icon.png")),
             // 0.18.0：resolver 收到 file 域文件名（不含前缀）
-            resolveCustomIcon = { if (it == "icon.png") bitmap else null },
+            resolveCustomIcon = { if (it == "file:icon.png") bitmap else null },
         )
         // 位图就绪：图标替代文字
         composeRule.onNodeWithText("音量+").assertDoesNotExist()

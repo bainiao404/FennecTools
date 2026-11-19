@@ -109,3 +109,58 @@
 - 文本/文件/设置页装配零改动（仅触摸板页分支重写）；IME 触摸条不受影响
 - 协议单测（16 向量）+ PC 端零改动
 - 0.7.0 HotkeyEditorDialog 接线保持（画布长按自定义键/添加按键「新建自定义按键」入口均路由到该弹窗）
+
+---
+
+## 0.18.0 附录：快捷键功能层+UI 层重构（纯安卓端，零协议/蓝牙/PC 变更）
+
+> 分支 `feature/refactor-hotkey-layer` 五阶段提交（P1 模型与触发层 / P2 画布与编辑 UI 拆分 / P3 反馈弹层收敛 / P4 app 层归一 / P5 回归与文档）。**不考虑向后兼容**：settings.json 升 v4 重设计（旧文件整体重置出厂，同 0.10.0 先例），组件模型 sealed 化后 JSON 形态随之更换。
+
+### A. 重构动机（量化痛点）
+
+- 加一种组件/反馈通道需触 **9–12 处、跨 2 模块**，其中 6 处 kind 镜像分支（serde 白名单/clampButton/buttonLabel/widgetEnabled/渲染分发/picker 行）无编译期约束
+- `ButtonWidget` 15 字段平铺（8 基础 + 8 个版本累积可空字段）；`refId` 一个字段承载三种语义（协议 id/widget id/TEXT 哨兵）
+- 域表双写：`SOUND/ICON/VIBE_WIDGET_KINDS` 在 WorkspaceScreen 与 SchemeOps 内联 set 各一份，放开域改动编译器不提示
+- God file：WorkspaceScreen 1361 行 30 参（18 lambda）10 职责；MainActivity 953 行；SettingsStore 636 行（模型在 workspace、16 个手写 serde 在 app 劈叉）
+- 平行重复：3 PickSheet / 3 ConfigSheet / 3 播放器（消毒/避让/导入/列表扫描各复制 2–3 份）；sendKnobTriggers≈sendWheelTriggers 19 行×2；编辑拖动块×4；Dialog 骨架×6；滑杆量化×6
+- 测试盲区：方案生命周期（保存/放弃/另存为/删除保护）零覆盖
+
+### B. 新架构（文件级）
+
+**模型层（feature/workspace，包名保持单包避免测试包改动）**：
+- `CanvasWidget.kt`：sealed interface + `Action`（trigger 可空=null=文本组件，TEXT_WIDGET_REF_ID 哨兵消解）/`Knob`/`Wheel`/`Joystick` 四子类；`feedbackOrNull`/`dedupKey` 两个 exhaustive when = 能力域唯一事实来源（音效/震动域=preset/custom 点按+knob/wheel 手势，文本与摇杆类型天然排除——0.15.0/0.17.0 组件域语义由类型表达）
+- `HotkeyBinding.kt`：sealed（Preset/Custom）+ resolveEvent/isSupported/label/dedupKey——替代 KnobBinding 与散落 5 处的同构 when 分支
+- `TriggerFeedback.kt`：sound/soundGain/vibration/vibeGain 值对象 + `ResourceRef` 类型化标识（builtin:/file: 三处前缀常量收敛）+ `ResourceItem` 统一三弹层目录条目
+- `WidgetJson.kt`：settings v4 多态 serde（type 标签 action/knob/wheel/joystick），回归 workspace 模块（模型与 serde 同居，变更编译期可见）
+- `WidgetFactory.kt`：新建组件 id/默认几何/默认配置统一入口（替代 5 处构造点）
+- `TriggerSender.kt`：sendBinding（绑定解析→逐格连发→反馈回调单事件一次）三合一 + sendHeldKeys
+- `WidgetCapabilities.kt`：isEnabled/label 收敛替代 5 个私有函数
+- `SchemeLibrary.kt`：方案库状态机（schemes/activeId/draft + 全部生命周期 + 上限保护）自 SettingsStore 迁入，persist 经 onPersist 回调接线
+
+**UI 层**：WorkspaceScreen 1361→~490 行编排层；新文件 `CanvasNode`（定位/选中/拖动 modifier ×4 收敛 + rememberSnapBack ×3 回弹样板）/`WorkspaceButton`/`EditToolbar`（数据驱动 ToolbarEntry 列表，16 参收敛）/`AddWidgetPicker`（含 KeyPickList）/`WidgetSheetHost`（六弹层状态统一为 WidgetSheet sealed 单状态）/`SheetsCommon`（SheetDialog/QuantizedSlider/ClearOptionRow/ResourceOptionRow/rememberImportAction/KeyPickPane 六共用件）/`TextInputSheet`/`SaveAsDialog`/`SchemeManagementSheet`/`CustomKeyEditor`（HotkeyEditorDialog+HotkeyKeyCatalog 迁入，feature/hotkeys 模块退役）
+
+**app 层**：`WorkspacePorts`（SchemeEditorPort/CustomKeyPort/SoundPort/IconPort/VibePort 端口接口，WorkspaceScreen 30 参→12 参 5 端口；app MainActivity 就地匿名对象装配）；SettingsStore 636→~300 行（serde/生命周期删除）；`CustomResourceStore` 归一三播放器文件级共性（~60 行×3）；SettingsScreen 独立文件；MainActivity 953→~590 行
+
+### C. 扩展成本对比（重构验收标准）
+
+| 场景 | 重构前 | 重构后 |
+| --- | --- | --- |
+| 加反馈通道（如灯光） | 9–12 处跨 2 模块 | ~5 处：TriggerFeedback 加字段 + Port + PickSheet（共用件）+ serde feedback 加键 + EditToolbar 一行 |
+| 加画布组件 | 9–12 处含 5 处镜像分支 | ~6 处由类型系统引导（漏一处即编译错）：CanvasWidget 子类 + serde 分支 + WidgetFactory + 渲染文件 + EditToolbar entry + picker 行 |
+
+### D. settings.json v4 格式要点
+
+- 顶层键不变（version/touchpad/customHotkeys/soundEnabled/soundVolume/vibrationEnabled/vibrationIntensity/activeSchemeId/schemes）；`schemes[].buttons` → `schemes[].widgets`，按钮对象多态：`{"type":"action","trigger":{"preset":1}|{"custom":id}|null,"icon":tag,"feedback":{sound,soundGain,vibration,vibeGain}}` / `{"type":"knob","config":{step,cw,ccw}}` / `{"type":"wheel",...}` / `{"type":"joystick","config":{deadZone,up,down,left,right,center}}`，几何统一 `rect:{x,y,w,h}`
+- version≠4 → 整体重置出厂（不迁移）；serde 畸形条目跳过+钳制语义沿用
+- ⚠ org.json 在 android library 的 JVM 单测中不可 mock——WorkspaceJson 的测试放 workspace androidTest（先例=app VibrationPlayerTest）
+
+### E. 验证
+
+- JVM：workspace 158 例（+新增 HotkeyBinding/TriggerFeedback/TriggerSender/WidgetCapabilities/SchemeLibrary 共 50 例，含方案生命周期盲区补齐）+ 协议 17 例 = **175 例全绿**
+- androidTest（真机 Xiaomi Pad 5 Pro / M2105K81AC / API 30）：**workspace 68/68 全绿**（fixture 全量适配新模型，testTag 与行为断言不变，1m54s）+ app 30 例 + touchpad 3 例（结果见 §7 结论行）
+- 真机 E2E：v4 直写渲染/触发/编辑落盘/重启恢复/v3 旧文件重置路径（遗留人工项见 §7）
+
+### F. 新经验（并入 任务继承.md §5）
+
+- **#47 sealed interface 嵌套类名遮蔽**：`WidgetSheet` 内定义嵌套 data class `KnobConfig(val config: KnobConfig)` 时，属性类型 `KnobConfig` 递归解析到嵌套类自身（作用域遮蔽）而非顶层模型类——嵌套类命名不得与要引用的外层类型重名（改 Knob/Wheel/Joystick 解决）
+- **#48 sealed interface 无 copy**：data class 的 copy 只在具体子类上，接口类型变量"换矩形"需 per-type when helper（SchemeOps.withRect 模式）；同理"改某字段跨多子类"用 `when (w) { is Action -> copy(...) ... }` exhaustive 收敛

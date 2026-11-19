@@ -93,7 +93,7 @@ internal fun WorkspaceButton(
                 // 原样显示（灰显半透明）；尺寸=短边×0.6；标识无效/位图未就绪回退文字标签
                 val iconSize = minOf(widthDp, heightDp) * ICON_SIZE_FRACTION
                 val builtinDef = BuiltinIcons.byRef(icon)
-                val bitmap = (icon as? ResourceRef.File)?.let { resolveCustomIcon?.invoke(it.name) }
+                val bitmap = resolveCustomIcon?.invoke(icon.toTag())
                 when {
                     builtinDef != null -> Icon(
                         painter = painterResource(builtinDef.res),
