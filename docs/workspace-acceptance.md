@@ -197,3 +197,25 @@
 
 - **#49 弹层底部关键操作会被滚动上限裁剪**：560dp 限高滚动列中，内容随交互动态增高（如「跟随全局」按钮出现）会把底部按钮滚出视口——关键操作（返回/保存/删除）置顶恒可见（0.16.0 删除行置顶经验的一般化）
 - **#50 adb 截图经工具显示会被缩放**：Read 工具展示 screencap PNG 时按宽 2000 缩放（Pad 5 Pro 2560→×0.78），直接目测坐标注入会整体偏移 1.28 倍——真机自动化一律以 PNG 真实尺寸（`wm size` 或 PNG 头）+ uiautomator dump bounds 为准，目测坐标只做粗定位
+
+## 0.20.0 附录：触摸板组件视觉改版（拟真触控板质感，纯静态零行为变更）
+
+> 分支 `feature/touchpad-visual` 单提交。设计三决策经用户确认：**拟真触控板质感 + 不加交互反馈（纯静态）+ 编辑态保持纯边框**。动因：触摸板是画布上视觉最老旧组件（0.10.0 起素面 surfaceVariant 圆角矩形），与 0.19.0 现代化后其他组件观感落差明显。
+
+### A. 改动内容（唯一文件 TouchpadGestureArea.kt）
+
+- **`TouchpadPalette`**（私有 data class，组合作用域读 `MaterialTheme.colorScheme` 后传 DrawScope，同 workspace `JoystickPalette` 先例/经验 #42）：顶部内凹阴影 `Black 13%`、底部受光高光 `White 34%`、点阵 `onSurfaceVariant 15%`、内嵌细环 `outline 28%`、光标印 `onSurfaceVariant 14%`（App 无参 MaterialTheme 恒亮色，alpha 叠加换主题稳健）
+- **`drawTouchpadFace`**（私有 DrawScope 扩展，纯静态无状态读取=仅首次绘制零逐帧开销）四层次叠在 surfaceVariant 底色上：①内凹浮雕（verticalGradient 顶影→透明→透明→底光）②细密点阵（11dp 间距/0.9dp 半径）③内嵌细环（1.5dp 内缩 1dp 描边，与 clip 16dp 同心——圆角常量 `FACE_CORNER_DP` 同文件共用防漂移）④中央光标印（经典指针箭头 Path 22dp 高）
+- 组装 `.testTag().clip().background().drawBehind{face}.then(手势层)`；编辑态（enabled=false）同样渲染静态面
+- **零改动**：手势逻辑（gestureLoop/sendMove/常量）、TOUCH_AREA_TAG、公开 API、WorkspaceScreen（提示文字/编辑覆盖层/16dp）、协议/蓝牙/PC/settings
+
+### B. 验证
+
+- 编译 assembleDebug ✓；真机视觉确认（Pad 5 Pro 截图）：运行态默认方案=浮雕+点阵+细环+光标印齐备且克制（v1→v2 加强浮雕对比迭代一轮，基线 `tools/tp_baseline3.png` vs `tools/tp_v2.png`）、编辑态纹理与描边共存 ✓
+- androidTest 全量回归（真机）：**touchpad 3/3 + workspace 73/73 + app 30/30 = 106/106 全绿**（手势语义零影响）
+- 真机 E2E：触摸板滑动→PC 吞吐 4 move/s、按压式点按→PC `BUTTON btn=0 action=0/1`（左键 down/up 对）——链路零影响 ✓
+- 人工复核遗留：真实手指滑动时的纹理观感（点阵密度/浮雕强度是否干扰指针操作）、暗色系统下被系统强制深色时的对比度（App 恒亮色主题不受影响，仅理论项）
+
+### C. 测试设备数据说明
+
+androidTest 运行自身会卸载被测 App（AGP connectedAndroidTest 常规行为）→ 重装后 settings.json 恢复出厂（Pad 5 Pro 测试机上此前测试遗留的自定义方案随之清除，与本机历次 androidTest 回归同性质；正式设备不受影响——数据在各自设备本地）。
