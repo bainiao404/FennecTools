@@ -1,6 +1,7 @@
 package com.simpletouch.app
 
 import android.net.Uri
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.simpletouch.feature.workspace.SoundItem
@@ -35,11 +36,23 @@ class SoundEffectPlayerTest {
 
     private val NULL_SENTINEL = Any()
 
+    private val BUILTIN_IDS = listOf("builtin:ding", "builtin:click", "builtin:tone", "builtin:pop")
+
     private fun newPlayer(): SoundEffectPlayer = onMain { SoundEffectPlayer(context) }
 
     private fun soundDir(): File = File(context.filesDir, "sounds")
 
     private fun soundsOf(player: SoundEffectPlayer): List<SoundItem> = onMain { player.sounds }
+
+    /** 轮询等待 [soundId] 完成 SoundPool 异步解码（OnLoadComplete；超时报错，抓漏 load 回归）。 */
+    private fun awaitReady(player: SoundEffectPlayer, soundId: String, timeoutMs: Long = 5000) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (onMain { player.isLoaded(soundId) }) return
+            SystemClock.sleep(50)
+        }
+        error("音效未在 ${timeoutMs}ms 内完成解码加载: $soundId")
+    }
 
     /** 写最小合法 wav（16bit mono 静音）：供导入与真实解码。 */
     private fun writeWav(dir: File, name: String, sizeBytes: Int = 1024): File {
@@ -80,13 +93,25 @@ class SoundEffectPlayerTest {
     }
 
     @Test
-    fun play_未知或空标识静默不崩() {
+    fun 内置音效解码完成且播放调度成功() {
+        // 0.15.1 回归锚点：内置音效必须在 init 预加载（此前 BUILTINS 漏 load → 全部无声）；
+        // play 返回 SoundPool streamId（非 0=调度成功）——声音听感仍由人工复核
+        cleanup()
+        val player = newPlayer()
+        BUILTIN_IDS.forEach { id ->
+            awaitReady(player, id)
+            assertTrue("内置音效应可调度播放: $id", onMain { player.play(id) })
+        }
+    }
+
+    @Test
+    fun play_未知或空标识静默返回false() {
         val player = newPlayer()
         onMain {
-            player.play(null)
-            player.play("builtin:不存在")
-            player.play("file:不存在.wav")
-            player.play("")
+            assertFalse(player.play(null))
+            assertFalse(player.play("builtin:不存在"))
+            assertFalse(player.play("file:不存在.wav"))
+            assertFalse(player.play(""))
         }
     }
 
@@ -98,12 +123,14 @@ class SoundEffectPlayerTest {
         val newId = onMain { player.importSound(Uri.fromFile(src)) }
         assertNotNull("本地 wav 导入成功", newId)
         assertTrue("返回 file: 前缀标识", newId!!.startsWith("file:"))
-        // 落盘 + 列表刷新（自定义组）
+        // 落盘 + 列表刷新（自定义组）+ 解码就绪可调度（导入即听可用）
         assertTrue(soundDir().listFiles()!!.isNotEmpty())
         val custom = soundsOf(player).filterNot { it.builtin }
         assertEquals(1, custom.size)
         assertEquals("试听", custom[0].label)
         assertEquals(newId, custom[0].id)
+        awaitReady(player, newId)
+        assertTrue("导入音效应可调度播放", onMain { player.play(newId) })
     }
 
     @Test

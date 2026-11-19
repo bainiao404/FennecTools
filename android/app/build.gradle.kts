@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 18
-        versionName = "0.15.0" // 画布快捷键触发音效（可自定义）：组件级音效标识+内置4款/SAF导入+设置页总开关，零协议变更
+        versionCode = 19
+        versionName = "0.15.1" // 触发音效热修：内置音效补 pool.load（此前漏载全部无声）+ 音频路由改媒体音量流 + play 调度结果可断言
     }
 
     signingConfigs {

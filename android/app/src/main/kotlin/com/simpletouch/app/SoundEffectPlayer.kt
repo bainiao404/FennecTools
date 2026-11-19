@@ -31,9 +31,11 @@ class SoundEffectPlayer(context: Context) {
     private val dir = File(appContext.filesDir, SOUND_DIR)
     private val pool = SoundPool.Builder()
         .setMaxStreams(4)
+        // USAGE_MEDIA=跟媒体音量流（0.15.1 修正：原 ASSISTANCE_SONIFICATION 路由系统提示音
+        // 音量流，平板系统音量静音时全部无声——媒体音量日常 >0 且可被音量键直接调节）
         .setAudioAttributes(
             AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build(),
         )
@@ -50,16 +52,26 @@ class SoundEffectPlayer(context: Context) {
                 sampleIds.entries.firstOrNull { it.value == sampleId }?.let { readyIds += it.key }
             }
         }
+        // 内置音效预加载（0.15.1 修复：此前仅 refreshSounds 扫描自定义文件，BUILTINS
+        // 从未 pool.load → play 在 sampleIds 查无此键静默返回，内置音效全部无声）
+        BUILTINS.forEach { b -> loadSample(b.id) { pool.load(appContext, b.resId, 1) } }
         refreshSounds()
     }
 
-    /** 播放音效：标识空/未知/未加载完成一律静默返回（调用方零判断）。 */
-    fun play(soundId: String?) {
-        if (soundId == null) return
-        val sampleId = sampleIds[soundId] ?: return
-        if (soundId !in readyIds) return
-        runCatching { pool.play(sampleId, 1f, 1f, 1, 0, 1f) }
+    /**
+     * 播放音效：标识空/未知/未加载完成一律静默返回 false（调用方零判断）。
+     * 返回 [SoundPool.play] 的调度结果（非 0 streamId=播放已启动）——供测试与
+     * E2E 断言加载/调度链路（声音本身仍需听感人工复核）。
+     */
+    fun play(soundId: String?): Boolean {
+        if (soundId == null) return false
+        val sampleId = sampleIds[soundId] ?: return false
+        if (soundId !in readyIds) return false
+        return runCatching { pool.play(sampleId, 1f, 1f, 1, 0, 1f) != 0 }.getOrDefault(false)
     }
+
+    /** [soundId] 是否已完成 load+解码（内置/自定义通用；测试与 E2E 探针）。 */
+    internal fun isLoaded(soundId: String): Boolean = soundId in readyIds
 
     /**
      * 导入自定义音效（**同步 IO，调用方须切线程**）：SAF uri 内容复制进 filesDir/sounds/
