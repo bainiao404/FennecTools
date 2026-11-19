@@ -12,6 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +40,10 @@ private val DOT_SIZE_DP = 14.dp
  * 语义天然不重复响应，经验 #33 同源）；[onResize] 收画布比例增量（左上角锚定与
  * WIDGET/触摸板上下限钳制由 [SchemeOps.resizeWidget] 统一保证）。
  * 手柄中心=矩形右下角点，越出画布边时收回画布内（防劫持工具栏触摸）。
+ *
+ * ⚠ [onResize] 经 rememberUpdatedState 读取最新值：pointerInput 协程跨重组存活、
+ * key（画布尺寸）不随选中切换变化——若直接捕获闭包，切换选中后协程仍持首次组合的
+ * 旧 lambda（内含旧选中 id），手柄视觉跟过去了、拖拽却改旧组件（0.19.1 真机实测 bug）。
  */
 @Composable
 internal fun ResizeHandleOverlay(
@@ -54,6 +59,7 @@ internal fun ResizeHandleOverlay(
     val centerY = ((rect.y + rect.h) * canvasH - handlePx / 2f)
         .coerceIn(0f, (canvasH - handlePx).coerceAtLeast(0f))
     var dragging by remember { mutableStateOf(false) }
+    val latestOnResize by rememberUpdatedState(onResize)
     Box(
         modifier = Modifier
             .offset { IntOffset(centerX.roundToInt(), centerY.roundToInt()) }
@@ -64,7 +70,7 @@ internal fun ResizeHandleOverlay(
                     onDragStart = { dragging = true },
                     onDrag = { change, amount ->
                         change.consume()
-                        onResize(amount.x / canvasW, amount.y / canvasH)
+                        latestOnResize(amount.x / canvasW, amount.y / canvasH)
                     },
                     onDragEnd = { dragging = false },
                     onDragCancel = { dragging = false },
