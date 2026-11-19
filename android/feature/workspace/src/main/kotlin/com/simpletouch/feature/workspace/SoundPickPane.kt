@@ -64,6 +64,11 @@ internal fun SoundPickPane(
     val previewGain = if (volumeCustomized) volume else null
 
     Text("选择音效", style = MaterialTheme.typography.titleMedium)
+    // 返回置于顶部恒可见（0.16.0 经验：底部关键操作会被 560dp 滚动区裁剪——
+    // 「跟随全局」按钮出现时内容超屏，底部返回滚出视口）
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = onBack) { Text("返回") }
+    }
     Text(
         "快捷键触发时手机本地播放（不影响发送）；旋钮/滚轮慢转每格一声、快甩合并一声，摇杆不播",
         style = MaterialTheme.typography.bodySmall,
@@ -173,13 +178,6 @@ internal fun SoundPickPane(
     }
     importError?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        TextButton(onClick = onBack) { Text("返回") }
     }
 }
 

@@ -76,6 +76,10 @@ internal fun VibePickPane(
     val d = draft
     if (d == null) {
         Text("选择震动模式", style = MaterialTheme.typography.titleMedium)
+        // 返回置于顶部恒可见（同音效 pane：底部关键操作会被 560dp 滚动区裁剪）
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = onBack) { Text("返回") }
+        }
         Text(
             "快捷键触发时手机本地震动（不影响发送）；旋钮/滚轮慢转每格一震、快甩合并一震，摇杆不震",
             style = MaterialTheme.typography.bodySmall,
@@ -197,13 +201,6 @@ internal fun VibePickPane(
         }
         actionError?.let {
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-        ) {
-            TextButton(onClick = onBack) { Text("返回") }
         }
     } else {
         EditorView(

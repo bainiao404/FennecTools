@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 25
-        versionName = "0.18.0" // 快捷键功能层+UI 层重构（sealed 多态组件模型+端口接口+方案库状态机+弹层共用件，settings v4 重置不迁移），零协议变更
+        versionCode = 26
+        versionName = "0.19.0" // 添加组件流程现代化（先放置后配置+智能落位+缩放手柄+统一属性面板+picker 预览卡，零协议变更）
     }
 
     signingConfigs {

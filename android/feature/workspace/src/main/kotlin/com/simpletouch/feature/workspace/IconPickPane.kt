@@ -74,6 +74,10 @@ internal fun IconPickPane(
     val selectedCustom = icons.firstOrNull { !it.builtin && it.id == selected }
 
     Text("选择图标", style = MaterialTheme.typography.titleMedium)
+    // 返回置于顶部恒可见（同音效 pane：底部关键操作会被 560dp 滚动区裁剪）
+    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+        TextButton(onClick = onBack) { Text("返回") }
+    }
     Text(
         "设置后图标替代文字标签（内置随主题色着色、导入图片原样显示）；图标失效时自动回退文字",
         style = MaterialTheme.typography.bodySmall,
@@ -147,13 +151,6 @@ internal fun IconPickPane(
     }
     importError?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-    }
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        TextButton(onClick = onBack) { Text("返回") }
     }
 }
 
