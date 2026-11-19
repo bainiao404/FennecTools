@@ -16,6 +16,7 @@ object FrameCodec {
         is StMessage.Text -> ProtocolConsts.MsgType.TEXT
         is StMessage.Hotkey -> ProtocolConsts.MsgType.HOTKEY
         is StMessage.HotkeyKeys -> ProtocolConsts.MsgType.HOTKEY_KEYS
+        is StMessage.GamepadTap -> ProtocolConsts.MsgType.GAMEPAD_TAP
         is StMessage.ClipboardSet -> ProtocolConsts.MsgType.CLIPBOARD_SET
         is StMessage.FileOffer -> ProtocolConsts.MsgType.FILE_OFFER
         is StMessage.FileAccept -> ProtocolConsts.MsgType.FILE_ACCEPT
@@ -85,6 +86,12 @@ object FrameCodec {
             }
             p
         }
+        is StMessage.GamepadTap -> {
+            check(ProtocolConsts.GamepadButton.isValid(m.buttonId)) {
+                "GAMEPAD_TAP button ${m.buttonId} 越界（1..${ProtocolConsts.GamepadButton.MAX}）"
+            }
+            byteArrayOf(m.buttonId.toByte())
+        }
         is StMessage.ClipboardSet -> fragment(m.fin, m.data)
         is StMessage.FileOffer -> encodeFileOffer(m)
         is StMessage.FileAccept -> byteArrayOf(m.tid.toByte(), m.result.toByte())
@@ -146,6 +153,14 @@ object FrameCodec {
                     HotkeyStep(p[1 + i * 2].toInt() and 0xFF, p[2 + i * 2].toInt() and 0xFF)
                 }
             )
+        }
+        ProtocolConsts.MsgType.GAMEPAD_TAP -> {
+            requireLen(p, 1)
+            val button = p[0].toInt() and 0xFF
+            if (!ProtocolConsts.GamepadButton.isValid(button)) {
+                throw ProtocolException("GAMEPAD_TAP button $button 越界（1..${ProtocolConsts.GamepadButton.MAX}）")
+            }
+            StMessage.GamepadTap(button)
         }
         ProtocolConsts.MsgType.CLIPBOARD_SET -> {
             requireMin(p, 1)

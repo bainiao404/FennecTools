@@ -26,10 +26,17 @@ public sealed record PeerInfo(string Name, int Version, int Caps);
 /// </summary>
 public sealed class AgentHost : IAsyncDisposable
 {
-    /// <summary>本机握手 caps 组合（--ping 与事件循环共用）。</summary>
-    public const int HandshakeCaps = ProtocolConsts.CapsBits.TextInject | ProtocolConsts.CapsBits.Clipboard
-                                   | ProtocolConsts.CapsBits.Macros | ProtocolConsts.CapsBits.Consumer
-                                   | ProtocolConsts.CapsBits.CustomKeys | ProtocolConsts.CapsBits.File;
+    /// <summary>基础握手 caps（--ping/--send 模式与事件循环共用，无手柄位）。</summary>
+    public const int BaseHandshakeCaps = ProtocolConsts.CapsBits.TextInject | ProtocolConsts.CapsBits.Clipboard
+                                       | ProtocolConsts.CapsBits.Macros | ProtocolConsts.CapsBits.Consumer
+                                       | ProtocolConsts.CapsBits.CustomKeys | ProtocolConsts.CapsBits.File;
+
+    /// <summary>
+    /// 本机握手 caps：基础位 + GAMEPAD 位（0.21.0）——仅当 ViGEmBus 驱动就绪时置位
+    /// （动态能力，未装驱动的 PC 握手无此位、手机端手柄入口灰显降级）。
+    /// </summary>
+    public int HandshakeCaps => BaseHandshakeCaps
+                              | (_injector.GamepadAvailable ? ProtocolConsts.CapsBits.Gamepad : 0);
 
     /// <summary>点按 down/up 目标按住时长（M1 验收报告建议 40–60ms）；设 55 补偿 Thread.Sleep ~15ms 定时器粒度。</summary>
     private const int TapGapMs = 55;
@@ -78,6 +85,9 @@ public sealed class AgentHost : IAsyncDisposable
         Settings = AgentSettings.LoadOrCreate(_settingsPath);
         _hotkeys = HotkeyMap.LoadOrCreate(HotkeysPath);
         Log.Info($"配置: hotkeys.json {_hotkeys.Count} 项预设, moveScale={Settings.MoveScale:0.##}");
+        Log.Info(_injector.GamepadAvailable
+            ? "手柄注入: ViGEmBus 就绪（握手将含 GAMEPAD 位）"
+            : "手柄注入: 不可用（未安装 ViGEmBus 驱动，手柄按键降级灰显）");
 
         // 0.8.0 文件互传：清理上次进程退出残留的半成品（优雅断线已清理，此处兜底进程被杀场景）
         try
@@ -346,6 +356,12 @@ public sealed class AgentHost : IAsyncDisposable
                             if (i < steps.Count - 1) Thread.Sleep(HotkeyKeysStepGapMs);
                         }
                     });
+                    break;
+                case GamepadTapMessage g:
+                    Log.Info($"GAMEPAD_TAP button=0x{g.Button:X2}");
+                    // TapGamepad 内部阻塞 holdMs（虚拟手柄 down→up 合成）；放线程池避免拖慢接收线程，
+                    // 注入器内部串行化防连发吞步（同 HOTKEY→TapKey 机制，协议 v1.3/0.21.0）
+                    _ = Task.Run(() => _injector.TapGamepad(g.Button));
                     break;
                 case FileOfferMessage or FileAcceptMessage or FileDataMessage or FileCancelMessage or FileResultMessage:
                     fileTransfer.HandleFrame(m);

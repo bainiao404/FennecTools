@@ -1,6 +1,6 @@
 # SimpleTouch 通信协议规范
 
-> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
+> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
 > 本文件是协议的**唯一权威来源**。任何变更必须先改本文件与 `test-vectors.json`，再动双端实现（三同步原则）。
 > 双端编解码单测必须加载同一份 `docs/protocol/test-vectors.json`。
 
@@ -43,6 +43,7 @@
 | 0x21 | TEXT | 手机→PC | ≥1 | Unicode 文本直注（可分帧） |
 | 0x22 | HOTKEY | 手机→PC | 2 | 预置快捷键/媒体动作（PC 端映射表决定实际键序） |
 | 0x23 | HOTKEY_KEYS | 手机→PC | 3+2n | 自定义快捷键键序直传（v1.1/0.7.0，n=count 步数） |
+| 0x24 | GAMEPAD_TAP | 手机→PC | 1 | 手柄按键单次点按（v1.3/0.21.0，PC 端 ViGEm 虚拟手柄注入） |
 | 0x30 | CLIPBOARD_SET | 双向 | ≥1 | 剪贴板同步（可分帧） |
 | 0x31 | FILE_OFFER | 发起→接收 | 可变（≤297） | 文件互传元数据通告（v1.2/0.8.0，见 §4） |
 | 0x32 | FILE_ACCEPT | 接收→发起 | 2 | 文件互传应答（同意/拒绝/忙） |
@@ -74,6 +75,7 @@
 | 3 | CONSUMER (0x08) | 支持媒体/consumer 动作（经 HOTKEY 通道） |
 | 4 | CUSTOM_KEYS (0x10) | 支持自定义快捷键键序直传（HOTKEY_KEYS，v1.1/0.7.0 起） |
 | 5 | FILE (0x20) | 支持文件互传（FILE_* 家族 0x31–0x35，v1.2/0.8.0 起） |
+| 6 | GAMEPAD (0x40) | 支持手柄注入（GAMEPAD_TAP，v1.3/0.21.0 起；仅当 PC 端虚拟手柄就绪时置位） |
 
 ### MOUSE_MOVE (0x10)：`dx:i16, dy:i16`（已含加速度的最终增量）
 
@@ -141,6 +143,46 @@ presetId 枚举表（协议 v1，M2 定稿）：
 - 门控：PC HELLO.caps bit4（CUSTOM_KEYS）；手机端自定义面板在未握到位时禁用并发提示
 - 兼容：旧 PC 按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；双方主版本仍为 1 不触发 BYE(3)
 
+### GAMEPAD_TAP (0x24)：`button:u8`（v1.3/0.21.0 新增）
+
+```text
+┌──────────┐
+│ button:u8│
+└──────────┘
+```
+
+- button：手柄按键枚举（见下表），**1..16**（0x01–0x10）；越界为协议错误，接收方按异常处理断连（与 HOTKEY_KEYS count 校验同风格）
+- 语义：手柄按键**单次点按**（tap）。PC 端合成 down→保持 30ms→up 注入虚拟手柄
+  （ViGEm Xbox 360 目标：面键/肩键/摇杆键/十字键 SetButtonState，扳机 LT/RT 为轴值 255→0）；
+  连发经锁串行化（同毫秒重复 down/up 会被 XInput 轮询吞步，与 HOTKEY→TapKey 同机制）
+- 门控：PC HELLO.caps bit6（GAMEPAD）——**仅当 PC 端虚拟手柄（ViGEmBus）就绪时置位**，
+  未装驱动时 PC 握手无此位、手机端手柄入口灰显降级，其余功能零影响
+- 兼容：旧 PC 按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；主版本仍为 1
+- 预留 0x25 GAMEPAD_BTN（down/up 按住语义，future——摇杆/按住式触发接入时启用，暂不实现）
+
+button 枚举表（协议 v1.3，0.21.0 定稿）：
+
+| button | 常量名 | 名称 | 类别 |
+| ------ | ------ | ---- | ---- |
+| 0x01 | A | A | 面键 |
+| 0x02 | B | B | 面键 |
+| 0x03 | X | X | 面键 |
+| 0x04 | Y | Y | 面键 |
+| 0x05 | LB | LB | 肩键 |
+| 0x06 | RB | RB | 肩键 |
+| 0x07 | BACK | Back(View) | 功能 |
+| 0x08 | START | Start(Menu) | 功能 |
+| 0x09 | LS | 左摇杆按下 | 摇杆键 |
+| 0x0A | RS | 右摇杆按下 | 摇杆键 |
+| 0x0B | LT | LT | 扳机 |
+| 0x0C | RT | RT | 扳机 |
+| 0x0D | DPAD_UP | 十字↑ | 十字键 |
+| 0x0E | DPAD_DOWN | 十字↓ | 十字键 |
+| 0x0F | DPAD_LEFT | 十字← | 十字键 |
+| 0x10 | DPAD_RIGHT | 十字→ | 十字键 |
+
+- 0x11–0xFF 预留（含 GUIDE 键）；未收录的 button 一律按协议错误处理
+
 ### FILE_* (0x31–0x35)：文件互传（v1.2/0.8.0 新增，双向）
 
 **单 RFCOMM 会话内多路复用**；同一时刻只允许一个传输进行，新的 OFFER 回「忙」。所有消息首字节均为 `tid:u8`（发起方分配，会话内自增）。
@@ -206,4 +248,4 @@ presetId 枚举表（协议 v1，M2 定稿）：
 
 - hex 为**完整帧**（含帧头）的十六进制串
 - 双端单测要求：① 解码字段断言正确；② 以相同 seq 重新编码后与向量逐字节一致
-- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、CLIPBOARD_SET（中文）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、PING/PONG、BYE
+- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、CLIPBOARD_SET（中文）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、PING/PONG、BYE

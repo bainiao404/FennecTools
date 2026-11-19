@@ -89,6 +89,31 @@ class TriggerSenderTest {
     }
 
     @Test
+    fun `手柄键解析为 GAMEPAD_TAP 直传且反馈同路径`() {
+        val channel = FakeChannel()
+        val feedbacks = mutableListOf<TriggerFeedback>()
+        val feedback = TriggerFeedback(sound = ResourceRef.Builtin("ding"))
+        TriggerSender.sendBinding(
+            channel, HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.A), 1, keys, feedback, feedbacks::add,
+        )
+        assertEquals(listOf(InputEvent.GamepadTap(ProtocolConsts.GamepadButton.A)), channel.sent)
+        assertEquals(listOf(feedback), feedbacks)
+    }
+
+    @Test
+    fun `手柄键连发逐次发送_越界零发送`() {
+        val channel = FakeChannel()
+        // 旋钮/滚轮连发语义：3 格=3 次事件（PC 端串行化注入）
+        TriggerSender.sendBinding(channel, HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.RT), 3, keys, null, {})
+        assertEquals(3, channel.sent.size)
+        assertTrue(channel.sent.all { it == InputEvent.GamepadTap(ProtocolConsts.GamepadButton.RT) })
+        channel.sent.clear()
+        // 越界手柄键与无效预置同语义：零发送零回调
+        TriggerSender.sendBinding(channel, HotkeyBinding.Gamepad(0x11), 1, keys, TriggerFeedback(sound = ResourceRef.Builtin("ding")), {})
+        assertTrue(channel.sent.isEmpty())
+    }
+
+    @Test
     fun `空反馈不回调但不影响发送`() {
         val channel = FakeChannel()
         val feedbacks = mutableListOf<TriggerFeedback>()

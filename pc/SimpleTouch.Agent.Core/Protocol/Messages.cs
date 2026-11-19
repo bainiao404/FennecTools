@@ -16,6 +16,9 @@ public sealed record HotkeyStep(byte Mods, ushort Vk);
 
 /// <summary>自定义快捷键键序直传（协议 v1.1/0.7.0）：1..8 步，逐步 TapKey 注入。</summary>
 public sealed record HotkeyKeysMessage(IReadOnlyList<HotkeyStep> Steps) : ProtocolMessage;
+
+/// <summary>手柄按键单次点按（协议 v1.3/0.21.0）：Button 用 ProtocolConsts.GamepadButton（1..16），ViGEm 虚拟手柄注入。</summary>
+public sealed record GamepadTapMessage(byte Button) : ProtocolMessage;
 public sealed record ClipboardSetMessage(bool Fin, byte[] Data) : ProtocolMessage;
 
 /// <summary>文件互传消息族（协议 v1.2/0.8.0，docs/protocol.md §4 FILE_*）。tid=传输 id，发起方分配。</summary>

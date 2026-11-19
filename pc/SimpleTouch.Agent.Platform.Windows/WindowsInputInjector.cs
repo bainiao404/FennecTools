@@ -62,6 +62,15 @@ public sealed class WindowsInputInjector : IInputInjector
 
     private readonly HashSet<ushort> _vksDown = new();
 
+    /// <summary>ViGEm 虚拟手柄（0.21.0）：构造期探测 ViGEmBus，未装驱动静默降级。</summary>
+    private readonly ViGEmGamepad _gamepad = new();
+
+    /// <summary>虚拟手柄是否就绪（ViGEmBus 已装）；握手 caps GAMEPAD 位依据。</summary>
+    public bool GamepadAvailable => _gamepad.Available;
+
+    /// <summary>手柄按键单次点按（GAMEPAD_TAP）：down→保持→up，内部串行化（调用方在线程池执行）。</summary>
+    public void TapGamepad(byte button) => _gamepad.Tap(button);
+
     public void MouseMove(short dx, short dy) =>
         SendMouse(new MouseInput { Dx = dx, Dy = dy, Flags = MouseEventfMove });
 

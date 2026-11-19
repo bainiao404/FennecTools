@@ -1,6 +1,6 @@
 namespace SimpleTouch.Core.Protocol;
 
-/// <summary>协议常量，与 docs/protocol.md v1 对应。</summary>
+/// <summary>协议常量，与 docs/protocol.md v1（修订至 v1.3）对应。</summary>
 public static class ProtocolConsts
 {
     public const int ProtocolVersion = 1;
@@ -21,6 +21,7 @@ public static class ProtocolConsts
         public const byte Text = 0x21;
         public const byte Hotkey = 0x22;
         public const byte HotkeyKeys = 0x23;
+        public const byte GamepadTap = 0x24;
         public const byte ClipboardSet = 0x30;
         public const byte FileOffer = 0x31;
         public const byte FileAccept = 0x32;
@@ -70,6 +71,7 @@ public static class ProtocolConsts
         public const int Consumer = 0x08;
         public const int CustomKeys = 0x10;
         public const int File = 0x20;
+        public const int Gamepad = 0x40;
     }
 
     /// <summary>FILE_* (0x31–0x35) 文件互传常量（协议 v1.2/0.8.0）。</summary>
@@ -108,6 +110,36 @@ public static class ProtocolConsts
 
     /// <summary>HOTKEY_KEYS (0x23) 键序步数上限（协议 v1.1；0 或超限为协议错误）。</summary>
     public const int MaxHotkeyKeysSteps = 8;
+
+    /// <summary>
+    /// GAMEPAD_TAP (0x24) 手柄按键枚举表（协议 v1.3/0.21.0，docs/protocol.md §4）。
+    /// 值域 1..16（0x01–0x10）；越界双端解码均按协议错误处理；0x11–0xFF 预留（含 GUIDE）。
+    /// </summary>
+    public static class GamepadButton
+    {
+        public const byte Min = 0x01;
+        public const byte Max = 0x10;
+
+        public const byte A = 0x01;
+        public const byte B = 0x02;
+        public const byte X = 0x03;
+        public const byte Y = 0x04;
+        public const byte Lb = 0x05;
+        public const byte Rb = 0x06;
+        public const byte Back = 0x07;
+        public const byte Start = 0x08;
+        public const byte Ls = 0x09;
+        public const byte Rs = 0x0A;
+        public const byte Lt = 0x0B;
+        public const byte Rt = 0x0C;
+        public const byte DpadUp = 0x0D;
+        public const byte DpadDown = 0x0E;
+        public const byte DpadLeft = 0x0F;
+        public const byte DpadRight = 0x10;
+
+        /// <summary>值域校验（编码与解码共用；越界即协议错误）。</summary>
+        public static bool IsValid(int button) => button is >= Min and <= Max;
+    }
 
     /// <summary>HOTKEY presetId 枚举表（docs/protocol.md §4 HOTKEY，M2 定稿）。</summary>
     public static class HotkeyPreset

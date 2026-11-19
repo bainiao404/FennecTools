@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 30
-        versionName = "0.20.2" // 触摸板视觉微调：移除底缘受光白色渐变（用户反馈），纯视觉零行为变更
+        versionCode = 31
+        versionName = "0.21.0" // 画布手柄按键组件：GAMEPAD_TAP(0x24)+caps bit6，ViGEm 虚拟手柄注入，16 键全量
     }
 
     signingConfigs {

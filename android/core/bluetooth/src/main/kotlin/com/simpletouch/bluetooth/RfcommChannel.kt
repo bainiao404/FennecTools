@@ -117,6 +117,7 @@ class RfcommChannel(
             is InputEvent.HotkeyTrigger -> server.send(StMessage.Hotkey(event.presetId))
             is InputEvent.ConsumerAction -> server.send(StMessage.Hotkey(event.presetId))
             is InputEvent.HotkeyKeys -> server.send(StMessage.HotkeyKeys(event.steps))
+            is InputEvent.GamepadTap -> server.send(StMessage.GamepadTap(event.buttonId))
             is InputEvent.TextInput -> sendText(event.text)
             is InputEvent.ClipboardSet -> sendClipboard(event.text)
             is InputEvent.PointerMove -> Unit // 走合并路径，不会入队

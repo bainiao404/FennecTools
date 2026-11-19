@@ -24,6 +24,8 @@
     { "name": "file_data_1", "desc": "FILE_DATA tid=1 数据块1 内容=文件", "hex": "0700331201E69687E4BBB6" },
     { "name": "file_data_2", "desc": "FILE_DATA tid=1 数据块2(末块) 内容=!", "hex": "020033130121" },
     { "name": "file_cancel", "desc": "FILE_CANCEL tid=1 reason=0 用户取消", "hex": "020034140100" },
-    { "name": "file_result", "desc": "FILE_RESULT tid=1 result=0 校验通过", "hex": "020035150100" }
+    { "name": "file_result", "desc": "FILE_RESULT tid=1 result=0 校验通过", "hex": "020035150100" },
+    { "name": "gamepad_tap_a", "desc": "GAMEPAD_TAP button=0x01 A 面键", "hex": "0100241601" },
+    { "name": "gamepad_tap_dpad_right", "desc": "GAMEPAD_TAP button=0x10 十字→", "hex": "0100241710" }
   ]
 }

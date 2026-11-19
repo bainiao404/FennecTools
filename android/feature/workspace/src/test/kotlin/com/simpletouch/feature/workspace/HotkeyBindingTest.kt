@@ -45,6 +45,20 @@ class HotkeyBindingTest {
     }
 
     @Test
+    fun `Gamepad 解析为 GAMEPAD_TAP 事件`() {
+        val event = HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.A).resolveEvent(emptyList())
+        assertEquals(InputEvent.GamepadTap(ProtocolConsts.GamepadButton.A), event)
+        val dpad = HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.DPAD_RIGHT).resolveEvent(emptyList())
+        assertEquals(InputEvent.GamepadTap(ProtocolConsts.GamepadButton.DPAD_RIGHT), dpad)
+    }
+
+    @Test
+    fun `越界手柄键解析为 null`() {
+        assertNull(HotkeyBinding.Gamepad(0).resolveEvent(emptyList()))
+        assertNull(HotkeyBinding.Gamepad(0x11).resolveEvent(emptyList()))
+    }
+
+    @Test
     fun `已删除的自定义键解析为 null`() {
         assertNull(HotkeyBinding.Custom(999L).resolveEvent(keys))
     }
@@ -75,6 +89,14 @@ class HotkeyBindingTest {
         assertFalse(HotkeyBinding.Preset(0xFFFF).isSupported(caps, emptyList()))
     }
 
+    @Test
+    fun `手柄键需要 gamepad 位且值域有效`() {
+        val capsGp = caps.copy(gamepad = true)
+        assertTrue(HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.A).isSupported(capsGp, emptyList()))
+        assertFalse(HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.A).isSupported(caps, emptyList()))
+        assertFalse(HotkeyBinding.Gamepad(0x11).isSupported(capsGp, emptyList()))
+    }
+
     // ---------- label ----------
 
     @Test
@@ -93,13 +115,22 @@ class HotkeyBindingTest {
         assertEquals(HotkeyBinding.LABEL_INVALID, HotkeyBinding.Preset(0xFFFF).label(emptyList()))
     }
 
+    @Test
+    fun `手柄键标签查表_越界显示已失效`() {
+        assertEquals("A", HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.A).label(emptyList()))
+        assertEquals("十字→", HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.DPAD_RIGHT).label(emptyList()))
+        assertEquals(HotkeyBinding.LABEL_INVALID, HotkeyBinding.Gamepad(0x11).label(emptyList()))
+    }
+
     // ---------- dedupKey ----------
 
     @Test
     fun `去重键按类型与 id 区分`() {
         assertEquals("preset" to 1L, HotkeyBinding.Preset(1).dedupKey)
         assertEquals("custom" to 7L, HotkeyBinding.Custom(7L).dedupKey)
+        assertEquals("gamepad" to 1L, HotkeyBinding.Gamepad(1).dedupKey)
         assertTrue(HotkeyBinding.Preset(1).dedupKey != HotkeyBinding.Custom(1L).dedupKey)
+        assertTrue(HotkeyBinding.Preset(1).dedupKey != HotkeyBinding.Gamepad(1).dedupKey)
     }
 
     // ---------- fromJsonKeys ----------
@@ -111,5 +142,14 @@ class HotkeyBindingTest {
         assertNull(HotkeyBinding.fromJsonKeys("bogus", 1L))
         assertNull(HotkeyBinding.fromJsonKeys("preset", 0L))
         assertNull(HotkeyBinding.fromJsonKeys(null, 1L))
+    }
+
+    @Test
+    fun `serde 手柄键解析与值域拒绝`() {
+        assertEquals(HotkeyBinding.Gamepad(0x10), HotkeyBinding.fromJsonKeys("gamepad", 0x10L))
+        assertEquals(HotkeyBinding.Gamepad(1), HotkeyBinding.fromJsonKeys("gamepad", 1L))
+        assertNull(HotkeyBinding.fromJsonKeys("gamepad", 0L))
+        assertNull(HotkeyBinding.fromJsonKeys("gamepad", 0x11L))
+        assertNull(HotkeyBinding.fromJsonKeys("gamepad", -1L))
     }
 }

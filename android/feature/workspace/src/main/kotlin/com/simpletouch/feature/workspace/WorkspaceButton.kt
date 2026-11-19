@@ -79,6 +79,13 @@ internal fun WorkspaceButton(
     onDrag: (androidx.compose.ui.geometry.Offset) -> Unit,
 ) {
     val contentColor = buttonFaceColors(editing || enabled).second
+    // 手柄 ABXY 四面键标签着 Xbox 惯例色（0.21.0）；禁用态回灰显色，其余键不受影响
+    val faceColor = if (editing || enabled) {
+        (widget.trigger as? HotkeyBinding.Gamepad)?.let { gamepadFaceColor(it.buttonId) }
+    } else {
+        null
+    }
+    val labelColor = faceColor ?: contentColor
     val density = LocalDensity.current
     val widthDp = with(density) { (widget.rect.w * canvasW).toDp() }
     val heightDp = with(density) { (widget.rect.h * canvasH).toDp() }
@@ -101,7 +108,7 @@ internal fun WorkspaceButton(
             Text(
                 label,
                 style = MaterialTheme.typography.bodyMedium,
-                color = contentColor,
+                color = labelColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -137,3 +144,12 @@ internal fun WorkspaceButton(
 
 /** 图标占组件短边的比例（0.16.0：图标替代文字标签的渲染尺寸）。 */
 private const val ICON_SIZE_FRACTION = 0.6f
+
+/** ABXY 四面键 Xbox 惯例色（画布标签着色，0.21.0）；其余手柄键返回 null=默认主题色。 */
+private fun gamepadFaceColor(buttonId: Int): Color? = when (buttonId) {
+    com.simpletouch.protocol.ProtocolConsts.GamepadButton.A -> Color(0xFF43B02A)
+    com.simpletouch.protocol.ProtocolConsts.GamepadButton.B -> Color(0xFFE23636)
+    com.simpletouch.protocol.ProtocolConsts.GamepadButton.X -> Color(0xFF2E9BE0)
+    com.simpletouch.protocol.ProtocolConsts.GamepadButton.Y -> Color(0xFFE8B23A)
+    else -> null
+}

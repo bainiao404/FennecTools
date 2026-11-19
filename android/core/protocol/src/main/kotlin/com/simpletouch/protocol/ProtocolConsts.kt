@@ -1,6 +1,6 @@
 package com.simpletouch.protocol
 
-/** 协议常量，与 docs/protocol.md v1 对应。 */
+/** 协议常量，与 docs/protocol.md v1（修订至 v1.3）对应。 */
 object ProtocolConsts {
     const val PROTOCOL_VERSION = 1
     const val MAX_PAYLOAD = 4096
@@ -19,6 +19,7 @@ object ProtocolConsts {
         const val TEXT = 0x21
         const val HOTKEY = 0x22
         const val HOTKEY_KEYS = 0x23
+        const val GAMEPAD_TAP = 0x24
         const val CLIPBOARD_SET = 0x30
         const val FILE_OFFER = 0x31
         const val FILE_ACCEPT = 0x32
@@ -63,6 +64,7 @@ object ProtocolConsts {
         const val CONSUMER = 0x08
         const val CUSTOM_KEYS = 0x10
         const val FILE = 0x20
+        const val GAMEPAD = 0x40
     }
 
     /** FILE_* (0x31–0x35) 文件互传常量（协议 v1.2/0.8.0）。 */
@@ -100,6 +102,35 @@ object ProtocolConsts {
     /** HOTKEY_KEYS (0x23) 键序步数上限（协议 v1.1；0 或 >MAX_STEPS 为协议错误）。 */
     object HotkeyKeys {
         const val MAX_STEPS = 8
+    }
+
+    /**
+     * GAMEPAD_TAP (0x24) 手柄按键枚举表（协议 v1.3/0.21.0，docs/protocol.md §4）。
+     * 值域 1..16（0x01–0x10）；越界双端解码均按协议错误处理；0x11–0xFF 预留（含 GUIDE）。
+     */
+    object GamepadButton {
+        const val MIN = 0x01
+        const val MAX = 0x10
+
+        const val A = 0x01
+        const val B = 0x02
+        const val X = 0x03
+        const val Y = 0x04
+        const val LB = 0x05
+        const val RB = 0x06
+        const val BACK = 0x07
+        const val START = 0x08
+        const val LS = 0x09
+        const val RS = 0x0A
+        const val LT = 0x0B
+        const val RT = 0x0C
+        const val DPAD_UP = 0x0D
+        const val DPAD_DOWN = 0x0E
+        const val DPAD_LEFT = 0x0F
+        const val DPAD_RIGHT = 0x10
+
+        /** 值域校验（编码与解码共用；越界即协议错误）。 */
+        fun isValid(button: Int): Boolean = button in MIN..MAX
     }
 
     /**
