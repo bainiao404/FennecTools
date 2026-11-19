@@ -59,6 +59,14 @@ class SettingsStore(context: Context) {
     var soundVolume by mutableStateOf(1f)
         private set
 
+    /** 触发震动总开关（0.17.0）：关=所有快捷键触发不震（各组件模式配置保留、试震不受限）。 */
+    var vibrationEnabled by mutableStateOf(true)
+        private set
+
+    /** 震动强度（0.17.0，0..1）：振幅缩放增益，缺失/畸形回默认 1.0；无振幅控制硬件被系统忽略。 */
+    var vibrationIntensity by mutableStateOf(1f)
+        private set
+
     /** 编辑草稿（内存态）；null=非编辑态。 */
     var draftScheme by mutableStateOf<LayoutScheme?>(null)
         private set
@@ -90,6 +98,8 @@ class SettingsStore(context: Context) {
                     customHotkeys = parseCustomHotkeys(json.optJSONArray(KEY_CUSTOM_HOTKEYS))
                     soundEnabled = json.optBoolean(KEY_SOUND_ENABLED, true)
                     soundVolume = json.optDouble(KEY_SOUND_VOLUME, 1.0).toFloat().coerceIn(0f, 1f)
+                    vibrationEnabled = json.optBoolean(KEY_VIBRATION_ENABLED, true)
+                    vibrationIntensity = json.optDouble(KEY_VIBRATION_INTENSITY, 1.0).toFloat().coerceIn(0f, 1f)
                     schemes = parseSchemes(json.optJSONArray(KEY_SCHEMES))
                     activeSchemeId = schemes.firstOrNull { it.id == json.optLong(KEY_ACTIVE_SCHEME_ID, -1) }?.id
                         ?: DefaultSchemes.DEFAULT_SCHEME_ID
@@ -111,6 +121,8 @@ class SettingsStore(context: Context) {
         customHotkeys = emptyList()
         soundEnabled = true
         soundVolume = 1f
+        vibrationEnabled = true
+        vibrationIntensity = 1f
         config = TouchpadConfig()
     }
 
@@ -141,6 +153,20 @@ class SettingsStore(context: Context) {
     /** 更新音效音量（0..1 钳制）：立即生效（Compose 状态），异步落盘。 */
     fun updateSoundVolume(volume: Float) {
         soundVolume = volume.coerceIn(0f, 1f)
+        persist()
+    }
+
+    // ---------- 触发震动（0.17.0） ----------
+
+    /** 更新触发震动总开关：立即生效（Compose 状态），异步落盘。 */
+    fun updateVibrationEnabled(enabled: Boolean) {
+        vibrationEnabled = enabled
+        persist()
+    }
+
+    /** 更新震动强度（0..1 钳制）：立即生效（Compose 状态），异步落盘。 */
+    fun updateVibrationIntensity(intensity: Float) {
+        vibrationIntensity = intensity.coerceIn(0f, 1f)
         persist()
     }
 
@@ -304,6 +330,8 @@ class SettingsStore(context: Context) {
                         )
                         put(KEY_SOUND_ENABLED, soundEnabled)
                         put(KEY_SOUND_VOLUME, soundVolume.toDouble())
+                        put(KEY_VIBRATION_ENABLED, vibrationEnabled)
+                        put(KEY_VIBRATION_INTENSITY, vibrationIntensity.toDouble())
                         put(KEY_ACTIVE_SCHEME_ID, activeId)
                         put(KEY_SCHEMES, JSONArray().apply {
                             schemeSnapshot.forEach { scheme ->
@@ -334,6 +362,10 @@ class SettingsStore(context: Context) {
                                                             b.soundVolume?.let { put("soundVolume", it.toDouble()) }
                                                             // 自定义图标（0.16.0）：非空才写（settings.json v3 可加性）
                                                             b.icon?.let { put("icon", it) }
+                                                            // 触发震动（0.17.0）：非空才写（settings.json v3 可加性）
+                                                            b.vibration?.let { put("vibration", it) }
+                                                            // 组件震动强度（0.17.0）：非空才写，null=跟随全局
+                                                            b.vibrationIntensity?.let { put("vibrationIntensity", it.toDouble()) }
                                                             // 旋钮/滚轮/摇杆配置（0.12.0/0.13.0/0.14.0）：kind 对应时追加
                                                             // （settings.json v3 可加性兼容，旧版 App 读到未知 kind 静默跳过）
                                                             if (b.kind == ButtonKind.KNOB) {
@@ -534,6 +566,8 @@ class SettingsStore(context: Context) {
                             sound = parseSound(b),
                             soundVolume = parseSoundVolume(b),
                             icon = parseIcon(b),
+                            vibration = parseVibration(b),
+                            vibrationIntensity = parseVibrationIntensity(b),
                             knob = knob,
                             wheel = wheel,
                             joystick = joystick,
@@ -572,6 +606,17 @@ class SettingsStore(context: Context) {
         return if (v.isNaN()) null else v.coerceIn(0f, 1f)
     }
 
+    /** 震动模式标识解析（0.17.0）：缺失/空/"null" 回 null 不震；非法标识播放侧静默兜底。 */
+    private fun parseVibration(obj: JSONObject): String? =
+        obj.optString("vibration").takeIf { it.isNotEmpty() && it != "null" }
+
+    /** 组件震动强度解析（0.17.0）：缺失/null 回 null=跟随全局；超界钳制 0..1、NaN 视为未配置。 */
+    private fun parseVibrationIntensity(obj: JSONObject): Float? {
+        if (!obj.has("vibrationIntensity") || obj.isNull("vibrationIntensity")) return null
+        val v = obj.optDouble("vibrationIntensity", Double.NaN).toFloat()
+        return if (v.isNaN()) null else v.coerceIn(0f, 1f)
+    }
+
     private companion object {
         const val SETTINGS_VERSION = 3
         const val KEY_VERSION = "version"
@@ -580,6 +625,8 @@ class SettingsStore(context: Context) {
         const val KEY_ACTIVE_SCHEME_ID = "activeSchemeId"
         const val KEY_SOUND_ENABLED = "soundEnabled"
         const val KEY_SOUND_VOLUME = "soundVolume"
+        const val KEY_VIBRATION_ENABLED = "vibrationEnabled"
+        const val KEY_VIBRATION_INTENSITY = "vibrationIntensity"
         const val KEY_SCHEMES = "schemes"
         const val MIN_SENSITIVITY = 0.5f
         const val MAX_SENSITIVITY = 3f

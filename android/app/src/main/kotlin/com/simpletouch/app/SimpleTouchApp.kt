@@ -20,11 +20,16 @@ class SimpleTouchApp : Application() {
     lateinit var iconStore: IconStore
         private set
 
+    /** 触发震动播放器（0.17.0）：进程级单例，启动即扫描内置+自定义震动模式。 */
+    lateinit var vibrationPlayer: VibrationPlayer
+        private set
+
     override fun onCreate() {
         super.onCreate()
         session = SessionController(this)
         settingsStore = SettingsStore(this)
         soundPlayer = SoundEffectPlayer(this)
         iconStore = IconStore(this)
+        vibrationPlayer = VibrationPlayer(this)
     }
 }

@@ -102,6 +102,11 @@ class WorkspaceScreenTest {
         icons: List<IconItem> = emptyList(),
         resolveCustomIcon: ((String) -> ImageBitmap?)? = null,
         importIcons: CopyOnWriteArrayList<String>? = null,
+        // 触发震动（0.17.0）：与音效同款记录列表语义
+        patterns: List<VibeItem> = emptyList(),
+        globalVibeIntensity: Float = 1f,
+        triggerVibrations: CopyOnWriteArrayList<Pair<String?, Float?>>? = null,
+        savedVibes: CopyOnWriteArrayList<Pair<String, List<VibeSegment>>>? = null,
     ) {
         composeRule.setContent {
             MaterialTheme {
@@ -139,6 +144,18 @@ class WorkspaceScreenTest {
                         } else {
                             null
                         },
+                        patterns = patterns,
+                        globalVibeIntensity = globalVibeIntensity,
+                        onTriggerVibration = { vibe, intensity -> triggerVibrations?.add(vibe to intensity) },
+                        onPreviewVibration = { _, _ -> },
+                        onPreviewVibeDraft = { _, _ -> },
+                        onDeleteVibe = { },
+                        // 镜像 app 层 saveCustomPattern：重名避让=每次保存返回 file:<名>（测试不落盘）
+                        onSaveVibe = { name, segs ->
+                            savedVibes?.add(name to segs)
+                            "file:$name"
+                        },
+                        supportsAmplitudeControl = true,
                     )
                 }
             }
@@ -328,6 +345,182 @@ class WorkspaceScreenTest {
         setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = knobScheme(knobWidget()))
         composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performClick()
         composeRule.onNodeWithText("音效").assertExists()
+    }
+
+    // ---------- 触发震动（0.17.0） ----------
+
+    /** 给 PRESET(id=1) 配内置震动「咔哒」的方案。 */
+    private fun vibeScheme() = scheme().copy(
+        buttons = scheme().buttons.map { if (it.id == 1L) it.copy(vibration = "builtin:click") else it },
+    )
+
+    @Test
+    fun runMode_点按预置按钮发送后回调震动标识() {
+        val channel = RecordingChannel()
+        val vibes = CopyOnWriteArrayList<Pair<String?, Float?>>()
+        setContent(channel, CAPS_FULL, scheme = vibeScheme(), triggerVibrations = vibes)
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        // 发送与震动回调同路径：HOTKEY(0x22) 先发、震动标识随后（播放侧静默兜底）
+        assertEquals(1, channel.events.size)
+        assertTrue(channel.events[0] is InputEvent.HotkeyTrigger)
+        assertEquals(listOf("builtin:click" to null), vibes.toList())
+    }
+
+    @Test
+    fun runMode_未配震动回调null_与音效通道独立() {
+        // 音效已配、震动未配：两个回调各自透传——音效不为震动补位，震动不为音效补位
+        val channel = RecordingChannel()
+        val sounds = CopyOnWriteArrayList<Pair<String?, Float?>>()
+        val vibes = CopyOnWriteArrayList<Pair<String?, Float?>>()
+        setContent(channel, CAPS_FULL, scheme = soundScheme(), triggerSounds = sounds, triggerVibrations = vibes)
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        assertEquals(listOf("builtin:ding" to null), sounds.toList())
+        assertEquals(listOf(null to null), vibes.toList())
+    }
+
+    @Test
+    fun runMode_caps缺失灰显按钮不回调震动() {
+        val channel = RecordingChannel()
+        val vibes = CopyOnWriteArrayList<Pair<String?, Float?>>()
+        setContent(channel, CAPS_NONE, scheme = vibeScheme(), triggerVibrations = vibes)
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        assertEquals(0, channel.events.size)
+        assertEquals(0, vibes.size)
+    }
+
+    @Test
+    fun runMode_旋钮旋转逐格回调震动() {
+        // 0.17.0：旋钮手势震动=触发回调粒度（同 0.15.2 音效语义）——6 格连发=6 震
+        val channel = RecordingChannel()
+        val vibes = CopyOnWriteArrayList<Pair<String?, Float?>>()
+        val vibed = knobWidget().copy(vibration = "builtin:click", vibrationIntensity = 0.6f)
+        setContent(channel, CAPS_FULL, scheme = knobScheme(vibed), triggerVibrations = vibes)
+        rotateGesture(startDeg = 0f, endDeg = 100f, steps = 10)
+        assertEquals(6, channel.events.filterIsInstance<InputEvent.HotkeyTrigger>().size)
+        assertEquals(6, vibes.size)
+        assertTrue(vibes.all { it == ("builtin:click" to 0.6f) })
+    }
+
+    @Test
+    fun runMode_滚轮拖动回调震动() {
+        val channel = RecordingChannel()
+        val vibes = CopyOnWriteArrayList<Pair<String?, Float?>>()
+        val vibed = wheelWidget().copy(vibration = "builtin:heavy")
+        setContent(channel, CAPS_FULL, scheme = wheelScheme(vibed), triggerVibrations = vibes)
+        dragWheelGesture(axisSteps = 3.5f)
+        assertEquals(3, channel.events.filterIsInstance<InputEvent.HotkeyTrigger>().size)
+        assertEquals(3, vibes.size)
+        assertTrue(vibes.all { it.first == "builtin:heavy" })
+    }
+
+    @Test
+    fun editMode_选中预置按钮出震动入口_弹层选用保存回写草稿() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val patterns = listOf(
+            VibeItem("builtin:click", "咔哒", builtin = true),
+            VibeItem("file:我的震动", "我的震动", builtin = false),
+        )
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, patterns = patterns)
+        // 触摸板选中（非点按按钮）无震动入口；文本组件（开输入层语义）也不出震动入口
+        composeRule.onNodeWithTag(FAKE_TP_TAG).performClick()
+        composeRule.onNodeWithText("震动").assertDoesNotExist()
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.TEXT, WorkspaceGeometry.TEXT_WIDGET_REF_ID)).performClick()
+        composeRule.onNodeWithText("震动").assertDoesNotExist()
+        // 选中 PRESET 按钮 → 「震动」入口出现 → 打开弹层（无导入入口——震动无文件可导）
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithText("震动").performClick()
+        composeRule.onNodeWithTag("vibe_pick_sheet").assertExists()
+        composeRule.onNodeWithTag("vibe_new_btn").assertExists()
+        composeRule.onNodeWithText("导入音频文件…").assertDoesNotExist()
+        // 未动强度滑杆=跟随全局（无「跟随全局」按钮）
+        composeRule.onNodeWithTag("vibe_follow_global_btn").assertDoesNotExist()
+        composeRule.onNodeWithTag("vibe_row_builtin:click").performClick()
+        composeRule.onNodeWithTag("vibe_save_btn").performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("保存震效应产生草稿更新")
+        assertEquals("builtin:click", last.findButton(1L)!!.vibration)
+        assertEquals(null, last.findButton(1L)!!.vibrationIntensity)
+    }
+
+    @Test
+    fun editMode_弹层调强度保存回写_跟随全局按钮回退() {
+        // 强度滑杆拖动=自定义（Slider 经 a11y SetProgress——经验 #38）；「跟随全局」回退=保存 null
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val patterns = listOf(VibeItem("builtin:click", "咔哒", builtin = true))
+        setContent(
+            RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
+            patterns = patterns, scheme = vibeScheme(), globalVibeIntensity = 0.8f,
+        )
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithText("震动").performClick()
+        // 初始强度=组件未配 → 显示全局值 80%
+        composeRule.onNodeWithTag("vibe_intensity_label").assertExists()
+        composeRule.onNodeWithTag("vibe_intensity_slider")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.4f) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("vibe_row_builtin:click").performClick()
+        composeRule.onNodeWithTag("vibe_save_btn").performClick()
+        composeRule.waitForIdle()
+        assertEquals("builtin:click", drafts.last().findButton(1L)!!.vibration)
+        assertEquals("自定义强度回写", 0.4f, drafts.last().findButton(1L)!!.vibrationIntensity!!, 1e-4f)
+
+        // 再次打开=初始 40%+「跟随全局」按钮可见 → 点回退 → 保存=intensity null
+        composeRule.onNodeWithText("震动").performClick()
+        composeRule.onNodeWithTag("vibe_follow_global_btn").assertExists()
+        composeRule.onNodeWithTag("vibe_follow_global_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("vibe_save_btn").performClick()
+        composeRule.waitForIdle()
+        assertEquals("回退后应跟随全局（null）", null, drafts.last().findButton(1L)!!.vibrationIntensity)
+    }
+
+    @Test
+    fun editMode_弹层选无不震保存清除() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val patterns = listOf(VibeItem("builtin:click", "咔哒", builtin = true))
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, patterns = patterns, scheme = vibeScheme())
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithText("震动").performClick()
+        composeRule.onNodeWithTag("vibe_row_none").performClick()
+        composeRule.onNodeWithTag("vibe_save_btn").performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("保存不震应产生草稿更新")
+        assertEquals(null, last.findButton(1L)!!.vibration)
+    }
+
+    @Test
+    fun editMode_选中旋钮出震动入口() {
+        // 震动入口域与音效一致（preset/custom/knob/wheel）
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = knobScheme(knobWidget()))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performClick()
+        composeRule.onNodeWithText("震动").assertExists()
+    }
+
+    @Test
+    fun editMode_新建自定义模式_编辑器保存自动选中回写草稿() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val saved = CopyOnWriteArrayList<Pair<String, List<VibeSegment>>>()
+        val patterns = listOf(VibeItem("builtin:click", "咔哒", builtin = true))
+        setContent(
+            RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
+            patterns = patterns, savedVibes = saved,
+        )
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithText("震动").performClick()
+        composeRule.onNodeWithTag("vibe_pick_sheet").assertExists()
+        // 列表面板 → 新建 → 编辑面板（同弹层切换，经验 #36）
+        composeRule.onNodeWithTag("vibe_new_btn").performClick()
+        composeRule.onNodeWithTag("vibe_editor_name").assertExists()
+        // 默认 1 段（100ms@50%），保存=同步 IO 回填（镜像 app saveCustomPattern）
+        composeRule.onNodeWithTag("vibe_editor_save_btn").performClick()
+        composeRule.waitUntil("编辑器保存应回调 onSaveCustom", 5000) { saved.isNotEmpty() }
+        composeRule.waitForIdle()
+        assertEquals("自定义震动", saved[0].first)
+        assertEquals(listOf(VibeSegment(100, 128)), saved[0].second)
+        // 保存成功自动选中新模式（file:<名>）→ 回列表面板 → 保存回写草稿
+        composeRule.onNodeWithTag("vibe_save_btn").performClick()
+        composeRule.waitForIdle()
+        assertEquals("file:自定义震动", drafts.last().findButton(1L)!!.vibration)
     }
 
     // ---------- 自定义图标（0.16.0） ----------

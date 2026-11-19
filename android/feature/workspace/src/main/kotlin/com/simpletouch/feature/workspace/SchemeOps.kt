@@ -102,6 +102,26 @@ fun LayoutScheme.withWidgetIcon(id: Long, icon: String?): LayoutScheme = copy(
     }
 )
 
+/**
+ * 设置按钮触发震动（0.17.0）：[vibration]=震动模式标识（builtin:xxx / file:xxx），
+ * null=不震；[vibrationIntensity]=组件强度 0..1（null=跟随设置页全局强度）。
+ * 域与 [withWidgetSound] 一致（preset/custom 点按 + knob/wheel 手势触发，单事件一次）；
+ * joystick（按住式无触发沿）/text/触摸板不震，其余组件原样返回。与音效通道独立，
+ * 不触碰 sound/soundVolume 字段。
+ */
+fun LayoutScheme.withWidgetVibration(id: Long, vibration: String?, vibrationIntensity: Float? = null): LayoutScheme = copy(
+    buttons = buttons.map {
+        if (it.id == id && it.kind in setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.KNOB, ButtonKind.WHEEL)) {
+            it.copy(
+                vibration = vibration?.takeIf { v -> v.isNotBlank() },
+                vibrationIntensity = vibrationIntensity?.coerceIn(0f, 1f),
+            )
+        } else {
+            it
+        }
+    }
+)
+
 /** 删除按钮（触摸板不可删——调用方以 id 守卫）。 */
 fun LayoutScheme.withoutButton(id: Long): LayoutScheme = copy(
     buttons = buttons.filterNot { it.id == id }

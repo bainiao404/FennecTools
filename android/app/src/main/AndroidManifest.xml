@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 电池优化白名单引导（侧载应用不受应用商店政策限制） -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 触发震动（0.17.0）：普通级权限，Vibrator 直驱波形（安装即授予，无运行时申请） -->
+    <uses-permission android:name="android.permission.VIBRATE" />
 
     <application
         android:name=".SimpleTouchApp"

@@ -86,6 +86,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var settingsStore: SettingsStore
     private lateinit var soundPlayer: SoundEffectPlayer
     private lateinit var iconStore: IconStore
+    private lateinit var vibrationPlayer: VibrationPlayer
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -103,6 +104,7 @@ class MainActivity : ComponentActivity() {
         settingsStore = (application as SimpleTouchApp).settingsStore
         soundPlayer = (application as SimpleTouchApp).soundPlayer
         iconStore = (application as SimpleTouchApp).iconStore
+        vibrationPlayer = (application as SimpleTouchApp).vibrationPlayer
         // 调试/自动化入口：-e auto_touchpad true → 连接建立后自动进入触摸板页；
         // -e auto_send <uri> → 连接+caps 就绪后自动发送该文件（绕过 SAF picker：
         // MIUI documentsui 不响应 adb 注入点按，实测 0.8.0 踩坑，同 auto_touchpad 先例）
@@ -123,6 +125,11 @@ class MainActivity : ComponentActivity() {
                 // 音效音量同步（0.15.3）：设置页改 store → player 播放路径生效（触发与试听同源）
                 LaunchedEffect(settingsStore.soundVolume) {
                     soundPlayer.updateVolume(settingsStore.soundVolume)
+                }
+
+                // 震动强度同步（0.17.0）：设置页改 store → player 播放路径生效（触发与试震同源）
+                LaunchedEffect(settingsStore.vibrationIntensity) {
+                    vibrationPlayer.updateIntensity(settingsStore.vibrationIntensity)
                 }
 
                 // 0.9.0 全局抽屉导航：需连接的子页在通道断开时，抽屉选中态回落到连接页
@@ -239,6 +246,20 @@ class MainActivity : ComponentActivity() {
                                         resolveCustomIcon = { iconId -> iconStore.resolveIcon(iconId) },
                                         onDeleteIcon = { iconId -> iconStore.deleteIcon(iconId) },
                                         onImportIcon = { uri -> iconStore.importIcon(uri) },
+                                        // 触发震动（0.17.0）：播放/试震/编辑器保存/删除全走 app 层 VibrationPlayer；
+                                        // 总开关只管触发路径（settingsStore.vibrationEnabled），试震与编辑不受限；
+                                        // 第二参=组件强度（null=跟随全局 vibrationIntensity），与音效通道独立
+                                        patterns = vibrationPlayer.patterns,
+                                        globalVibeIntensity = settingsStore.vibrationIntensity,
+                                        onTriggerVibration = { vibe, intensity ->
+                                            if (settingsStore.vibrationEnabled) vibrationPlayer.play(vibe, intensity)
+                                        },
+                                        onPreviewVibration = { vibe, intensity -> vibrationPlayer.play(vibe, intensity) },
+                                        onPreviewVibeDraft = { segs, intensity -> vibrationPlayer.playSegments(segs, intensity) },
+                                        onDeleteVibe = { vibeId -> vibrationPlayer.deleteCustomPattern(vibeId) },
+                                        // 同步 IO（写 vibes/*.json），VibePickSheet 内部切 IO 线程调用
+                                        onSaveVibe = { name, segs -> vibrationPlayer.saveCustomPattern(name, segs) },
+                                        supportsAmplitudeControl = vibrationPlayer.supportsAmplitudeControl,
                                     )
                                     if (editorVisible) {
                                         HotkeyEditorDialog(
@@ -897,6 +918,34 @@ private fun SettingsScreen(store: SettingsStore) {
         Slider(
             value = store.soundVolume,
             onValueChange = { store.updateSoundVolume(((it * 20).roundToInt() / 20f)) },
+            valueRange = 0f..1f,
+            steps = 19, // 5% 步进
+        )
+
+        // 触发震动总开关（0.17.0）：只管快捷键触发路径，弹层试震/编辑器不受限
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text("触发震动", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (store.vibrationEnabled) "开：快捷键触发时本地震动" else "关：触发不震（弹层试震不受影响）",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(
+                checked = store.vibrationEnabled,
+                onCheckedChange = { store.updateVibrationEnabled(it) },
+            )
+        }
+
+        // 震动强度（0.17.0）：振幅缩放增益，5% 步进；无振幅控制硬件被系统忽略
+        Text("震动强度  ${(store.vibrationIntensity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = store.vibrationIntensity,
+            onValueChange = { store.updateVibrationIntensity(((it * 20).roundToInt() / 20f)) },
             valueRange = 0f..1f,
             steps = 19, // 5% 步进
         )
