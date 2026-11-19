@@ -1377,4 +1377,42 @@ class WorkspaceScreenTest {
         val last = drafts.lastOrNull() ?: error("手柄拖拽应产生草稿更新")
         assertTrue("触摸板宽应缩小（原始 1.0，实际 ${last.touchpad.w}）", last.touchpad.w < 1f)
     }
+
+    @Test
+    fun editMode_缩放手柄切换选中后跟随新组件() {
+        // 0.19.1 回归：pointerInput 协程跨重组存活、key 不随选中切换变化——onResize 闭包
+        // 若不经 rememberUpdatedState 读最新值，切换选中后手柄视觉跟过去了、拖拽仍改旧组件
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts)
+        // 第一步：选中预置组件（0.1,0.1,0.2,0.2）拖手柄放大
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
+        composeRule.onNodeWithTag(RESIZE_HANDLE_TAG).performTouchInput {
+            down(center)
+            moveBy(Offset(150f, 100f))
+            up()
+        }
+        composeRule.waitForIdle()
+        val firstPresetW = drafts.last().findWidget(1L)!!.rect.w
+        assertTrue("第一步：预置组件应被放大（w=$firstPresetW）", firstPresetW > 0.2f)
+        // 第二步：切换到自定义组件（0.5,0.1,0.2,0.2）再拖手柄 → 应改新组件，旧组件不再变化
+        composeRule.onNodeWithTag(customTag(CUSTOM_ID)).performClick()
+        composeRule.onNodeWithTag(RESIZE_HANDLE_TAG).performTouchInput {
+            down(center)
+            moveBy(Offset(150f, 100f))
+            up()
+        }
+        composeRule.waitForIdle()
+        val last = drafts.last()
+        val custom = last.findWidget(2L) ?: error("草稿应包含自定义组件")
+        assertTrue(
+            "切换后手柄应作用于新选中组件（custom w=${custom.rect.w} h=${custom.rect.h}）",
+            custom.rect.w > 0.2f && custom.rect.h > 0.2f,
+        )
+        assertEquals(
+            "旧组件不应被再次缩放",
+            firstPresetW,
+            last.findWidget(1L)!!.rect.w,
+            1e-3f,
+        )
+    }
 }

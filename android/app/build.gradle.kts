@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 26
-        versionName = "0.19.0" // 添加组件流程现代化（先放置后配置+智能落位+缩放手柄+统一属性面板+picker 预览卡，零协议变更）
+        versionCode = 27
+        versionName = "0.19.1" // 添加组件流程现代化+热修：缩放手柄切换选中后仍改旧组件（pointerInput 陈旧闭包→rememberUpdatedState）
     }
 
     signingConfigs {
