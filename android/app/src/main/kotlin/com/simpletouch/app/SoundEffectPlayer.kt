@@ -27,6 +27,10 @@ class SoundEffectPlayer(context: Context) {
     var sounds by mutableStateOf<List<SoundItem>>(emptyList())
         private set
 
+    /** 音效音量（0..1，0=静音）：设置页「音效音量」经 setVolume 同步，触发与试听同源生效。 */
+    var volume by mutableStateOf(1f)
+        private set
+
     private val appContext = context.applicationContext
     private val dir = File(appContext.filesDir, SOUND_DIR)
     private val pool = SoundPool.Builder()
@@ -58,16 +62,21 @@ class SoundEffectPlayer(context: Context) {
         refreshSounds()
     }
 
+    /** 设置音效音量（0..1 钳制；0=静音）。方法名避开属性 setter 的 JVM 签名（setVolume clash）。 */
+    fun updateVolume(value: Float) {
+        volume = value.coerceIn(0f, 1f)
+    }
+
     /**
      * 播放音效：标识空/未知/未加载完成一律静默返回 false（调用方零判断）。
      * 返回 [SoundPool.play] 的调度结果（非 0 streamId=播放已启动）——供测试与
-     * E2E 断言加载/调度链路（声音本身仍需听感人工复核）。
+     * E2E 断言加载/调度链路（声音本身仍需听感人工复核）；左右声道音量=[volume]。
      */
     fun play(soundId: String?): Boolean {
         if (soundId == null) return false
         val sampleId = sampleIds[soundId] ?: return false
         if (soundId !in readyIds) return false
-        return runCatching { pool.play(sampleId, 1f, 1f, 1, 0, 1f) != 0 }.getOrDefault(false)
+        return runCatching { pool.play(sampleId, volume, volume, 1, 0, 1f) != 0 }.getOrDefault(false)
     }
 
     /** [soundId] 是否已完成 load+解码（内置/自定义通用；测试与 E2E 探针）。 */

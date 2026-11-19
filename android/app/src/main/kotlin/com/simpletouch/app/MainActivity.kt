@@ -77,6 +77,7 @@ import com.simpletouch.feature.workspace.LayoutScheme
 import com.simpletouch.feature.workspace.SchemeOrientation
 import com.simpletouch.feature.workspace.WorkspaceScreen
 import com.simpletouch.protocol.CustomHotkey
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -116,6 +117,11 @@ class MainActivity : ComponentActivity() {
                 var schemeSheetVisible by remember { mutableStateOf(false) }
                 var showExitEditConfirm by remember { mutableStateOf(false) }
                 val channel = session.channel.value
+
+                // 音效音量同步（0.15.3）：设置页改 store → player 播放路径生效（触发与试听同源）
+                LaunchedEffect(settingsStore.soundVolume) {
+                    soundPlayer.updateVolume(settingsStore.soundVolume)
+                }
 
                 // 0.9.0 全局抽屉导航：需连接的子页在通道断开时，抽屉选中态回落到连接页
                 val effectivePage =
@@ -875,5 +881,14 @@ private fun SettingsScreen(store: SettingsStore) {
                 onCheckedChange = { store.updateSoundEnabled(it) },
             )
         }
+
+        // 音效音量（0.15.3）：触发与试听统一增益，5% 步进（roundToInt 防浮点向下取整偏差）
+        Text("音效音量  ${(store.soundVolume * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
+        Slider(
+            value = store.soundVolume,
+            onValueChange = { store.updateSoundVolume(((it * 20).roundToInt() / 20f)) },
+            valueRange = 0f..1f,
+            steps = 19, // 5% 步进
+        )
     }
 }

@@ -116,6 +116,18 @@ class SoundEffectPlayerTest {
     }
 
     @Test
+    fun updateVolume_钳制到0到1() {
+        // 0.15.3 音量设置：超界钳制（播放音量随 play 声道参数生效，值域由本用例守卫）
+        val player = newPlayer()
+        onMain { player.updateVolume(1.5f) }
+        assertEquals(1f, onMain { player.volume }, 1e-6f)
+        onMain { player.updateVolume(-0.2f) }
+        assertEquals(0f, onMain { player.volume }, 1e-6f)
+        onMain { player.updateVolume(0.5f) }
+        assertEquals(0.5f, onMain { player.volume }, 1e-6f)
+    }
+
+    @Test
     fun importSound_本地文件复制落盘并进列表() {
         cleanup()
         val player = newPlayer()

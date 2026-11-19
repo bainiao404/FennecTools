@@ -55,6 +55,10 @@ class SettingsStore(context: Context) {
     var soundEnabled by mutableStateOf(true)
         private set
 
+    /** 音效音量（0.15.3，0..1）：所有触发与试听统一增益，缺失/畸形回默认 1.0。 */
+    var soundVolume by mutableStateOf(1f)
+        private set
+
     /** 编辑草稿（内存态）；null=非编辑态。 */
     var draftScheme by mutableStateOf<LayoutScheme?>(null)
         private set
@@ -85,6 +89,7 @@ class SettingsStore(context: Context) {
                     )
                     customHotkeys = parseCustomHotkeys(json.optJSONArray(KEY_CUSTOM_HOTKEYS))
                     soundEnabled = json.optBoolean(KEY_SOUND_ENABLED, true)
+                    soundVolume = json.optDouble(KEY_SOUND_VOLUME, 1.0).toFloat().coerceIn(0f, 1f)
                     schemes = parseSchemes(json.optJSONArray(KEY_SCHEMES))
                     activeSchemeId = schemes.firstOrNull { it.id == json.optLong(KEY_ACTIVE_SCHEME_ID, -1) }?.id
                         ?: DefaultSchemes.DEFAULT_SCHEME_ID
@@ -105,6 +110,7 @@ class SettingsStore(context: Context) {
         activeSchemeId = DefaultSchemes.DEFAULT_SCHEME_ID
         customHotkeys = emptyList()
         soundEnabled = true
+        soundVolume = 1f
         config = TouchpadConfig()
     }
 
@@ -129,6 +135,12 @@ class SettingsStore(context: Context) {
     /** 更新触发音效总开关：立即生效（Compose 状态），异步落盘。 */
     fun updateSoundEnabled(enabled: Boolean) {
         soundEnabled = enabled
+        persist()
+    }
+
+    /** 更新音效音量（0..1 钳制）：立即生效（Compose 状态），异步落盘。 */
+    fun updateSoundVolume(volume: Float) {
+        soundVolume = volume.coerceIn(0f, 1f)
         persist()
     }
 
@@ -291,6 +303,7 @@ class SettingsStore(context: Context) {
                             },
                         )
                         put(KEY_SOUND_ENABLED, soundEnabled)
+                        put(KEY_SOUND_VOLUME, soundVolume.toDouble())
                         put(KEY_ACTIVE_SCHEME_ID, activeId)
                         put(KEY_SCHEMES, JSONArray().apply {
                             schemeSnapshot.forEach { scheme ->
@@ -549,6 +562,7 @@ class SettingsStore(context: Context) {
         const val KEY_CUSTOM_HOTKEYS = "customHotkeys"
         const val KEY_ACTIVE_SCHEME_ID = "activeSchemeId"
         const val KEY_SOUND_ENABLED = "soundEnabled"
+        const val KEY_SOUND_VOLUME = "soundVolume"
         const val KEY_SCHEMES = "schemes"
         const val MIN_SENSITIVITY = 0.5f
         const val MAX_SENSITIVITY = 3f
