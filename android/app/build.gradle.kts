@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 27
-        versionName = "0.19.1" // 添加组件流程现代化+热修：缩放手柄切换选中后仍改旧组件（pointerInput 陈旧闭包→rememberUpdatedState）
+        versionCode = 28
+        versionName = "0.20.0" // 触摸板组件视觉改版：拟真触控板质感（浮雕内凹+点阵纹理+中央光标印），纯视觉零行为变更
     }
 
     signingConfigs {
