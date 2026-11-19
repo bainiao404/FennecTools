@@ -219,3 +219,25 @@
 ### C. 测试设备数据说明
 
 androidTest 运行自身会卸载被测 App（AGP connectedAndroidTest 常规行为）→ 重装后 settings.json 恢复出厂（Pad 5 Pro 测试机上此前测试遗留的自定义方案随之清除，与本机历次 androidTest 回归同性质；正式设备不受影响——数据在各自设备本地）。
+
+## 0.20.1 附录：触摸板视觉迭代——黑色拟物风（纯视觉零行为变更）
+
+> 用户参照绘王（HUION）数位板产品图提出：黑色拟物风格、保留内部网格点、移除中间光标。分支 `feature/touchpad-visual-black` 单提交（versionCode 29）。
+
+### A. 改动内容
+
+- **TouchpadGestureArea.kt**（唯一视觉源）：
+  - 炭黑机身底色 `#212226`（拟物风定值，不随主题变化，替代 surfaceVariant）
+  - 内凹浮雕保留：顶缘内凹阴影 `Black 28%`（0→10% 高衰减）+ 底缘受光高光 `White 20%`（88%→底渐亮，数位板底缘 chamfer 受光观感）
+  - 点阵纹理保留改浅色：`White 10%`（深底上低透明度），间距/半径不变（11dp/0.9dp）
+  - **四角取景角标**新增：`White 38%` L 形圆头两臂（16dp 内缩/11dp 臂长/2dp 线宽）=数位板有效区标记语义
+  - **内嵌细环 + 中央光标印整体退役**（参考图无此二者），`TouchpadPalette` 五字段收敛为四（shadowTop/rimBottom/dot/bracket），Path/Stroke/CornerRadius/Size/MaterialTheme import 随之清理
+- **WorkspaceScreen.kt 连带修**：运行态手势提示文字 `onSurface 45%`（深灰）→ `White 45%`——触摸板改黑底后深灰字不可见
+- 零改动：手势逻辑/testTag/公开 API/协议/settings；编辑态覆盖层（纯边框）不动
+
+### B. 验证
+
+- 真机 androidTest 全量回归 **106/106 全绿**（touchpad 3 + workspace 73 + app 30）
+- 真机视觉确认（默认方案底部全宽=整块数位板观感）：炭黑机身+四角角标+点阵+底缘受光齐备，提示文字浅色可读；编辑态黑板面与浅色画布对比清晰、纹理与描边共存 ✓（截图 `tools/tp_black_final.png`，v1 `tools/tp_black_v1.png`）
+- E2E 抽查：滑动→PC 吞吐 4 move/s、按压式点按→PC `BUTTON btn=0 action=0/1` ✓（链路零影响）
+- 人工复核遗留：真实手指滑动时黑板面指纹/油污观感、点阵在强光环境下的可见度
