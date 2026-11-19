@@ -257,6 +257,14 @@ class WorkspaceScreenTest {
     }
 
     @Test
+    fun editMode_选中旋钮出音效入口() {
+        // 0.15.2：音效入口组件域扩展到 knob/wheel（回写走同一 SoundPickSheet 保存路径）
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = knobScheme(knobWidget()))
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performClick()
+        composeRule.onNodeWithText("音效").assertExists()
+    }
+
+    @Test
     fun editMode_拖动按钮产生草稿几何变化() {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts)
@@ -416,6 +424,32 @@ class WorkspaceScreenTest {
     }
 
     @Test
+    fun runMode_旋钮旋转逐格播音效() {
+        // 0.15.2：旋钮手势音效=触发回调粒度（onRotate 每过一格回调一次）——慢转棘轮逐格一声；
+        // 6 格连发=6 声，与触发节奏 1:1（SoundPool maxStreams=4 天然限流防重叠爆音）
+        val channel = RecordingChannel()
+        val triggered = CopyOnWriteArrayList<String?>()
+        val sounded = knobWidget().copy(sound = "builtin:ding")
+        setContent(channel, CAPS_FULL, scheme = knobScheme(sounded), triggerSounds = triggered)
+        rotateGesture(startDeg = 0f, endDeg = 100f, steps = 10)
+        assertEquals(6, channel.events.filterIsInstance<InputEvent.HotkeyTrigger>().size)
+        assertEquals(6, triggered.size)
+        assertTrue(triggered.all { it == "builtin:ding" })
+    }
+
+    @Test
+    fun runMode_旋钮单事件大跳音效合并一声() {
+        // 快速甩动=单 move 事件跨 100°，onRotate 一次回调 triggers=6 → 发 6 格+播 1 声（自适应防刷屏）
+        val channel = RecordingChannel()
+        val triggered = CopyOnWriteArrayList<String?>()
+        val sounded = knobWidget().copy(sound = "builtin:ding")
+        setContent(channel, CAPS_FULL, scheme = knobScheme(sounded), triggerSounds = triggered)
+        rotateGesture(startDeg = 0f, endDeg = 100f, steps = 1)
+        assertEquals(6, channel.events.filterIsInstance<InputEvent.HotkeyTrigger>().size)
+        assertEquals("单事件大跳合并一声", 1, triggered.size)
+    }
+
+    @Test
     fun runMode_caps缺失旋钮禁用且旋转不触发() {
         val channel = RecordingChannel()
         setContent(channel, CAPS_NONE, scheme = knobScheme(knobWidget()))
@@ -544,6 +578,19 @@ class WorkspaceScreenTest {
         val triggers = channel.events.filterIsInstance<InputEvent.HotkeyTrigger>()
         assertEquals(3, triggers.size)
         assertTrue(triggers.all { it.presetId == 1 })
+    }
+
+    @Test
+    fun runMode_滚轮拖动逐格播音效() {
+        // 0.15.2：滚轮手势音效=触发回调粒度——3 格连发=3 声（同旋钮棘轮语义）
+        val channel = RecordingChannel()
+        val triggered = CopyOnWriteArrayList<String?>()
+        val sounded = wheelWidget().copy(sound = "builtin:pop")
+        setContent(channel, CAPS_FULL, scheme = wheelScheme(sounded), triggerSounds = triggered)
+        dragWheelGesture(axisSteps = 3.5f)
+        assertEquals(3, channel.events.filterIsInstance<InputEvent.HotkeyTrigger>().size)
+        assertEquals(3, triggered.size)
+        assertTrue(triggered.all { it == "builtin:pop" })
     }
 
     @Test

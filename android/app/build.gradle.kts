@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 19
-        versionName = "0.15.1" // 触发音效热修：内置音效补 pool.load（此前漏载全部无声）+ 音频路由改媒体音量流 + play 调度结果可断言
+        versionCode = 20
+        versionName = "0.15.2" // 旋钮/滚轮组件支持触发音效（手势触发单事件一声）+ 弹层文案与入口域扩展，零协议变更
     }
 
     signingConfigs {

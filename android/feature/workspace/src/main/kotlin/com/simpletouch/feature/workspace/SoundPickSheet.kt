@@ -97,7 +97,7 @@ internal fun SoundPickSheet(
             ) {
                 Text("触发音效", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "快捷键触发时手机本地播放（不影响发送）；旋钮/滚轮/摇杆手势不播",
+                    "快捷键触发时手机本地播放（不影响发送）；旋钮/滚轮慢转每格一声、快甩合并一声，摇杆不播",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

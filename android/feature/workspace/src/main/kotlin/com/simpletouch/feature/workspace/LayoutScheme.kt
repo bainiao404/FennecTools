@@ -192,8 +192,9 @@ data class ButtonWidget(
     /**
      * 触发音效（0.15.0）：运行态点按发送成功后本地播放的音效标识，null=静音。
      * 内置音效 `builtin:<名>`（SoundEffectPlayer 内置表）、自定义 `file:<文件名>`
-     * （app filesDir/sounds/ 导入文件）；仅 kind=preset/custom 的点按按钮语义有效
-     * （旋钮/滚轮/摇杆手势触发不播）。标识无效时播放静默跳过，不影响组件与触发链路。
+     * （app filesDir/sounds/ 导入文件）；对 kind=preset/custom（点按）与 knob/wheel
+     * （0.15.2 手势触发，单事件一次——多格连发只播一声）语义有效，joystick（按住式
+     * 无触发沿）/text 不播。标识无效时播放静默跳过，不影响组件与触发链路。
      */
     val sound: String? = null,
 ) {

@@ -191,7 +191,7 @@ class SchemeOpsTest {
     }
 
     @Test
-    fun `withWidgetSound 对旋钮滚轮摇杆组件不生效`() {
+    fun `withWidgetSound 对旋钮滚轮生效_摇杆文本不生效`() {
         val mixed = scheme().copy(
             buttons = scheme().buttons + listOf(
                 ButtonWidget(
@@ -216,9 +216,9 @@ class SchemeOpsTest {
             .withWidgetSound(3L, "builtin:ding")
             .withWidgetSound(4L, "builtin:ding")
             .withWidgetSound(5L, "builtin:ding")
-        // 音效仅对 preset/custom 点按按钮有语义，手势/文本组件一律静音
-        assertEquals(null, updated.findButton(2L)!!.sound)
-        assertEquals(null, updated.findButton(3L)!!.sound)
+        // 0.15.2 起 knob/wheel 手势触发支持音效（单事件一次）；joystick（按住式）/text 不播
+        assertEquals("builtin:ding", updated.findButton(2L)!!.sound)
+        assertEquals("builtin:ding", updated.findButton(3L)!!.sound)
         assertEquals(null, updated.findButton(4L)!!.sound)
         assertEquals(null, updated.findButton(5L)!!.sound)
     }

@@ -70,11 +70,12 @@ fun LayoutScheme.withJoystickConfig(id: Long, joystick: JoystickConfig): LayoutS
 
 /**
  * 设置按钮触发音效（0.15.0）：[sound]=音效标识（builtin:xxx / file:xxx），null=静音。
- * 仅对 kind=preset/custom 的点按按钮生效（旋钮/滚轮/摇杆手势触发不播音效），其余组件原样返回。
+ * 对 kind=preset/custom（点按）与 knob/wheel（手势触发，单事件一次）生效（0.15.2 放开
+ * 旋钮/滚轮）；joystick（按住式无触发沿）/text/触摸板不播，其余组件原样返回。
  */
 fun LayoutScheme.withWidgetSound(id: Long, sound: String?): LayoutScheme = copy(
     buttons = buttons.map {
-        if (it.id == id && (it.kind == ButtonKind.PRESET || it.kind == ButtonKind.CUSTOM)) {
+        if (it.id == id && it.kind in setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.KNOB, ButtonKind.WHEEL)) {
             it.copy(sound = sound?.takeIf { s -> s.isNotBlank() })
         } else {
             it

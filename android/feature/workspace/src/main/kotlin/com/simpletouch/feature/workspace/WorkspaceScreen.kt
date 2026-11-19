@@ -247,7 +247,7 @@ fun WorkspaceScreen(
                             )
                         },
                         onRotate = { triggers ->
-                            sendKnobTriggers(channel, b, triggers, latestCustomHotkeys)
+                            sendKnobTriggers(channel, b, triggers, latestCustomHotkeys) { onTriggerSound(it) }
                         },
                     )
                 } else if (b.kind == ButtonKind.WHEEL) {
@@ -266,7 +266,7 @@ fun WorkspaceScreen(
                             )
                         },
                         onWheel = { triggers ->
-                            sendWheelTriggers(channel, b, triggers, latestCustomHotkeys)
+                            sendWheelTriggers(channel, b, triggers, latestCustomHotkeys) { onTriggerSound(it) }
                         },
                     )
                 } else if (b.kind == ButtonKind.JOYSTICK) {
@@ -363,8 +363,8 @@ fun WorkspaceScreen(
                 onSoundSettings = selectedId
                     ?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }
                     ?.takeIf {
-                        scheme.findButton(it)?.kind == ButtonKind.PRESET ||
-                            scheme.findButton(it)?.kind == ButtonKind.CUSTOM
+                        // 音效入口组件域（0.15.2 起）：preset/custom 点按 + knob/wheel 手势（单事件一次）
+                        scheme.findButton(it)?.kind in SOUND_WIDGET_KINDS
                     }
                     ?.let { id ->
                         {
@@ -569,6 +569,9 @@ private data class JoystickSheetRequest(val editingId: Long?, val initial: Joyst
 
 // ---------- 按钮 ----------
 
+/** 支持触发音效的组件域（0.15.2）：preset/custom 点按 + knob/wheel 手势（单事件一次）；joystick/text 不播。 */
+private val SOUND_WIDGET_KINDS = setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.KNOB, ButtonKind.WHEEL)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WorkspaceButton(
@@ -722,12 +725,15 @@ private fun joystickEnabled(joystick: JoystickConfig?): Boolean {
 /**
  * 旋钮触发发送（0.12.0）：方向绑定解析为 HOTKEY/HOTKEY_KEYS 逐格发送（与按钮点按同路径，
  * 零协议变更）；[triggers] 带符号（正=顺时针、负=逆时针），单事件多格连发一次算清。
+ * 绑定可解析且发送成功后回调 [onTriggerSound]（0.15.2：旋钮手势音效，**单事件一次**——
+ * 多格连发只播一声防刷屏；绑定无效/零格静默不播）。
  */
 private fun sendKnobTriggers(
     channel: InputChannel,
     widget: ButtonWidget,
     triggers: Int,
     customHotkeys: List<CustomHotkey>,
+    onTriggerSound: (String?) -> Unit,
 ) {
     if (triggers == 0) return
     val knob = widget.knob ?: return
@@ -738,18 +744,21 @@ private fun sendKnobTriggers(
         else -> null
     } ?: return
     repeat(abs(triggers)) { channel.send(event) }
+    onTriggerSound(widget.sound)
 }
 
 /**
  * 滚轮触发发送（0.13.0）：方向绑定解析为 HOTKEY/HOTKEY_KEYS 逐格发送（与按钮点按同路径，
  * 零协议变更）；[triggers] 带符号（正=正方向[纵向上/横左]、负=负方向[纵向下/横右]），
- * 单事件多格连发一次算清。
+ * 单事件多格连发一次算清。发送成功后回调 [onTriggerSound]（0.15.2：滚轮手势音效，
+ * 语义同旋钮——单事件一次）。
  */
 private fun sendWheelTriggers(
     channel: InputChannel,
     widget: ButtonWidget,
     triggers: Int,
     customHotkeys: List<CustomHotkey>,
+    onTriggerSound: (String?) -> Unit,
 ) {
     if (triggers == 0) return
     val wheel = widget.wheel ?: return
@@ -760,6 +769,7 @@ private fun sendWheelTriggers(
         else -> null
     } ?: return
     repeat(abs(triggers)) { channel.send(event) }
+    onTriggerSound(widget.sound)
 }
 
 /**
