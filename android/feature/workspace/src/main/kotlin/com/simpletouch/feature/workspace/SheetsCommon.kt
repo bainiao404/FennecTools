@@ -198,9 +198,9 @@ internal fun rememberImportAction(
 }
 
 /**
- * 同弹层选键面板（旋钮/滚轮配置弹层共用，0.18.0 收敛两处相同回写结构）：
+ * 同弹层选键面板（统一属性面板共用，0.18.0 收敛两处相同回写结构；0.19.0 挂入属性面板）：
  * 滚动容器 + [KeyPickList] + 返回按钮。二级面板在同一弹层内按状态切换内容
- * （不叠二级弹窗，0.12.0 经验 #36）。
+ * （不叠二级弹窗，0.12.0 经验 #36）。[placedKeys] 已放置去重（手势组件方向绑定传空集）。
  */
 @Composable
 internal fun KeyPickPane(
@@ -208,6 +208,7 @@ internal fun KeyPickPane(
     customHotkeys: List<CustomHotkey>,
     onPick: (HotkeyBinding) -> Unit,
     onBack: () -> Unit,
+    placedKeys: Set<Any> = emptySet(),
 ) {
     Column(
         modifier = Modifier.fillMaxWidth()
@@ -217,7 +218,7 @@ internal fun KeyPickPane(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text("选择按键", style = MaterialTheme.typography.titleMedium)
-        KeyPickList(caps = caps, customHotkeys = customHotkeys, onPick = onPick)
+        KeyPickList(caps = caps, customHotkeys = customHotkeys, onPick = onPick, placedKeys = placedKeys)
         TextButton(onClick = onBack, modifier = Modifier.align(Alignment.End)) { Text("返回") }
     }
 }

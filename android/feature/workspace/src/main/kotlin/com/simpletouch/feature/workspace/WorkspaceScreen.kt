@@ -203,46 +203,54 @@ fun WorkspaceScreen(
                     onEditCustom = customKeys::edit,
                 )
             }
+
+            // 选中对象缩放手柄（0.19.0 直接操纵尺寸；组件之上，触摸板与画布组件统一）
+            if (editing) {
+                val selId = selectedId
+                val selRect = when (selId) {
+                    null -> null
+                    WorkspaceGeometry.TOUCHPAD_WIDGET_ID -> scheme.touchpad
+                    else -> scheme.findWidget(selId)?.rect
+                }
+                if (selId != null && selRect != null) {
+                    ResizeHandleOverlay(
+                        rect = selRect,
+                        canvasW = canvasW,
+                        canvasH = canvasH,
+                        onResize = { dxF, dyF ->
+                            val current = if (selId == WorkspaceGeometry.TOUCHPAD_WIDGET_ID) {
+                                latestScheme.touchpad
+                            } else {
+                                latestScheme.findWidget(selId)?.rect
+                            }
+                            if (current != null) {
+                                editor.onDraftChange(
+                                    latestScheme.resizeWidget(
+                                        selId,
+                                        newW = current.w + dxF,
+                                        newH = current.h + dyF,
+                                    )
+                                )
+                            }
+                        },
+                    )
+                }
+            }
         }
 
         if (editing) {
-            val selected = selectedId?.let { scheme.findWidget(it) }
             EditToolbar(
-                scheme = scheme,
                 selectedId = selectedId,
-                entries = buildList {
-                    when (selected) {
-                        is Knob -> add(ToolbarEntry("旋钮设置") { sheet = WidgetSheet.Knob(selected.id, selected.config) })
-                        is Wheel -> add(ToolbarEntry("滚轮设置") { sheet = WidgetSheet.Wheel(selected.id, selected.config) })
-                        is Joystick -> add(ToolbarEntry("摇杆设置") { sheet = WidgetSheet.Joystick(selected.id, selected.config) })
-                        else -> Unit
-                    }
-                    if (selected is Action) {
-                        add(ToolbarEntry("图标") { sheet = WidgetSheet.Icon(selected.id, selected.icon?.toTag()) })
-                    }
-                    if (selected?.feedbackOrNull != null) {
-                        val feedback = selected.feedbackOrNull
-                        add(
-                            ToolbarEntry("音效") {
-                                sheet = WidgetSheet.Sound(selected.id, feedback?.sound?.toTag(), feedback?.soundGain)
-                            },
-                        )
-                        add(
-                            ToolbarEntry("震动") {
-                                sheet = WidgetSheet.Vibe(selected.id, feedback?.vibration?.toTag(), feedback?.vibeGain)
-                            },
-                        )
-                    }
-                },
-                onResizeW = { newW -> selectedId?.let { editor.onDraftChange(latestScheme.resizeWidget(it, newW = newW, newH = null)) } },
-                onResizeH = { newH -> selectedId?.let { editor.onDraftChange(latestScheme.resizeWidget(it, newW = null, newH = newH)) } },
-                onSelectShape = { shape -> selectedId?.let { editor.onDraftChange(latestScheme.withShape(it, shape)) } },
                 onAddClick = { showAddPicker = true },
                 onDeleteClick = {
                     selectedId?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }?.let {
                         editor.onDraftChange(latestScheme.withoutWidget(it))
                         selectedId = null
                     }
+                },
+                // 属性单入口（0.19.0）：统一属性面板，绑定/形状/图标/音效/震动/灵敏度按类型分组
+                onPropertiesClick = {
+                    selectedId?.takeIf { latestScheme.findWidget(it) != null }?.let { sheet = WidgetSheet.Property(it) }
                 },
                 onSave = editor::save,
                 onCancel = editor::cancel,
@@ -252,26 +260,22 @@ fun WorkspaceScreen(
     }
 
     if (showAddPicker) {
+        // 统一创建流（0.19.0 先放置后配置）：点选即以默认配置落位（智能空位）+ 自动选中；
+        // 手势组件（旋钮/滚轮/摇杆）随即自动打开属性面板（预填默认值），点按/文本落位即用
+        val addCreated: (CanvasWidget) -> Unit = { widget ->
+            editor.onDraftChange(latestScheme.withAddedWidget(widget))
+            selectedId = widget.id
+            showAddPicker = false
+            if (widget !is Action) sheet = WidgetSheet.Property(widget.id)
+        }
         AddWidgetPicker(
             scheme = scheme,
             caps = caps,
             customHotkeys = customHotkeys,
-            onAdd = { widget ->
-                editor.onDraftChange(latestScheme.withAddedWidget(widget))
-                showAddPicker = false
-            },
-            onAddKnob = {
-                showAddPicker = false
-                sheet = WidgetSheet.Knob(editingId = null, config = KnobConfig.DEFAULT)
-            },
-            onAddWheel = {
-                showAddPicker = false
-                sheet = WidgetSheet.Wheel(editingId = null, config = WheelConfig.DEFAULT)
-            },
-            onAddJoystick = {
-                showAddPicker = false
-                sheet = WidgetSheet.Joystick(editingId = null, config = JoystickConfig.DEFAULT)
-            },
+            onAdd = addCreated,
+            onAddKnob = { addCreated(WidgetFactory.knob(latestScheme)) },
+            onAddWheel = { addCreated(WidgetFactory.wheel(latestScheme)) },
+            onAddJoystick = { addCreated(WidgetFactory.joystick(latestScheme)) },
             onCreateCustom = {
                 showAddPicker = false
                 customKeys.create()

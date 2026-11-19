@@ -6,12 +6,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -21,6 +23,39 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+
+/**
+ * 按钮面配色（填充色, 内容色）对：编辑态/启用=primary 系，禁用灰显=surfaceVariant 系。
+ * WorkspaceButton 与 picker 预览共用（防视觉漂移）。
+ */
+@Composable
+internal fun buttonFaceColors(filled: Boolean): Pair<Color, Color> =
+    if (filled) {
+        MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+/**
+ * 按钮外观修饰（形状裁剪+底色+选中描边）：胶囊/方角二选（[ButtonShape]），WorkspaceButton
+ * 与 picker 预览共用（防视觉漂移）。
+ */
+internal fun Modifier.buttonChrome(shape: String, filled: Boolean, selected: Boolean): Modifier = composed {
+    val shapeDef = if (shape == ButtonShape.RECT) {
+        RoundedCornerShape(10.dp)
+    } else {
+        RoundedCornerShape(percent = 50)
+    }
+    val bg = buttonFaceColors(filled).first
+    this
+        .clip(shapeDef)
+        .background(bg)
+        .border(
+            width = 2.dp,
+            color = if (selected) MaterialTheme.colorScheme.tertiary else Color.Transparent,
+            shape = shapeDef,
+        )
+}
 
 /**
  * 点按语义组件渲染（预置/自定义/文本，0.18.0 自 WorkspaceScreen 抽出独立文件）：
@@ -43,16 +78,7 @@ internal fun WorkspaceButton(
     onLongClick: (() -> Unit)?,
     onDrag: (androidx.compose.ui.geometry.Offset) -> Unit,
 ) {
-    val shape = if (widget.shape == ButtonShape.RECT) {
-        androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
-    } else {
-        androidx.compose.foundation.shape.RoundedCornerShape(percent = 50)
-    }
-    val colors = if (editing || enabled) {
-        MaterialTheme.colorScheme.primary to MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
-    }
+    val contentColor = buttonFaceColors(editing || enabled).second
     val density = LocalDensity.current
     val widthDp = with(density) { (widget.rect.w * canvasW).toDp() }
     val heightDp = with(density) { (widget.rect.h * canvasH).toDp() }
@@ -68,20 +94,14 @@ internal fun WorkspaceButton(
                 onDrag = onDrag,
                 onClick = onClick,
             )
-            .clip(shape)
-            .background(colors.first)
-            .border(
-                width = 2.dp,
-                color = if (selected) MaterialTheme.colorScheme.tertiary else Color.Transparent,
-                shape = shape,
-            ),
+            .buttonChrome(widget.shape, filled = editing || enabled, selected = selected),
         contentAlignment = Alignment.Center,
     ) {
         val labelText: @Composable () -> Unit = {
             Text(
                 label,
                 style = MaterialTheme.typography.bodyMedium,
-                color = colors.second,
+                color = contentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -98,7 +118,7 @@ internal fun WorkspaceButton(
                     builtinDef != null -> Icon(
                         painter = painterResource(builtinDef.res),
                         contentDescription = null,
-                        tint = colors.second,
+                        tint = contentColor,
                         modifier = Modifier.size(iconSize),
                     )
                     bitmap != null -> Image(

@@ -164,3 +164,36 @@
 
 - **#47 sealed interface 嵌套类名遮蔽**：`WidgetSheet` 内定义嵌套 data class `KnobConfig(val config: KnobConfig)` 时，属性类型 `KnobConfig` 递归解析到嵌套类自身（作用域遮蔽）而非顶层模型类——嵌套类命名不得与要引用的外层类型重名（改 Knob/Wheel/Joystick 解决）
 - **#48 sealed interface 无 copy**：data class 的 copy 只在具体子类上，接口类型变量"换矩形"需 per-type when helper（SchemeOps.withRect 模式）；同理"改某字段跨多子类"用 `when (w) { is Action -> copy(...) ... }` exhaustive 收敛
+
+## 0.19.0 附录：添加组件流程与界面现代化（纯安卓端，零协议/蓝牙/PC/settings 格式变更）
+
+> 分支 `feature/add-flow` 六阶段提交（P1 智能落位+换绑操作 / P2 缩放手柄+工具栏瘦身 / P3 统一属性面板 / P4 picker 视觉升级 / P5 androidTest 迁移+真机回归 / 热修）。设计四决策经用户确认：**先放置后配置（统一六类创建时序）+ 工具栏入口不变 + 缩放手柄&统一属性面板 + 保持居中对话框（内容升级）**。
+
+### A. 新流程（动因 → 方案）
+
+动因四痛点：①时序不一致（预置/自定义/文本点选即落位、旋钮/滚轮/摇杆要弹层确认制）；②落位不直观（错位默认点，用户自己找自己拖）；③属性编辑分散（宽/高滑杆挤工具栏第二行、图标/音效/震动/类型设置散装入口）；④picker 纯文字无预览。
+
+**统一创建时序（先放置后配置）**：六类组件点选即以默认配置经 `WidgetFactory` 创建（滚轮 0.10×0.30/摇杆 0.12×0.20/其余 0.10×0.14 默认尺寸保留）→ **智能落位**（`WorkspaceGeometry.findDropPosition`：0.04 步进候选网格按距画布中心距离排序，首个与全部占用矩形[组件+触摸板]留 0.01 间隙不重叠的位置；画布无空位回退 0.10.0 错位公式）→ 自动选中 → **旋钮/滚轮/摇杆自动弹出属性面板（预填默认值可改可关）**，点按/文本落位即用。`onAddKnob/onAddWheel/onAddJoystick` 三回调退役，`WidgetSheet.Knob/Wheel/Joystick(editingId=null)` 创建路径退役。
+
+**画布缩放手柄（`ResizeHandleOverlay`）**：选中对象（组件+触摸板统一）矩形右下角 48dp 触摸目标/14dp tertiary 圆点，拖动实时 `resizeWidget(id, newW=current.w+dx/canvasW, newH=…)`（左上角锚定+上下限钳制沿用）；手柄 pointerInput 消费事件，组件 detectDragGestures 的 unconsumed 语义天然不重复响应（经验 #33 同源）；手柄中心=角点、越出画布边收回画布内（防劫持工具栏触摸）。宽/高滑杆与形状 chips（工具栏行）退役——形状移入属性面板。
+
+**统一属性面板（`WidgetPropertySheet`）**：工具栏「属性」单入口（选中非触摸板对象时显示），按类型分组**实时回写草稿**（无确认按钮，「完成」仅关闭）：Action(有绑定)=按键换绑[KeyPickPane，placedKeys 排除自身]/形状/图标/音效/震动；Action(文本)=图标；Knob=灵敏度+顺/逆绑定+音效/震动；Wheel=朝向+灵敏度+正/负绑定+音效/震动；Joystick=死区+五向单键绑定。资源选择（选键/图标/音效/震动）为**同弹层内切 pane**（经验 #36，PropertyPane sealed 状态机：Main/BindingPick/JoystickPick/IconPick/SoundPick/VibePick，内切态点外部/返回键先回主面板）。三张 ConfigSheet 与三张 PickSheet **文件退役**（内容迁入 Sections/Panes，testTag 值全部保留；确认制→实时回写，sound/icon/vibe_save_btn 随之退役）；`WidgetSheet` 六变体收敛单 `Property(widgetId)`；交互从「保存确认」改「即改即所见」。
+
+**picker 视觉升级**：「点按按键」区=预置 11 键+自定义 FilterChip FlowRow 网格（已放置/不支持灰显+状态尾注）+新建自定义入口；「功能组件」区=文本/旋钮/滚轮/摇杆**迷你预览卡**（与画布渲染同源防视觉漂移：KnobWidget/WheelWidget/JoystickWidget/WorkspaceButton 抽出 `drawKnobFace`/`drawWheelFace`/`drawJoystickFace`/`buttonChrome`+`buttonFaceColors` 共用，预览纯视觉无手势层）；**组件数达 `MAX_WIDGETS_PER_SCHEME=27` 全区禁用+「已达上限」**（堵 normalizeScheme 静默截断的数据丢失口）；文案「＋添加按键」→「＋添加组件」。`SchemeOps.withTrigger(id, binding)` 新增（Action 换绑定点操作，文本/手势组件守卫）。
+
+### B. 真机 E2E 发现与热修
+
+- **资源 pane「返回」被滚出视口**（真机实测）：音量组件音量滑杆拖动出现「跟随全局」按钮后，pane 内容超 560dp 滚动上限，底部「返回」滚出视口（uiautomator 确认不可见）——按 0.16.0「关键操作不进裁剪区」经验将三个资源 pane 的返回按钮**置顶恒可见**（编辑器视图保持底部行）
+- **MIUI 右缘死区扩展**：编辑工具栏「保存」按钮中心 x≈2456（距右缘 104px）input tap/swipe 均无响应，x=2430 可达——自动化右缘按钮一律左移取点（并入经验 #31 右缘版）
+
+### C. 验证
+
+- JVM：workspace 173 例（+14：findDropPosition 8+withTrigger 6）全绿
+- androidTest（真机 Pad 5 Pro）：**workspace 72/72**（21 例适配实时回写/内切 pane 流程+4 例新增[属性面板换绑与形状/picker 上限全禁用/缩放手柄改宽高×2/旋钮滚轮摇杆放置断言智能落位+自动弹面板]）+ app 30 + touchpad 3 = **105/105 全绿**
+- 真机 E2E（adb 驱动+Agent 联调）：picker chips+预览卡渲染 ✓；音量+ 点选即落位（rect 0.44,0.40=智能落位）+自动选中 ✓；手柄拖拽放大（左上角锚定）✓；属性面板分组/音效选叮实时回写（面板回显「叮」）✓；旋钮放置自动弹面板（灵敏度/顺逆行在）✓；settings.json v4 落盘精确（sound=builtin:ding+knob 避让落位 0.56,0.40）✓；force-stop 重启恢复 ✓；点按音量+ → PC `HOTKEY presetId=1 (vk=0xAF)` ✓；触摸板滑动吞吐 4 move/s+点按左键 ✓（链路零影响）
+- 人工复核遗留：缩放手柄与组件拖动的误触率（真实手指）、预览卡观感（横竖屏）、旋钮/滚轮自动弹面板的打断感、27 组件满配 picker 滚动、属性面板实时回写在低端机的重组频率
+
+### D. 新经验（并入 任务继承.md §5）
+
+- **#49 弹层底部关键操作会被滚动上限裁剪**：560dp 限高滚动列中，内容随交互动态增高（如「跟随全局」按钮出现）会把底部按钮滚出视口——关键操作（返回/保存/删除）置顶恒可见（0.16.0 删除行置顶经验的一般化）
+- **#50 adb 截图经工具显示会被缩放**：Read 工具展示 screencap PNG 时按宽 2000 缩放（Pad 5 Pro 2560→×0.78），直接目测坐标注入会整体偏移 1.28 倍——真机自动化一律以 PNG 真实尺寸（`wm size` 或 PNG 头）+ uiautomator dump bounds 为准，目测坐标只做粗定位

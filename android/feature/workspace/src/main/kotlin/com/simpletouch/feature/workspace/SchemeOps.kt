@@ -60,6 +60,16 @@ fun LayoutScheme.withShape(id: Long, shape: String): LayoutScheme = copy(
     widgets = widgets.map { if (it.id == id && it is Action) it.copy(shape = shape) else it }
 )
 
+/**
+ * 更换点按组件绑定（0.19.0 统一属性面板）：仅对已有绑定的 Action 生效（文本组件无绑定
+ * 语义、不转换）；调用方以 placedKeys 排除自身后过滤已放置键防重复（normalizeScheme 去重兜底）。
+ */
+fun LayoutScheme.withTrigger(id: Long, trigger: HotkeyBinding): LayoutScheme = copy(
+    widgets = widgets.map {
+        if (it.id == id && it is Action && it.trigger != null) it.copy(trigger = trigger) else it
+    }
+)
+
 /** 更新旋钮组件配置（0.12.0：灵敏度/方向绑定；仅对 Knob 生效，经 [KnobConfig.normalized] 钳制）。 */
 fun LayoutScheme.withKnobConfig(id: Long, knob: KnobConfig): LayoutScheme = copy(
     widgets = widgets.map {

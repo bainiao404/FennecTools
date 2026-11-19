@@ -1,0 +1,90 @@
+package com.simpletouch.feature.workspace
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
+
+/** 缩放手柄 testTag（androidTest 定位）。 */
+const val RESIZE_HANDLE_TAG = "workspace_resize_handle"
+
+/** 手柄触摸目标（≥48dp 可点区）。 */
+private val HANDLE_SIZE_DP = 48.dp
+
+/** 手柄视觉圆点直径（居中于触摸目标内）。 */
+private val DOT_SIZE_DP = 14.dp
+
+/**
+ * 画布缩放手柄（0.19.0）：编辑态选中对象矩形右下角的拖拽手柄，直接操纵宽高——
+ * 替代 0.10.1 的宽/高滑杆行（王者式直接操纵）。手柄为组件之上的独立覆盖层，
+ * pointerInput 消费拖动事件（组件 detectDragGestures/combinedClickable 的 unconsumed
+ * 语义天然不重复响应，经验 #33 同源）；[onResize] 收画布比例增量（左上角锚定与
+ * WIDGET/触摸板上下限钳制由 [SchemeOps.resizeWidget] 统一保证）。
+ * 手柄中心=矩形右下角点，越出画布边时收回画布内（防劫持工具栏触摸）。
+ */
+@Composable
+internal fun ResizeHandleOverlay(
+    rect: LayoutRect,
+    canvasW: Float,
+    canvasH: Float,
+    onResize: (dxF: Float, dyF: Float) -> Unit,
+) {
+    val density = LocalDensity.current
+    val handlePx = with(density) { HANDLE_SIZE_DP.toPx() }
+    val centerX = ((rect.x + rect.w) * canvasW - handlePx / 2f)
+        .coerceIn(0f, (canvasW - handlePx).coerceAtLeast(0f))
+    val centerY = ((rect.y + rect.h) * canvasH - handlePx / 2f)
+        .coerceIn(0f, (canvasH - handlePx).coerceAtLeast(0f))
+    var dragging by remember { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .offset { IntOffset(centerX.roundToInt(), centerY.roundToInt()) }
+            .size(HANDLE_SIZE_DP)
+            .testTag(RESIZE_HANDLE_TAG)
+            .pointerInput(canvasW, canvasH) {
+                detectDragGestures(
+                    onDragStart = { dragging = true },
+                    onDrag = { change, amount ->
+                        change.consume()
+                        onResize(amount.x / canvasW, amount.y / canvasH)
+                    },
+                    onDragEnd = { dragging = false },
+                    onDragCancel = { dragging = false },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        // 视觉圆点：tertiary 与选中描边同色系，surface 描边保证叠在组件上可见
+        Box(
+            modifier = Modifier
+                .size(DOT_SIZE_DP)
+                .clip(CircleShape)
+                .background(
+                    if (dragging) {
+                        MaterialTheme.colorScheme.tertiary
+                    } else {
+                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f)
+                    }
+                )
+                .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+        )
+    }
+}

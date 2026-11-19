@@ -1,0 +1,651 @@
+package com.simpletouch.feature.workspace
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.simpletouch.protocol.Capabilities
+import com.simpletouch.protocol.CustomHotkey
+
+/**
+ * 统一属性面板（0.19.0）：选中组件的全部可编辑属性按类型分组一处编辑——绑定/形状/图标/
+ * 音效/震动（点按组件）、灵敏度/方向绑定/反馈（旋钮/滚轮）、死区/五向绑定（摇杆）；
+ * 尺寸编辑在画布缩放手柄（[ResizeHandleOverlay]），不在面板。
+ *
+ * - 资源选择（选键/图标/音效/震动）为**同弹层内切面板**（0.12.0 经验 #36——嵌套弹窗
+ *   compose test 索引不到），内切态点外部/返回键先回主面板再关弹层
+ * - 全部改动**实时回写草稿**（SchemeOps 定点操作，钳制随操作收口），「完成」仅关闭——
+ *   替代旧三张 ConfigSheet 的确认制与工具栏散装入口（图标/音效/震动/类型设置）
+ * - 面板从当前草稿渲染（[widget] 由调用方每次重组传入），实时编辑所见即所得
+ */
+
+/** 属性面板 testTag（androidTest 定位）。 */
+const val WIDGET_PROPERTY_SHEET_TAG = "workspace_property_sheet"
+
+// ---------- 以下 testTag 值与 0.18.0 及之前保持一致（自三张 ConfigSheet 迁入） ----------
+
+/** 旋钮配置区 testTag（androidTest 定位）。 */
+const val KNOB_STEP_SLIDER_TAG = "workspace_knob_step_slider"
+const val KNOB_CW_ROW_TAG = "workspace_knob_cw_row"
+const val KNOB_CCW_ROW_TAG = "workspace_knob_ccw_row"
+
+/** 滚轮配置区 testTag（androidTest 定位）。 */
+const val WHEEL_ORIENTATION_VERTICAL_TAG = "workspace_wheel_orientation_vertical"
+const val WHEEL_ORIENTATION_HORIZONTAL_TAG = "workspace_wheel_orientation_horizontal"
+const val WHEEL_STEP_SLIDER_TAG = "workspace_wheel_step_slider"
+const val WHEEL_POSITIVE_ROW_TAG = "workspace_wheel_pos_row"
+const val WHEEL_NEGATIVE_ROW_TAG = "workspace_wheel_neg_row"
+
+/** 摇杆配置区 testTag（androidTest 定位）。 */
+const val JOYSTICK_DEADZONE_SLIDER_TAG = "workspace_joystick_deadzone_slider"
+const val JOYSTICK_UP_ROW_TAG = "workspace_joystick_up_row"
+const val JOYSTICK_DOWN_ROW_TAG = "workspace_joystick_down_row"
+const val JOYSTICK_LEFT_ROW_TAG = "workspace_joystick_left_row"
+const val JOYSTICK_RIGHT_ROW_TAG = "workspace_joystick_right_row"
+const val JOYSTICK_CENTER_ROW_TAG = "workspace_joystick_center_row"
+
+/** 内切面板状态机：主面板 ↔ 选键/图标/音效/震动（同弹层内容切换，不叠二级弹窗）。 */
+private sealed interface PropertyPane {
+    data object Main : PropertyPane
+
+    /** 绑定选键（预置/自定义）：[BindingTarget] 决定回写槽位，[placedKeys] 过滤已放置键。 */
+    data class BindingPick(val target: BindingTarget, val placedKeys: Set<Any>) : PropertyPane
+
+    /** 摇杆单键选键（HID usage 域，与 HotkeyBinding 域不同源）。 */
+    data class JoystickPick(val slot: JoystickSlot) : PropertyPane
+    data object IconPick : PropertyPane
+    data object SoundPick : PropertyPane
+    data object VibePick : PropertyPane
+}
+
+/** 绑定回写槽位（点按组件触发 / 旋钮顺逆时针 / 滚轮正负方向）。 */
+private sealed interface BindingTarget {
+    data object ActionTrigger : BindingTarget
+    data object KnobCW : BindingTarget
+    data object KnobCCW : BindingTarget
+    data object WheelPositive : BindingTarget
+    data object WheelNegative : BindingTarget
+}
+
+/** 摇杆绑定行指向的配置槽位（0.14.0 语义自 JoystickConfigSheet 迁入）。 */
+internal enum class JoystickSlot { UP, DOWN, LEFT, RIGHT, CENTER }
+
+/** 面板标题（组件类型中文名 + 「属性」）。 */
+private fun widgetTitle(widget: CanvasWidget): String = when (widget) {
+    is Action -> if (widget.trigger == null) "文本组件属性" else "按键属性"
+    is Knob -> "旋钮属性"
+    is Wheel -> "滚轮属性"
+    is Joystick -> "摇杆属性"
+}
+
+@Composable
+internal fun WidgetPropertySheet(
+    widget: CanvasWidget,
+    scheme: LayoutScheme,
+    caps: Capabilities,
+    customHotkeys: List<CustomHotkey>,
+    sound: SoundPort,
+    icon: IconPort,
+    vibe: VibePort,
+    onDraftChange: (LayoutScheme) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var pane by remember(widget.id) { mutableStateOf<PropertyPane>(PropertyPane.Main) }
+    SheetDialog(
+        onDismiss = {
+            // 内切态点外部=回主面板（同弹层切换语义）；主面板点外部=关弹层
+            if (pane == PropertyPane.Main) onDismiss() else pane = PropertyPane.Main
+        },
+        tag = WIDGET_PROPERTY_SHEET_TAG,
+    ) {
+        when (val p = pane) {
+            PropertyPane.Main -> {
+                Text(widgetTitle(widget), style = MaterialTheme.typography.titleMedium)
+                when (widget) {
+                    is Action -> ActionSection(
+                        action = widget,
+                        scheme = scheme,
+                        customHotkeys = customHotkeys,
+                        iconItems = icon.items,
+                        soundItems = sound.items,
+                        vibeItems = vibe.items,
+                        onDraftChange = onDraftChange,
+                        onEditTrigger = {
+                            // 已放置过滤=排除自身（换绑时自身旧绑定即将被替换）
+                            val placed = scheme.widgets
+                                .filter { it.id != widget.id }
+                                .map { it.dedupKey }
+                                .toSet()
+                            pane = PropertyPane.BindingPick(BindingTarget.ActionTrigger, placed)
+                        },
+                        onEditIcon = { pane = PropertyPane.IconPick },
+                        onEditSound = { pane = PropertyPane.SoundPick },
+                        onEditVibe = { pane = PropertyPane.VibePick },
+                    )
+                    is Knob -> KnobSection(
+                        knob = widget,
+                        customHotkeys = customHotkeys,
+                        soundItems = sound.items,
+                        vibeItems = vibe.items,
+                        onConfigChange = { onDraftChange(scheme.withKnobConfig(widget.id, it)) },
+                        onEditBinding = { pane = PropertyPane.BindingPick(it, emptySet()) },
+                        onEditSound = { pane = PropertyPane.SoundPick },
+                        onEditVibe = { pane = PropertyPane.VibePick },
+                    )
+                    is Wheel -> WheelSection(
+                        wheel = widget,
+                        customHotkeys = customHotkeys,
+                        soundItems = sound.items,
+                        vibeItems = vibe.items,
+                        onConfigChange = { onDraftChange(scheme.withWheelConfig(widget.id, it)) },
+                        onEditBinding = { pane = PropertyPane.BindingPick(it, emptySet()) },
+                        onEditSound = { pane = PropertyPane.SoundPick },
+                        onEditVibe = { pane = PropertyPane.VibePick },
+                    )
+                    is Joystick -> JoystickSection(
+                        joystick = widget,
+                        onConfigChange = { onDraftChange(scheme.withJoystickConfig(widget.id, it)) },
+                        onEditSlot = { pane = PropertyPane.JoystickPick(it) },
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Button(onClick = onDismiss) { Text("完成") }
+                }
+            }
+
+            is PropertyPane.BindingPick -> KeyPickPane(
+                caps = caps,
+                customHotkeys = customHotkeys,
+                placedKeys = p.placedKeys,
+                onPick = { binding ->
+                    when (p.target) {
+                        BindingTarget.ActionTrigger -> onDraftChange(scheme.withTrigger(widget.id, binding))
+                        BindingTarget.KnobCW -> (widget as? Knob)?.let {
+                            onDraftChange(scheme.withKnobConfig(it.id, it.config.copy(cw = binding)))
+                        }
+                        BindingTarget.KnobCCW -> (widget as? Knob)?.let {
+                            onDraftChange(scheme.withKnobConfig(it.id, it.config.copy(ccw = binding)))
+                        }
+                        BindingTarget.WheelPositive -> (widget as? Wheel)?.let {
+                            onDraftChange(scheme.withWheelConfig(it.id, it.config.copy(positive = binding)))
+                        }
+                        BindingTarget.WheelNegative -> (widget as? Wheel)?.let {
+                            onDraftChange(scheme.withWheelConfig(it.id, it.config.copy(negative = binding)))
+                        }
+                    }
+                    pane = PropertyPane.Main
+                },
+                onBack = { pane = PropertyPane.Main },
+            )
+
+            is PropertyPane.JoystickPick -> {
+                val joystick = widget as? Joystick
+                JoystickKeyPickList(
+                    current = when (p.slot) {
+                        JoystickSlot.UP -> joystick?.config?.up
+                        JoystickSlot.DOWN -> joystick?.config?.down
+                        JoystickSlot.LEFT -> joystick?.config?.left
+                        JoystickSlot.RIGHT -> joystick?.config?.right
+                        JoystickSlot.CENTER -> joystick?.config?.center
+                    },
+                    onPick = { usage ->
+                        joystick?.let {
+                            val config = when (p.slot) {
+                                JoystickSlot.UP -> it.config.copy(up = usage)
+                                JoystickSlot.DOWN -> it.config.copy(down = usage)
+                                JoystickSlot.LEFT -> it.config.copy(left = usage)
+                                JoystickSlot.RIGHT -> it.config.copy(right = usage)
+                                JoystickSlot.CENTER -> it.config.copy(center = usage)
+                            }
+                            onDraftChange(scheme.withJoystickConfig(it.id, config))
+                        }
+                        pane = PropertyPane.Main
+                    },
+                    onBack = { pane = PropertyPane.Main },
+                )
+            }
+
+            PropertyPane.IconPick -> IconPickPane(
+                initial = (widget as? Action)?.icon?.toTag(),
+                icons = icon.items,
+                resolveCustom = icon::resolve,
+                onDelete = icon::delete,
+                onImport = icon::import,
+                onApply = { tag -> onDraftChange(scheme.withIcon(widget.id, ResourceRef.parse(tag))) },
+                onBack = { pane = PropertyPane.Main },
+            )
+
+            PropertyPane.SoundPick -> {
+                val feedback = widget.feedbackOrNull
+                SoundPickPane(
+                    initial = feedback?.sound?.toTag(),
+                    initialVolume = feedback?.soundGain,
+                    sounds = sound.items,
+                    globalVolume = sound.globalGain,
+                    onPreview = sound::preview,
+                    onDelete = sound::delete,
+                    onImport = sound::import,
+                    onApply = { tag, gain ->
+                        onDraftChange(scheme.withSound(widget.id, ResourceRef.parse(tag), gain))
+                    },
+                    onBack = { pane = PropertyPane.Main },
+                )
+            }
+
+            PropertyPane.VibePick -> {
+                val feedback = widget.feedbackOrNull
+                VibePickPane(
+                    initial = feedback?.vibration?.toTag(),
+                    initialIntensity = feedback?.vibeGain,
+                    patterns = vibe.items,
+                    globalIntensity = vibe.globalGain,
+                    supportsAmplitudeControl = vibe.supportsAmplitudeControl,
+                    onPreview = vibe::preview,
+                    onPreviewDraft = vibe::previewDraft,
+                    onDelete = vibe::delete,
+                    onSaveCustom = vibe::saveCustom,
+                    onApply = { tag, gain ->
+                        onDraftChange(scheme.withVibration(widget.id, ResourceRef.parse(tag), gain))
+                    },
+                    onBack = { pane = PropertyPane.Main },
+                )
+            }
+        }
+    }
+}
+
+// ---------- 主面板各类型分区（实时回写，布局遵循经验 #37 全 fill 权重） ----------
+
+@Composable
+private fun ActionSection(
+    action: Action,
+    scheme: LayoutScheme,
+    customHotkeys: List<CustomHotkey>,
+    iconItems: List<ResourceItem>,
+    soundItems: List<ResourceItem>,
+    vibeItems: List<ResourceItem>,
+    onDraftChange: (LayoutScheme) -> Unit,
+    onEditTrigger: () -> Unit,
+    onEditIcon: () -> Unit,
+    onEditSound: () -> Unit,
+    onEditVibe: () -> Unit,
+) {
+    val trigger = action.trigger
+    if (trigger != null) {
+        PropertyRow(label = "按键", value = bindingLabel(trigger, customHotkeys), onEdit = onEditTrigger)
+        ShapeChipsRow(shape = action.shape, onSelect = { onDraftChange(scheme.withShape(action.id, it)) })
+    } else {
+        Text(
+            "文本输入组件：运行态点按唤出输入弹层，实时同步到 PC（每方案至多一个）",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    // 图标域=preset/custom/text 三类 Action（手势组件专属视觉不参与——0.16.0 语义）
+    PropertyRow(label = "图标", value = resourceLabel(action.icon?.toTag(), iconItems, "文字标签"), onEdit = onEditIcon)
+    if (trigger != null) {
+        FeedbackRows(action.feedback, soundItems, vibeItems, onEditSound, onEditVibe)
+    }
+}
+
+@Composable
+private fun KnobSection(
+    knob: Knob,
+    customHotkeys: List<CustomHotkey>,
+    soundItems: List<ResourceItem>,
+    vibeItems: List<ResourceItem>,
+    onConfigChange: (KnobConfig) -> Unit,
+    onEditBinding: (BindingTarget) -> Unit,
+    onEditSound: () -> Unit,
+    onEditVibe: () -> Unit,
+) {
+    val config = knob.config
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("灵敏度", style = MaterialTheme.typography.labelMedium)
+        QuantizedSlider(
+            value = config.stepDegrees.toFloat(),
+            onValueChange = { onConfigChange(config.copy(stepDegrees = it.toInt())) },
+            range = KnobConfig.STEP_MIN_DEGREES.toFloat()..KnobConfig.STEP_MAX_DEGREES.toFloat(),
+            step = 5f,
+            modifier = Modifier.weight(1f).testTag(KNOB_STEP_SLIDER_TAG),
+        )
+        Text("${config.stepDegrees}°/步", style = MaterialTheme.typography.labelMedium)
+    }
+    Text(
+        "每转过 ${config.stepDegrees}° 触发一次绑定按键；手抬起后重新计段",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    BindingRow(
+        label = "顺时针",
+        binding = config.cw,
+        customHotkeys = customHotkeys,
+        modifier = Modifier.testTag(KNOB_CW_ROW_TAG),
+        onClick = { onEditBinding(BindingTarget.KnobCW) },
+        onClear = { onConfigChange(config.copy(cw = null)) },
+    )
+    BindingRow(
+        label = "逆时针",
+        binding = config.ccw,
+        customHotkeys = customHotkeys,
+        modifier = Modifier.testTag(KNOB_CCW_ROW_TAG),
+        onClick = { onEditBinding(BindingTarget.KnobCCW) },
+        onClear = { onConfigChange(config.copy(ccw = null)) },
+    )
+    FeedbackRows(knob.feedback, soundItems, vibeItems, onEditSound, onEditVibe)
+}
+
+@Composable
+private fun WheelSection(
+    wheel: Wheel,
+    customHotkeys: List<CustomHotkey>,
+    soundItems: List<ResourceItem>,
+    vibeItems: List<ResourceItem>,
+    onConfigChange: (WheelConfig) -> Unit,
+    onEditBinding: (BindingTarget) -> Unit,
+    onEditSound: () -> Unit,
+    onEditVibe: () -> Unit,
+) {
+    val config = wheel.config
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("方向", style = MaterialTheme.typography.labelMedium)
+        FilterChip(
+            selected = config.orientation == WheelOrientation.VERTICAL,
+            onClick = { onConfigChange(config.copy(orientation = WheelOrientation.VERTICAL)) },
+            label = { Text("纵向") },
+            modifier = Modifier.testTag(WHEEL_ORIENTATION_VERTICAL_TAG),
+        )
+        FilterChip(
+            selected = config.orientation == WheelOrientation.HORIZONTAL,
+            onClick = { onConfigChange(config.copy(orientation = WheelOrientation.HORIZONTAL)) },
+            label = { Text("横向") },
+            modifier = Modifier.testTag(WHEEL_ORIENTATION_HORIZONTAL_TAG),
+        )
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("灵敏度", style = MaterialTheme.typography.labelMedium)
+        QuantizedSlider(
+            value = config.stepDp.toFloat(),
+            onValueChange = { onConfigChange(config.copy(stepDp = it.toInt())) },
+            range = WheelConfig.STEP_MIN_DP.toFloat()..WheelConfig.STEP_MAX_DP.toFloat(),
+            step = 8f,
+            modifier = Modifier.weight(1f).testTag(WHEEL_STEP_SLIDER_TAG),
+        )
+        Text("${config.stepDp}dp/格", style = MaterialTheme.typography.labelMedium)
+    }
+    Text(
+        "每滑过 ${config.stepDp}dp 触发一次绑定按键；手抬起后重新计段",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    val horizontal = config.orientation == WheelOrientation.HORIZONTAL
+    BindingRow(
+        label = if (horizontal) "向左" else "向上",
+        binding = config.positive,
+        customHotkeys = customHotkeys,
+        modifier = Modifier.testTag(WHEEL_POSITIVE_ROW_TAG),
+        onClick = { onEditBinding(BindingTarget.WheelPositive) },
+        onClear = { onConfigChange(config.copy(positive = null)) },
+    )
+    BindingRow(
+        label = if (horizontal) "向右" else "向下",
+        binding = config.negative,
+        customHotkeys = customHotkeys,
+        modifier = Modifier.testTag(WHEEL_NEGATIVE_ROW_TAG),
+        onClick = { onEditBinding(BindingTarget.WheelNegative) },
+        onClear = { onConfigChange(config.copy(negative = null)) },
+    )
+    FeedbackRows(wheel.feedback, soundItems, vibeItems, onEditSound, onEditVibe)
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun JoystickSection(
+    joystick: Joystick,
+    onConfigChange: (JoystickConfig) -> Unit,
+    onEditSlot: (JoystickSlot) -> Unit,
+) {
+    val config = joystick.config
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("死区", style = MaterialTheme.typography.labelMedium)
+        QuantizedSlider(
+            value = config.deadZonePercent.toFloat(),
+            onValueChange = { onConfigChange(config.copy(deadZonePercent = it.toInt())) },
+            range = JoystickConfig.DEAD_ZONE_MIN_PERCENT.toFloat()..JoystickConfig.DEAD_ZONE_MAX_PERCENT.toFloat(),
+            step = 5f,
+            modifier = Modifier.weight(1f).testTag(JOYSTICK_DEADZONE_SLIDER_TAG),
+        )
+        Text("${config.deadZonePercent}%", style = MaterialTheme.typography.labelMedium)
+    }
+    Text(
+        "推住方向=按住绑定键（松手/回中抬起，类似 WASD）；斜向自动组合相邻两键",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    JoystickBindingRow(
+        label = "上",
+        usage = config.up,
+        modifier = Modifier.testTag(JOYSTICK_UP_ROW_TAG),
+        onClick = { onEditSlot(JoystickSlot.UP) },
+        onClear = { onConfigChange(config.copy(up = null)) },
+    )
+    JoystickBindingRow(
+        label = "下",
+        usage = config.down,
+        modifier = Modifier.testTag(JOYSTICK_DOWN_ROW_TAG),
+        onClick = { onEditSlot(JoystickSlot.DOWN) },
+        onClear = { onConfigChange(config.copy(down = null)) },
+    )
+    JoystickBindingRow(
+        label = "左",
+        usage = config.left,
+        modifier = Modifier.testTag(JOYSTICK_LEFT_ROW_TAG),
+        onClick = { onEditSlot(JoystickSlot.LEFT) },
+        onClear = { onConfigChange(config.copy(left = null)) },
+    )
+    JoystickBindingRow(
+        label = "右",
+        usage = config.right,
+        modifier = Modifier.testTag(JOYSTICK_RIGHT_ROW_TAG),
+        onClick = { onEditSlot(JoystickSlot.RIGHT) },
+        onClear = { onConfigChange(config.copy(right = null)) },
+    )
+    JoystickBindingRow(
+        label = "中心（按住）",
+        usage = config.center,
+        modifier = Modifier.testTag(JOYSTICK_CENTER_ROW_TAG),
+        onClick = { onEditSlot(JoystickSlot.CENTER) },
+        onClear = { onConfigChange(config.copy(center = null)) },
+    )
+}
+
+// ---------- 主面板共用件 ----------
+
+/** 属性行（主面板通用入口行）：左属性名 + 右当前值（灰显）+「›」可编辑指示。 */
+@Composable
+private fun PropertyRow(
+    label: String,
+    value: String,
+    onEdit: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .clickable(onClick = onEdit)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            value,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(3f),
+        )
+        Text("›", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** 形状切换行（仅点按语义组件；手势组件视觉自带形状）。 */
+@Composable
+private fun ShapeChipsRow(shape: String, onSelect: (String) -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("形状", style = MaterialTheme.typography.labelMedium)
+        FilterChip(
+            selected = shape == ButtonShape.PILL,
+            onClick = { onSelect(ButtonShape.PILL) },
+            label = { Text("胶囊") },
+        )
+        FilterChip(
+            selected = shape == ButtonShape.RECT,
+            onClick = { onSelect(ButtonShape.RECT) },
+            label = { Text("方角") },
+        )
+    }
+}
+
+/** 触发反馈行（音效+震动两通道，Action/Knob/Wheel 共用；Joystick 类型域排除不渲染）。 */
+@Composable
+private fun FeedbackRows(
+    feedback: TriggerFeedback,
+    soundItems: List<ResourceItem>,
+    vibeItems: List<ResourceItem>,
+    onEditSound: () -> Unit,
+    onEditVibe: () -> Unit,
+) {
+    PropertyRow(
+        label = "音效",
+        value = resourceLabel(feedback.sound?.toTag(), soundItems, "无（静音）"),
+        onEdit = onEditSound,
+    )
+    PropertyRow(
+        label = "震动",
+        value = resourceLabel(feedback.vibration?.toTag(), vibeItems, "无（不震）"),
+        onEdit = onEditVibe,
+    )
+}
+
+/** 资源标识显示名：内置查目录条目名（[ResourceItem.id]=完整标识域）、自定义显示文件名、null=占位文案。 */
+internal fun resourceLabel(tag: String?, items: List<ResourceItem>, noneLabel: String): String =
+    when (val ref = ResourceRef.parse(tag)) {
+        null -> noneLabel
+        is ResourceRef.Builtin -> items.firstOrNull { it.id == ref.toTag() }?.label ?: ref.id
+        is ResourceRef.File -> ref.name
+    }
+
+// ---------- 摇杆选键（自 JoystickConfigSheet 迁入，渲染不变） ----------
+
+/** 单键绑定行（布局遵循 BindingRow 教训：Spacer 占位、行尾清除按钮不抢行点击）。 */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun JoystickBindingRow(
+    label: String,
+    usage: Int?,
+    onClick: () -> Unit,
+    onClear: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium)
+        Spacer(modifier = Modifier.weight(1f))
+        Text(
+            JoystickKeys.labelOrInvalid(usage),
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (usage == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+        )
+        TextButton(onClick = onClear) { Text("清除") }
+    }
+}
+
+/** 分组单键选键面板（FilterChip 流式布局；current=当前槽位绑定，选中态回显）。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun JoystickKeyPickList(
+    current: Int?,
+    onPick: (Int) -> Unit,
+    onBack: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("选择按键（按住语义，单键）", style = MaterialTheme.typography.titleMedium)
+        JoystickKeys.GROUPED.forEach { (group, keys) ->
+            Text(group, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                keys.forEach { key ->
+                    FilterChip(
+                        selected = current == key.usage,
+                        onClick = { onPick(key.usage) },
+                        label = { Text(key.label) },
+                    )
+                }
+            }
+        }
+        TextButton(
+            onClick = onBack,
+            modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
+        ) { Text("返回") }
+    }
+}

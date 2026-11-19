@@ -9,6 +9,104 @@ import org.junit.Test
 /** 工作台几何约束单测（纯 JVM）：钳制/规整/去重（0.18.0 sealed 模型新规则）/孤儿过滤。 */
 class WorkspaceGeometryTest {
 
+    // ---------- findDropPosition（0.19.0 智能落位） ----------
+
+    /** 测试侧重叠判定（与实现独立，按纯相交算——留不留 margin 由实现语义决定）。 */
+    private fun intersects(a: LayoutRect, b: LayoutRect): Boolean =
+        a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+
+    @Test
+    fun `findDropPosition 空画布落位在画布中心附近`() {
+        val r = WorkspaceGeometry.findDropPosition(emptyList(), w = 0.1f, h = 0.14f, existingCount = 0)
+        assertEquals(0.1f, r.w, 1e-4f)
+        assertEquals(0.14f, r.h, 1e-4f)
+        assertTrue(r.x + r.w <= 1f && r.y + r.h <= 1f)
+        assertTrue(Math.abs(r.x + r.w / 2 - 0.5f) < 0.1f)
+        assertTrue(Math.abs(r.y + r.h / 2 - 0.5f) < 0.1f)
+    }
+
+    @Test
+    fun `findDropPosition 避开中心占用的既有矩形`() {
+        val occupied = listOf(LayoutRect(0.3f, 0.3f, 0.4f, 0.4f))
+        val r = WorkspaceGeometry.findDropPosition(occupied, w = 0.1f, h = 0.1f, existingCount = 1)
+        assertTrue(occupied.none { intersects(r, it) })
+    }
+
+    @Test
+    fun `findDropPosition 与既有矩形保持间隙`() {
+        val occupied = listOf(LayoutRect(0f, 0f, 0.5f, 1f))
+        val r = WorkspaceGeometry.findDropPosition(occupied, w = 0.1f, h = 0.1f, existingCount = 1)
+        // 左半全占 → 落位在右侧，且与既有矩形间至少留出实现约定的间隙
+        assertTrue(r.x >= 0.5f)
+        assertTrue(occupied.none { intersects(r, it) })
+    }
+
+    @Test
+    fun `findDropPosition 多个占用取离中心最近空位`() {
+        // 顶部与底部各放一条，中心带空 → 落位应在两占用之间的中央空隙
+        val occupied = listOf(
+            LayoutRect(0f, 0f, 1f, 0.25f),
+            LayoutRect(0f, 0.75f, 1f, 0.25f),
+        )
+        val r = WorkspaceGeometry.findDropPosition(occupied, w = 0.1f, h = 0.1f, existingCount = 2)
+        assertTrue(r.y > 0.25f && r.y + r.h < 0.75f)
+    }
+
+    @Test
+    fun `findDropPosition 无空位回退错位公式`() {
+        val r = WorkspaceGeometry.findDropPosition(listOf(LayoutRect(0f, 0f, 1f, 1f)), w = 0.1f, h = 0.1f, existingCount = 0)
+        // 0.10.0 错位公式 count=0：(0.45, 0.08)
+        assertEquals(0.45f, r.x, 1e-4f)
+        assertEquals(0.08f, r.y, 1e-4f)
+        assertEquals(0.1f, r.w, 1e-4f)
+    }
+
+    @Test
+    fun `findDropPosition 尺寸钳制到组件域`() {
+        val r = WorkspaceGeometry.findDropPosition(emptyList(), w = 1.5f, h = 0.02f, existingCount = 0)
+        assertEquals(WorkspaceGeometry.WIDGET_MAX, r.w, 1e-4f)
+        assertEquals(WorkspaceGeometry.WIDGET_MIN, r.h, 1e-4f)
+        assertTrue(r.x + r.w <= 1f && r.y + r.h <= 1f)
+    }
+
+    @Test
+    fun `findDropPosition 确定性同输入同输出`() {
+        val occupied = listOf(LayoutRect(0.3f, 0.3f, 0.2f, 0.2f), LayoutRect(0.7f, 0.7f, 0.2f, 0.2f))
+        val a = WorkspaceGeometry.findDropPosition(occupied, 0.1f, 0.14f, 2)
+        val b = WorkspaceGeometry.findDropPosition(occupied, 0.1f, 0.14f, 2)
+        assertEquals(a, b)
+    }
+
+    @Test
+    fun `WidgetFactory 默认落位避开触摸板`() {
+        val scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
+            widgets = emptyList(),
+        )
+        val widget = WidgetFactory.action(scheme, HotkeyBinding.Preset(1))
+        assertTrue(widget.rect.y + widget.rect.h <= 0.55f)
+        assertEquals(1L, widget.id)
+    }
+
+    @Test
+    fun `WidgetFactory 连续创建不堆叠`() {
+        var scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
+            widgets = emptyList(),
+        )
+        repeat(6) { i ->
+            val widget = WidgetFactory.action(scheme, HotkeyBinding.Preset(i + 1))
+            scheme = scheme.withAddedWidget(widget)
+        }
+        // 两两不重叠（智能落位核心承诺）
+        val rects = scheme.widgets.map { it.rect }
+        for (i in rects.indices) for (j in i + 1 until rects.size) {
+            assertTrue(!intersects(rects[i], rects[j]))
+        }
+    }
+
     // ---------- clampRect ----------
 
     @Test
