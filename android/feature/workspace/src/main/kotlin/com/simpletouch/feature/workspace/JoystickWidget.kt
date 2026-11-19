@@ -163,8 +163,8 @@ internal fun JoystickWidget(
 
 // ---------- 视觉（对照设计图：深色圆盘+外环+四向箭头+中心圆钮+跟随点） ----------
 
-/** 摇杆绘制调色板（组合作用域读取，传入 DrawScope 使用）。 */
-private data class JoystickPalette(
+/** 摇杆绘制调色板（组合作用域读取，传入 DrawScope 使用；0.19.0 起 picker 预览同源复用）。 */
+internal data class JoystickPalette(
     val disc: Color,
     val ring: Color,
     val arrowIdle: Color,
@@ -176,7 +176,7 @@ private data class JoystickPalette(
     val selection: Color,
 )
 
-private fun DrawScope.drawJoystickFace(
+internal fun DrawScope.drawJoystickFace(
     palette: JoystickPalette,
     selected: Boolean,
     centerBinding: Int?,

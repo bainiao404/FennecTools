@@ -16,7 +16,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
@@ -142,38 +144,60 @@ internal fun KnobWidget(
                 }
             }
             .drawBehind {
-                val outerRadius = minOf(size.width, size.height) / 2f
-                val cx = size.width / 2f
-                val cy = size.height / 2f
-                val ringWidth = outerRadius * RING_WIDTH_FRACTION
-                val bodyRadius = outerRadius - ringWidth * 1.6f
-                // 外环（轨道）
-                drawCircle(
-                    color = ringColor,
-                    radius = outerRadius - ringWidth / 2f,
-                    style = Stroke(width = ringWidth),
+                drawKnobFace(
+                    displayAngle = displayAngle,
+                    bodyColor = bodyColor,
+                    pointerColor = pointerColor,
+                    ringColor = ringColor,
+                    selected = selected,
+                    selectionColor = selectionColor,
                 )
-                // 内圆（旋钮体）
-                drawCircle(color = bodyColor, radius = bodyRadius)
-                // 指针（随手转/静止停在刻度；正角=顺时针，与屏幕坐标 atan2 累积方向一致）
-                rotate(displayAngle) {
-                    drawLine(
-                        color = pointerColor,
-                        start = Offset(cx, cy - bodyRadius * POINTER_INNER_FRACTION),
-                        end = Offset(cx, cy - bodyRadius * POINTER_OUTER_FRACTION),
-                        strokeWidth = ringWidth,
-                        cap = StrokeCap.Round,
-                    )
-                }
-                if (selected) {
-                    drawCircle(
-                        color = selectionColor,
-                        radius = outerRadius,
-                        style = Stroke(width = 2.dp.toPx()),
-                    )
-                }
             },
     )
+}
+
+/**
+ * 旋钮面绘制（0.19.0 抽取供 picker 预览同源复用，防视觉漂移）：外环（轨道）+内圆
+ * （旋钮体）+指针（正角=顺时针，与屏幕坐标 atan2 累积方向一致）+选中描边。
+ */
+internal fun DrawScope.drawKnobFace(
+    displayAngle: Float,
+    bodyColor: Color,
+    pointerColor: Color,
+    ringColor: Color,
+    selected: Boolean,
+    selectionColor: Color,
+) {
+    val outerRadius = minOf(size.width, size.height) / 2f
+    val cx = size.width / 2f
+    val cy = size.height / 2f
+    val ringWidth = outerRadius * RING_WIDTH_FRACTION
+    val bodyRadius = outerRadius - ringWidth * 1.6f
+    // 外环（轨道）
+    drawCircle(
+        color = ringColor,
+        radius = outerRadius - ringWidth / 2f,
+        style = Stroke(width = ringWidth),
+    )
+    // 内圆（旋钮体）
+    drawCircle(color = bodyColor, radius = bodyRadius)
+    // 指针（随手转/静止停在刻度）
+    rotate(displayAngle) {
+        drawLine(
+            color = pointerColor,
+            start = Offset(cx, cy - bodyRadius * POINTER_INNER_FRACTION),
+            end = Offset(cx, cy - bodyRadius * POINTER_OUTER_FRACTION),
+            strokeWidth = ringWidth,
+            cap = StrokeCap.Round,
+        )
+    }
+    if (selected) {
+        drawCircle(
+            color = selectionColor,
+            radius = outerRadius,
+            style = Stroke(width = 2.dp.toPx()),
+        )
+    }
 }
 
 /** 起始触点半径低于组件短边该比例时只更新参考角不累积（防中心 atan2 抖动）。 */

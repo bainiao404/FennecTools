@@ -1,0 +1,110 @@
+package com.simpletouch.feature.workspace
+
+import androidx.compose.foundation.layout.Box
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
+/**
+ * 「添加组件」picker 预览卡迷你视觉（0.19.0）：与画布真实组件**同源渲染**——
+ * 调 [WorkspaceButton]/[KnobWidget]/[WheelWidget]/[JoystickWidget] 抽出的同一套
+ * 绘制函数（buttonChrome/drawKnobFace/drawWheelFace/drawJoystickFace），添加前
+ * 所见即所得，防视觉漂移。预览为纯视觉（无手势层），静态展示运行态观感。
+ */
+
+/** 预览视觉统一边长（旋钮/摇杆圆盘、滚轮条带高度）。 */
+internal val WIDGET_PREVIEW_SIZE: Dp = 56.dp
+
+/** 滚轮预览条带宽度（纵向长条）。 */
+internal val WIDGET_PREVIEW_WHEEL_WIDTH: Dp = 32.dp
+
+/** 点按组件预览（与画布 [WorkspaceButton] 同源外观：胶囊+primary 底）。 */
+@Composable
+internal fun ButtonPreviewVisual(label: String, modifier: Modifier = Modifier) {
+    val contentColor = buttonFaceColors(filled = true).second
+    Box(
+        modifier = modifier.buttonChrome(shape = ButtonShape.PILL, filled = true, selected = false),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, style = MaterialTheme.typography.bodyMedium, color = contentColor, maxLines = 1)
+    }
+}
+
+/** 旋钮预览（静态指针指向左上 -60°，与画布 [KnobWidget] 同源绘制）。 */
+@Composable
+internal fun KnobPreviewVisual(modifier: Modifier = Modifier) {
+    val bodyColor = MaterialTheme.colorScheme.primary
+    val pointerColor = MaterialTheme.colorScheme.onPrimary
+    val ringColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+    Box(
+        modifier = modifier.drawBehind {
+            drawKnobFace(
+                displayAngle = -60f,
+                bodyColor = bodyColor,
+                pointerColor = pointerColor,
+                ringColor = ringColor,
+                selected = false,
+                selectionColor = Color.Transparent,
+            )
+        },
+    )
+}
+
+/** 滚轮预览（纵向条带、静止 0 刻度位，与画布 [WheelWidget] 同源绘制）。 */
+@Composable
+internal fun WheelPreviewVisual(modifier: Modifier = Modifier) {
+    val bodyColor = MaterialTheme.colorScheme.primary
+    val tickColor = MaterialTheme.colorScheme.onPrimary
+    val centerColor = MaterialTheme.colorScheme.tertiary
+    Box(
+        modifier = modifier.drawBehind {
+            drawWheelFace(
+                orientation = WheelOrientation.VERTICAL,
+                stepDp = WheelConfig.DEFAULT_STEP_DP,
+                displaySteps = 0f,
+                bodyColor = bodyColor,
+                tickColor = tickColor,
+                centerColor = centerColor,
+                selected = false,
+                selectionColor = Color.Transparent,
+            )
+        },
+    )
+}
+
+/** 摇杆预览（回中静止态，与画布 [JoystickWidget] 同源绘制）。 */
+@Composable
+internal fun JoystickPreviewVisual(modifier: Modifier = Modifier) {
+    // 调色板在组合作用域读取（drawBehind 非 Composable 上下文，经验 #42）
+    val scheme = MaterialTheme.colorScheme
+    val palette = JoystickPalette(
+        disc = scheme.surfaceVariant.copy(alpha = 0.55f),
+        ring = scheme.primary.copy(alpha = 0.5f),
+        arrowIdle = scheme.onSurfaceVariant.copy(alpha = 0.85f),
+        arrowLit = scheme.primary,
+        hub = scheme.surfaceVariant.copy(alpha = 0.9f),
+        hubDotIdle = scheme.onSurfaceVariant.copy(alpha = 0.6f),
+        hubDotLit = scheme.primary,
+        dot = scheme.primary.copy(alpha = 0.9f),
+        selection = scheme.tertiary,
+    )
+    Box(
+        modifier = modifier.drawBehind {
+            drawJoystickFace(
+                palette = palette,
+                selected = false,
+                centerBinding = null,
+                zone = JoystickZone.CENTER,
+                gestureActive = false,
+                displayDot = Offset.Zero,
+            )
+        },
+    )
+}

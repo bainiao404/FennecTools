@@ -19,8 +19,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
@@ -141,99 +143,126 @@ internal fun WheelWidget(
                 }
             }
             .drawBehind {
-                // 胶囊条带背景（形状恒定：滚轮视觉自带胶囊圆角，编辑态不提供形状切换）
-                val corner = minOf(size.width, size.height) / 2f
-                val radius = CornerRadius(corner, corner)
-                drawRoundRect(color = bodyColor, cornerRadius = radius)
-                val tapePath = Path().apply {
-                    addRoundRect(RoundRect(rect = Rect(0f, 0f, size.width, size.height), cornerRadius = radius))
-                }
-                clipPath(tapePath) {
-                    val vertical = wheel.orientation == WheelOrientation.VERTICAL
-                    val axisLen = if (vertical) size.height else size.width
-                    val crossLen = if (vertical) size.width else size.height
-                    val stepPx = wheel.stepDp.dp.toPx()
-                    val halfSteps = axisLen / 2f / stepPx + 1f
-                    val start = floor(displaySteps - halfSteps).toInt()
-                    val end = (displaySteps + halfSteps).toInt()
-                    val crossMid = crossLen / 2f
-                    val axisMid = axisLen / 2f
-                    val majorWidth = TICK_MAJOR_WIDTH_DP.dp.toPx()
-                    val minorWidth = TICK_MINOR_WIDTH_DP.dp.toPx()
-
-                    // 刻度线垂直于轴向：纵向=水平线、横向=垂直线；正方向（纵上/横左）刻度靠中心前侧
-                    fun tick(stepPos: Float, lengthFraction: Float, fade: Float, width: Float) {
-                        if (fade <= 0.02f) return
-                        val axisPos = axisMid - (stepPos - displaySteps) * stepPx
-                        val half = crossLen * lengthFraction / 2f
-                        val color = tickColor.copy(alpha = tickColor.alpha * fade)
-                        if (vertical) {
-                            drawLine(
-                                color,
-                                Offset(crossMid - half, axisPos),
-                                Offset(crossMid + half, axisPos),
-                                strokeWidth = width,
-                                cap = StrokeCap.Round,
-                            )
-                        } else {
-                            drawLine(
-                                color,
-                                Offset(axisPos, crossMid - half),
-                                Offset(axisPos, crossMid + half),
-                                strokeWidth = width,
-                                cap = StrokeCap.Round,
-                            )
-                        }
-                    }
-
-                    // 仿真刻度带：主刻度=每触发格一根（近中心加长），半格密齿小刻度
-                    for (n in start..end) {
-                        val distance = abs(n - displaySteps)
-                        val fade = (1f - distance / TICK_FADE_RANGE).coerceIn(0f, 1f)
-                        val proximity = 1f - min(distance, 1f)
-                        tick(
-                            n.toFloat(),
-                            TICK_MAJOR_FRACTION + TICK_PROXIMITY_BOOST * proximity,
-                            fade,
-                            majorWidth,
-                        )
-                        tick(
-                            n + 0.5f,
-                            TICK_MINOR_FRACTION,
-                            fade * TICK_MINOR_FADE_FACTOR,
-                            minorWidth,
-                        )
-                    }
-
-                    // 中央指示线（当前位置参考线，同参考图的中心小标）
-                    val halfCross = crossLen * CENTER_LINE_FRACTION / 2f
-                    if (vertical) {
-                        drawLine(
-                            centerColor,
-                            Offset(crossMid - halfCross, axisMid),
-                            Offset(crossMid + halfCross, axisMid),
-                            strokeWidth = majorWidth,
-                            cap = StrokeCap.Round,
-                        )
-                    } else {
-                        drawLine(
-                            centerColor,
-                            Offset(axisMid, crossMid - halfCross),
-                            Offset(axisMid, crossMid + halfCross),
-                            strokeWidth = majorWidth,
-                            cap = StrokeCap.Round,
-                        )
-                    }
-                }
-                if (selected) {
-                    drawRoundRect(
-                        color = selectionColor,
-                        cornerRadius = radius,
-                        style = Stroke(width = 2.dp.toPx()),
-                    )
-                }
+                drawWheelFace(
+                    orientation = wheel.orientation,
+                    stepDp = wheel.stepDp,
+                    displaySteps = displaySteps,
+                    bodyColor = bodyColor,
+                    tickColor = tickColor,
+                    centerColor = centerColor,
+                    selected = selected,
+                    selectionColor = selectionColor,
+                )
             },
     )
+}
+
+/**
+ * 滚轮面绘制（0.19.0 抽取供 picker 预览同源复用，防视觉漂移）：胶囊条带底+仿真刻度标线带
+ * （主刻度每格+半格密齿+近中心加长+随格距衰减）+中央指示线+选中描边。
+ * [displaySteps]=刻度带当前位置（单位=格，带符号）。
+ */
+internal fun DrawScope.drawWheelFace(
+    orientation: String,
+    stepDp: Int,
+    displaySteps: Float,
+    bodyColor: Color,
+    tickColor: Color,
+    centerColor: Color,
+    selected: Boolean,
+    selectionColor: Color,
+) {
+    // 胶囊条带背景（形状恒定：滚轮视觉自带胶囊圆角，编辑态不提供形状切换）
+    val corner = minOf(size.width, size.height) / 2f
+    val radius = CornerRadius(corner, corner)
+    drawRoundRect(color = bodyColor, cornerRadius = radius)
+    val tapePath = Path().apply {
+        addRoundRect(RoundRect(rect = Rect(0f, 0f, size.width, size.height), cornerRadius = radius))
+    }
+    clipPath(tapePath) {
+        val vertical = orientation == WheelOrientation.VERTICAL
+        val axisLen = if (vertical) size.height else size.width
+        val crossLen = if (vertical) size.width else size.height
+        val stepPx = stepDp.dp.toPx()
+        val halfSteps = axisLen / 2f / stepPx + 1f
+        val start = floor(displaySteps - halfSteps).toInt()
+        val end = (displaySteps + halfSteps).toInt()
+        val crossMid = crossLen / 2f
+        val axisMid = axisLen / 2f
+        val majorWidth = TICK_MAJOR_WIDTH_DP.dp.toPx()
+        val minorWidth = TICK_MINOR_WIDTH_DP.dp.toPx()
+
+        // 刻度线垂直于轴向：纵向=水平线、横向=垂直线；正方向（纵上/横左）刻度靠中心前侧
+        fun tick(stepPos: Float, lengthFraction: Float, fade: Float, width: Float) {
+            if (fade <= 0.02f) return
+            val axisPos = axisMid - (stepPos - displaySteps) * stepPx
+            val half = crossLen * lengthFraction / 2f
+            val color = tickColor.copy(alpha = tickColor.alpha * fade)
+            if (vertical) {
+                drawLine(
+                    color,
+                    Offset(crossMid - half, axisPos),
+                    Offset(crossMid + half, axisPos),
+                    strokeWidth = width,
+                    cap = StrokeCap.Round,
+                )
+            } else {
+                drawLine(
+                    color,
+                    Offset(axisPos, crossMid - half),
+                    Offset(axisPos, crossMid + half),
+                    strokeWidth = width,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+
+        // 仿真刻度带：主刻度=每触发格一根（近中心加长），半格密齿小刻度
+        for (n in start..end) {
+            val distance = abs(n - displaySteps)
+            val fade = (1f - distance / TICK_FADE_RANGE).coerceIn(0f, 1f)
+            val proximity = 1f - min(distance, 1f)
+            tick(
+                n.toFloat(),
+                TICK_MAJOR_FRACTION + TICK_PROXIMITY_BOOST * proximity,
+                fade,
+                majorWidth,
+            )
+            tick(
+                n + 0.5f,
+                TICK_MINOR_FRACTION,
+                fade * TICK_MINOR_FADE_FACTOR,
+                minorWidth,
+            )
+        }
+
+        // 中央指示线（当前位置参考线，同参考图的中心小标）
+        val halfCross = crossLen * CENTER_LINE_FRACTION / 2f
+        if (vertical) {
+            drawLine(
+                centerColor,
+                Offset(crossMid - halfCross, axisMid),
+                Offset(crossMid + halfCross, axisMid),
+                strokeWidth = majorWidth,
+                cap = StrokeCap.Round,
+            )
+        } else {
+            drawLine(
+                centerColor,
+                Offset(axisMid, crossMid - halfCross),
+                Offset(axisMid, crossMid + halfCross),
+                strokeWidth = majorWidth,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+    if (selected) {
+        drawRoundRect(
+            color = selectionColor,
+            cornerRadius = radius,
+            style = Stroke(width = 2.dp.toPx()),
+        )
+    }
 }
 
 /** 主刻度长度占条带厚度比例（近中心再按 [TICK_PROXIMITY_BOOST] 加长）。 */
