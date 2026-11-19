@@ -167,12 +167,13 @@ fun WorkspaceScreen(
                     },
                 )
             } else {
-                // 手势提示覆盖（无 pointerInput，不拦截触摸）
+                // 手势提示覆盖（无 pointerInput，不拦截触摸；0.20.1 触摸板改黑色拟物面，
+                // 提示文字随板面改浅色——深灰字在炭黑底上不可见）
                 Box(modifier = tpOffset.then(tpSize), contentAlignment = Alignment.BottomCenter) {
                     Text(
                         "单指滑动=移动 · 点按=左键 · 长按=拖拽 · 双指点按=右键 · 双指滑动=滚轮 · 三指点按=中键",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+                        color = Color.White.copy(alpha = 0.45f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(bottom = 6.dp),

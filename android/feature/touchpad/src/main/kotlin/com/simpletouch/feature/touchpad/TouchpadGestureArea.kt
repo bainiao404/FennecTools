@@ -5,19 +5,15 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.testTag
@@ -33,9 +29,9 @@ import kotlin.math.roundToInt
  * 移交 feature/workspace 工作台画布——本组件仅承载手势识别，不感知布局位置，画布按
  * 方案几何任意放置，testTag 供 androidTest 精准注入）。
  *
- * 视觉（0.20.0 改版，纯静态无状态读取）：拟真笔记本触控板质感——surfaceVariant 底色 +
- * 内凹浮雕（顶部阴影/底部受光渐变）+ 细密点阵纹理 + 内嵌细环 + 中央光标印（[drawTouchpadFace]）；
- * 编辑态（enabled=false）同样渲染静态面。
+ * 视觉（0.20.1 黑色拟物风改版，纯静态无状态读取）：仿数位板炭黑机身——炭黑底 +
+ * 顶缘内凹阴影/底缘受光高光 + 细密点阵纹理（浅色低透明度）+ 四角取景角标（数位板
+ * 有效区标记语义，[drawTouchpadFace]）；编辑态（enabled=false）同样渲染静态面。
  *
  * 手势（语义不变）：单指滑动=指针移动；单指点按=左键；单指长按=拖拽锁定（按住左键移动，抬起释放）；
  * 双指点按=右键；双指滑动=滚轮（方向随 [TouchpadConfig.naturalScroll]）；三指点按=中键。
@@ -49,20 +45,18 @@ fun TouchpadGestureArea(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    // 面调色板（组合作用域读主题色后传入 DrawScope，drawBehind 非 Composable 上下文，
-    // 同 workspace JoystickPalette 先例）
+    // 面调色板（0.20.1 黑色拟物风为定值配色，不随主题变化；深底一律浅色低透明度叠加）
     val palette = TouchpadPalette(
-        recessTop = Color.Black.copy(alpha = 0.13f),
-        recessBottom = Color.White.copy(alpha = 0.34f),
-        dot = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.15f),
-        ring = MaterialTheme.colorScheme.outline.copy(alpha = 0.28f),
-        glyph = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.14f),
+        shadowTop = Color.Black.copy(alpha = 0.28f),
+        rimBottom = Color.White.copy(alpha = 0.20f),
+        dot = Color.White.copy(alpha = 0.10f),
+        bracket = Color.White.copy(alpha = 0.38f),
     )
     Box(
         modifier = modifier
             .testTag(TOUCH_AREA_TAG)
             .clip(RoundedCornerShape(FACE_CORNER_DP))
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .background(BODY_COLOR)
             .drawBehind { drawTouchpadFace(palette) }
             .then(
                 if (enabled) {
@@ -191,34 +185,30 @@ private fun sendMove(
 const val TOUCH_AREA_TAG = "touchpad_touch_area"
 
 /**
- * 触摸板面调色板（0.20.0）：组合作用域读 MaterialTheme 后传入 DrawScope——
- * 亮色主题（App 用无参 MaterialTheme 恒亮色）调优，全部 alpha 叠加保证换主题稳健。
+ * 触摸板面调色板（0.20.1 黑色拟物风定值配色）：深色机身上一律浅色低透明度叠加。
  */
 private data class TouchpadPalette(
-    val recessTop: Color,    // 顶部内凹阴影
-    val recessBottom: Color, // 底部受光高光
-    val dot: Color,          // 点阵纹理
-    val ring: Color,         // 内嵌细环
-    val glyph: Color,        // 中央光标印
+    val shadowTop: Color, // 顶缘内凹阴影
+    val rimBottom: Color, // 底缘受光高光
+    val dot: Color,       // 点阵纹理（浅色低透明度）
+    val bracket: Color,   // 四角取景角标
 )
 
 /**
- * 触摸板面绘制（0.20.0 视觉改版，纯静态无状态读取——仅首次绘制，无逐帧开销）：
- * 拟真笔记本触控板质感，层次自底向上叠在 surfaceVariant 底色之上——
- * ① 内凹浮雕（顶部阴影/底部受光渐变，光从上方来的 recessed 质感）
+ * 触摸板面绘制（0.20.1 黑色拟物风，纯静态无状态读取——仅首次绘制，无逐帧开销）：
+ * 仿数位板炭黑机身，层次叠在炭黑底色之上——
+ * ① 内凹浮雕（顶缘阴影/底缘受光渐变，光从上方来的 recessed 质感）
  * ② 细密点阵纹理
- * ③ 内嵌细环（与外轮廓同心的凹陷边缘）
- * ④ 中央光标印（经典指针箭头）
+ * ③ 四角取景角标（L 形短线=数位板有效区标记语义，替代旧内嵌细环/中央光标印）
  */
 private fun DrawScope.drawTouchpadFace(p: TouchpadPalette) {
-    val corner = FACE_CORNER_DP.toPx()
     // ① 内凹浮雕
     drawRect(
         Brush.verticalGradient(
-            0f to p.recessTop,
-            0.30f to Color.Transparent,
-            0.70f to Color.Transparent,
-            1f to p.recessBottom,
+            0f to p.shadowTop,
+            0.10f to Color.Transparent,
+            0.88f to Color.Transparent,
+            1f to p.rimBottom,
         )
     )
     // ② 细密点阵（从一步处起铺留出边缘留白）
@@ -233,47 +223,37 @@ private fun DrawScope.drawTouchpadFace(p: TouchpadPalette) {
         }
         y += step
     }
-    // ③ 内嵌细环
-    val inset = RING_INSET_DP.toPx()
-    drawRoundRect(
-        color = p.ring,
-        topLeft = Offset(inset, inset),
-        size = Size(size.width - inset * 2f, size.height - inset * 2f),
-        cornerRadius = CornerRadius(corner - inset),
-        style = Stroke(RING_STROKE_DP.toPx()),
-    )
-    // ④ 中央光标印（经典指针箭头，宽高比≈0.72）
-    val glyphH = GLYPH_HEIGHT_DP.toPx()
-    val glyphW = glyphH * GLYPH_ASPECT
-    val gx = size.width / 2f - glyphW / 2f
-    val gy = size.height / 2f - glyphH / 2f
-    val glyph = Path().apply {
-        moveTo(gx + 0.00f * glyphW, gy + 0.00f * glyphH)  // 尖端
-        lineTo(gx + 0.00f * glyphW, gy + 0.76f * glyphH)  // 左缘下垂
-        lineTo(gx + 0.17f * glyphW, gy + 0.60f * glyphH)  // 凹口上折
-        lineTo(gx + 0.34f * glyphW, gy + 0.95f * glyphH)  // 尾巴左下
-        lineTo(gx + 0.45f * glyphW, gy + 0.90f * glyphH)  // 尾巴右下
-        lineTo(gx + 0.29f * glyphW, gy + 0.57f * glyphH)  // 凹口内回收
-        lineTo(gx + 0.55f * glyphW, gy + 0.57f * glyphH)  // 右侧倒刺
-        close()
-    }
-    drawPath(glyph, p.glyph)
+    // ③ 四角取景角标（L 形两臂，圆头）
+    val inset = BRACKET_INSET_DP.toPx()
+    val arm = BRACKET_ARM_DP.toPx()
+    val w = BRACKET_STROKE_DP.toPx()
+    val right = size.width
+    val bottom = size.height
+    // 左上 / 右上 / 左下 / 右下
+    drawLine(p.bracket, Offset(inset, inset + arm), Offset(inset, inset), w, cap = StrokeCap.Round)
+    drawLine(p.bracket, Offset(inset, inset), Offset(inset + arm, inset), w, cap = StrokeCap.Round)
+    drawLine(p.bracket, Offset(right - inset - arm, inset), Offset(right - inset, inset), w, cap = StrokeCap.Round)
+    drawLine(p.bracket, Offset(right - inset, inset), Offset(right - inset, inset + arm), w, cap = StrokeCap.Round)
+    drawLine(p.bracket, Offset(inset, bottom - inset - arm), Offset(inset, bottom - inset), w, cap = StrokeCap.Round)
+    drawLine(p.bracket, Offset(inset, bottom - inset), Offset(inset + arm, bottom - inset), w, cap = StrokeCap.Round)
+    drawLine(p.bracket, Offset(right - inset - arm, bottom - inset), Offset(right - inset, bottom - inset), w, cap = StrokeCap.Round)
+    drawLine(p.bracket, Offset(right - inset, bottom - inset), Offset(right - inset, bottom - inset - arm), w, cap = StrokeCap.Round)
 }
 
-/** 触摸板面圆角（clip 与内嵌细环共用，防漂移）。 */
+/** 触摸板面圆角（clip 与面绘制共用，防漂移）。 */
 private val FACE_CORNER_DP = 16.dp
+
+/** 炭黑机身底色（0.20.1 拟物风定值，不随主题变化）。 */
+private val BODY_COLOR = Color(0xFF212226)
 
 /** 点阵纹理：间距/点半径。 */
 private val DOT_SPACING_DP = 11.dp
 private val DOT_RADIUS_DP = 0.9.dp
 
-/** 内嵌细环：内缩/描边宽。 */
-private val RING_INSET_DP = 1.5.dp
-private val RING_STROKE_DP = 1.dp
-
-/** 中央光标印：高度（宽=高×比例）。 */
-private val GLYPH_HEIGHT_DP = 22.dp
-private const val GLYPH_ASPECT = 0.72f
+/** 四角取景角标：内缩/臂长/线宽。 */
+private val BRACKET_INSET_DP = 16.dp
+private val BRACKET_ARM_DP = 11.dp
+private val BRACKET_STROKE_DP = 2.dp
 
 private const val TAP_SLOP_PX = 24f
 private const val TAP_MAX_MS = 250
