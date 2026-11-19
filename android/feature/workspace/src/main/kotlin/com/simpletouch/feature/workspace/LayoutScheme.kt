@@ -202,6 +202,14 @@ data class ButtonWidget(
      * （试听与触发同源）。仅 [sound] 非空时有实际语义（静音组件的音量配置无副作用）。
      */
     val soundVolume: Float? = null,
+    /**
+     * 自定义图标（0.16.0）：非空时画布渲染图标替代文字标签，null=文字标签（现行为）。
+     * 内置图标 `builtin:<名>`（BuiltinIcons 内置表，矢量随主题色着色）、自定义
+     * `file:<文件名>`（app filesDir/icons/ 导入图片，原样显示）；对 kind=preset/custom
+     * 与 text（点按语义按钮，ICON_WIDGET_KINDS）语义有效，旋钮/滚轮/摇杆有专属视觉
+     * 不参与。标识无效/文件被删/解码失败时渲染回退文字标签，不影响组件与触发链路。
+     */
+    val icon: String? = null,
 ) {
     val rect: LayoutRect get() = LayoutRect(x, y, w, h)
 }
