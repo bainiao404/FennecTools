@@ -21,12 +21,12 @@ import com.simpletouch.protocol.CustomHotkey
 
 /**
  * 方向绑定行（0.12.0 旋钮/0.13.0 滚轮配置弹层共用）：左侧方向名，右侧当前绑定 label
- * （未绑定/已失效灰显）+ 清除按钮。绑定为 [KnobBinding]（preset/custom 两类）。
+ * （未绑定/已失效灰显）+ 清除按钮。绑定为 [HotkeyBinding]（preset/custom 两类）。
  */
 @Composable
 internal fun BindingRow(
     label: String,
-    binding: KnobBinding?,
+    binding: HotkeyBinding?,
     customHotkeys: List<CustomHotkey>,
     onClick: () -> Unit,
     onClear: () -> Unit,
@@ -62,13 +62,9 @@ internal fun BindingRow(
     }
 }
 
-/** 绑定显示名：预置查 [WorkspacePresets]、自定义查 [customHotkeys]，查不到显示「已失效」。 */
-internal fun bindingLabel(binding: KnobBinding?, customHotkeys: List<CustomHotkey>): String =
-    when (binding?.kind) {
-        ButtonKind.PRESET -> WorkspacePresets.byId(binding.refId)?.label ?: "已失效"
-        ButtonKind.CUSTOM -> customHotkeys.firstOrNull { it.id == binding.refId }?.label ?: "已失效"
-        else -> "未绑定"
-    }
+/** 绑定显示名：预置/自定义统一走 [HotkeyBinding.label]（查不到「已失效」），null=「未绑定」。 */
+internal fun bindingLabel(binding: HotkeyBinding?, customHotkeys: List<CustomHotkey>): String =
+    binding?.label(customHotkeys) ?: HotkeyBinding.LABEL_UNBOUND
 
 /**
  * 居中配置弹层（0.12.0+ Dialog 容器：旋钮/滚轮/摇杆设置与方案管理）内容最大高度——

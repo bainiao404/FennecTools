@@ -2,7 +2,7 @@ package com.simpletouch.app
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.simpletouch.feature.workspace.VibeItem
+import com.simpletouch.feature.workspace.ResourceItem
 import com.simpletouch.feature.workspace.VibeSegment
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -45,7 +45,7 @@ class VibrationPlayerTest {
 
     private fun vibeDir(): File = File(context.filesDir, "vibes")
 
-    private fun patternsOf(player: VibrationPlayer): List<VibeItem> = onMain { player.patterns }
+    private fun patternsOf(player: VibrationPlayer): List<ResourceItem> = onMain { player.patterns }
 
     /** 当前设备是否有振动器硬件（决定 play 正路径断言的期望值；与播放器同一 Vibrator 获取路径）。 */
     private fun hasVibrator(): Boolean {
@@ -91,7 +91,7 @@ class VibrationPlayerTest {
     fun play_未知或空标识静默返回false() {
         val player = newPlayer()
         onMain {
-            assertFalse(player.play(null))
+            assertFalse(player.play(null as String?))
             assertFalse(player.play(""))
             assertFalse(player.play("builtin:不存在"))
             assertFalse(player.play("file:不存在.json"))

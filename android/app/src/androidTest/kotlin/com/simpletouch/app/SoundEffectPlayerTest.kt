@@ -4,7 +4,7 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.simpletouch.feature.workspace.SoundItem
+import com.simpletouch.feature.workspace.ResourceItem
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,7 +42,7 @@ class SoundEffectPlayerTest {
 
     private fun soundDir(): File = File(context.filesDir, "sounds")
 
-    private fun soundsOf(player: SoundEffectPlayer): List<SoundItem> = onMain { player.sounds }
+    private fun soundsOf(player: SoundEffectPlayer): List<ResourceItem> = onMain { player.sounds }
 
     /** 轮询等待 [soundId] 完成 SoundPool 异步解码（OnLoadComplete；超时报错，抓漏 load 回归）。 */
     private fun awaitReady(player: SoundEffectPlayer, soundId: String, timeoutMs: Long = 5000) {
@@ -120,7 +120,7 @@ class SoundEffectPlayerTest {
     fun play_未知或空标识静默返回false() {
         val player = newPlayer()
         onMain {
-            assertFalse(player.play(null))
+            assertFalse(player.play(null as String?))
             assertFalse(player.play("builtin:不存在"))
             assertFalse(player.play("file:不存在.wav"))
             assertFalse(player.play(""))

@@ -1,0 +1,123 @@
+package com.simpletouch.feature.workspace
+
+/**
+ * 画布组件（重构 0.18.0）：sealed 多态模型——点按语义（[Action]）、旋钮（[Knob]）、
+ * 滚轮（[Wheel]）、方向摇杆（[Joystick]）各自独立类型，替代旧 ButtonWidget 15 字段平铺
+ * + ButtonKind 字符串 + refId 三义（协议 id/widget id/哨兵）。
+ *
+ * 设计要点：
+ * - **能力域由类型系统表达**：图标/触发反馈只在支持触发沿的子类上（Action/Knob/Wheel），
+ *   Joystick（按住式无触发沿）类型上就不携带 feedback——旧 SOUND/VIBE/ICON_WIDGET_KINDS
+ *   三张域表与 SchemeOps 内联 set 的双写随之消失
+ * - **文本组件=trigger null 的 [Action]**：TEXT_WIDGET_REF_ID 哨兵消解，文本每方案至多
+ *   一个由 normalizeScheme 的 [CanvasWidget.dedupKey] 归并保证
+ * - **新增组件类型的必经点编译器可见**：[feedbackOrNull]/[dedupKey]/isEnabled/label/
+   WidgetJson.parseWidget 均为 exhaustive when——漏一处即编译错误
+ * - 几何统一：比例坐标 [rect] + [shape]（手势组件视觉自带形状约束：旋钮圆盘/滚轮条带/
+ *   摇杆圆盘，编辑态不提供形状切换，见 [supportsShapeEditing]）
+ */
+sealed interface CanvasWidget {
+    val id: Long
+    val rect: LayoutRect
+    val shape: String
+
+    /** 编辑工具栏是否提供形状切换（胶囊/方角）；手势组件视觉自带形状恒 false。 */
+    val supportsShapeEditing: Boolean
+        get() = this is Action
+
+    /** settings.json v4 的 type 标签值。 */
+    val typeTag: String
+        get() = when (this) {
+            is Action -> TYPE_ACTION
+            is Knob -> TYPE_KNOB
+            is Wheel -> TYPE_WHEEL
+            is Joystick -> TYPE_JOYSTICK
+        }
+
+    companion object {
+        const val TYPE_ACTION = "action"
+        const val TYPE_KNOB = "knob"
+        const val TYPE_WHEEL = "wheel"
+        const val TYPE_JOYSTICK = "joystick"
+    }
+}
+
+/**
+ * 点按语义组件（预置/自定义/文本）：运行态点按发送 [trigger] 解析出的事件
+ * （null=文本输入组件，唤出 TextInputSheet 实时同步输入）；支持图标替代文字标签
+ * 与触发反馈（音效/震动，发送成功尾部单事件一次）。
+ */
+data class Action(
+    override val id: Long,
+    override val rect: LayoutRect,
+    override val shape: String = ButtonShape.PILL,
+    /** 触发绑定；null=文本输入组件（0.11.0 语义，caps.textInject 门控）。 */
+    val trigger: HotkeyBinding? = null,
+    /** 自定义图标（0.16.0）：非空=图标替代文字标签，标识无效/未就绪回退文字。 */
+    val icon: ResourceRef? = null,
+    /** 触发反馈（0.15.0 音效 / 0.17.0 震动）。 */
+    val feedback: TriggerFeedback = TriggerFeedback(),
+) : CanvasWidget
+
+/**
+ * 旋钮组件（0.12.0 语义）：绕中心旋转按方向触发方向绑定（灵敏度 [KnobConfig.stepDegrees]
+ * /格，抬手重置段内弧度）；反馈随触发沿单事件一次（0.15.2）。
+ */
+data class Knob(
+    override val id: Long,
+    override val rect: LayoutRect,
+    override val shape: String = ButtonShape.PILL,
+    val config: KnobConfig = KnobConfig.DEFAULT,
+    val feedback: TriggerFeedback = TriggerFeedback(),
+) : CanvasWidget
+
+/**
+ * 滚轮组件（0.13.0 语义）：沿轴向拖动每 [WheelConfig.stepDp] 触发一次方向绑定
+ * （纵上/横左=正），抬手丢弃段内余量；反馈随触发沿单事件一次（0.15.2）。
+ */
+data class Wheel(
+    override val id: Long,
+    override val rect: LayoutRect,
+    override val shape: String = ButtonShape.PILL,
+    val config: WheelConfig = WheelConfig.DEFAULT,
+    val feedback: TriggerFeedback = TriggerFeedback(),
+) : CanvasWidget
+
+/**
+ * 方向摇杆组件（0.14.0 语义）：按住式触发——推住方向=绑定单键 KEY down、回中/松手=up
+ * （真 WASD 手感）；**无触发反馈字段**（按住式无触发沿，0.15.2/0.17.0 明确排除）。
+ */
+data class Joystick(
+    override val id: Long,
+    override val rect: LayoutRect,
+    override val shape: String = ButtonShape.PILL,
+    val config: JoystickConfig = JoystickConfig.DEFAULT,
+) : CanvasWidget
+
+// ---------- 能力域查询（唯一事实来源：新增子类时本文件两处 when 编译器强制同步） ----------
+
+/**
+ * 组件触发反馈域（唯一事实来源）：Action 点按触发（预置/自定义）+ Knob/Wheel 手势触发
+ * 支持，**文本组件（trigger=null）与 Joystick 不参与**（0.15.0/0.17.0 组件域语义——
+ * 文本无触发沿语义、Joystick 按住式无触发沿）。新增组件类型时编译器强制同步本 when。
+ */
+val CanvasWidget.feedbackOrNull: TriggerFeedback?
+    get() = when (this) {
+        is Action -> feedback.takeIf { trigger != null }
+        is Knob -> feedback
+        is Wheel -> feedback
+        is Joystick -> null
+    }
+
+/**
+ * 去重/已放置判断键：Action 按触发绑定值去重（预置 presetId / 自定义 hotkeyId）、
+ * 文本组件（trigger null）全方案共享一键=每方案至多一个；Knob/Wheel/Joystick 用自身
+ * id（创建时唯一，去重永不塌缩）。
+ */
+val CanvasWidget.dedupKey: Pair<String, Long>
+    get() = when (this) {
+        is Action -> trigger?.dedupKey ?: ("text" to 0L)
+        is Knob -> CanvasWidget.TYPE_KNOB to id
+        is Wheel -> CanvasWidget.TYPE_WHEEL to id
+        is Joystick -> CanvasWidget.TYPE_JOYSTICK to id
+    }

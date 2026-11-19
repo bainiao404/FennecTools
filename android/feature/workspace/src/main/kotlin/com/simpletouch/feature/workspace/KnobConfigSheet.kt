@@ -11,7 +11,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -27,13 +26,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.CustomHotkey
-import kotlin.math.roundToInt
 
 /**
- * 旋钮配置弹层（0.12.0；居中 Dialog 呈现）：灵敏度滑杆（[KnobConfig.STEP_MIN_DEGREES]–[KnobConfig.STEP_MAX_DEGREES]°
- * 5° 步进）+ 顺/逆时针方向绑定行。添加按键 picker 的新建流程与编辑态「旋钮设置」共用。
+ * 旋钮配置弹层（0.12.0；0.18.0 基于弹层共用件重构）：灵敏度滑杆
+ * （[KnobConfig.STEP_MIN_DEGREES]–[KnobConfig.STEP_MAX_DEGREES]° 5° 步进）+
+ * 顺/逆时针方向绑定行。添加按键 picker 的新建流程与编辑态「旋钮设置」共用。
  *
- * 选键（预置键+自定义快捷键，复用 [KeyPickList]，caps 门控一致）在**同一弹层内切换内容**，
+ * 选键（预置键+自定义快捷键，[KeyPickPane]）在**同一弹层内切换内容**，
  * 不叠二级弹窗（嵌套弹窗 compose test 索引不到——0.12.0 instrumentation 实测）。
  */
 @Composable
@@ -47,9 +46,9 @@ internal fun KnobConfigSheet(
 ) {
     var config by remember(initial) { mutableStateOf(initial) }
     var pickingDirection by remember { mutableStateOf<KnobDirection?>(null) }
+    // 选键态返回键/点外部=回到配置面板；配置态=关闭弹层
     Dialog(
         onDismissRequest = {
-            // 选键态返回键/点外部=回到配置面板；配置态=关闭弹层
             if (pickingDirection != null) pickingDirection = null else onDismiss()
         },
     ) {
@@ -68,16 +67,11 @@ internal fun KnobConfigSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text("灵敏度", style = MaterialTheme.typography.labelMedium)
-                        Slider(
+                        QuantizedSlider(
                             value = config.stepDegrees.toFloat(),
-                            onValueChange = { value ->
-                                config = config.copy(
-                                    stepDegrees = ((value / 5f).roundToInt() * 5)
-                                        .coerceIn(KnobConfig.STEP_MIN_DEGREES, KnobConfig.STEP_MAX_DEGREES),
-                                )
-                            },
-                            valueRange = KnobConfig.STEP_MIN_DEGREES.toFloat()..KnobConfig.STEP_MAX_DEGREES.toFloat(),
-                            steps = (KnobConfig.STEP_MAX_DEGREES - KnobConfig.STEP_MIN_DEGREES) / 5 - 1,
+                            onValueChange = { config = config.copy(stepDegrees = it.toInt()) },
+                            range = KnobConfig.STEP_MIN_DEGREES.toFloat()..KnobConfig.STEP_MAX_DEGREES.toFloat(),
+                            step = 5f,
                             modifier = Modifier.weight(1f).testTag(KNOB_STEP_SLIDER_TAG),
                         )
                         Text("${config.stepDegrees}°/步", style = MaterialTheme.typography.labelMedium)
@@ -114,32 +108,19 @@ internal fun KnobConfigSheet(
                     }
                 }
             } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                        .heightIn(max = CONFIG_DIALOG_MAX_HEIGHT)
-                        .verticalScroll(rememberScrollState())
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text("选择按键", style = MaterialTheme.typography.titleMedium)
-                    KeyPickList(
-                        caps = caps,
-                        customHotkeys = customHotkeys,
-                        onPick = { kind, refId ->
-                            val binding = KnobBinding(kind, refId)
-                            config = if (pickingDirection == KnobDirection.CW) {
-                                config.copy(cw = binding)
-                            } else {
-                                config.copy(ccw = binding)
-                            }
-                            pickingDirection = null
-                        },
-                    )
-                    TextButton(
-                        onClick = { pickingDirection = null },
-                        modifier = Modifier.align(Alignment.End),
-                    ) { Text("返回") }
-                }
+                KeyPickPane(
+                    caps = caps,
+                    customHotkeys = customHotkeys,
+                    onPick = { binding ->
+                        config = if (pickingDirection == KnobDirection.CW) {
+                            config.copy(cw = binding)
+                        } else {
+                            config.copy(ccw = binding)
+                        }
+                        pickingDirection = null
+                    },
+                    onBack = { pickingDirection = null },
+                )
             }
         }
     }

@@ -1,0 +1,50 @@
+package com.simpletouch.feature.workspace
+
+import com.simpletouch.protocol.CustomHotkey
+import com.simpletouch.protocol.InputChannel
+import com.simpletouch.protocol.InputEvent
+
+/**
+ * 触发发送（0.18.0 统一入口）：绑定解析→逐格连发→反馈回调一条路——
+ * 替代旧 sendClick/sendKnobTriggers/sendWheelTriggers 三个近逐字函数（约 19 行×2 重复）。
+ * 无状态纯函数集合，InputChannel 注入，JVM 可配合假通道测试。
+ */
+object TriggerSender {
+
+    /**
+     * 触发发送：[binding] 解析为 HOTKEY/HOTKEY_KEYS 事件连发 [times] 次（点按=1、
+     * 旋钮/滚轮=带符号格数的绝对值，单事件多格一次算清），发送成功后回调
+     * [onFeedback] 一次（单事件一次粒度——多格连发只播一声防刷屏，0.15.2 语义）。
+     * 绑定 null（手势组件未绑定的方向）/解析失败（预置无效/自定义键已删）=静默零发送
+     * 且不回调反馈；调用侧灰显守卫（enabled=false）天然挡住不可用组件。
+     */
+    fun sendBinding(
+        channel: InputChannel,
+        binding: HotkeyBinding?,
+        times: Int,
+        customKeys: List<CustomHotkey>,
+        feedback: TriggerFeedback?,
+        onFeedback: (TriggerFeedback) -> Unit,
+    ) {
+        if (times <= 0) return
+        val event = binding?.resolveEvent(customKeys) ?: return
+        repeat(times) { channel.send(event) }
+        if (feedback != null && !feedback.isEmpty) onFeedback(feedback)
+    }
+
+    /**
+     * 摇杆按住键差分发送（0.14.0 语义）：目标键集经 [JoystickHoldTracker] 跨组件计数
+     * 差分，**抬起先于按下**逐键发 KEY(0x20) down/up（协议 v1 核心能力，无 caps 门控）；
+     * 目标集未变化时 tracker 返回空差分、零发送。
+     */
+    fun sendHeldKeys(
+        channel: InputChannel,
+        tracker: JoystickHoldTracker,
+        widgetId: Long,
+        targetKeys: Set<Int>,
+    ) {
+        val (ups, downs) = tracker.update(widgetId, targetKeys)
+        ups.forEach { channel.send(InputEvent.KeyPress(it, down = false, mods = 0)) }
+        downs.forEach { channel.send(InputEvent.KeyPress(it, down = true, mods = 0)) }
+    }
+}

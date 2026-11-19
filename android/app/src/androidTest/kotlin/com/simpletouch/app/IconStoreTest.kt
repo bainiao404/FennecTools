@@ -7,7 +7,7 @@ import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.simpletouch.feature.workspace.BuiltinIcons
-import com.simpletouch.feature.workspace.IconItem
+import com.simpletouch.feature.workspace.ResourceItem
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,7 +46,7 @@ class IconStoreTest {
 
     private fun iconDir(): File = File(context.filesDir, "icons")
 
-    private fun iconsOf(store: IconStore): List<IconItem> = onMain { store.icons }
+    private fun iconsOf(store: IconStore): List<ResourceItem> = onMain { store.icons }
 
     /** 轮询等待图标列表就绪（init 预解码在后台单线程执行；超时报错抓接线回归）。 */
     private fun awaitIcons(store: IconStore, timeoutMs: Long = 5000) {

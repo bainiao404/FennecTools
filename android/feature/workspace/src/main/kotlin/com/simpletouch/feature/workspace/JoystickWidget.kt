@@ -1,24 +1,16 @@
 package com.simpletouch.feature.workspace
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.VectorConverter
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -28,13 +20,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filter
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
@@ -56,7 +42,7 @@ import kotlin.math.sqrt
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun JoystickWidget(
-    widget: ButtonWidget,
+    widget: Joystick,
     canvasW: Float,
     canvasH: Float,
     editing: Boolean,
@@ -66,8 +52,7 @@ internal fun JoystickWidget(
     onDrag: (Offset) -> Unit,
     onHeldKeys: (Set<Int>) -> Unit,
 ) {
-    val joystick = widget.joystick ?: return
-    val density = LocalDensity.current
+    val joystick = widget.config
 
     // 手势内手指相对中心的偏移（跟随点显示推进方向；松手由动画收敛回中心）
     var fingerOffset by remember(widget.id) { mutableStateOf(Offset.Zero) }
@@ -75,17 +60,14 @@ internal fun JoystickWidget(
     // 当前判定方位（驱动箭头/中心高亮；静止恒为 CENTER）
     var activeZone by remember(widget.id) { mutableStateOf(JoystickZone.CENTER) }
 
-    // 松手回中动画：跟随点从抬手位置收敛到中心（短促阻尼感，同旋钮回弹节奏）
-    val dotAnim = remember(widget.id) { Animatable(Offset.Zero, Offset.VectorConverter) }
-    LaunchedEffect(widget.id) {
-        snapshotFlow { gestureActive }
-            .distinctUntilChanged()
-            .filter { isActive -> !isActive }
-            .collect {
-                dotAnim.snapTo(fingerOffset)
-                dotAnim.animateTo(Offset.Zero, tween(durationMillis = 140))
-            }
-    }
+    // 松手回中动画：跟随点从抬手位置收敛到中心（短促阻尼感，同旋钮回弹节奏；通用样板见 CanvasNode）
+    val dotAnim = rememberSnapBack(
+        key = widget.id,
+        gestureActive = gestureActive,
+        current = { fingerOffset },
+        rest = { Offset.Zero },
+        converter = Offset.VectorConverter,
+    )
     val displayDot = if (gestureActive) fingerOffset else dotAnim.value
 
     val active = editing || enabled
@@ -105,27 +87,17 @@ internal fun JoystickWidget(
 
     Box(
         modifier = Modifier
-            .offset { IntOffset((widget.x * canvasW).roundToInt(), (widget.y * canvasH).roundToInt()) }
-            .size(
-                with(density) { (widget.w * canvasW).toDp() },
-                with(density) { (widget.h * canvasH).toDp() },
+            // 包装层（定位/尺寸/testTag/编辑态选中与拖动）收敛进 canvasNode；
+            // 运行态无点按语义（摇杆手势层消费 down）
+            .canvasNode(
+                widget = widget,
+                canvasW = canvasW,
+                canvasH = canvasH,
+                editing = editing,
+                enabled = enabled,
+                onSelect = onSelect,
+                onDrag = onDrag,
             )
-            .testTag(buttonTag(ButtonKind.JOYSTICK, widget.refId))
-            // 运行态无点按语义（摇杆手势层消费 down）；编辑态点按=选中
-            .combinedClickable(
-                enabled = editing || enabled,
-                onClick = { if (editing) onSelect() },
-            )
-            .pointerInput(editing, widget.id) {
-                if (!editing) return@pointerInput
-                detectDragGestures(
-                    onDragStart = { onSelect() },
-                    onDrag = { change, amount ->
-                        change.consume()
-                        onDrag(amount)
-                    },
-                )
-            }
             .pointerInput(editing, enabled, widget.id, joystick) {
                 if (editing || !enabled) return@pointerInput
                 awaitEachGesture {

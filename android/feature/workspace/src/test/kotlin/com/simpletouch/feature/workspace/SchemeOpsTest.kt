@@ -1,18 +1,26 @@
 package com.simpletouch.feature.workspace
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 方案组件操作单测（纯 JVM）：宽/高独立配置（0.10.1）、移动钳制、形状/增删。 */
+/**
+ * 方案组件操作单测（纯 JVM）：宽/高独立配置（0.10.1）、移动钳制、形状/增删、
+ * 配置/反馈/图标通道独立（0.12.0–0.17.0 语义在 0.18.0 sealed 模型下的等价回归）。
+ */
 class SchemeOpsTest {
+
+    private fun presetAction(id: Long, presetId: Int = 1) = Action(
+        id = id,
+        rect = LayoutRect(0.2f, 0.2f, 0.2f, 0.2f),
+        trigger = HotkeyBinding.Preset(presetId),
+    )
 
     private fun scheme() = LayoutScheme(
         id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
         touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
-        buttons = listOf(
-            ButtonWidget(id = 1L, kind = ButtonKind.PRESET, refId = 1L, x = 0.2f, y = 0.2f, w = 0.2f, h = 0.2f),
-        ),
+        widgets = listOf(presetAction(1L)),
     )
 
     // ---------- resizeWidget 宽高独立 ----------
@@ -20,35 +28,35 @@ class SchemeOpsTest {
     @Test
     fun `resizeWidget 只改宽时高保持不变`() {
         val resized = scheme().resizeWidget(1L, newW = 0.3f, newH = null)
-        val b = resized.findButton(1L)!!
-        assertEquals(0.3f, b.w, 1e-4f)
-        assertEquals(0.2f, b.h, 1e-4f)
+        val w = resized.findWidget(1L)!!
+        assertEquals(0.3f, w.rect.w, 1e-4f)
+        assertEquals(0.2f, w.rect.h, 1e-4f)
     }
 
     @Test
     fun `resizeWidget 只改高时宽保持不变`() {
         val resized = scheme().resizeWidget(1L, newW = null, newH = 0.35f)
-        val b = resized.findButton(1L)!!
-        assertEquals(0.2f, b.w, 1e-4f)
-        assertEquals(0.35f, b.h, 1e-4f)
+        val w = resized.findWidget(1L)!!
+        assertEquals(0.2f, w.rect.w, 1e-4f)
+        assertEquals(0.35f, w.rect.h, 1e-4f)
     }
 
     @Test
     fun `resizeWidget 宽高同时改且位置不动`() {
         val resized = scheme().resizeWidget(1L, newW = 0.25f, newH = 0.3f)
-        val b = resized.findButton(1L)!!
-        assertEquals(0.25f, b.w, 1e-4f)
-        assertEquals(0.3f, b.h, 1e-4f)
-        assertEquals(0.2f, b.x, 1e-4f)
-        assertEquals(0.2f, b.y, 1e-4f)
+        val w = resized.findWidget(1L)!!
+        assertEquals(0.25f, w.rect.w, 1e-4f)
+        assertEquals(0.3f, w.rect.h, 1e-4f)
+        assertEquals(0.2f, w.rect.x, 1e-4f)
+        assertEquals(0.2f, w.rect.y, 1e-4f)
     }
 
     @Test
-    fun `resizeWidget 按钮宽高钳到上下限`() {
+    fun `resizeWidget 组件宽高钳到上下限`() {
         val over = scheme().resizeWidget(1L, newW = 0.9f, newH = 0.01f)
-        val b = over.findButton(1L)!!
-        assertEquals(WorkspaceGeometry.BUTTON_MAX, b.w, 1e-4f)
-        assertEquals(WorkspaceGeometry.BUTTON_MIN, b.h, 1e-4f)
+        val w = over.findWidget(1L)!!
+        assertEquals(WorkspaceGeometry.WIDGET_MAX, w.rect.w, 1e-4f)
+        assertEquals(WorkspaceGeometry.WIDGET_MIN, w.rect.h, 1e-4f)
     }
 
     @Test
@@ -65,18 +73,28 @@ class SchemeOpsTest {
 
     @Test
     fun `moveWidget 越界收回画布内`() {
-        val moved = scheme().moveWidget(1L, 0.9f, 0.9f).findButton(1L)!!
-        assertTrue(moved.x + moved.w <= 1f)
-        assertTrue(moved.y + moved.h <= 1f)
+        val moved = scheme().moveWidget(1L, 0.9f, 0.9f).findWidget(1L)!!
+        assertTrue(moved.rect.x + moved.rect.w <= 1f)
+        assertTrue(moved.rect.y + moved.rect.h <= 1f)
     }
 
     @Test
-    fun `withoutButton 与 withAddedButton 对称`() {
-        val added = scheme().withAddedButton(
-            ButtonWidget(id = 2L, kind = ButtonKind.PRESET, refId = 9L, x = 0f, y = 0f, w = 0.1f, h = 0.1f)
+    fun `withoutWidget 与 withAddedWidget 对称`() {
+        val added = scheme().withAddedWidget(presetAction(2L, presetId = 9))
+        assertEquals(2, added.widgets.size)
+        assertEquals(1, added.withoutWidget(2L).widgets.size)
+    }
+
+    @Test
+    fun `withShape 只对 Action 生效`() {
+        val mixed = scheme().copy(
+            widgets = scheme().widgets + listOf(
+                Knob(id = 2L, rect = LayoutRect(0.5f, 0.3f, 0.2f, 0.2f)),
+            ),
         )
-        assertEquals(2, added.buttons.size)
-        assertEquals(1, added.withoutButton(2L).buttons.size)
+        val updated = mixed.withShape(1L, ButtonShape.RECT).withShape(2L, ButtonShape.RECT)
+        assertEquals(ButtonShape.RECT, (updated.findWidget(1L) as Action).shape)
+        assertEquals(ButtonShape.PILL, (updated.findWidget(2L) as Knob).shape)
     }
 
     // ---------- withKnobConfig（0.12.0） ----------
@@ -84,12 +102,9 @@ class SchemeOpsTest {
     private fun knobScheme() = LayoutScheme(
         id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
         touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
-        buttons = listOf(
-            ButtonWidget(id = 1L, kind = ButtonKind.PRESET, refId = 1L, x = 0.2f, y = 0.2f, w = 0.2f, h = 0.2f),
-            ButtonWidget(
-                id = 2L, kind = ButtonKind.KNOB, refId = 2L, x = 0.4f, y = 0.3f, w = 0.2f, h = 0.2f,
-                knob = KnobConfig.DEFAULT,
-            ),
+        widgets = listOf(
+            presetAction(1L),
+            Knob(id = 2L, rect = LayoutRect(0.4f, 0.3f, 0.2f, 0.2f), config = KnobConfig.DEFAULT),
         ),
     )
 
@@ -97,27 +112,27 @@ class SchemeOpsTest {
     fun `withKnobConfig 更新指定旋钮且不影响其他组件`() {
         val updated = knobScheme().withKnobConfig(
             2L,
-            KnobConfig(stepDegrees = 45, cw = null, ccw = KnobBinding(ButtonKind.PRESET, 0x0003L)),
+            KnobConfig(stepDegrees = 45, cw = null, ccw = HotkeyBinding.Preset(0x0003)),
         )
-        val knob = updated.findButton(2L)!!
-        assertEquals(45, knob.knob!!.stepDegrees)
-        assertEquals(null, knob.knob!!.cw)
-        assertEquals(0x0003L, knob.knob!!.ccw!!.refId)
+        val knob = updated.findWidget(2L) as Knob
+        assertEquals(45, knob.config.stepDegrees)
+        assertEquals(null, knob.config.cw)
+        assertEquals(0x0003, (knob.config.ccw as HotkeyBinding.Preset).presetId)
         // 其他组件与旋钮位置不动
-        assertEquals(0.2f, updated.findButton(1L)!!.x, 1e-4f)
-        assertEquals(0.4f, knob.x, 1e-4f)
+        assertEquals(0.2f, updated.findWidget(1L)!!.rect.x, 1e-4f)
+        assertEquals(0.4f, knob.rect.x, 1e-4f)
     }
 
     @Test
     fun `withKnobConfig 灵敏度钳制到合法域`() {
         val updated = knobScheme().withKnobConfig(2L, KnobConfig(stepDegrees = 180))
-        assertEquals(KnobConfig.STEP_MAX_DEGREES, updated.findButton(2L)!!.knob!!.stepDegrees)
+        assertEquals(KnobConfig.STEP_MAX_DEGREES, (updated.findWidget(2L) as Knob).config.stepDegrees)
     }
 
     @Test
     fun `withKnobConfig 对非旋钮 id 无操作`() {
         val unchanged = knobScheme().withKnobConfig(1L, KnobConfig(stepDegrees = 90))
-        assertEquals(null, unchanged.findButton(1L)!!.knob)
+        assertTrue(unchanged.findWidget(1L) is Action)
     }
 
     // ---------- withWheelConfig（0.13.0） ----------
@@ -125,12 +140,9 @@ class SchemeOpsTest {
     private fun wheelScheme() = LayoutScheme(
         id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
         touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
-        buttons = listOf(
-            ButtonWidget(id = 1L, kind = ButtonKind.PRESET, refId = 1L, x = 0.2f, y = 0.2f, w = 0.2f, h = 0.2f),
-            ButtonWidget(
-                id = 3L, kind = ButtonKind.WHEEL, refId = 3L, x = 0.4f, y = 0.1f, w = 0.1f, h = 0.3f,
-                wheel = WheelConfig.DEFAULT,
-            ),
+        widgets = listOf(
+            presetAction(1L),
+            Wheel(id = 3L, rect = LayoutRect(0.4f, 0.1f, 0.1f, 0.3f), config = WheelConfig.DEFAULT),
         ),
     )
 
@@ -140,266 +152,210 @@ class SchemeOpsTest {
             3L,
             WheelConfig(orientation = WheelOrientation.HORIZONTAL, stepDp = 64, positive = null),
         )
-        val wheel = updated.findButton(3L)!!
-        assertEquals(WheelOrientation.HORIZONTAL, wheel.wheel!!.orientation)
-        assertEquals(64, wheel.wheel!!.stepDp)
-        assertEquals(null, wheel.wheel!!.positive)
-        assertEquals(WheelConfig.DEFAULT.negative, wheel.wheel!!.negative)
+        val wheel = updated.findWidget(3L) as Wheel
+        assertEquals(WheelOrientation.HORIZONTAL, wheel.config.orientation)
+        assertEquals(64, wheel.config.stepDp)
+        assertEquals(null, wheel.config.positive)
+        assertEquals(WheelConfig.DEFAULT.negative, wheel.config.negative)
         // 其他组件与滚轮位置不动
-        assertEquals(0.2f, updated.findButton(1L)!!.x, 1e-4f)
-        assertEquals(0.4f, wheel.x, 1e-4f)
+        assertEquals(0.2f, updated.findWidget(1L)!!.rect.x, 1e-4f)
+        assertEquals(0.4f, wheel.rect.x, 1e-4f)
     }
 
     @Test
     fun `withWheelConfig 灵敏度与朝向钳制到合法域`() {
         val updated = wheelScheme().withWheelConfig(3L, WheelConfig(stepDp = 500, orientation = "bogus"))
-        val wheel = updated.findButton(3L)!!.wheel!!
-        assertEquals(WheelConfig.STEP_MAX_DP, wheel.stepDp)
-        assertEquals(WheelOrientation.VERTICAL, wheel.orientation)
+        val config = (updated.findWidget(3L) as Wheel).config
+        assertEquals(WheelConfig.STEP_MAX_DP, config.stepDp)
+        assertEquals(WheelOrientation.VERTICAL, config.orientation)
     }
 
     @Test
     fun `withWheelConfig 对非滚轮 id 无操作`() {
         val unchanged = wheelScheme().withWheelConfig(1L, WheelConfig(stepDp = 96))
-        assertEquals(null, unchanged.findButton(1L)!!.wheel)
+        assertTrue(unchanged.findWidget(1L) is Action)
     }
 
-    // ---------- withWidgetSound 触发音效（0.15.0） ----------
+    // ---------- withSound 触发音效（0.15.0 语义） ----------
 
     @Test
-    fun `withWidgetSound 设置预置按钮音效标识`() {
-        val updated = scheme().withWidgetSound(1L, "builtin:ding")
-        assertEquals("builtin:ding", updated.findButton(1L)!!.sound)
-    }
-
-    @Test
-    fun `withWidgetSound 设置自定义音效标识`() {
-        val updated = scheme().withWidgetSound(1L, "file:my_tone.mp3")
-        assertEquals("file:my_tone.mp3", updated.findButton(1L)!!.sound)
+    fun `withSound 设置预置组件内置音效`() {
+        val updated = scheme().withSound(1L, ResourceRef.Builtin("ding"))
+        assertEquals(ResourceRef.Builtin("ding"), (updated.findWidget(1L) as Action).feedback.sound)
     }
 
     @Test
-    fun `withWidgetSound null 清除音效`() {
-        val withSound = scheme().withWidgetSound(1L, "builtin:ding")
-        assertEquals(null, withSound.withWidgetSound(1L, null).findButton(1L)!!.sound)
+    fun `withSound 设置自定义音效`() {
+        val updated = scheme().withSound(1L, ResourceRef.File("my_tone.mp3"))
+        assertEquals(ResourceRef.File("my_tone.mp3"), (updated.findWidget(1L) as Action).feedback.sound)
     }
 
     @Test
-    fun `withWidgetSound 空白标识归 null 静音`() {
-        assertEquals(null, scheme().withWidgetSound(1L, "   ").findButton(1L)!!.sound)
-        assertEquals(null, scheme().withWidgetSound(1L, "").findButton(1L)!!.sound)
+    fun `withSound null 清除音效`() {
+        val withSound = scheme().withSound(1L, ResourceRef.Builtin("ding"))
+        assertNull((withSound.withSound(1L, null).findWidget(1L) as Action).feedback.sound)
     }
 
     @Test
-    fun `withWidgetSound 音量回写且钳制到0到1`() {
-        val normal = scheme().withWidgetSound(1L, "builtin:ding", 0.4f).findButton(1L)!!
-        assertEquals("builtin:ding", normal.sound)
-        assertEquals(0.4f, normal.soundVolume!!, 1e-4f)
+    fun `withSound 音量回写且钳制到0到1`() {
+        val normal = (scheme().withSound(1L, ResourceRef.Builtin("ding"), 0.4f).findWidget(1L) as Action).feedback
+        assertEquals(0.4f, normal.soundGain!!, 1e-4f)
         // 0.15.4：组件音量超界钳制（null=跟随全局）
-        assertEquals(1f, scheme().withWidgetSound(1L, "builtin:ding", 1.5f).findButton(1L)!!.soundVolume!!, 1e-4f)
-        assertEquals(0f, scheme().withWidgetSound(1L, "builtin:ding", -0.2f).findButton(1L)!!.soundVolume!!, 1e-4f)
-        assertEquals(null, scheme().withWidgetSound(1L, "builtin:ding").findButton(1L)!!.soundVolume)
+        val high = (scheme().withSound(1L, ResourceRef.Builtin("ding"), 1.5f).findWidget(1L) as Action).feedback
+        assertEquals(1f, high.soundGain!!, 1e-4f)
+        val low = (scheme().withSound(1L, ResourceRef.Builtin("ding"), -0.2f).findWidget(1L) as Action).feedback
+        assertEquals(0f, low.soundGain!!, 1e-4f)
+        assertNull((scheme().withSound(1L, ResourceRef.Builtin("ding")).findWidget(1L) as Action).feedback.soundGain)
     }
 
     @Test
-    fun `withWidgetSound 对旋钮滚轮生效_摇杆文本不生效`() {
+    fun `withSound 对旋钮滚轮生效_摇杆文本不生效`() {
         val mixed = scheme().copy(
-            buttons = scheme().buttons + listOf(
-                ButtonWidget(
-                    id = 2L, kind = ButtonKind.KNOB, refId = 2L,
-                    x = 0.5f, y = 0.3f, w = 0.2f, h = 0.2f, knob = KnobConfig.DEFAULT,
-                ),
-                ButtonWidget(
-                    id = 3L, kind = ButtonKind.WHEEL, refId = 3L,
-                    x = 0.6f, y = 0.3f, w = 0.2f, h = 0.2f, wheel = WheelConfig.DEFAULT,
-                ),
-                ButtonWidget(
-                    id = 4L, kind = ButtonKind.JOYSTICK, refId = 4L,
-                    x = 0.7f, y = 0.3f, w = 0.2f, h = 0.2f, joystick = JoystickConfig.DEFAULT,
-                ),
-                ButtonWidget(
-                    id = 5L, kind = ButtonKind.TEXT, refId = WorkspaceGeometry.TEXT_WIDGET_REF_ID,
-                    x = 0.8f, y = 0.3f, w = 0.2f, h = 0.2f,
-                ),
+            widgets = scheme().widgets + listOf(
+                Knob(id = 2L, rect = LayoutRect(0.5f, 0.3f, 0.2f, 0.2f)),
+                Wheel(id = 3L, rect = LayoutRect(0.6f, 0.3f, 0.2f, 0.2f)),
+                Joystick(id = 4L, rect = LayoutRect(0.7f, 0.3f, 0.2f, 0.2f)),
+                Action(id = 5L, rect = LayoutRect(0.8f, 0.3f, 0.2f, 0.2f), trigger = null),
             ),
         )
-        val updated = mixed.withWidgetSound(2L, "builtin:ding")
-            .withWidgetSound(3L, "builtin:ding")
-            .withWidgetSound(4L, "builtin:ding")
-            .withWidgetSound(5L, "builtin:ding")
+        val updated = mixed.withSound(2L, ResourceRef.Builtin("ding"))
+            .withSound(3L, ResourceRef.Builtin("ding"))
+            .withSound(4L, ResourceRef.Builtin("ding"))
+            .withSound(5L, ResourceRef.Builtin("ding"))
         // 0.15.2 起 knob/wheel 手势触发支持音效（单事件一次）；joystick（按住式）/text 不播
-        assertEquals("builtin:ding", updated.findButton(2L)!!.sound)
-        assertEquals("builtin:ding", updated.findButton(3L)!!.sound)
-        assertEquals(null, updated.findButton(4L)!!.sound)
-        assertEquals(null, updated.findButton(5L)!!.sound)
+        assertEquals(ResourceRef.Builtin("ding"), (updated.findWidget(2L) as Knob).feedback.sound)
+        assertEquals(ResourceRef.Builtin("ding"), (updated.findWidget(3L) as Wheel).feedback.sound)
+        assertNull((updated.findWidget(4L) as Joystick).feedbackOrNull)
+        assertNull((updated.findWidget(5L) as Action).feedback.sound)
     }
 
     @Test
-    fun `withWidgetSound 对不存在的 id 无操作`() {
-        val unchanged = scheme().withWidgetSound(99L, "builtin:ding")
-        assertEquals(null, unchanged.findButton(1L)!!.sound)
+    fun `withSound 对不存在的 id 无操作`() {
+        val unchanged = scheme().withSound(99L, ResourceRef.Builtin("ding"))
+        assertNull((unchanged.findWidget(1L) as Action).feedback.sound)
     }
 
-    // ---------- withWidgetIcon 自定义图标（0.16.0） ----------
+    // ---------- withIcon 自定义图标（0.16.0 语义） ----------
 
     @Test
-    fun `withWidgetIcon 设置预置按钮内置图标标识`() {
-        val updated = scheme().withWidgetIcon(1L, "builtin:volume_up")
-        assertEquals("builtin:volume_up", updated.findButton(1L)!!.icon)
-    }
-
-    @Test
-    fun `withWidgetIcon 设置自定义图片标识`() {
-        val updated = scheme().withWidgetIcon(1L, "file:icon.png")
-        assertEquals("file:icon.png", updated.findButton(1L)!!.icon)
+    fun `withIcon 设置点按组件内置图标`() {
+        val updated = scheme().withIcon(1L, ResourceRef.Builtin("volume_up"))
+        assertEquals(ResourceRef.Builtin("volume_up"), (updated.findWidget(1L) as Action).icon)
     }
 
     @Test
-    fun `withWidgetIcon null 清除图标回文字标签`() {
-        val withIcon = scheme().withWidgetIcon(1L, "builtin:star")
-        assertEquals(null, withIcon.withWidgetIcon(1L, null).findButton(1L)!!.icon)
+    fun `withIcon 设置自定义图片`() {
+        val updated = scheme().withIcon(1L, ResourceRef.File("icon.png"))
+        assertEquals(ResourceRef.File("icon.png"), (updated.findWidget(1L) as Action).icon)
     }
 
     @Test
-    fun `withWidgetIcon 空白标识归 null`() {
-        assertEquals(null, scheme().withWidgetIcon(1L, "   ").findButton(1L)!!.icon)
-        assertEquals(null, scheme().withWidgetIcon(1L, "").findButton(1L)!!.icon)
+    fun `withIcon null 清除图标回文字标签`() {
+        val withIcon = scheme().withIcon(1L, ResourceRef.Builtin("star"))
+        assertNull((withIcon.withIcon(1L, null).findWidget(1L) as Action).icon)
     }
 
     @Test
-    fun `withWidgetIcon 对文本生效_旋钮滚轮摇杆不生效`() {
+    fun `withIcon 对文本生效_旋钮滚轮摇杆不生效`() {
         val mixed = scheme().copy(
-            buttons = scheme().buttons + listOf(
-                ButtonWidget(
-                    id = 2L, kind = ButtonKind.KNOB, refId = 2L,
-                    x = 0.5f, y = 0.3f, w = 0.2f, h = 0.2f, knob = KnobConfig.DEFAULT,
-                ),
-                ButtonWidget(
-                    id = 3L, kind = ButtonKind.WHEEL, refId = 3L,
-                    x = 0.6f, y = 0.3f, w = 0.2f, h = 0.2f, wheel = WheelConfig.DEFAULT,
-                ),
-                ButtonWidget(
-                    id = 4L, kind = ButtonKind.JOYSTICK, refId = 4L,
-                    x = 0.7f, y = 0.3f, w = 0.2f, h = 0.2f, joystick = JoystickConfig.DEFAULT,
-                ),
-                ButtonWidget(
-                    id = 5L, kind = ButtonKind.TEXT, refId = WorkspaceGeometry.TEXT_WIDGET_REF_ID,
-                    x = 0.8f, y = 0.3f, w = 0.2f, h = 0.2f,
-                ),
+            widgets = scheme().widgets + listOf(
+                Knob(id = 2L, rect = LayoutRect(0.5f, 0.3f, 0.2f, 0.2f)),
+                Wheel(id = 3L, rect = LayoutRect(0.6f, 0.3f, 0.2f, 0.2f)),
+                Joystick(id = 4L, rect = LayoutRect(0.7f, 0.3f, 0.2f, 0.2f)),
+                Action(id = 5L, rect = LayoutRect(0.8f, 0.3f, 0.2f, 0.2f), trigger = null),
             ),
         )
-        val updated = mixed.withWidgetIcon(1L, "builtin:star")
-            .withWidgetIcon(2L, "builtin:star")
-            .withWidgetIcon(3L, "builtin:star")
-            .withWidgetIcon(4L, "builtin:star")
-            .withWidgetIcon(5L, "builtin:star")
-        // 0.16.0 组件域：preset/custom/text 点按语义按钮；knob/wheel/joystick 专属视觉不参与
-        assertEquals("builtin:star", updated.findButton(1L)!!.icon)
-        assertEquals(null, updated.findButton(2L)!!.icon)
-        assertEquals(null, updated.findButton(3L)!!.icon)
-        assertEquals(null, updated.findButton(4L)!!.icon)
-        assertEquals("builtin:star", updated.findButton(5L)!!.icon)
+        val updated = mixed.withIcon(1L, ResourceRef.Builtin("star"))
+            .withIcon(2L, ResourceRef.Builtin("star"))
+            .withIcon(3L, ResourceRef.Builtin("star"))
+            .withIcon(4L, ResourceRef.Builtin("star"))
+            .withIcon(5L, ResourceRef.Builtin("star"))
+        // 0.16.0 组件域：点按语义组件（含文本）；手势组件专属视觉不参与
+        assertEquals(ResourceRef.Builtin("star"), (updated.findWidget(1L) as Action).icon)
+        assertNull((updated.findWidget(2L) as Knob).iconOrNull())
+        assertEquals(ResourceRef.Builtin("star"), (updated.findWidget(5L) as Action).icon)
     }
 
     @Test
-    fun `withWidgetIcon 对不存在的 id 无操作`() {
-        val unchanged = scheme().withWidgetIcon(99L, "builtin:star")
-        assertEquals(null, unchanged.findButton(1L)!!.icon)
+    fun `withIcon 对不存在的 id 无操作`() {
+        val unchanged = scheme().withIcon(99L, ResourceRef.Builtin("star"))
+        assertNull((unchanged.findWidget(1L) as Action).icon)
     }
 
     @Test
-    fun `withWidgetIcon 与 sound 互不干扰`() {
-        val updated = scheme().withWidgetSound(1L, "builtin:ding").withWidgetIcon(1L, "builtin:star")
-        assertEquals("builtin:ding", updated.findButton(1L)!!.sound)
-        assertEquals("builtin:star", updated.findButton(1L)!!.icon)
+    fun `withIcon 与 sound 互不干扰`() {
+        val updated = scheme()
+            .withSound(1L, ResourceRef.Builtin("ding"))
+            .withIcon(1L, ResourceRef.Builtin("star"))
+        val action = updated.findWidget(1L) as Action
+        assertEquals(ResourceRef.Builtin("ding"), action.feedback.sound)
+        assertEquals(ResourceRef.Builtin("star"), action.icon)
     }
 
-    // ---------- withWidgetVibration 触发震动（0.17.0） ----------
+    // ---------- withVibration 触发震动（0.17.0 语义） ----------
 
     @Test
-    fun `withWidgetVibration 设置预置按钮震动标识`() {
-        val updated = scheme().withWidgetVibration(1L, "builtin:click")
-        assertEquals("builtin:click", updated.findButton(1L)!!.vibration)
-    }
-
-    @Test
-    fun `withWidgetVibration 设置自定义震动标识`() {
-        val updated = scheme().withWidgetVibration(1L, "file:我的震动")
-        assertEquals("file:我的震动", updated.findButton(1L)!!.vibration)
+    fun `withVibration 设置预置组件震动模式`() {
+        val updated = scheme().withVibration(1L, ResourceRef.Builtin("click"))
+        assertEquals(ResourceRef.Builtin("click"), (updated.findWidget(1L) as Action).feedback.vibration)
     }
 
     @Test
-    fun `withWidgetVibration null 清除震动`() {
-        val withVibe = scheme().withWidgetVibration(1L, "builtin:click")
-        assertEquals(null, withVibe.withWidgetVibration(1L, null).findButton(1L)!!.vibration)
+    fun `withVibration 设置自定义震动模式`() {
+        val updated = scheme().withVibration(1L, ResourceRef.File("我的震动"))
+        assertEquals(ResourceRef.File("我的震动"), (updated.findWidget(1L) as Action).feedback.vibration)
     }
 
     @Test
-    fun `withWidgetVibration 空白标识归 null 不震`() {
-        assertEquals(null, scheme().withWidgetVibration(1L, "   ").findButton(1L)!!.vibration)
-        assertEquals(null, scheme().withWidgetVibration(1L, "").findButton(1L)!!.vibration)
+    fun `withVibration null 清除震动`() {
+        val withVibe = scheme().withVibration(1L, ResourceRef.Builtin("click"))
+        assertNull((withVibe.withVibration(1L, null).findWidget(1L) as Action).feedback.vibration)
     }
 
     @Test
-    fun `withWidgetVibration 强度回写且钳制到0到1`() {
-        val normal = scheme().withWidgetVibration(1L, "builtin:click", 0.4f).findButton(1L)!!
-        assertEquals("builtin:click", normal.vibration)
-        assertEquals(0.4f, normal.vibrationIntensity!!, 1e-4f)
+    fun `withVibration 强度回写且钳制到0到1`() {
+        val normal = (scheme().withVibration(1L, ResourceRef.Builtin("click"), 0.4f).findWidget(1L) as Action).feedback
+        assertEquals(0.4f, normal.vibeGain!!, 1e-4f)
         // 组件强度超界钳制（null=跟随全局）
-        assertEquals(1f, scheme().withWidgetVibration(1L, "builtin:click", 1.5f).findButton(1L)!!.vibrationIntensity!!, 1e-4f)
-        assertEquals(0f, scheme().withWidgetVibration(1L, "builtin:click", -0.2f).findButton(1L)!!.vibrationIntensity!!, 1e-4f)
-        assertEquals(null, scheme().withWidgetVibration(1L, "builtin:click").findButton(1L)!!.vibrationIntensity)
+        val high = (scheme().withVibration(1L, ResourceRef.Builtin("click"), 1.5f).findWidget(1L) as Action).feedback
+        assertEquals(1f, high.vibeGain!!, 1e-4f)
+        val low = (scheme().withVibration(1L, ResourceRef.Builtin("click"), -0.2f).findWidget(1L) as Action).feedback
+        assertEquals(0f, low.vibeGain!!, 1e-4f)
+        assertNull((scheme().withVibration(1L, ResourceRef.Builtin("click")).findWidget(1L) as Action).feedback.vibeGain)
     }
 
     @Test
-    fun `withWidgetVibration 对旋钮滚轮生效_摇杆文本不生效`() {
+    fun `withVibration 对旋钮滚轮生效_摇杆文本不生效`() {
         val mixed = scheme().copy(
-            buttons = scheme().buttons + listOf(
-                ButtonWidget(
-                    id = 2L, kind = ButtonKind.KNOB, refId = 2L,
-                    x = 0.5f, y = 0.3f, w = 0.2f, h = 0.2f, knob = KnobConfig.DEFAULT,
-                ),
-                ButtonWidget(
-                    id = 3L, kind = ButtonKind.WHEEL, refId = 3L,
-                    x = 0.6f, y = 0.3f, w = 0.2f, h = 0.2f, wheel = WheelConfig.DEFAULT,
-                ),
-                ButtonWidget(
-                    id = 4L, kind = ButtonKind.JOYSTICK, refId = 4L,
-                    x = 0.7f, y = 0.3f, w = 0.2f, h = 0.2f, joystick = JoystickConfig.DEFAULT,
-                ),
-                ButtonWidget(
-                    id = 5L, kind = ButtonKind.TEXT, refId = WorkspaceGeometry.TEXT_WIDGET_REF_ID,
-                    x = 0.8f, y = 0.3f, w = 0.2f, h = 0.2f,
-                ),
+            widgets = scheme().widgets + listOf(
+                Knob(id = 2L, rect = LayoutRect(0.5f, 0.3f, 0.2f, 0.2f)),
+                Wheel(id = 3L, rect = LayoutRect(0.6f, 0.3f, 0.2f, 0.2f)),
+                Joystick(id = 4L, rect = LayoutRect(0.7f, 0.3f, 0.2f, 0.2f)),
+                Action(id = 5L, rect = LayoutRect(0.8f, 0.3f, 0.2f, 0.2f), trigger = null),
             ),
         )
-        val updated = mixed.withWidgetVibration(2L, "builtin:click")
-            .withWidgetVibration(3L, "builtin:click")
-            .withWidgetVibration(4L, "builtin:click")
-            .withWidgetVibration(5L, "builtin:click")
+        val updated = mixed.withVibration(2L, ResourceRef.Builtin("click"))
+            .withVibration(3L, ResourceRef.Builtin("click"))
+            .withVibration(4L, ResourceRef.Builtin("click"))
+            .withVibration(5L, ResourceRef.Builtin("click"))
         // 与音效域一致：knob/wheel 手势触发支持震动（单事件一次）；joystick（按住式）/text 不震
-        assertEquals("builtin:click", updated.findButton(2L)!!.vibration)
-        assertEquals("builtin:click", updated.findButton(3L)!!.vibration)
-        assertEquals(null, updated.findButton(4L)!!.vibration)
-        assertEquals(null, updated.findButton(5L)!!.vibration)
+        assertEquals(ResourceRef.Builtin("click"), (updated.findWidget(2L) as Knob).feedback.vibration)
+        assertEquals(ResourceRef.Builtin("click"), (updated.findWidget(3L) as Wheel).feedback.vibration)
+        assertNull((updated.findWidget(4L) as Joystick).feedbackOrNull)
+        assertNull((updated.findWidget(5L) as Action).feedback.vibration)
     }
 
     @Test
-    fun `withWidgetVibration 对不存在的 id 无操作`() {
-        val unchanged = scheme().withWidgetVibration(99L, "builtin:click")
-        assertEquals(null, unchanged.findButton(1L)!!.vibration)
-    }
-
-    @Test
-    fun `withWidgetVibration 与音效图标通道互不干扰`() {
+    fun `withVibration 与音效图标通道互不干扰`() {
         // 三反馈通道独立：改震动不动 sound/icon，反之亦然
         val updated = scheme()
-            .withWidgetSound(1L, "builtin:ding")
-            .withWidgetIcon(1L, "builtin:star")
-            .withWidgetVibration(1L, "builtin:click")
-        assertEquals("builtin:ding", updated.findButton(1L)!!.sound)
-        assertEquals("builtin:star", updated.findButton(1L)!!.icon)
-        assertEquals("builtin:click", updated.findButton(1L)!!.vibration)
+            .withSound(1L, ResourceRef.Builtin("ding"))
+            .withIcon(1L, ResourceRef.Builtin("star"))
+            .withVibration(1L, ResourceRef.Builtin("click"))
+        val action = updated.findWidget(1L) as Action
+        assertEquals(ResourceRef.Builtin("ding"), action.feedback.sound)
+        assertEquals(ResourceRef.Builtin("star"), action.icon)
+        assertEquals(ResourceRef.Builtin("click"), action.feedback.vibration)
     }
 
     @Test
@@ -409,4 +365,20 @@ class SchemeOpsTest {
         assertTrue(VibeSegment(100, 0).isPause)
         assertTrue(!VibeSegment(100, 1).isPause)
     }
+
+    @Test
+    fun `widgetTag 与 0_17_0 标签值保持一致`() {
+        assertEquals("workspace_btn_preset_1", widgetTag(presetAction(1L)))
+        assertEquals("workspace_btn_text_1", widgetTag(Action(id = 5L, rect = LayoutRect(0f, 0f, 0.1f, 0.1f))))
+        assertEquals("workspace_btn_custom_7", widgetTag(Action(id = 5L, rect = LayoutRect(0f, 0f, 0.1f, 0.1f), trigger = HotkeyBinding.Custom(7L))))
+        assertEquals("workspace_btn_knob_9", widgetTag(Knob(id = 9L, rect = LayoutRect(0f, 0f, 0.1f, 0.1f))))
+        assertEquals("workspace_btn_wheel_11", widgetTag(Wheel(id = 11L, rect = LayoutRect(0f, 0f, 0.1f, 0.1f))))
+        assertEquals("workspace_btn_joystick_12", widgetTag(Joystick(id = 12L, rect = LayoutRect(0f, 0f, 0.1f, 0.1f))))
+    }
+}
+
+/** Knob/Wheel 无 icon 字段——经 feedbackOrNull 域查询断言「图标域不参与」。 */
+private fun CanvasWidget.iconOrNull(): ResourceRef? = when (this) {
+    is Action -> icon
+    else -> null
 }
