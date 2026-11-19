@@ -106,7 +106,6 @@ class WorkspaceScreenTest {
         globalSoundVolume: Float = 1f,
         // 触发反馈（0.18.0）：单回调记录列表（音效+震动两通道一并透传）
         feedbacks: CopyOnWriteArrayList<TriggerFeedback>? = null,
-        withImport: Boolean = true,
         icons: List<ResourceItem> = emptyList(),
         resolveCustomIcon: ((String) -> ImageBitmap?)? = null,
         importIcons: CopyOnWriteArrayList<String>? = null,
@@ -128,40 +127,55 @@ class WorkspaceScreenTest {
                         editing = editing,
                         customHotkeys = customs,
                         touchpad = { mod -> Box(modifier = mod.testTag(FAKE_TP_TAG)) },
-                        onDraftChange = { drafts?.add(it); if (drafts != null) currentScheme = it },
-                        onSave = {},
-                        onCancel = {},
-                        onSaveAsNew = { true },
-                        onEditCustom = {},
-                        onCreateCustom = {},
+                        // 装配端口（0.18.0）：假端口 stub（镜像 app 装配语义）
+                        editor = object : SchemeEditorPort {
+                            override fun onDraftChange(scheme: LayoutScheme) {
+                                drafts?.add(scheme)
+                                if (drafts != null) currentScheme = scheme
+                            }
+
+                            override fun save() {}
+                            override fun cancel() {}
+                            override fun saveAsNew(name: String) = true
+                        },
+                        customKeys = object : CustomKeyPort {
+                            override fun edit(key: CustomHotkey) {}
+                            override fun create() {}
+                        },
                         onTriggerFeedback = { feedback -> feedbacks?.add(feedback) },
-                        sounds = sounds,
-                        globalSoundVolume = globalSoundVolume,
-                        onImportSound = if (withImport) {
-                            { _ -> null } // 测试不真导入；仅让弹层渲染导入按钮
-                        } else {
-                            null
+                        sound = object : SoundPort {
+                            override val items get() = sounds
+                            override val globalGain get() = globalSoundVolume
+                            override fun preview(id: String, gain: Float?) {}
+                            override fun delete(id: String) {}
+
+                            // 测试不真导入；仅让弹层渲染导入按钮
+                            override fun import(uri: android.net.Uri): String? = null
                         },
-                        icons = icons,
-                        resolveCustomIcon = resolveCustomIcon,
-                        // 记录被删图标标识（断言回调参数用；生产侧删除行为由 IconStoreTest 覆盖）
-                        onDeleteIcon = { iconId -> importIcons?.add(iconId) },
-                        onImportIcon = if (withImport) {
-                            { _ -> null } // 测试不真导入；仅让弹层渲染导入按钮
-                        } else {
-                            null
+                        icon = object : IconPort {
+                            override val items get() = icons
+                            override fun resolve(id: String) = resolveCustomIcon?.invoke(id)
+                            // 记录被删图标标识（断言回调参数用；生产侧删除行为由 IconStoreTest 覆盖）
+                            override fun delete(id: String) {
+                                importIcons?.add(id)
+                            }
+
+                            override fun import(uri: android.net.Uri): String? = null
                         },
-                        patterns = patterns,
-                        globalVibeIntensity = globalVibeIntensity,
-                        onPreviewVibration = { _, _ -> },
-                        onPreviewVibeDraft = { _, _ -> },
-                        onDeleteVibe = { },
-                        // 镜像 app 层 saveCustomPattern：重名避让=每次保存返回 file:<名>（测试不落盘）
-                        onSaveVibe = { name, segs ->
-                            savedVibes?.add(name to segs)
-                            "file:$name"
+                        vibe = object : VibePort {
+                            override val items get() = patterns
+                            override val globalGain get() = globalVibeIntensity
+                            override val supportsAmplitudeControl get() = true
+                            override fun preview(id: String, gain: Float?) {}
+                            override fun previewDraft(segments: List<VibeSegment>, gain: Float) {}
+                            override fun delete(id: String) {}
+
+                            // 镜像 app 层 saveCustomPattern：重名避让=每次保存返回 file:<名>（测试不落盘）
+                            override fun saveCustom(name: String, segments: List<VibeSegment>): String? {
+                                savedVibes?.add(name to segments)
+                                return "file:$name"
+                            }
                         },
-                        supportsAmplitudeControl = true,
                     )
                 }
             }

@@ -12,12 +12,11 @@ import com.simpletouch.feature.workspace.ResourceItem
 import com.simpletouch.feature.workspace.VibeSegment
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import kotlin.math.roundToInt
 
 /**
- * 触发震动播放器（0.17.0）：Vibrator 直驱波形，进程级单例（SimpleTouchApp 托管），
- * 模式同 SoundEffectPlayer（0.15.0）。
+ * 触发震动播放器（0.17.0；0.18.0 文件级共性收敛进 [CustomResourceStore]）：
+ * Vibrator 直驱波形，进程级单例（SimpleTouchApp 托管）。
  *
  * - 模式来源：内置 6 个（程序定义 waveform 段表）+ 自定义（filesDir/vibes/ 目录 JSON，
  *   编辑器 VibePickSheet 保存；震动无音频文件可导入，自定义=编排 时长/强度 段序列）
@@ -28,7 +27,7 @@ import kotlin.math.roundToInt
  * - 强度=振幅缩放（amplitude×intensity 钳 1..255）：无振幅控制硬件系统自动忽略
  *   amplitudes（仅节奏生效），无需播放侧分支；[supportsAmplitudeControl] 供编辑面板提示
  * - 刷新列表时扫描目录新文件——支持 run-as 直拷 filesDir/vibes/ 的 E2E 注入路径
- *   （MIUI SAF picker 不响应 adb 注入，0.8.0 经验 #28；本功能无 SAF 入口，路径供测试用）
+ *   （0.8.0 经验 #28；本功能无 SAF 入口，路径供测试用）
  */
 class VibrationPlayer(context: Context) {
 
@@ -40,17 +39,18 @@ class VibrationPlayer(context: Context) {
     var intensity by mutableStateOf(1f)
         private set
 
-    private val appContext = context.applicationContext
-    private val dir = File(appContext.filesDir, VIBE_DIR)
+    private val store = CustomResourceStore(context, VIBE_DIR)
 
     /** Vibrator 实例：API 31+ 走 VibratorManager 默认振动器，低版本走遗留 getSystemService。 */
     private val vibrator: Vibrator? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            appContext.getSystemService(VibratorManager::class.java)?.defaultVibrator
+            appContextOf(context).getSystemService(VibratorManager::class.java)?.defaultVibrator
         } else {
             @Suppress("DEPRECATION")
-            appContext.getSystemService(Vibrator::class.java)
+            appContextOf(context).getSystemService(Vibrator::class.java)
         }
+
+    private fun appContextOf(context: Context) = context.applicationContext
 
     /** 设备是否支持振幅调节（false=强度仅编辑面板提示「将被忽略」，播放侧无需分支）。 */
     val supportsAmplitudeControl: Boolean
@@ -132,24 +132,18 @@ class VibrationPlayer(context: Context) {
 
     /**
      * 保存自定义模式（**同步 IO，调用方须切线程**）：JSON 写入 filesDir/vibes/
-     * （名称消毒 + 重名避让「名(2)」——每次保存产生新文件、不覆盖旧文件，旧模式可在
-     * 弹层删除），段数/时长越界拒绝。成功刷新列表并返回标识 `file:<名>`；失败 null。
+     * （消毒/重名避让「名(2).json」——每次保存产生新文件、不覆盖旧文件，旧模式可在
+     * 弹层删除；见 [CustomResourceStore]），段数/时长越界拒绝。成功刷新列表并返回
+     * 标识 `file:<名>`；失败 null。
      */
     fun saveCustomPattern(rawName: String, segments: List<VibeSegment>): String? {
-        val name = sanitizeName(rawName.trim())
+        val name = CustomResourceStore.sanitizeName(rawName.trim())
         if (name.isEmpty()) return null
         if (segments.isEmpty() || segments.size > VibeSegment.MAX_SEGMENTS) return null
         val norm = segments.map { it.normalized() }
         if (norm.sumOf { it.durationMs } > VibeSegment.MAX_TOTAL_MS) return null
-        if (!dir.exists() && !dir.mkdirs()) return null
-        var fileName = "$name.json"
-        var n = 2
-        while (File(dir, fileName).exists()) {
-            fileName = "$name($n).json"
-            n++
-        }
-        return try {
-            File(dir, fileName).writeText(
+        val target = store.saveFile(name) { f ->
+            f.writeText(
                 JSONObject().apply {
                     put("v", 1)
                     put(
@@ -165,26 +159,22 @@ class VibrationPlayer(context: Context) {
                     )
                 }.toString(),
             )
-            refresh()
-            fileVibeId(fileName)
-        } catch (_: Exception) {
-            File(dir, fileName).delete() // 半成品清理
-            null
-        }
+        } ?: return null
+        refresh()
+        return fileVibeId(target.name)
     }
 
     /** 删除自定义模式（内置模式拒绝）：文件删除 + 列表刷新。 */
     fun deleteCustomPattern(id: String): Boolean {
         if (!id.startsWith(FILE_PREFIX)) return false
-        val file = File(dir, id.removePrefix(FILE_PREFIX) + ".json")
-        val removed = file.delete()
+        val removed = store.delete(id.removePrefix(FILE_PREFIX) + ".json")
         refresh()
         return removed
     }
 
     /** 扫描 vibes 目录刷新列表；畸形文件跳过不崩（健壮性，非向后兼容）。 */
     private fun refresh() {
-        val files = dir.listFiles()?.filter { it.isFile && it.name.endsWith(".json") }?.sortedBy { it.name } ?: emptyList()
+        val files = store.listFiles().filter { it.name.endsWith(".json") }
         patterns = BUILTINS.map { ResourceItem(id = it.id, label = it.label, builtin = true) } +
             files.mapNotNull { f ->
                 parsePatternFile(f)?.let { segs ->
@@ -194,7 +184,7 @@ class VibrationPlayer(context: Context) {
     }
 
     /** 解析单个模式文件：段越界剔除、空/超上限/总时长超限整文件拒绝（返回 null）。 */
-    private fun parsePatternFile(file: File): List<VibeSegment>? = runCatching {
+    private fun parsePatternFile(file: java.io.File): List<VibeSegment>? = runCatching {
         val obj = JSONObject(file.readText())
         val arr = obj.optJSONArray("segments") ?: throw IllegalArgumentException("缺 segments")
         val segs = (0 until arr.length()).mapNotNull { i ->
@@ -220,7 +210,7 @@ class VibrationPlayer(context: Context) {
         const val FILE_PREFIX = "file:"
         const val VIBE_DIR = "vibes"
 
-        /** 内置震动模式表（程序定义段序列）：id 与 ButtonWidget.vibration 标识对应。 */
+        /** 内置震动模式表（程序定义段序列）：id 与组件 vibration 标识对应。 */
         private val BUILTINS = listOf(
             Builtin("$BUILTIN_PREFIX" + "tick", "轻点", listOf(VibeSegment(10, 80))),
             Builtin("$BUILTIN_PREFIX" + "click", "咔哒", listOf(VibeSegment(18, 160))),
@@ -241,10 +231,6 @@ class VibrationPlayer(context: Context) {
         )
 
         private data class Builtin(val id: String, val label: String, val segments: List<VibeSegment>)
-
-        /** 模式文件名消毒：去路径分隔/控制符，截断 64 字符（存盘名 = 消毒名 + .json）。 */
-        private fun sanitizeName(raw: String): String =
-            raw.replace(Regex("[\\\\/:*?\"<>|\\x00-\\x1f]"), "_").trim().take(64)
 
         /** 文件名 → 模式标识（不含扩展名：`file:<名>` ↔ `<名>.json`）。 */
         private fun fileVibeId(fileName: String) = FILE_PREFIX + fileName.removeSuffix(".json")

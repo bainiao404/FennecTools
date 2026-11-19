@@ -70,39 +70,16 @@ fun WorkspaceScreen(
     editing: Boolean,
     customHotkeys: List<CustomHotkey>,
     touchpad: @Composable (Modifier) -> Unit,
-    onDraftChange: (LayoutScheme) -> Unit,
-    onSave: () -> Unit,
-    onCancel: () -> Unit,
-    onSaveAsNew: (String) -> Boolean,
-    onEditCustom: (CustomHotkey) -> Unit,
-    onCreateCustom: () -> Unit,
-    // 触发反馈（0.18.0 统一）：触发发送成功后回调组件反馈（音效+震动两通道一并）
+    // 装配端口（0.18.0）：workspace 定义、app 实现（见 [WorkspacePorts]）——草稿编辑/
+    // 自定义键/音效/图标/震动五域收拢，替代旧 18 个散装 lambda（30 参→12 参）
+    editor: SchemeEditorPort,
+    customKeys: CustomKeyPort,
+    sound: SoundPort,
+    icon: IconPort,
+    vibe: VibePort,
+    // 触发反馈（0.18.0 统一）：触发发送成功后回调组件反馈（音效+震动两通道一并；
+    // 总开关判断由 app 装配点在此回调内完成）
     onTriggerFeedback: (TriggerFeedback) -> Unit = { _ -> },
-    // 音效弹层（0.15.0）：列表/试听/导入/删除由 app 层 SoundEffectPlayer 装配（触摸板槽位注入同款解耦）
-    sounds: List<ResourceItem> = emptyList(),
-    globalSoundVolume: Float = 1f,
-    onPreviewSound: (String, Float?) -> Unit = { _, _ -> },
-    onDeleteSound: (String) -> Unit = {},
-    /** null=音效弹层隐藏导入入口（SAF 导入能力在 app 层装配时才提供）。 */
-    onImportSound: ((Uri) -> String?)? = null,
-    // 自定义图标（0.16.0）：列表/位图解析/导入/删除由 app 层 IconStore 装配
-    icons: List<ResourceItem> = emptyList(),
-    /** 自定义图标位图解析（`file:` 域文件名；null=弹层自定义组显示占位框）。 */
-    resolveCustomIcon: ((String) -> ImageBitmap?)? = null,
-    onDeleteIcon: (String) -> Unit = {},
-    /** null=图标弹层隐藏导入入口（SAF 导入能力在 app 层装配时才提供）。 */
-    onImportIcon: ((Uri) -> String?)? = null,
-    // 触发震动（0.17.0）：列表/试震/编辑器保存/删除由 app 层 VibrationPlayer 装配
-    patterns: List<ResourceItem> = emptyList(),
-    globalVibeIntensity: Float = 1f,
-    onPreviewVibration: (String, Float?) -> Unit = { _, _ -> },
-    /** 编辑器草稿试震（未保存段序列，app 层 playSegments 同源缩放）。 */
-    onPreviewVibeDraft: (List<VibeSegment>, Float) -> Unit = { _, _ -> },
-    onDeleteVibe: (String) -> Unit = {},
-    /** 编辑器保存自定义模式（同步 IO，弹层内切线程）；返回实际标识（重名避让），失败 null。 */
-    onSaveVibe: (String, List<VibeSegment>) -> String? = { _, _ -> null },
-    /** 设备是否支持振幅调节（false=编辑面板提示强度将被忽略，仅节奏生效）。 */
-    supportsAmplitudeControl: Boolean = true,
 ) {
     // 屏幕常亮（沿袭原 TouchpadScreen 惯例）
     val view = LocalView.current
@@ -180,7 +157,7 @@ fun WorkspaceScreen(
                     selected = selectedId == WorkspaceGeometry.TOUCHPAD_WIDGET_ID,
                     onSelect = { selectedId = WorkspaceGeometry.TOUCHPAD_WIDGET_ID },
                     onDrag = { amount ->
-                        onDraftChange(
+                        editor.onDraftChange(
                             latestScheme.moveWidget(
                                 WorkspaceGeometry.TOUCHPAD_WIDGET_ID,
                                 amount.x / canvasW,
@@ -212,10 +189,10 @@ fun WorkspaceScreen(
                     selectedId = selectedId,
                     caps = caps,
                     customHotkeys = latestCustomHotkeys,
-                    resolveCustomIcon = resolveCustomIcon,
+                    resolveCustomIcon = icon::resolve,
                     onSelect = { selectedId = w.id },
                     onDrag = { amount ->
-                        onDraftChange(
+                        editor.onDraftChange(
                             latestScheme.moveWidget(w.id, amount.x / canvasW, amount.y / canvasH)
                         )
                     },
@@ -223,7 +200,7 @@ fun WorkspaceScreen(
                     holdTracker = joystickHoldTracker,
                     onTriggerFeedback = onTriggerFeedback,
                     onEditText = { showTextInput = true },
-                    onEditCustom = onEditCustom,
+                    onEditCustom = customKeys::edit,
                 )
             }
         }
@@ -257,18 +234,18 @@ fun WorkspaceScreen(
                         )
                     }
                 },
-                onResizeW = { newW -> selectedId?.let { onDraftChange(latestScheme.resizeWidget(it, newW = newW, newH = null)) } },
-                onResizeH = { newH -> selectedId?.let { onDraftChange(latestScheme.resizeWidget(it, newW = null, newH = newH)) } },
-                onSelectShape = { shape -> selectedId?.let { onDraftChange(latestScheme.withShape(it, shape)) } },
+                onResizeW = { newW -> selectedId?.let { editor.onDraftChange(latestScheme.resizeWidget(it, newW = newW, newH = null)) } },
+                onResizeH = { newH -> selectedId?.let { editor.onDraftChange(latestScheme.resizeWidget(it, newW = null, newH = newH)) } },
+                onSelectShape = { shape -> selectedId?.let { editor.onDraftChange(latestScheme.withShape(it, shape)) } },
                 onAddClick = { showAddPicker = true },
                 onDeleteClick = {
                     selectedId?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }?.let {
-                        onDraftChange(latestScheme.withoutWidget(it))
+                        editor.onDraftChange(latestScheme.withoutWidget(it))
                         selectedId = null
                     }
                 },
-                onSave = onSave,
-                onCancel = onCancel,
+                onSave = editor::save,
+                onCancel = editor::cancel,
                 onSaveAs = { showSaveAs = true },
             )
         }
@@ -280,7 +257,7 @@ fun WorkspaceScreen(
             caps = caps,
             customHotkeys = customHotkeys,
             onAdd = { widget ->
-                onDraftChange(latestScheme.withAddedWidget(widget))
+                editor.onDraftChange(latestScheme.withAddedWidget(widget))
                 showAddPicker = false
             },
             onAddKnob = {
@@ -297,7 +274,7 @@ fun WorkspaceScreen(
             },
             onCreateCustom = {
                 showAddPicker = false
-                onCreateCustom()
+                customKeys.create()
             },
             onDismiss = { showAddPicker = false },
         )
@@ -306,7 +283,7 @@ fun WorkspaceScreen(
     if (showSaveAs) {
         SaveAsDialog(
             onConfirm = { name ->
-                if (onSaveAsNew(name)) showSaveAs = false
+                if (editor.saveAsNew(name)) showSaveAs = false
             },
             onDismiss = { showSaveAs = false },
         )
@@ -330,24 +307,11 @@ fun WorkspaceScreen(
         sheet = sheet,
         caps = caps,
         customHotkeys = customHotkeys,
-        sounds = sounds,
-        globalSoundVolume = globalSoundVolume,
-        onPreviewSound = onPreviewSound,
-        onDeleteSound = onDeleteSound,
-        onImportSound = onImportSound,
-        icons = icons,
-        resolveCustomIcon = resolveCustomIcon,
-        onDeleteIcon = onDeleteIcon,
-        onImportIcon = onImportIcon,
-        patterns = patterns,
-        globalVibeIntensity = globalVibeIntensity,
-        supportsAmplitudeControl = supportsAmplitudeControl,
-        onPreviewVibration = onPreviewVibration,
-        onPreviewVibeDraft = onPreviewVibeDraft,
-        onDeleteVibe = onDeleteVibe,
-        onSaveVibe = onSaveVibe,
+        sound = sound,
+        icon = icon,
+        vibe = vibe,
         scheme = latestScheme,
-        onDraftChange = onDraftChange,
+        onDraftChange = editor::onDraftChange,
         onDismiss = { sheet = null },
     )
 }

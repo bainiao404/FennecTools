@@ -32,25 +32,10 @@ internal fun WidgetSheetHost(
     sheet: WidgetSheet?,
     caps: Capabilities,
     customHotkeys: List<CustomHotkey>,
-    // 音效弹层数据（app 层 SoundEffectPlayer 装配）
-    sounds: List<ResourceItem>,
-    globalSoundVolume: Float,
-    onPreviewSound: (String, Float?) -> Unit,
-    onDeleteSound: (String) -> Unit,
-    onImportSound: ((Uri) -> String?)?,
-    // 图标弹层数据（app 层 IconStore 装配）
-    icons: List<ResourceItem>,
-    resolveCustomIcon: ((String) -> ImageBitmap?)?,
-    onDeleteIcon: (String) -> Unit,
-    onImportIcon: ((Uri) -> String?)?,
-    // 震动弹层数据（app 层 VibrationPlayer 装配）
-    patterns: List<ResourceItem>,
-    globalVibeIntensity: Float,
-    supportsAmplitudeControl: Boolean,
-    onPreviewVibration: (String, Float?) -> Unit,
-    onPreviewVibeDraft: (List<VibeSegment>, Float) -> Unit,
-    onDeleteVibe: (String) -> Unit,
-    onSaveVibe: (String, List<VibeSegment>) -> String?,
+    // 反馈三端口（app 层播放器/仓库装配，见 WorkspacePorts）
+    sound: SoundPort,
+    icon: IconPort,
+    vibe: VibePort,
     // 草稿回写与关闭（scheme=当前草稿快照，重组时更新）
     scheme: LayoutScheme,
     onDraftChange: (LayoutScheme) -> Unit,
@@ -111,11 +96,11 @@ internal fun WidgetSheetHost(
 
         is WidgetSheet.Sound -> SoundPickSheet(
             request = SoundSheetRequest(sheet.editingId, sheet.initialSound, sheet.initialVolume),
-            sounds = sounds,
-            globalVolume = globalSoundVolume,
-            onPreview = onPreviewSound,
-            onDelete = onDeleteSound,
-            onImport = onImportSound,
+            sounds = sound.items,
+            globalVolume = sound.globalGain,
+            onPreview = sound::preview,
+            onDelete = sound::delete,
+            onImport = sound::import,
             onSave = { sound, volume ->
                 onDraftChange(scheme.withSound(sheet.editingId, ResourceRef.parse(sound), volume))
             },
@@ -124,10 +109,10 @@ internal fun WidgetSheetHost(
 
         is WidgetSheet.Icon -> IconPickSheet(
             request = IconSheetRequest(sheet.editingId, sheet.initialIcon),
-            icons = icons,
-            resolveCustom = resolveCustomIcon,
-            onDelete = onDeleteIcon,
-            onImport = onImportIcon,
+            icons = icon.items,
+            resolveCustom = icon::resolve,
+            onDelete = icon::delete,
+            onImport = icon::import,
             onSave = { icon ->
                 onDraftChange(scheme.withIcon(sheet.editingId, ResourceRef.parse(icon)))
             },
@@ -136,13 +121,13 @@ internal fun WidgetSheetHost(
 
         is WidgetSheet.Vibe -> VibePickSheet(
             request = VibeSheetRequest(sheet.editingId, sheet.initialVibe, sheet.initialIntensity),
-            patterns = patterns,
-            globalIntensity = globalVibeIntensity,
-            supportsAmplitudeControl = supportsAmplitudeControl,
-            onPreview = onPreviewVibration,
-            onPreviewDraft = onPreviewVibeDraft,
-            onDelete = onDeleteVibe,
-            onSaveCustom = onSaveVibe,
+            patterns = vibe.items,
+            globalIntensity = vibe.globalGain,
+            supportsAmplitudeControl = vibe.supportsAmplitudeControl,
+            onPreview = vibe::preview,
+            onPreviewDraft = vibe::previewDraft,
+            onDelete = vibe::delete,
+            onSaveCustom = vibe::saveCustom,
             onSave = { vibe, intensity ->
                 onDraftChange(scheme.withVibration(sheet.editingId, ResourceRef.parse(vibe), intensity))
             },

@@ -67,12 +67,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.core.app.ActivityCompat
+import com.simpletouch.feature.workspace.CustomKeyPort
 import com.simpletouch.feature.workspace.HotkeyEditorDialog
+import com.simpletouch.feature.workspace.IconPort
+import com.simpletouch.feature.workspace.SchemeEditorPort
+import com.simpletouch.feature.workspace.SoundPort
+import com.simpletouch.feature.workspace.VibePort
+import com.simpletouch.feature.workspace.VibeSegment
 import com.simpletouch.feature.workspace.SchemeManagementSheet
 import com.simpletouch.feature.files.FileTransferScreen
 import com.simpletouch.feature.keyboard.TextInjectScreen
 import com.simpletouch.feature.touchpad.TouchpadGestureArea
-import com.simpletouch.feature.workspace.CONFIG_DIALOG_MAX_HEIGHT
 import com.simpletouch.feature.workspace.DefaultSchemes
 import com.simpletouch.feature.workspace.LayoutScheme
 import com.simpletouch.feature.workspace.SchemeOrientation
@@ -138,10 +143,10 @@ class MainActivity : ComponentActivity() {
                     if ((page == "touchpad" || page == "text" || page == "files") && channel == null) "connection" else page
                 // 0.10.0 方案绑定朝向：触摸板页锁定到激活方案朝向，离页恢复自由旋转
                 // （依赖 manifest configChanges，旋转不重建 Activity、组合状态存活）
-                LaunchedEffect(effectivePage, settingsStore.activeScheme.orientation) {
+                LaunchedEffect(effectivePage, settingsStore.schemeLibrary.activeScheme.orientation) {
                     requestedOrientation = when {
                         effectivePage != "touchpad" -> ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
-                        settingsStore.activeScheme.orientation == SchemeOrientation.LANDSCAPE ->
+                        settingsStore.schemeLibrary.activeScheme.orientation == SchemeOrientation.LANDSCAPE ->
                             ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                         else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
                     }
@@ -149,7 +154,7 @@ class MainActivity : ComponentActivity() {
                 // 子页系统返回 → 回连接页；抽屉打开时 M3 抽屉自带的返回处理优先（先关抽屉再导航）；
                 // 编辑态返回 → 先确认保存/放弃草稿（0.10.0）
                 BackHandler(enabled = page != "connection") {
-                    if (settingsStore.draftScheme != null) showExitEditConfirm = true else page = "connection"
+                    if (settingsStore.schemeLibrary.draftScheme != null) showExitEditConfirm = true else page = "connection"
                 }
                 val drawerState = rememberDrawerState(DrawerValue.Closed)
                 val scope = rememberCoroutineScope()
@@ -171,8 +176,8 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Column(modifier = Modifier.fillMaxSize()) {
                         // 0.10.2 触摸板页顶栏右侧（原方案行退役上移）：方案切换 chip + 编辑布局入口；编辑态=提示文本
-                        val scheme = settingsStore.activeScheme
-                        val editing = settingsStore.draftScheme != null
+                        val scheme = settingsStore.schemeLibrary.activeScheme
+                        val editing = settingsStore.schemeLibrary.draftScheme != null
                         AppTopBar(
                             title = pageTitle(effectivePage),
                             onOpenDrawer = { scope.launch { drawerState.open() } },
@@ -195,7 +200,7 @@ class MainActivity : ComponentActivity() {
                                                 } ▾"
                                             )
                                         }
-                                        TextButton(onClick = { settingsStore.startEdit() }) { Text("编辑布局") }
+                                        TextButton(onClick = { settingsStore.schemeLibrary.startEdit() }) { Text("编辑布局") }
                                     }
                                 }
                             },
@@ -218,17 +223,23 @@ class MainActivity : ComponentActivity() {
                                                 modifier = mod,
                                             )
                                         },
-                                        onDraftChange = { settingsStore.updateDraft(it) },
-                                        onSave = { settingsStore.saveDraft() },
-                                        onCancel = { settingsStore.discardDraft() },
-                                        onSaveAsNew = { settingsStore.saveDraftAsNew(it) },
-                                        onEditCustom = {
-                                            editorTarget = it
-                                            editorVisible = true
+                                        // 装配端口（0.18.0）：五域收拢为端口对象——草稿/自定义键/音效/图标/震动
+                                        editor = object : SchemeEditorPort {
+                                            override fun onDraftChange(scheme: LayoutScheme) = settingsStore.schemeLibrary.updateDraft(scheme)
+                                            override fun save() = settingsStore.schemeLibrary.saveDraft()
+                                            override fun cancel() = settingsStore.schemeLibrary.discardDraft()
+                                            override fun saveAsNew(name: String) = settingsStore.schemeLibrary.saveDraftAsNew(name)
                                         },
-                                        onCreateCustom = {
-                                            editorTarget = null
-                                            editorVisible = true
+                                        customKeys = object : CustomKeyPort {
+                                            override fun edit(key: CustomHotkey) {
+                                                editorTarget = key
+                                                editorVisible = true
+                                            }
+
+                                            override fun create() {
+                                                editorTarget = null
+                                                editorVisible = true
+                                            }
                                         },
                                         // 触发反馈（0.18.0 统一回调）：音效/震动两通道独立分发——
                                         // 总开关只管触发路径（soundEnabled/vibrationEnabled），
@@ -241,27 +252,51 @@ class MainActivity : ComponentActivity() {
                                                 vibrationPlayer.play(it, feedback.vibeGain)
                                             }
                                         },
-                                        // 音效弹层（0.15.0）：播放/试听/导入/删除全走 app 层 SoundEffectPlayer
-                                        sounds = soundPlayer.sounds,
-                                        globalSoundVolume = settingsStore.soundVolume,
-                                        onPreviewSound = { sound, volume -> soundPlayer.play(sound, volume) },
-                                        onDeleteSound = { soundId -> soundPlayer.deleteSound(soundId) },
-                                        onImportSound = { uri -> soundPlayer.importSound(uri) },
-                                        // 自定义图标（0.16.0）：列表/位图解析/导入/删除全走 app 层 IconStore
+                                        // 音效端口（0.15.0 语义）：播放/试听/导入/删除全走 app 层 SoundEffectPlayer
+                                        sound = object : SoundPort {
+                                            override val items get() = soundPlayer.sounds
+                                            override val globalGain get() = settingsStore.soundVolume
+                                            override fun preview(id: String, gain: Float?) {
+                                                soundPlayer.play(id, gain)
+                                            }
+                                            override fun delete(id: String) {
+                                                soundPlayer.deleteSound(id)
+                                            }
+
+                                            override fun import(uri: Uri) = soundPlayer.importSound(uri)
+                                        },
+                                        // 图标端口（0.16.0）：列表/位图解析/导入/删除全走 app 层 IconStore
                                         //（内置目录在 workspace BuiltinIcons，IconStore 拼全量列表）
-                                        icons = iconStore.icons,
-                                        resolveCustomIcon = { iconId -> iconStore.resolveIcon(iconId) },
-                                        onDeleteIcon = { iconId -> iconStore.deleteIcon(iconId) },
-                                        onImportIcon = { uri -> iconStore.importIcon(uri) },
-                                        // 震动弹层（0.17.0）：播放/试震/编辑器保存/删除全走 app 层 VibrationPlayer
-                                        patterns = vibrationPlayer.patterns,
-                                        globalVibeIntensity = settingsStore.vibrationIntensity,
-                                        onPreviewVibration = { vibe, intensity -> vibrationPlayer.play(vibe, intensity) },
-                                        onPreviewVibeDraft = { segs, intensity -> vibrationPlayer.playSegments(segs, intensity) },
-                                        onDeleteVibe = { vibeId -> vibrationPlayer.deleteCustomPattern(vibeId) },
-                                        // 同步 IO（写 vibes/*.json），VibePickSheet 内部切 IO 线程调用
-                                        onSaveVibe = { name, segs -> vibrationPlayer.saveCustomPattern(name, segs) },
-                                        supportsAmplitudeControl = vibrationPlayer.supportsAmplitudeControl,
+                                        icon = object : IconPort {
+                                            override val items get() = iconStore.icons
+                                            override fun resolve(id: String) = iconStore.resolveIcon(id)
+                                            override fun delete(id: String) {
+                                                iconStore.deleteIcon(id)
+                                            }
+
+                                            override fun import(uri: Uri) = iconStore.importIcon(uri)
+                                        },
+                                        // 震动端口（0.17.0）：播放/试震/编辑器保存/删除全走 app 层 VibrationPlayer
+                                        vibe = object : VibePort {
+                                            override val items get() = vibrationPlayer.patterns
+                                            override val globalGain get() = settingsStore.vibrationIntensity
+                                            override val supportsAmplitudeControl
+                                                get() = vibrationPlayer.supportsAmplitudeControl
+                                            override fun preview(id: String, gain: Float?) {
+                                                vibrationPlayer.play(id, gain)
+                                            }
+                                            override fun previewDraft(segments: List<VibeSegment>, gain: Float) {
+                                                vibrationPlayer.playSegments(segments, gain)
+                                            }
+
+                                            override fun delete(id: String) {
+                                                vibrationPlayer.deleteCustomPattern(id)
+                                            }
+
+                                            // 同步 IO（写 vibes/*.json），VibePickSheet 内部切 IO 线程调用
+                                            override fun saveCustom(name: String, segments: List<VibeSegment>) =
+                                                vibrationPlayer.saveCustomPattern(name, segments)
+                                        },
                                     )
                                     if (editorVisible) {
                                         HotkeyEditorDialog(
@@ -287,22 +322,22 @@ class MainActivity : ComponentActivity() {
                                     }
                                     if (schemeSheetVisible) {
                                         SchemeManagementSheet(
-                                            schemes = settingsStore.schemes,
-                                            activeId = settingsStore.activeSchemeId,
+                                            schemes = settingsStore.schemeLibrary.schemes,
+                                            activeId = settingsStore.schemeLibrary.activeSchemeId,
                                             editing = editing,
                                             onSelect = {
-                                                settingsStore.selectScheme(it)
+                                                settingsStore.schemeLibrary.selectScheme(it)
                                                 schemeSheetVisible = false
                                             },
-                                            onRename = { id, name -> settingsStore.renameScheme(id, name) },
-                                            onDelete = { settingsStore.deleteScheme(it) },
+                                            onRename = { id, name -> settingsStore.schemeLibrary.renameScheme(id, name) },
+                                            onDelete = { settingsStore.schemeLibrary.deleteScheme(it) },
                                             onAdd = { name, orientation, copyCurrent ->
                                                 val base = if (copyCurrent) {
-                                                    settingsStore.activeScheme.copy(name = name, orientation = orientation)
+                                                    settingsStore.schemeLibrary.activeScheme.copy(name = name, orientation = orientation)
                                                 } else {
                                                     DefaultSchemes.blankTemplate(id = 0L, name = name, orientation = orientation)
                                                 }
-                                                settingsStore.addScheme(base)
+                                                settingsStore.schemeLibrary.addScheme(base)
                                             },
                                             onDismiss = { schemeSheetVisible = false },
                                         )
@@ -349,13 +384,13 @@ class MainActivity : ComponentActivity() {
                                     text = { Text("布局草稿尚未保存") },
                                     confirmButton = {
                                         TextButton(onClick = {
-                                            settingsStore.saveDraft()
+                                            settingsStore.schemeLibrary.saveDraft()
                                             showExitEditConfirm = false
                                         }) { Text("保存") }
                                     },
                                     dismissButton = {
                                         TextButton(onClick = {
-                                            settingsStore.discardDraft()
+                                            settingsStore.schemeLibrary.discardDraft()
                                             showExitEditConfirm = false
                                         }) { Text("放弃更改") }
                                     },
@@ -655,111 +690,5 @@ private fun BatteryOptimizationHint() {
         }) {
             Text("加入电池优化白名单")
         }
-    }
-}
-/** M2 设置页：灵敏度 / 滚动方向 / 滚动阈值，改动即时生效并由 SettingsStore 落盘 JSON。 */
-@Composable
-private fun SettingsScreen(store: SettingsStore) {
-    val config = store.config
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text("设置", style = MaterialTheme.typography.titleMedium)
-
-        Text("指针灵敏度  %.1f×".format(config.sensitivity), style = MaterialTheme.typography.bodyMedium)
-        Slider(
-            value = config.sensitivity,
-            onValueChange = { store.update(sensitivity = (it * 10).toInt() / 10f) },
-            valueRange = 0.5f..3f,
-            steps = 24, // 0.1 步进
-        )
-        Text("提示：Windows 指针加速会再叠加（综合 ≈2.2×），感觉过快就把滑杆调低", style = MaterialTheme.typography.bodySmall)
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column {
-                Text("自然滚动", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    if (config.naturalScroll) "开：内容随手指示方向" else "关：传统滚轮方向",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Switch(
-                checked = config.naturalScroll,
-                onCheckedChange = { store.update(naturalScroll = it) },
-            )
-        }
-
-        Text("滚动阈值  %.0f px/格".format(config.scrollThreshold), style = MaterialTheme.typography.bodyMedium)
-        Slider(
-            value = config.scrollThreshold,
-            onValueChange = { store.update(scrollThreshold = ((it / 4).toInt() * 4f)) },
-            valueRange = 8f..64f,
-            steps = 13, // 4 px 步进
-        )
-
-        // 触发音效总开关（0.15.0）：只管快捷键触发路径，编辑器里试听/导入不受限
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column {
-                Text("触发音效", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    if (store.soundEnabled) "开：快捷键触发时播放所配音效" else "关：触发静默（弹层试听不受影响）",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Switch(
-                checked = store.soundEnabled,
-                onCheckedChange = { store.updateSoundEnabled(it) },
-            )
-        }
-
-        // 音效音量（0.15.3）：触发与试听统一增益，5% 步进（roundToInt 防浮点向下取整偏差）
-        Text("音效音量  ${(store.soundVolume * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-        Slider(
-            value = store.soundVolume,
-            onValueChange = { store.updateSoundVolume(((it * 20).roundToInt() / 20f)) },
-            valueRange = 0f..1f,
-            steps = 19, // 5% 步进
-        )
-
-        // 触发震动总开关（0.17.0）：只管快捷键触发路径，弹层试震/编辑器不受限
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column {
-                Text("触发震动", style = MaterialTheme.typography.bodyMedium)
-                Text(
-                    if (store.vibrationEnabled) "开：快捷键触发时本地震动" else "关：触发不震（弹层试震不受影响）",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            Switch(
-                checked = store.vibrationEnabled,
-                onCheckedChange = { store.updateVibrationEnabled(it) },
-            )
-        }
-
-        // 震动强度（0.17.0）：振幅缩放增益，5% 步进；无振幅控制硬件被系统忽略
-        Text("震动强度  ${(store.vibrationIntensity * 100).roundToInt()}%", style = MaterialTheme.typography.bodyMedium)
-        Slider(
-            value = store.vibrationIntensity,
-            onValueChange = { store.updateVibrationIntensity(((it * 20).roundToInt() / 20f)) },
-            valueRange = 0f..1f,
-            steps = 19, // 5% 步进
-        )
     }
 }

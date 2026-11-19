@@ -6,8 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.simpletouch.feature.touchpad.TouchpadConfig
 import com.simpletouch.feature.workspace.DefaultSchemes
-import com.simpletouch.feature.workspace.LayoutScheme
-import com.simpletouch.feature.workspace.WorkspaceGeometry
+import com.simpletouch.feature.workspace.SchemeLibrary
 import com.simpletouch.feature.workspace.WorkspaceJson
 import com.simpletouch.protocol.CustomHotkey
 import com.simpletouch.protocol.HotkeyStep
@@ -22,12 +21,12 @@ import java.util.concurrent.Executors
  * 设置持久化（0.10.0 版本化；0.18.0 重构）：
  * - settings.json 带 [SETTINGS_VERSION] 版本号；读取时版本不符或解析失败 → **整体重置出厂默认**
  *   （不向后兼容旧格式，数据以可维护和规范为准）
- * - 内容：触摸板参数 / 自定义快捷键 / 工作台布局方案库（默认+经典双方案）+ 当前激活方案 id
+ * - 内容：触摸板参数 / 自定义快捷键 / 工作台布局方案库 + 当前激活方案 id
  *   + 音效/震动两反馈通道的全局开关与增益
- * - **方案/组件序列化委托 workspace 模块 [WidgetJson]**（模型与 serde 同居一处，
- *   0.18.0 起本类不再手写 16 个方案层解析函数）
+ * - **方案/组件序列化委托 workspace [WorkspaceJson]**、**方案生命周期委托
+ *   workspace [SchemeLibrary]**（模型/serde/状态机同居一处；本类只管文件 IO、
+ *   版本门禁与触摸板/反馈全局参数）
  * - 写盘走单线程执行器，主线程只改内存态（Compose mutableStateOf），异步落盘全量
- * - [draftScheme] 仅内存：布局编辑草稿（编辑态=draftScheme!=null），旋转/切页不丢、进程死亡丢弃
  */
 class SettingsStore(context: Context) {
 
@@ -35,13 +34,6 @@ class SettingsStore(context: Context) {
         private set
 
     var customHotkeys by mutableStateOf<List<CustomHotkey>>(emptyList())
-        private set
-
-    /** 方案库（已规整：名称截断/几何钳制/去重）。 */
-    var schemes by mutableStateOf(DefaultSchemes.createDefaults())
-        private set
-
-    var activeSchemeId by mutableStateOf(DefaultSchemes.DEFAULT_SCHEME_ID)
         private set
 
     /** 触发音效总开关（0.15.0）：关=所有快捷键触发静默（各组件音效配置保留、试听不受限）。 */
@@ -60,20 +52,19 @@ class SettingsStore(context: Context) {
     var vibrationIntensity by mutableStateOf(1f)
         private set
 
-    /** 编辑草稿（内存态）；null=非编辑态。 */
-    var draftScheme by mutableStateOf<LayoutScheme?>(null)
-        private set
-
-    /** 当前生效方案：编辑态返回草稿（画布实时预览），否则激活方案；兜底首方案。 */
-    val activeScheme: LayoutScheme
-        get() = draftScheme
-            ?: schemes.firstOrNull { it.id == activeSchemeId }
-            ?: schemes.first()
+    /**
+     * 方案库（workspace SchemeLibrary 状态机）：schemes/activeSchemeId/draftScheme
+     * 与全部生命周期操作；persist 经 [SchemeLibrary] 的 onPersist 回调接线。
+     */
+    val schemeLibrary: SchemeLibrary
 
     private val file = File(context.filesDir, "settings.json")
     private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "settings-writer") }
 
     init {
+        // 先读后建：library 构造一次（onPersist 接线 persist；persist 读 library 最新快照）
+        var parsedSchemes = DefaultSchemes.createDefaults()
+        var parsedActiveId = DefaultSchemes.DEFAULT_SCHEME_ID
         runCatching {
             if (file.exists()) {
                 val json = JSONObject(file.readText())
@@ -94,10 +85,9 @@ class SettingsStore(context: Context) {
                     vibrationEnabled = json.optBoolean(KEY_VIBRATION_ENABLED, true)
                     vibrationIntensity = json.optDouble(KEY_VIBRATION_INTENSITY, 1.0).toFloat().coerceIn(0f, 1f)
                     // 方案/组件（v4）：serde 全权委托 workspace WorkspaceJson（畸形方案跳过+钳制）
-                    schemes = WorkspaceJson.parseSchemes(json.optJSONArray(KEY_SCHEMES))
+                    parsedSchemes = WorkspaceJson.parseSchemes(json.optJSONArray(KEY_SCHEMES))
                         .ifEmpty { DefaultSchemes.createDefaults() }
-                    activeSchemeId = schemes.firstOrNull { it.id == json.optLong(KEY_ACTIVE_SCHEME_ID, -1) }?.id
-                        ?: DefaultSchemes.DEFAULT_SCHEME_ID
+                    parsedActiveId = json.optLong(KEY_ACTIVE_SCHEME_ID, -1)
                 } else {
                     // 版本不符（旧格式或未来版本）→ 整体重置，不向后兼容
                     resetToDefaults()
@@ -107,12 +97,11 @@ class SettingsStore(context: Context) {
             // 坏文件不阻塞启动，保留默认值；下次保存时覆盖
             android.util.Log.w("SettingsStore", "settings.json 读取失败，使用默认值", it)
         }
+        schemeLibrary = SchemeLibrary(parsedSchemes, parsedActiveId, onPersist = { persist() })
     }
 
-    /** 版本不符/解析失败：方案库恢复出厂双方案，旧数据不迁移。 */
+    /** 版本不符/解析失败：非方案字段恢复出厂（方案库在 init 末尾以出厂默认构造=重置语义）。 */
     private fun resetToDefaults() {
-        schemes = DefaultSchemes.createDefaults()
-        activeSchemeId = DefaultSchemes.DEFAULT_SCHEME_ID
         customHotkeys = emptyList()
         soundEnabled = true
         soundVolume = 1f
@@ -185,105 +174,13 @@ class SettingsStore(context: Context) {
         persist()
     }
 
-    // ---------- 方案管理 ----------
-
-    /** 切换激活方案（方案须存在）。朝向自动切换由 MainActivity 监听 activeScheme 实现。 */
-    fun selectScheme(id: Long) {
-        if (draftScheme != null) return // 编辑态禁止切换（保存/取消后再切）
-        if (schemes.none { it.id == id }) return
-        activeSchemeId = id
-        persist()
-    }
-
-    /** 进入编辑态：草稿=当前激活方案的副本。 */
-    fun startEdit() {
-        if (draftScheme == null) draftScheme = activeScheme
-    }
-
-    /** 更新草稿（画布拖动/滑杆/形状/增删组件实时预览）；统一规整钳制。 */
-    fun updateDraft(scheme: LayoutScheme) {
-        if (draftScheme == null) return
-        draftScheme = WorkspaceGeometry.normalizeScheme(scheme)
-    }
-
-    /** 保存草稿：写回方案库并激活；仍处编辑态布局变化时需重新 startEdit。 */
-    fun saveDraft() {
-        val draft = draftScheme ?: return
-        val normalized = WorkspaceGeometry.normalizeScheme(draft)
-        schemes = upsertInList(schemes, normalized)
-        activeSchemeId = normalized.id
-        draftScheme = null
-        persist()
-    }
-
-    /** 草稿另存为新方案（复制+改名+新 id）：到 [WorkspaceGeometry.MAX_SCHEMES] 上限返回 false。 */
-    fun saveDraftAsNew(name: String): Boolean {
-        val draft = draftScheme ?: return false
-        if (schemes.size >= WorkspaceGeometry.MAX_SCHEMES) return false
-        val copy = WorkspaceGeometry.normalizeScheme(
-            draft.copy(id = newSchemeId(), name = name)
-        )
-        schemes = schemes + copy
-        activeSchemeId = copy.id
-        draftScheme = null
-        persist()
-        return true
-    }
-
-    /** 放弃编辑：丢弃草稿。 */
-    fun discardDraft() {
-        draftScheme = null
-    }
-
-    /** 新建方案（空白模板或复制几何，由调用方组装）；到上限返回 false。 */
-    fun addScheme(scheme: LayoutScheme): Boolean {
-        if (schemes.size >= WorkspaceGeometry.MAX_SCHEMES) return false
-        val normalized = WorkspaceGeometry.normalizeScheme(
-            scheme.copy(id = newSchemeId())
-        )
-        schemes = schemes + normalized
-        activeSchemeId = normalized.id
-        persist()
-        return true
-    }
-
-    fun renameScheme(id: Long, name: String) {
-        schemes = schemes.map { if (it.id == id) it.copy(name = name) else it }
-        persist()
-    }
-
-    /**
-     * 删除方案：「默认」(id=1) 不可删；仅剩 1 个不可删；删除当前激活方案回落「默认」。
-     * @return 是否实际删除。
-     */
-    fun deleteScheme(id: Long): Boolean {
-        if (id == DefaultSchemes.DEFAULT_SCHEME_ID) return false
-        if (schemes.size <= 1) return false
-        if (schemes.none { it.id == id }) return false
-        schemes = schemes.filterNot { it.id == id }
-        if (activeSchemeId == id) activeSchemeId = DefaultSchemes.DEFAULT_SCHEME_ID
-        persist()
-        return true
-    }
-
-    /** 新方案 id：时间戳，与现有方案冲突时递增。 */
-    private fun newSchemeId(): Long {
-        var id = System.currentTimeMillis()
-        while (schemes.any { it.id == id } || id == DefaultSchemes.DEFAULT_SCHEME_ID) id++
-        return id
-    }
-
-    private fun upsertInList(list: List<LayoutScheme>, scheme: LayoutScheme): List<LayoutScheme> =
-        if (list.any { it.id == scheme.id }) list.map { if (it.id == scheme.id) scheme else it }
-        else list + scheme
-
     // ---------- 落盘 ----------
 
     private fun persist() {
         val snapshot = config
         val hotkeys = customHotkeys
-        val schemeSnapshot = schemes
-        val activeId = activeSchemeId
+        val schemeSnapshot = schemeLibrary.schemes
+        val activeId = schemeLibrary.activeSchemeId
         executor.execute {
             runCatching {
                 file.writeText(

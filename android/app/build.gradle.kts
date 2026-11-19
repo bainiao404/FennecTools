@@ -72,7 +72,6 @@ dependencies {
     implementation(project(":core:protocol"))
     implementation(project(":core:bluetooth"))
     implementation(project(":feature:touchpad"))
-    implementation(project(":feature:hotkeys"))
     implementation(project(":feature:keyboard"))
     implementation(project(":feature:files"))
     implementation(project(":feature:workspace"))
