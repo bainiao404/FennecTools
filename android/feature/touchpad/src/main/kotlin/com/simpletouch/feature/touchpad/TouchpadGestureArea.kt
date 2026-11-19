@@ -29,9 +29,9 @@ import kotlin.math.roundToInt
  * 移交 feature/workspace 工作台画布——本组件仅承载手势识别，不感知布局位置，画布按
  * 方案几何任意放置，testTag 供 androidTest 精准注入）。
  *
- * 视觉（0.20.1 黑色拟物风改版，纯静态无状态读取）：仿数位板炭黑机身——炭黑底 +
- * 顶缘内凹阴影/底缘受光高光 + 细密点阵纹理（浅色低透明度）+ 四角取景角标（数位板
- * 有效区标记语义，[drawTouchpadFace]）；编辑态（enabled=false）同样渲染静态面。
+ * 视觉（0.20.1 黑色拟物风改版，0.20.2 移除底缘受光白色渐变，纯静态无状态读取）：
+ * 仿数位板炭黑机身——炭黑底 + 顶缘内凹阴影 + 细密点阵纹理（浅色低透明度）+ 四角
+ * 取景角标（数位板有效区标记语义，[drawTouchpadFace]）；编辑态（enabled=false）同样渲染静态面。
  *
  * 手势（语义不变）：单指滑动=指针移动；单指点按=左键；单指长按=拖拽锁定（按住左键移动，抬起释放）；
  * 双指点按=右键；双指滑动=滚轮（方向随 [TouchpadConfig.naturalScroll]）；三指点按=中键。
@@ -45,10 +45,10 @@ fun TouchpadGestureArea(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    // 面调色板（0.20.1 黑色拟物风为定值配色，不随主题变化；深底一律浅色低透明度叠加）
+    // 面调色板（0.20.1 黑色拟物风为定值配色，不随主题变化；深底一律浅色低透明度叠加；
+    // 0.20.2 按用户反馈移除底缘受光白色渐变）
     val palette = TouchpadPalette(
         shadowTop = Color.Black.copy(alpha = 0.28f),
-        rimBottom = Color.White.copy(alpha = 0.20f),
         dot = Color.White.copy(alpha = 0.10f),
         bracket = Color.White.copy(alpha = 0.38f),
     )
@@ -189,26 +189,23 @@ const val TOUCH_AREA_TAG = "touchpad_touch_area"
  */
 private data class TouchpadPalette(
     val shadowTop: Color, // 顶缘内凹阴影
-    val rimBottom: Color, // 底缘受光高光
     val dot: Color,       // 点阵纹理（浅色低透明度）
     val bracket: Color,   // 四角取景角标
 )
 
 /**
- * 触摸板面绘制（0.20.1 黑色拟物风，纯静态无状态读取——仅首次绘制，无逐帧开销）：
- * 仿数位板炭黑机身，层次叠在炭黑底色之上——
- * ① 内凹浮雕（顶缘阴影/底缘受光渐变，光从上方来的 recessed 质感）
+ * 触摸板面绘制（0.20.1 黑色拟物风，0.20.2 移除底缘受光渐变，纯静态无状态读取——
+ * 仅首次绘制，无逐帧开销）：仿数位板炭黑机身，层次叠在炭黑底色之上——
+ * ① 内凹浮雕（顶缘阴影渐变）
  * ② 细密点阵纹理
  * ③ 四角取景角标（L 形短线=数位板有效区标记语义，替代旧内嵌细环/中央光标印）
  */
 private fun DrawScope.drawTouchpadFace(p: TouchpadPalette) {
-    // ① 内凹浮雕
+    // ① 内凹浮雕（顶缘阴影）
     drawRect(
         Brush.verticalGradient(
             0f to p.shadowTop,
             0.10f to Color.Transparent,
-            0.88f to Color.Transparent,
-            1f to p.rimBottom,
         )
     )
     // ② 细密点阵（从一步处起铺留出边缘留白）

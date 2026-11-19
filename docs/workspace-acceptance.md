@@ -241,3 +241,11 @@ androidTest 运行自身会卸载被测 App（AGP connectedAndroidTest 常规行
 - 真机视觉确认（默认方案底部全宽=整块数位板观感）：炭黑机身+四角角标+点阵+底缘受光齐备，提示文字浅色可读；编辑态黑板面与浅色画布对比清晰、纹理与描边共存 ✓（截图 `tools/tp_black_final.png`，v1 `tools/tp_black_v1.png`）
 - E2E 抽查：滑动→PC 吞吐 4 move/s、按压式点按→PC `BUTTON btn=0 action=0/1` ✓（链路零影响）
 - 人工复核遗留：真实手指滑动时黑板面指纹/油污观感、点阵在强光环境下的可见度
+
+## 0.20.2 附录：触摸板视觉微调——移除底缘白色渐变（纯视觉零行为变更）
+
+> 用户反馈：板面下方的白色受光渐变观感干扰。versionCode 30，单提交。
+
+- **改动**：`drawTouchpadFace` 的 verticalGradient 收敛为顶缘内凹阴影单段（0→10% 高衰减），`rimBottom` 字段退役；炭黑机身/点阵/四角角标/提示文字浅色均不变；手势语义/testTag/API 零改动
+- **验证**：真机 androidTest 全量 **106/106 全绿**；终验截图均匀炭黑（`tools/tp_norim_final.png`）；E2E 滑动 4 move/s + 点按 BUTTON down/up ✓
+- **新流程实践**：本轮用户已在测试机编辑过方案——回归前先 `run-as cat files/settings.json` 备份、androidTest 卸载重装后经 `adb push /data/local/tmp + run-as cp` 恢复（新装 App 须先启动一次落盘默认 settings 再覆盖，否则 cp 报 No such file；/data/local/tmp 清理须 MSYS_NO_PATHCONV=1 防 Git 路径转换，#21 同款）——androidTest 回归不再必然丢测试机自定义数据

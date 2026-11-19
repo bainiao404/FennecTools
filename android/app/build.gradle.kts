@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 29
-        versionName = "0.20.1" // 触摸板视觉迭代：黑色拟物风（炭黑机身+四角取景角标，去光标印/细环，点阵改浅色），纯视觉零行为变更
+        versionCode = 30
+        versionName = "0.20.2" // 触摸板视觉微调：移除底缘受光白色渐变（用户反馈），纯视觉零行为变更
     }
 
     signingConfigs {
