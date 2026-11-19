@@ -97,9 +97,11 @@ fun WorkspaceScreen(
     onCreateCustom: () -> Unit,
     // 触发音效（0.15.0）：全部带默认值（既有测试/调用点零改动）；播放/试听/导入由 app 层装配
     // （SoundEffectPlayer 在 app 模块，workspace 只回传音效标识——触摸板槽位注入同款解耦）
+    // 0.15.4：回调第二参=组件音量（null=跟随全局，见 ButtonWidget.soundVolume）
     sounds: List<SoundItem> = emptyList(),
-    onTriggerSound: (String?) -> Unit = {},
-    onPreviewSound: (String) -> Unit = {},
+    globalSoundVolume: Float = 1f,
+    onTriggerSound: (String?, Float?) -> Unit = { _, _ -> },
+    onPreviewSound: (String, Float?) -> Unit = { _, _ -> },
     onDeleteSound: (String) -> Unit = {},
     /** null=音效弹层隐藏导入入口（SAF 导入能力在 app 层装配时才提供）。 */
     onImportSound: ((Uri) -> String?)? = null,
@@ -247,7 +249,7 @@ fun WorkspaceScreen(
                             )
                         },
                         onRotate = { triggers ->
-                            sendKnobTriggers(channel, b, triggers, latestCustomHotkeys) { onTriggerSound(it) }
+                            sendKnobTriggers(channel, b, triggers, latestCustomHotkeys, onTriggerSound)
                         },
                     )
                 } else if (b.kind == ButtonKind.WHEEL) {
@@ -266,7 +268,7 @@ fun WorkspaceScreen(
                             )
                         },
                         onWheel = { triggers ->
-                            sendWheelTriggers(channel, b, triggers, latestCustomHotkeys) { onTriggerSound(it) }
+                            sendWheelTriggers(channel, b, triggers, latestCustomHotkeys, onTriggerSound)
                         },
                     )
                 } else if (b.kind == ButtonKind.JOYSTICK) {
@@ -302,7 +304,7 @@ fun WorkspaceScreen(
                             if (b.kind == ButtonKind.TEXT) {
                                 showTextInput = true
                             } else {
-                                sendClick(channel, b, latestCustomHotkeys) { onTriggerSound(it) }
+                                sendClick(channel, b, latestCustomHotkeys, onTriggerSound)
                             }
                         },
                         onLongClick = if (!editing && b.kind == ButtonKind.CUSTOM) {
@@ -371,6 +373,7 @@ fun WorkspaceScreen(
                             soundSheet = SoundSheetRequest(
                                 editingId = id,
                                 initial = scheme.findButton(id)?.sound,
+                                initialVolume = scheme.findButton(id)?.soundVolume,
                             )
                         }
                     },
@@ -549,10 +552,13 @@ fun WorkspaceScreen(
         SoundPickSheet(
             request = request,
             sounds = sounds,
+            globalVolume = globalSoundVolume,
             onPreview = onPreviewSound,
             onDelete = onDeleteSound,
             onImport = onImportSound,
-            onSave = { sound -> onDraftChange(latestScheme.withWidgetSound(request.editingId, sound)) },
+            onSave = { sound, volume ->
+                onDraftChange(latestScheme.withWidgetSound(request.editingId, sound, volume))
+            },
             onDismiss = { soundSheet = null },
         )
     }
@@ -666,24 +672,25 @@ private fun widgetEnabled(widget: ButtonWidget, caps: Capabilities, customHotkey
 
 /**
  * 快捷键按钮点按发送：PRESET→HOTKEY(0x22) / CUSTOM→HOTKEY_KEYS(0x23)，发送成功后回调
- * [onTriggerSound]（0.15.0 触发音效，传组件音效标识、null=静音——app 层播放器静默兜底）。
+ * [onTriggerSound]（0.15.0 触发音效：组件音效标识 null=静音；0.15.4 第二参=组件音量
+ * null=跟随全局——app 层播放器静默兜底）。
  * 灰显按钮（caps 门控/快捷键已删）combinedClickable enabled=false 不进本函数，天然不响。
  */
 private fun sendClick(
     channel: InputChannel,
     widget: ButtonWidget,
     customHotkeys: List<CustomHotkey>,
-    onTriggerSound: (String?) -> Unit,
+    onTriggerSound: (String?, Float?) -> Unit,
 ) {
     when (widget.kind) {
         ButtonKind.PRESET -> {
             channel.send(InputEvent.HotkeyTrigger(widget.refId.toInt()))
-            onTriggerSound(widget.sound)
+            onTriggerSound(widget.sound, widget.soundVolume)
         }
         ButtonKind.CUSTOM ->
             customHotkeys.firstOrNull { it.id == widget.refId }?.let {
                 channel.send(InputEvent.HotkeyKeys(it.steps))
-                onTriggerSound(widget.sound)
+                onTriggerSound(widget.sound, widget.soundVolume)
             }
         else -> {}
     }
@@ -733,7 +740,7 @@ private fun sendKnobTriggers(
     widget: ButtonWidget,
     triggers: Int,
     customHotkeys: List<CustomHotkey>,
-    onTriggerSound: (String?) -> Unit,
+    onTriggerSound: (String?, Float?) -> Unit,
 ) {
     if (triggers == 0) return
     val knob = widget.knob ?: return
@@ -744,7 +751,7 @@ private fun sendKnobTriggers(
         else -> null
     } ?: return
     repeat(abs(triggers)) { channel.send(event) }
-    onTriggerSound(widget.sound)
+    onTriggerSound(widget.sound, widget.soundVolume)
 }
 
 /**
@@ -758,7 +765,7 @@ private fun sendWheelTriggers(
     widget: ButtonWidget,
     triggers: Int,
     customHotkeys: List<CustomHotkey>,
-    onTriggerSound: (String?) -> Unit,
+    onTriggerSound: (String?, Float?) -> Unit,
 ) {
     if (triggers == 0) return
     val wheel = widget.wheel ?: return
@@ -769,7 +776,7 @@ private fun sendWheelTriggers(
         else -> null
     } ?: return
     repeat(abs(triggers)) { channel.send(event) }
-    onTriggerSound(widget.sound)
+    onTriggerSound(widget.sound, widget.soundVolume)
 }
 
 /**

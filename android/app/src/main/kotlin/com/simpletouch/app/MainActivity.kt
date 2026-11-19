@@ -221,12 +221,14 @@ class MainActivity : ComponentActivity() {
                                             editorVisible = true
                                         },
                                         // 触发音效（0.15.0）：播放/试听/导入/删除全走 app 层 SoundEffectPlayer；
-                                        // 总开关只管触发路径（settingsStore.soundEnabled），试听与导入不受限
+                                        // 总开关只管触发路径（settingsStore.soundEnabled），试听与导入不受限；
+                                        // 0.15.4：第二参=组件音量（null=跟随全局 soundVolume）
                                         sounds = soundPlayer.sounds,
-                                        onTriggerSound = { sound ->
-                                            if (settingsStore.soundEnabled) soundPlayer.play(sound)
+                                        globalSoundVolume = settingsStore.soundVolume,
+                                        onTriggerSound = { sound, volume ->
+                                            if (settingsStore.soundEnabled) soundPlayer.play(sound, volume)
                                         },
-                                        onPreviewSound = { sound -> soundPlayer.play(sound) },
+                                        onPreviewSound = { sound, volume -> soundPlayer.play(sound, volume) },
                                         onDeleteSound = { soundId -> soundPlayer.deleteSound(soundId) },
                                         onImportSound = { uri -> soundPlayer.importSound(uri) },
                                     )

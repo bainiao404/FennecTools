@@ -105,6 +105,18 @@ class SoundEffectPlayerTest {
     }
 
     @Test
+    fun play_组件音量覆盖与超界钳制不崩() {
+        // 0.15.4：volumeOverride 生效路径（0=静音仍调度成功、超界钳制后调度成功）
+        cleanup()
+        val player = newPlayer()
+        awaitReady(player, "builtin:ding")
+        assertTrue(onMain { player.play("builtin:ding", 0.4f) })
+        assertTrue("0 音量=静音但仍应调度", onMain { player.play("builtin:ding", 0f) })
+        assertTrue("超界钳制后应调度", onMain { player.play("builtin:ding", 1.5f) })
+        assertTrue("负值钳制后应调度", onMain { player.play("builtin:ding", -1f) })
+    }
+
+    @Test
     fun play_未知或空标识静默返回false() {
         val player = newPlayer()
         onMain {

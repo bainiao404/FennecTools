@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 21
-        versionName = "0.15.3" // 音效音量设置项（设置页 0–100% 滑杆 5% 步进，触发与试听统一增益），零协议变更
+        versionCode = 22
+        versionName = "0.15.4" // 单按键独立音效音量（弹层音量滑杆/跟随全局回退，null=覆盖全局），零协议变更
     }
 
     signingConfigs {

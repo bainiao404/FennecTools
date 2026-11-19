@@ -330,6 +330,8 @@ class SettingsStore(context: Context) {
                                                             // 触发音效（0.15.0）：非空才写（settings.json v3 可加性，
                                                             // 旧版 App 读到未知字段忽略）
                                                             b.sound?.let { put("sound", it) }
+                                                            // 组件音量（0.15.4）：非空才写，null=跟随全局
+                                                            b.soundVolume?.let { put("soundVolume", it.toDouble()) }
                                                             // 旋钮/滚轮/摇杆配置（0.12.0/0.13.0/0.14.0）：kind 对应时追加
                                                             // （settings.json v3 可加性兼容，旧版 App 读到未知 kind 静默跳过）
                                                             if (b.kind == ButtonKind.KNOB) {
@@ -528,6 +530,7 @@ class SettingsStore(context: Context) {
                             shape = if (b.optString("shape") == ButtonShape.RECT) ButtonShape.RECT else ButtonShape.PILL,
                             x = x, y = y, w = w, h = h,
                             sound = parseSound(b),
+                            soundVolume = parseSoundVolume(b),
                             knob = knob,
                             wheel = wheel,
                             joystick = joystick,
@@ -554,6 +557,13 @@ class SettingsStore(context: Context) {
     /** 音效标识解析（0.15.0）：缺失/空/"null"（JSONObject.NULL 的 optString 产物）回 null 静音；非法标识播放侧静默兜底。 */
     private fun parseSound(obj: JSONObject): String? =
         obj.optString("sound").takeIf { it.isNotEmpty() && it != "null" }
+
+    /** 组件音量解析（0.15.4）：缺失/null 回 null=跟随全局；超界钳制 0..1、NaN 视为未配置。 */
+    private fun parseSoundVolume(obj: JSONObject): Float? {
+        if (!obj.has("soundVolume") || obj.isNull("soundVolume")) return null
+        val v = obj.optDouble("soundVolume", Double.NaN).toFloat()
+        return if (v.isNaN()) null else v.coerceIn(0f, 1f)
+    }
 
     private companion object {
         const val SETTINGS_VERSION = 3

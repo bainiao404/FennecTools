@@ -197,6 +197,11 @@ data class ButtonWidget(
      * 无触发沿）/text 不播。标识无效时播放静默跳过，不影响组件与触发链路。
      */
     val sound: String? = null,
+    /**
+     * 组件音效音量（0.15.4，0..1）：null=跟随设置页全局音量；配置后覆盖全局
+     * （试听与触发同源）。仅 [sound] 非空时有实际语义（静音组件的音量配置无副作用）。
+     */
+    val soundVolume: Float? = null,
 ) {
     val rect: LayoutRect get() = LayoutRect(x, y, w, h)
 }

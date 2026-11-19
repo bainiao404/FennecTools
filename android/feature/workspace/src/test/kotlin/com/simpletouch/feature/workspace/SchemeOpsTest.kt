@@ -191,6 +191,17 @@ class SchemeOpsTest {
     }
 
     @Test
+    fun `withWidgetSound 音量回写且钳制到0到1`() {
+        val normal = scheme().withWidgetSound(1L, "builtin:ding", 0.4f).findButton(1L)!!
+        assertEquals("builtin:ding", normal.sound)
+        assertEquals(0.4f, normal.soundVolume!!, 1e-4f)
+        // 0.15.4：组件音量超界钳制（null=跟随全局）
+        assertEquals(1f, scheme().withWidgetSound(1L, "builtin:ding", 1.5f).findButton(1L)!!.soundVolume!!, 1e-4f)
+        assertEquals(0f, scheme().withWidgetSound(1L, "builtin:ding", -0.2f).findButton(1L)!!.soundVolume!!, 1e-4f)
+        assertEquals(null, scheme().withWidgetSound(1L, "builtin:ding").findButton(1L)!!.soundVolume)
+    }
+
+    @Test
     fun `withWidgetSound 对旋钮滚轮生效_摇杆文本不生效`() {
         val mixed = scheme().copy(
             buttons = scheme().buttons + listOf(

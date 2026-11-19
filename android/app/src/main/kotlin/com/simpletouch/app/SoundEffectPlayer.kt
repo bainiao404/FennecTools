@@ -69,14 +69,16 @@ class SoundEffectPlayer(context: Context) {
 
     /**
      * 播放音效：标识空/未知/未加载完成一律静默返回 false（调用方零判断）。
+     * [volumeOverride]=组件音量（0.15.4，null=跟随全局 [volume]，超界钳制）。
      * 返回 [SoundPool.play] 的调度结果（非 0 streamId=播放已启动）——供测试与
-     * E2E 断言加载/调度链路（声音本身仍需听感人工复核）；左右声道音量=[volume]。
+     * E2E 断言加载/调度链路（声音本身仍需听感人工复核）。
      */
-    fun play(soundId: String?): Boolean {
+    fun play(soundId: String?, volumeOverride: Float? = null): Boolean {
         if (soundId == null) return false
         val sampleId = sampleIds[soundId] ?: return false
         if (soundId !in readyIds) return false
-        return runCatching { pool.play(sampleId, volume, volume, 1, 0, 1f) != 0 }.getOrDefault(false)
+        val v = (volumeOverride ?: volume).coerceIn(0f, 1f)
+        return runCatching { pool.play(sampleId, v, v, 1, 0, 1f) != 0 }.getOrDefault(false)
     }
 
     /** [soundId] 是否已完成 load+解码（内置/自定义通用；测试与 E2E 探针）。 */

@@ -95,7 +95,8 @@ class WorkspaceScreenTest {
         drafts: CopyOnWriteArrayList<LayoutScheme>? = null,
         scheme: LayoutScheme = scheme(),
         sounds: List<SoundItem> = emptyList(),
-        triggerSounds: CopyOnWriteArrayList<String?>? = null,
+        globalSoundVolume: Float = 1f,
+        triggerSounds: CopyOnWriteArrayList<Pair<String?, Float?>>? = null,
         withImport: Boolean = true,
     ) {
         composeRule.setContent {
@@ -118,7 +119,8 @@ class WorkspaceScreenTest {
                         onEditCustom = {},
                         onCreateCustom = {},
                         sounds = sounds,
-                        onTriggerSound = { triggerSounds?.add(it) },
+                        globalSoundVolume = globalSoundVolume,
+                        onTriggerSound = { sound, volume -> triggerSounds?.add(sound to volume) },
                         onImportSound = if (withImport) {
                             { _ -> null } // 测试不真导入；仅让弹层渲染导入按钮
                         } else {
@@ -189,30 +191,45 @@ class WorkspaceScreenTest {
     @Test
     fun runMode_点按预置按钮发送后回调音效标识() {
         val channel = RecordingChannel()
-        val triggered = CopyOnWriteArrayList<String?>()
+        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
         setContent(channel, CAPS_FULL, scheme = soundScheme(), triggerSounds = triggered)
         composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
         // 发送与音效回调同路径：HOTKEY(0x22) 先发、音效标识随后（播放侧静默兜底）
         assertEquals(1, channel.events.size)
         assertTrue(channel.events[0] is InputEvent.HotkeyTrigger)
-        assertEquals(listOf<String?>("builtin:ding"), triggered.toList())
+        assertEquals(listOf("builtin:ding" to null), triggered.toList())
+    }
+
+    @Test
+    fun runMode_点按配组件音量按钮回调音量() {
+        // 0.15.4：组件级音量经触发回调透传（null=跟随全局由 app 层解析）
+        val channel = RecordingChannel()
+        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
+        val sounded = scheme().copy(
+            buttons = scheme().buttons.map {
+                if (it.id == 1L) it.copy(sound = "builtin:ding", soundVolume = 0.4f) else it
+            },
+        )
+        setContent(channel, CAPS_FULL, scheme = sounded, triggerSounds = triggered)
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        assertEquals(listOf("builtin:ding" to 0.4f), triggered.toList())
     }
 
     @Test
     fun runMode_点按未配音效按钮回调null() {
         val channel = RecordingChannel()
-        val triggered = CopyOnWriteArrayList<String?>()
+        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
         setContent(channel, CAPS_FULL, triggerSounds = triggered)
         composeRule.onNodeWithTag(buttonTag(ButtonKind.CUSTOM, CUSTOM_ID)).performClick()
         assertEquals(1, channel.events.size)
         assertTrue(channel.events[0] is InputEvent.HotkeyKeys)
-        assertEquals(listOf<String?>(null), triggered.toList())
+        assertEquals(listOf(null to null), triggered.toList())
     }
 
     @Test
     fun runMode_caps缺失灰显按钮不回调音效() {
         val channel = RecordingChannel()
-        val triggered = CopyOnWriteArrayList<String?>()
+        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
         setContent(channel, CAPS_NONE, scheme = soundScheme(), triggerSounds = triggered)
         composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
         assertEquals(0, channel.events.size)
@@ -235,11 +252,47 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithText("音效").performClick()
         composeRule.onNodeWithTag("sound_pick_sheet").assertExists()
         composeRule.onNodeWithTag("sound_import_btn").assertExists() // onImport 装配时导入入口可见
+        // 未动音量滑杆=跟随全局（无「跟随全局」按钮）
+        composeRule.onNodeWithTag("sound_follow_global_btn").assertDoesNotExist()
         composeRule.onNodeWithTag("sound_row_builtin:ding").performClick()
         composeRule.onNodeWithTag("sound_save_btn").performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("保存音效应产生草稿更新")
         assertEquals("builtin:ding", last.findButton(1L)!!.sound)
+        assertEquals(null, last.findButton(1L)!!.soundVolume)
+    }
+
+    @Test
+    fun editMode_弹层调音量保存回写组件音量_跟随全局按钮回退() {
+        // 0.15.4：音量滑杆拖动=自定义（Slider 经 a11y SetProgress——Material3 1.3 注入
+        // drag/tap 失效，经验 #38）；「跟随全局」回退后保存=volume null
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val sounds = listOf(SoundItem("builtin:ding", "叮", builtin = true))
+        setContent(
+            RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
+            sounds = sounds, scheme = soundScheme(), globalSoundVolume = 0.8f,
+        )
+        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithText("音效").performClick()
+        // 初始音量=组件未配 → 显示全局值 80%
+        composeRule.onNodeWithTag("sound_volume_label").assertExists()
+        composeRule.onNodeWithTag("sound_volume_slider")
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.4f) }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sound_row_builtin:ding").performClick()
+        composeRule.onNodeWithTag("sound_save_btn").performClick()
+        composeRule.waitForIdle()
+        assertEquals("builtin:ding", drafts.last().findButton(1L)!!.sound)
+        assertEquals("自定义音量回写", 0.4f, drafts.last().findButton(1L)!!.soundVolume!!, 1e-4f)
+
+        // 再次打开=初始 40%+「跟随全局」按钮可见 → 点回退 → 保存=volume null
+        composeRule.onNodeWithText("音效").performClick()
+        composeRule.onNodeWithTag("sound_follow_global_btn").assertExists()
+        composeRule.onNodeWithTag("sound_follow_global_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("sound_save_btn").performClick()
+        composeRule.waitForIdle()
+        assertEquals("回退后应跟随全局（null）", null, drafts.last().findButton(1L)!!.soundVolume)
     }
 
     @Test
@@ -428,20 +481,20 @@ class WorkspaceScreenTest {
         // 0.15.2：旋钮手势音效=触发回调粒度（onRotate 每过一格回调一次）——慢转棘轮逐格一声；
         // 6 格连发=6 声，与触发节奏 1:1（SoundPool maxStreams=4 天然限流防重叠爆音）
         val channel = RecordingChannel()
-        val triggered = CopyOnWriteArrayList<String?>()
+        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
         val sounded = knobWidget().copy(sound = "builtin:ding")
         setContent(channel, CAPS_FULL, scheme = knobScheme(sounded), triggerSounds = triggered)
         rotateGesture(startDeg = 0f, endDeg = 100f, steps = 10)
         assertEquals(6, channel.events.filterIsInstance<InputEvent.HotkeyTrigger>().size)
         assertEquals(6, triggered.size)
-        assertTrue(triggered.all { it == "builtin:ding" })
+        assertTrue(triggered.all { it.first == "builtin:ding" })
     }
 
     @Test
     fun runMode_旋钮单事件大跳音效合并一声() {
         // 快速甩动=单 move 事件跨 100°，onRotate 一次回调 triggers=6 → 发 6 格+播 1 声（自适应防刷屏）
         val channel = RecordingChannel()
-        val triggered = CopyOnWriteArrayList<String?>()
+        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
         val sounded = knobWidget().copy(sound = "builtin:ding")
         setContent(channel, CAPS_FULL, scheme = knobScheme(sounded), triggerSounds = triggered)
         rotateGesture(startDeg = 0f, endDeg = 100f, steps = 1)
@@ -584,13 +637,13 @@ class WorkspaceScreenTest {
     fun runMode_滚轮拖动逐格播音效() {
         // 0.15.2：滚轮手势音效=触发回调粒度——3 格连发=3 声（同旋钮棘轮语义）
         val channel = RecordingChannel()
-        val triggered = CopyOnWriteArrayList<String?>()
+        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
         val sounded = wheelWidget().copy(sound = "builtin:pop")
         setContent(channel, CAPS_FULL, scheme = wheelScheme(sounded), triggerSounds = triggered)
         dragWheelGesture(axisSteps = 3.5f)
         assertEquals(3, channel.events.filterIsInstance<InputEvent.HotkeyTrigger>().size)
         assertEquals(3, triggered.size)
-        assertTrue(triggered.all { it == "builtin:pop" })
+        assertTrue(triggered.all { it.first == "builtin:pop" })
     }
 
     @Test
