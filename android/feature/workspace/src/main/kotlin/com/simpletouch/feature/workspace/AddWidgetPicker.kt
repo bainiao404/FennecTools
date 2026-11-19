@@ -75,7 +75,7 @@ internal fun AddWidgetPicker(
                     customHotkeys = customHotkeys,
                     placedKeys = placedKeys,
                     onPick = { binding ->
-                        onAdd(WidgetFactory.action(scheme.widgets, binding))
+                        onAdd(WidgetFactory.action(scheme, binding))
                     },
                     onCreateCustom = onCreateCustom,
                 )
@@ -87,7 +87,7 @@ internal fun AddWidgetPicker(
                     trailing = if (textPlaced) "已放置" else null,
                     enabled = !textPlaced && caps.textInject,
                     modifier = Modifier.testTag(PICKER_TEXT_ROW_TAG),
-                    onClick = { onAdd(WidgetFactory.textWidget(scheme.widgets)) },
+                    onClick = { onAdd(WidgetFactory.textWidget(scheme)) },
                 )
 
                 Text("旋钮（旋转触发，可设灵敏度）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))

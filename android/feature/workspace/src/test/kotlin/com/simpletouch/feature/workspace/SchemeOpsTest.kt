@@ -97,6 +97,54 @@ class SchemeOpsTest {
         assertEquals(ButtonShape.PILL, (updated.findWidget(2L) as Knob).shape)
     }
 
+    // ---------- withTrigger 换绑（0.19.0 统一属性面板） ----------
+
+    @Test
+    fun `withTrigger 更换预置绑定`() {
+        val updated = scheme().withTrigger(1L, HotkeyBinding.Preset(0x0003))
+        assertEquals(HotkeyBinding.Preset(0x0003), (updated.findWidget(1L) as Action).trigger)
+    }
+
+    @Test
+    fun `withTrigger 换绑为自定义键`() {
+        val updated = scheme().withTrigger(1L, HotkeyBinding.Custom(7L))
+        assertEquals(HotkeyBinding.Custom(7L), (updated.findWidget(1L) as Action).trigger)
+    }
+
+    @Test
+    fun `withTrigger 位置与尺寸保持`() {
+        val updated = scheme().withTrigger(1L, HotkeyBinding.Preset(0x0005))
+        val w = updated.findWidget(1L)!!
+        assertEquals(0.2f, w.rect.x, 1e-4f)
+        assertEquals(0.2f, w.rect.y, 1e-4f)
+        assertEquals(0.2f, w.rect.w, 1e-4f)
+    }
+
+    @Test
+    fun `withTrigger 对文本组件无操作（不转换）`() {
+        val text = Action(id = 5L, rect = LayoutRect(0.1f, 0.1f, 0.1f, 0.1f), trigger = null)
+        val s = scheme().copy(widgets = listOf(text))
+        val updated = s.withTrigger(5L, HotkeyBinding.Preset(1))
+        assertNull((updated.findWidget(5L) as Action).trigger)
+    }
+
+    @Test
+    fun `withTrigger 对手势组件无操作`() {
+        val s = scheme().copy(
+            widgets = scheme().widgets + listOf(
+                Knob(id = 2L, rect = LayoutRect(0.5f, 0.3f, 0.2f, 0.2f)),
+            ),
+        )
+        val updated = s.withTrigger(2L, HotkeyBinding.Preset(1))
+        assertTrue(updated.findWidget(2L) is Knob)
+    }
+
+    @Test
+    fun `withTrigger 对不存在的 id 无操作`() {
+        val unchanged = scheme().withTrigger(99L, HotkeyBinding.Preset(9))
+        assertEquals(HotkeyBinding.Preset(1), (unchanged.findWidget(1L) as Action).trigger)
+    }
+
     // ---------- withKnobConfig（0.12.0） ----------
 
     private fun knobScheme() = LayoutScheme(

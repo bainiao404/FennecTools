@@ -51,7 +51,7 @@ internal fun WidgetSheetHost(
                 val target = sheet.editingId
                 if (target == null) {
                     // 新建旋钮：id=创建时分配（方案内唯一、无外部语义，去重不塌缩）
-                    onDraftChange(scheme.withAddedWidget(WidgetFactory.knob(scheme.widgets, config)))
+                    onDraftChange(scheme.withAddedWidget(WidgetFactory.knob(scheme, config)))
                 } else {
                     onDraftChange(scheme.withKnobConfig(target, config))
                 }
@@ -68,8 +68,8 @@ internal fun WidgetSheetHost(
             onConfirm = { config ->
                 val target = sheet.editingId
                 if (target == null) {
-                    // 新建滚轮：默认尺寸=纵向长条（横向由宽/高滑杆自行调整）
-                    onDraftChange(scheme.withAddedWidget(WidgetFactory.wheel(scheme.widgets, config)))
+                    // 新建滚轮：默认尺寸=纵向长条（横向由属性面板自行调整）
+                    onDraftChange(scheme.withAddedWidget(WidgetFactory.wheel(scheme, config)))
                 } else {
                     onDraftChange(scheme.withWheelConfig(target, config))
                 }
@@ -84,8 +84,8 @@ internal fun WidgetSheetHost(
             onConfirm = { config ->
                 val target = sheet.editingId
                 if (target == null) {
-                    // 新建摇杆：默认尺寸=近似方形圆盘（宽/高滑杆自行调整）
-                    onDraftChange(scheme.withAddedWidget(WidgetFactory.joystick(scheme.widgets, config)))
+                    // 新建摇杆：默认尺寸=近似方形圆盘（属性面板/缩放手柄自行调整）
+                    onDraftChange(scheme.withAddedWidget(WidgetFactory.joystick(scheme, config)))
                 } else {
                     onDraftChange(scheme.withJoystickConfig(target, config))
                 }

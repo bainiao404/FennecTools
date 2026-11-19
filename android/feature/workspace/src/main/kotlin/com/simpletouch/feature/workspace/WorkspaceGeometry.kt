@@ -41,6 +41,54 @@ object WorkspaceGeometry {
     /** 生成方案内未使用的新组件 id（现有最大 id + 1）。 */
     fun newWidgetId(widgets: List<CanvasWidget>): Long = (widgets.maxOfOrNull { it.id } ?: 0L) + 1
 
+    /** 智能落位候选扫描步进（画布比例）。 */
+    private const val DROP_SCAN_STEP = 0.04f
+
+    /** 落位与既有矩形的预留间隙（画布比例；避免新组件贴靠堆叠）。 */
+    private const val DROP_MARGIN = 0.01f
+
+    /**
+     * 智能落位（0.19.0 统一创建时序）：候选网格（[DROP_SCAN_STEP] 步进）按「候选中心距
+     * 画布中心距离」由近到远扫描，取首个与全部 [occupied]（既有组件+触摸板）无重叠的位置；
+     * 画布无空位时回退按 [existingCount] 错开的默认落位（0.10.0 错位公式）。
+     * 纯函数无 Android 依赖，JVM 单测覆盖。
+     */
+    fun findDropPosition(occupied: List<LayoutRect>, w: Float, h: Float, existingCount: Int): LayoutRect {
+        val width = w.coerceIn(WIDGET_MIN, WIDGET_MAX)
+        val height = h.coerceIn(WIDGET_MIN, WIDGET_MAX)
+        val maxIx = ((1f - width) / DROP_SCAN_STEP).toInt()
+        val maxIy = ((1f - height) / DROP_SCAN_STEP).toInt()
+        val candidates = mutableListOf<Triple<Float, Float, Float>>() // (x, y, 距中心距离平方)
+        for (ix in 0..maxIx) {
+            for (iy in 0..maxIy) {
+                val x = ix * DROP_SCAN_STEP
+                val y = iy * DROP_SCAN_STEP
+                val dx = x + width / 2f - 0.5f
+                val dy = y + height / 2f - 0.5f
+                candidates += Triple(x, y, dx * dx + dy * dy)
+            }
+        }
+        candidates.sortBy { it.third }
+        for ((x, y, _) in candidates) {
+            val rect = LayoutRect(x, y, width, height)
+            if (occupied.none { overlapsWithMargin(rect, it) }) return rect
+        }
+        return staggeredDropRect(existingCount, width, height)
+    }
+
+    /** 回退落位（画布无空位时）：按既有组件数量错开防完全堆叠（0.10.0 错位公式）。 */
+    private fun staggeredDropRect(count: Int, w: Float, h: Float): LayoutRect = LayoutRect(
+        x = (0.45f + (count % 4) * 0.11f).coerceIn(0f, 1f - w),
+        y = (0.08f + (count % 3) * 0.22f).coerceIn(0f, 1f - h),
+        w = w,
+        h = h,
+    )
+
+    /** 矩形重叠判定：候选外扩 [DROP_MARGIN] 后与既有矩形相交视为重叠（留出贴靠间隙）。 */
+    private fun overlapsWithMargin(a: LayoutRect, b: LayoutRect): Boolean =
+        a.x - DROP_MARGIN < b.x + b.w && b.x < a.x + a.w + DROP_MARGIN &&
+            a.y - DROP_MARGIN < b.y + b.h && b.y < a.y + a.h + DROP_MARGIN
+
     /** 矩形钳制：尺寸先夹到 [minW,minH]..1，再整体收回画布内（x+w≤1、y+h≤1）。 */
     fun clampRect(rect: LayoutRect, minW: Float, minH: Float): LayoutRect {
         val w = rect.w.coerceIn(minW, 1f)
