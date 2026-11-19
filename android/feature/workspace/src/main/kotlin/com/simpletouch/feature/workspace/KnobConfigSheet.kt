@@ -125,8 +125,7 @@ internal fun KnobConfigSheet(
                     KeyPickList(
                         caps = caps,
                         customHotkeys = customHotkeys,
-                        onPick = { kind, refId ->
-                            val binding = KnobBinding(kind, refId)
+                        onPick = { binding ->
                             config = if (pickingDirection == KnobDirection.CW) {
                                 config.copy(cw = binding)
                             } else {

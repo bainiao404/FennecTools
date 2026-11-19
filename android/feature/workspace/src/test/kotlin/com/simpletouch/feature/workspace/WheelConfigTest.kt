@@ -37,11 +37,11 @@ class WheelConfigTest {
         assertEquals(WheelConfig.DEFAULT_STEP_DP, WheelConfig.DEFAULT.stepDp)
         assertEquals(WheelOrientation.VERTICAL, WheelConfig.DEFAULT.orientation)
         assertEquals(
-            KnobBinding(ButtonKind.PRESET, 0x0001L),
+            HotkeyBinding.Preset(0x0001),
             WheelConfig.DEFAULT.positive,
         )
         assertEquals(
-            KnobBinding(ButtonKind.PRESET, 0x0002L),
+            HotkeyBinding.Preset(0x0002),
             WheelConfig.DEFAULT.negative,
         )
     }

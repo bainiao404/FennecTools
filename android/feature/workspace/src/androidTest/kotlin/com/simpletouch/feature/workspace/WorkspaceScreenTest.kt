@@ -41,10 +41,12 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 工作台画布 androidTest（0.10.0；0.11.0 补文本组件，0.11.1 实时同步）：
+ * 工作台画布 androidTest（0.10.0；0.11.0 补文本组件，0.11.1 实时同步；0.18.0 适配
+ * sealed 组件模型——testTag 值与行为断言不变，fixture/反馈记录改 [TriggerFeedback]）：
  * - 运行态渲染：触摸板槽位按方案几何落位（默认方案=底部全宽）
- * - 按钮点按发送：预置→HotkeyTrigger、自定义→HotkeyKeys、文本→弹层实时同步（TEXT/KEY 退格）
- * - caps 门控灰显不发；编辑态：拖动按钮→草稿几何变化、picker 放置文本组件+已放置去重
+ * - 点按组件发送：预置→HotkeyTrigger、自定义→HotkeyKeys、文本→弹层实时同步（TEXT/KEY 退格）
+ * - caps 门控灰显不发；触发反馈单回调透传（音效/震动两通道一并、空反馈零回调）
+ * - 编辑态：拖动组件→草稿几何变化、picker 放置文本组件+已放置去重
  *
  * 触摸板手势表面以假槽位注入（画布模块不依赖 feature-touchpad，真手势回归在
  * feature/touchpad 的 TouchpadScrollGestureTest + 真机 E2E 覆盖）。
@@ -71,19 +73,24 @@ class WorkspaceScreenTest {
             textInject = false, clipboard = false,
             macros = false, consumer = false, customKeys = false,
         )
+
+        // testTag 值与 0.17.0 及之前完全一致（widgetTag 运行时生成同值，此处镜像字面量便于断言）
+        fun presetTag(presetId: Long) = "workspace_btn_preset_$presetId"
+        fun customTag(id: Long) = "workspace_btn_custom_$id"
+        fun textTag() = "workspace_btn_text_1"
+        fun knobTag(id: Long) = "workspace_btn_knob_$id"
+        fun wheelTag(id: Long) = "workspace_btn_wheel_$id"
+        fun joystickTag(id: Long) = "workspace_btn_joystick_$id"
     }
 
-    /** 测试方案：触摸板底部全宽 + 预置「音量+」、自定义、文本输入三个按钮。 */
+    /** 测试方案：触摸板底部全宽 + 预置「音量+」、自定义、文本输入三个组件。 */
     private fun scheme() = LayoutScheme(
         id = 10L, name = "测试", orientation = SchemeOrientation.LANDSCAPE,
         touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
-        buttons = listOf(
-            ButtonWidget(id = 1L, kind = ButtonKind.PRESET, refId = 1L, x = 0.1f, y = 0.1f, w = 0.2f, h = 0.2f),
-            ButtonWidget(id = 2L, kind = ButtonKind.CUSTOM, refId = CUSTOM_ID, x = 0.5f, y = 0.1f, w = 0.2f, h = 0.2f),
-            ButtonWidget(
-                id = 3L, kind = ButtonKind.TEXT, refId = WorkspaceGeometry.TEXT_WIDGET_REF_ID,
-                x = 0.75f, y = 0.1f, w = 0.2f, h = 0.2f,
-            ),
+        widgets = listOf(
+            Action(id = 1L, rect = LayoutRect(0.1f, 0.1f, 0.2f, 0.2f), trigger = HotkeyBinding.Preset(1)),
+            Action(id = 2L, rect = LayoutRect(0.5f, 0.1f, 0.2f, 0.2f), trigger = HotkeyBinding.Custom(CUSTOM_ID)),
+            Action(id = 3L, rect = LayoutRect(0.75f, 0.1f, 0.2f, 0.2f), trigger = null),
         ),
     )
 
@@ -97,15 +104,15 @@ class WorkspaceScreenTest {
         scheme: LayoutScheme = scheme(),
         sounds: List<SoundItem> = emptyList(),
         globalSoundVolume: Float = 1f,
-        triggerSounds: CopyOnWriteArrayList<Pair<String?, Float?>>? = null,
+        // 触发反馈（0.18.0）：单回调记录列表（音效+震动两通道一并透传）
+        feedbacks: CopyOnWriteArrayList<TriggerFeedback>? = null,
         withImport: Boolean = true,
         icons: List<IconItem> = emptyList(),
         resolveCustomIcon: ((String) -> ImageBitmap?)? = null,
         importIcons: CopyOnWriteArrayList<String>? = null,
-        // 触发震动（0.17.0）：与音效同款记录列表语义
+        // 触发震动（0.17.0）：弹层装配参数（模式同音效）
         patterns: List<VibeItem> = emptyList(),
         globalVibeIntensity: Float = 1f,
-        triggerVibrations: CopyOnWriteArrayList<Pair<String?, Float?>>? = null,
         savedVibes: CopyOnWriteArrayList<Pair<String, List<VibeSegment>>>? = null,
     ) {
         composeRule.setContent {
@@ -127,9 +134,9 @@ class WorkspaceScreenTest {
                         onSaveAsNew = { true },
                         onEditCustom = {},
                         onCreateCustom = {},
+                        onTriggerFeedback = { feedback -> feedbacks?.add(feedback) },
                         sounds = sounds,
                         globalSoundVolume = globalSoundVolume,
-                        onTriggerSound = { sound, volume -> triggerSounds?.add(sound to volume) },
                         onImportSound = if (withImport) {
                             { _ -> null } // 测试不真导入；仅让弹层渲染导入按钮
                         } else {
@@ -146,7 +153,6 @@ class WorkspaceScreenTest {
                         },
                         patterns = patterns,
                         globalVibeIntensity = globalVibeIntensity,
-                        onTriggerVibration = { vibe, intensity -> triggerVibrations?.add(vibe to intensity) },
                         onPreviewVibration = { _, _ -> },
                         onPreviewVibeDraft = { _, _ -> },
                         onDeleteVibe = { },
@@ -186,7 +192,7 @@ class WorkspaceScreenTest {
     fun runMode_点按预置按钮发送HotkeyTrigger_caps门控() {
         val channel = RecordingChannel()
         setContent(channel, CAPS_FULL)
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).assertIsEnabled().performClick()
+        composeRule.onNodeWithTag(presetTag(1L)).assertIsEnabled().performClick()
         assertEquals(1, channel.events.size)
         val event = channel.events[0] as InputEvent.HotkeyTrigger
         assertEquals(1, event.presetId)
@@ -196,7 +202,7 @@ class WorkspaceScreenTest {
     fun runMode_点按自定义按钮发送HotkeyKeys() {
         val channel = RecordingChannel()
         setContent(channel, CAPS_FULL)
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.CUSTOM, CUSTOM_ID)).performClick()
+        composeRule.onNodeWithTag(customTag(CUSTOM_ID)).performClick()
         val event = channel.events[0] as InputEvent.HotkeyKeys
         assertEquals(listOf(HotkeyStep(0, 0x41)), event.steps)
     }
@@ -205,65 +211,82 @@ class WorkspaceScreenTest {
     fun runMode_caps缺失按钮禁用且不发事件() {
         val channel = RecordingChannel()
         setContent(channel, CAPS_NONE)
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).assertIsNotEnabled()
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.CUSTOM, CUSTOM_ID)).assertIsNotEnabled()
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithTag(presetTag(1L)).assertIsNotEnabled()
+        composeRule.onNodeWithTag(customTag(CUSTOM_ID)).assertIsNotEnabled()
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         assertEquals(0, channel.events.size)
     }
 
-    // ---------- 触发音效（0.15.0） ----------
+    // ---------- 触发反馈（0.18.0 统一单回调；0.15.0/0.17.0 语义等价） ----------
 
     /** 给 PRESET(id=1) 配内置音效「叮」的方案。 */
     private fun soundScheme() = scheme().copy(
-        buttons = scheme().buttons.map { if (it.id == 1L) it.copy(sound = "builtin:ding") else it },
+        widgets = scheme().widgets.map {
+            if (it.id == 1L) (it as Action).copy(feedback = TriggerFeedback(sound = ResourceRef.Builtin("ding"))) else it
+        },
     )
 
     @Test
     fun runMode_点按预置按钮发送后回调音效标识() {
         val channel = RecordingChannel()
-        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
-        setContent(channel, CAPS_FULL, scheme = soundScheme(), triggerSounds = triggered)
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
-        // 发送与音效回调同路径：HOTKEY(0x22) 先发、音效标识随后（播放侧静默兜底）
+        val feedbacks = CopyOnWriteArrayList<TriggerFeedback>()
+        setContent(channel, CAPS_FULL, scheme = soundScheme(), feedbacks = feedbacks)
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
+        // 发送与反馈回调同路径：HOTKEY(0x22) 先发、反馈随后（播放侧静默兜底）
         assertEquals(1, channel.events.size)
         assertTrue(channel.events[0] is InputEvent.HotkeyTrigger)
-        assertEquals(listOf("builtin:ding" to null), triggered.toList())
+        assertEquals(
+            listOf(TriggerFeedback(sound = ResourceRef.Builtin("ding"))),
+            feedbacks.toList(),
+        )
     }
 
     @Test
     fun runMode_点按配组件音量按钮回调音量() {
-        // 0.15.4：组件级音量经触发回调透传（null=跟随全局由 app 层解析）
+        // 0.15.4：组件级音量经触发反馈透传（null=跟随全局由 app 层解析）
         val channel = RecordingChannel()
-        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
+        val feedbacks = CopyOnWriteArrayList<TriggerFeedback>()
         val sounded = scheme().copy(
-            buttons = scheme().buttons.map {
-                if (it.id == 1L) it.copy(sound = "builtin:ding", soundVolume = 0.4f) else it
+            widgets = scheme().widgets.map {
+                if (it.id == 1L) {
+                    (it as Action).copy(
+                        feedback = TriggerFeedback(
+                            sound = ResourceRef.Builtin("ding"),
+                            soundGain = 0.4f,
+                        ),
+                    )
+                } else {
+                    it
+                }
             },
         )
-        setContent(channel, CAPS_FULL, scheme = sounded, triggerSounds = triggered)
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
-        assertEquals(listOf("builtin:ding" to 0.4f), triggered.toList())
+        setContent(channel, CAPS_FULL, scheme = sounded, feedbacks = feedbacks)
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
+        assertEquals(
+            listOf(TriggerFeedback(sound = ResourceRef.Builtin("ding"), soundGain = 0.4f)),
+            feedbacks.toList(),
+        )
     }
 
     @Test
-    fun runMode_点按未配音效按钮回调null() {
+    fun runMode_未配反馈组件零回调() {
         val channel = RecordingChannel()
-        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
-        setContent(channel, CAPS_FULL, triggerSounds = triggered)
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.CUSTOM, CUSTOM_ID)).performClick()
+        val feedbacks = CopyOnWriteArrayList<TriggerFeedback>()
+        setContent(channel, CAPS_FULL, feedbacks = feedbacks)
+        composeRule.onNodeWithTag(customTag(CUSTOM_ID)).performClick()
         assertEquals(1, channel.events.size)
         assertTrue(channel.events[0] is InputEvent.HotkeyKeys)
-        assertEquals(listOf(null to null), triggered.toList())
+        assertEquals(0, feedbacks.size)
     }
 
     @Test
-    fun runMode_caps缺失灰显按钮不回调音效() {
+    fun runMode_caps缺失灰显按钮不回调反馈() {
         val channel = RecordingChannel()
-        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
-        setContent(channel, CAPS_NONE, scheme = soundScheme(), triggerSounds = triggered)
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        val feedbacks = CopyOnWriteArrayList<TriggerFeedback>()
+        setContent(channel, CAPS_NONE, scheme = soundScheme(), feedbacks = feedbacks)
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         assertEquals(0, channel.events.size)
-        assertEquals(0, triggered.size)
+        assertEquals(0, feedbacks.size)
     }
 
     @Test
@@ -274,11 +297,11 @@ class WorkspaceScreenTest {
             SoundItem("file:my.mp3", "my", builtin = false),
         )
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, sounds = sounds)
-        // 触摸板选中（非点按按钮）无音效入口
+        // 触摸板选中（非点按组件）无音效入口
         composeRule.onNodeWithTag(FAKE_TP_TAG).performClick()
         composeRule.onNodeWithText("音效").assertDoesNotExist()
-        // 选中 PRESET 按钮 → 「音效」入口出现 → 打开弹层
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        // 选中 PRESET 组件 → 「音效」入口出现 → 打开弹层
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("音效").performClick()
         composeRule.onNodeWithTag("sound_pick_sheet").assertExists()
         composeRule.onNodeWithTag("sound_import_btn").assertExists() // onImport 装配时导入入口可见
@@ -288,8 +311,8 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag("sound_save_btn").performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("保存音效应产生草稿更新")
-        assertEquals("builtin:ding", last.findButton(1L)!!.sound)
-        assertEquals(null, last.findButton(1L)!!.soundVolume)
+        assertEquals(ResourceRef.Builtin("ding"), (last.findWidget(1L) as Action).feedback.sound)
+        assertEquals(null, (last.findWidget(1L) as Action).feedback.soundGain)
     }
 
     @Test
@@ -302,7 +325,7 @@ class WorkspaceScreenTest {
             RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
             sounds = sounds, scheme = soundScheme(), globalSoundVolume = 0.8f,
         )
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("音效").performClick()
         // 初始音量=组件未配 → 显示全局值 80%
         composeRule.onNodeWithTag("sound_volume_label").assertExists()
@@ -312,8 +335,8 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag("sound_row_builtin:ding").performClick()
         composeRule.onNodeWithTag("sound_save_btn").performClick()
         composeRule.waitForIdle()
-        assertEquals("builtin:ding", drafts.last().findButton(1L)!!.sound)
-        assertEquals("自定义音量回写", 0.4f, drafts.last().findButton(1L)!!.soundVolume!!, 1e-4f)
+        assertEquals(ResourceRef.Builtin("ding"), (drafts.last().findWidget(1L) as Action).feedback.sound)
+        assertEquals("自定义音量回写", 0.4f, (drafts.last().findWidget(1L) as Action).feedback.soundGain!!, 1e-4f)
 
         // 再次打开=初始 40%+「跟随全局」按钮可见 → 点回退 → 保存=volume null
         composeRule.onNodeWithText("音效").performClick()
@@ -322,7 +345,7 @@ class WorkspaceScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("sound_save_btn").performClick()
         composeRule.waitForIdle()
-        assertEquals("回退后应跟随全局（null）", null, drafts.last().findButton(1L)!!.soundVolume)
+        assertEquals("回退后应跟随全局（null）", null, (drafts.last().findWidget(1L) as Action).feedback.soundGain)
     }
 
     @Test
@@ -330,87 +353,96 @@ class WorkspaceScreenTest {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         val sounds = listOf(SoundItem("builtin:ding", "叮", builtin = true))
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, sounds = sounds, scheme = soundScheme())
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("音效").performClick()
         composeRule.onNodeWithTag("sound_row_none").performClick()
         composeRule.onNodeWithTag("sound_save_btn").performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("保存静音应产生草稿更新")
-        assertEquals(null, last.findButton(1L)!!.sound)
+        assertEquals(null, (last.findWidget(1L) as Action).feedback.sound)
     }
 
     @Test
     fun editMode_选中旋钮出音效入口() {
         // 0.15.2：音效入口组件域扩展到 knob/wheel（回写走同一 SoundPickSheet 保存路径）
         setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = knobScheme(knobWidget()))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performClick()
+        composeRule.onNodeWithTag(knobTag(9L)).performClick()
         composeRule.onNodeWithText("音效").assertExists()
     }
 
-    // ---------- 触发震动（0.17.0） ----------
+    // ---------- 触发震动（0.17.0 语义；0.18.0 单回调透传） ----------
 
     /** 给 PRESET(id=1) 配内置震动「咔哒」的方案。 */
     private fun vibeScheme() = scheme().copy(
-        buttons = scheme().buttons.map { if (it.id == 1L) it.copy(vibration = "builtin:click") else it },
+        widgets = scheme().widgets.map {
+            if (it.id == 1L) (it as Action).copy(feedback = TriggerFeedback(vibration = ResourceRef.Builtin("click"))) else it
+        },
     )
 
     @Test
     fun runMode_点按预置按钮发送后回调震动标识() {
         val channel = RecordingChannel()
-        val vibes = CopyOnWriteArrayList<Pair<String?, Float?>>()
-        setContent(channel, CAPS_FULL, scheme = vibeScheme(), triggerVibrations = vibes)
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
-        // 发送与震动回调同路径：HOTKEY(0x22) 先发、震动标识随后（播放侧静默兜底）
+        val feedbacks = CopyOnWriteArrayList<TriggerFeedback>()
+        setContent(channel, CAPS_FULL, scheme = vibeScheme(), feedbacks = feedbacks)
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
+        // 发送与反馈回调同路径：HOTKEY(0x22) 先发、震动标识随后（播放侧静默兜底）
         assertEquals(1, channel.events.size)
         assertTrue(channel.events[0] is InputEvent.HotkeyTrigger)
-        assertEquals(listOf("builtin:click" to null), vibes.toList())
+        assertEquals(
+            listOf(TriggerFeedback(vibration = ResourceRef.Builtin("click"))),
+            feedbacks.toList(),
+        )
     }
 
     @Test
-    fun runMode_未配震动回调null_与音效通道独立() {
-        // 音效已配、震动未配：两个回调各自透传——音效不为震动补位，震动不为音效补位
+    fun runMode_音效已配震动未配_两通道独立单回调透传() {
+        // 音效已配、震动未配：单回调内两通道独立——音效不为震动补位，震动不为音效补位
         val channel = RecordingChannel()
-        val sounds = CopyOnWriteArrayList<Pair<String?, Float?>>()
-        val vibes = CopyOnWriteArrayList<Pair<String?, Float?>>()
-        setContent(channel, CAPS_FULL, scheme = soundScheme(), triggerSounds = sounds, triggerVibrations = vibes)
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
-        assertEquals(listOf("builtin:ding" to null), sounds.toList())
-        assertEquals(listOf(null to null), vibes.toList())
+        val feedbacks = CopyOnWriteArrayList<TriggerFeedback>()
+        setContent(channel, CAPS_FULL, scheme = soundScheme(), feedbacks = feedbacks)
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
+        assertEquals(
+            listOf(TriggerFeedback(sound = ResourceRef.Builtin("ding"))),
+            feedbacks.toList(),
+        )
+        assertTrue(feedbacks[0].vibration == null)
     }
 
     @Test
     fun runMode_caps缺失灰显按钮不回调震动() {
         val channel = RecordingChannel()
-        val vibes = CopyOnWriteArrayList<Pair<String?, Float?>>()
-        setContent(channel, CAPS_NONE, scheme = vibeScheme(), triggerVibrations = vibes)
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        val feedbacks = CopyOnWriteArrayList<TriggerFeedback>()
+        setContent(channel, CAPS_NONE, scheme = vibeScheme(), feedbacks = feedbacks)
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         assertEquals(0, channel.events.size)
-        assertEquals(0, vibes.size)
+        assertEquals(0, feedbacks.size)
     }
 
     @Test
     fun runMode_旋钮旋转逐格回调震动() {
         // 0.17.0：旋钮手势震动=触发回调粒度（同 0.15.2 音效语义）——6 格连发=6 震
         val channel = RecordingChannel()
-        val vibes = CopyOnWriteArrayList<Pair<String?, Float?>>()
-        val vibed = knobWidget().copy(vibration = "builtin:click", vibrationIntensity = 0.6f)
-        setContent(channel, CAPS_FULL, scheme = knobScheme(vibed), triggerVibrations = vibes)
+        val feedbacks = CopyOnWriteArrayList<TriggerFeedback>()
+        val vibed = knobWidget().copy(
+            feedback = TriggerFeedback(vibration = ResourceRef.Builtin("click"), vibeGain = 0.6f),
+        )
+        setContent(channel, CAPS_FULL, scheme = knobScheme(vibed), feedbacks = feedbacks)
         rotateGesture(startDeg = 0f, endDeg = 100f, steps = 10)
         assertEquals(6, channel.events.filterIsInstance<InputEvent.HotkeyTrigger>().size)
-        assertEquals(6, vibes.size)
-        assertTrue(vibes.all { it == ("builtin:click" to 0.6f) })
+        assertEquals(6, feedbacks.size)
+        assertTrue(feedbacks.all { it.vibration == ResourceRef.Builtin("click") && it.vibeGain == 0.6f })
     }
 
     @Test
     fun runMode_滚轮拖动回调震动() {
         val channel = RecordingChannel()
-        val vibes = CopyOnWriteArrayList<Pair<String?, Float?>>()
-        val vibed = wheelWidget().copy(vibration = "builtin:heavy")
-        setContent(channel, CAPS_FULL, scheme = wheelScheme(vibed), triggerVibrations = vibes)
+        val feedbacks = CopyOnWriteArrayList<TriggerFeedback>()
+        val vibed = wheelWidget().copy(feedback = TriggerFeedback(vibration = ResourceRef.Builtin("heavy")))
+        setContent(channel, CAPS_FULL, scheme = wheelScheme(vibed), feedbacks = feedbacks)
         dragWheelGesture(axisSteps = 3.5f)
         assertEquals(3, channel.events.filterIsInstance<InputEvent.HotkeyTrigger>().size)
-        assertEquals(3, vibes.size)
-        assertTrue(vibes.all { it.first == "builtin:heavy" })
+        assertEquals(3, feedbacks.size)
+        assertTrue(feedbacks.all { it.vibration == ResourceRef.Builtin("heavy") })
     }
 
     @Test
@@ -421,13 +453,13 @@ class WorkspaceScreenTest {
             VibeItem("file:我的震动", "我的震动", builtin = false),
         )
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, patterns = patterns)
-        // 触摸板选中（非点按按钮）无震动入口；文本组件（开输入层语义）也不出震动入口
+        // 触摸板选中（非点按组件）无震动入口；文本组件（开输入层语义）也不出震动入口
         composeRule.onNodeWithTag(FAKE_TP_TAG).performClick()
         composeRule.onNodeWithText("震动").assertDoesNotExist()
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.TEXT, WorkspaceGeometry.TEXT_WIDGET_REF_ID)).performClick()
+        composeRule.onNodeWithTag(textTag()).performClick()
         composeRule.onNodeWithText("震动").assertDoesNotExist()
-        // 选中 PRESET 按钮 → 「震动」入口出现 → 打开弹层（无导入入口——震动无文件可导）
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        // 选中 PRESET 组件 → 「震动」入口出现 → 打开弹层（无导入入口——震动无文件可导）
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("震动").performClick()
         composeRule.onNodeWithTag("vibe_pick_sheet").assertExists()
         composeRule.onNodeWithTag("vibe_new_btn").assertExists()
@@ -438,8 +470,8 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag("vibe_save_btn").performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("保存震效应产生草稿更新")
-        assertEquals("builtin:click", last.findButton(1L)!!.vibration)
-        assertEquals(null, last.findButton(1L)!!.vibrationIntensity)
+        assertEquals(ResourceRef.Builtin("click"), (last.findWidget(1L) as Action).feedback.vibration)
+        assertEquals(null, (last.findWidget(1L) as Action).feedback.vibeGain)
     }
 
     @Test
@@ -451,7 +483,7 @@ class WorkspaceScreenTest {
             RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
             patterns = patterns, scheme = vibeScheme(), globalVibeIntensity = 0.8f,
         )
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("震动").performClick()
         // 初始强度=组件未配 → 显示全局值 80%
         composeRule.onNodeWithTag("vibe_intensity_label").assertExists()
@@ -461,8 +493,8 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag("vibe_row_builtin:click").performClick()
         composeRule.onNodeWithTag("vibe_save_btn").performClick()
         composeRule.waitForIdle()
-        assertEquals("builtin:click", drafts.last().findButton(1L)!!.vibration)
-        assertEquals("自定义强度回写", 0.4f, drafts.last().findButton(1L)!!.vibrationIntensity!!, 1e-4f)
+        assertEquals(ResourceRef.Builtin("click"), (drafts.last().findWidget(1L) as Action).feedback.vibration)
+        assertEquals("自定义强度回写", 0.4f, (drafts.last().findWidget(1L) as Action).feedback.vibeGain!!, 1e-4f)
 
         // 再次打开=初始 40%+「跟随全局」按钮可见 → 点回退 → 保存=intensity null
         composeRule.onNodeWithText("震动").performClick()
@@ -471,7 +503,7 @@ class WorkspaceScreenTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("vibe_save_btn").performClick()
         composeRule.waitForIdle()
-        assertEquals("回退后应跟随全局（null）", null, drafts.last().findButton(1L)!!.vibrationIntensity)
+        assertEquals("回退后应跟随全局（null）", null, (drafts.last().findWidget(1L) as Action).feedback.vibeGain)
     }
 
     @Test
@@ -479,20 +511,20 @@ class WorkspaceScreenTest {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         val patterns = listOf(VibeItem("builtin:click", "咔哒", builtin = true))
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, patterns = patterns, scheme = vibeScheme())
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("震动").performClick()
         composeRule.onNodeWithTag("vibe_row_none").performClick()
         composeRule.onNodeWithTag("vibe_save_btn").performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("保存不震应产生草稿更新")
-        assertEquals(null, last.findButton(1L)!!.vibration)
+        assertEquals(null, (last.findWidget(1L) as Action).feedback.vibration)
     }
 
     @Test
     fun editMode_选中旋钮出震动入口() {
         // 震动入口域与音效一致（preset/custom/knob/wheel）
         setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = knobScheme(knobWidget()))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performClick()
+        composeRule.onNodeWithTag(knobTag(9L)).performClick()
         composeRule.onNodeWithText("震动").assertExists()
     }
 
@@ -505,7 +537,7 @@ class WorkspaceScreenTest {
             RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
             patterns = patterns, savedVibes = saved,
         )
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("震动").performClick()
         composeRule.onNodeWithTag("vibe_pick_sheet").assertExists()
         // 列表面板 → 新建 → 编辑面板（同弹层切换，经验 #36）
@@ -520,14 +552,14 @@ class WorkspaceScreenTest {
         // 保存成功自动选中新模式（file:<名>）→ 回列表面板 → 保存回写草稿
         composeRule.onNodeWithTag("vibe_save_btn").performClick()
         composeRule.waitForIdle()
-        assertEquals("file:自定义震动", drafts.last().findButton(1L)!!.vibration)
+        assertEquals(ResourceRef.File("自定义震动"), (drafts.last().findWidget(1L) as Action).feedback.vibration)
     }
 
     // ---------- 自定义图标（0.16.0） ----------
 
     /** 给 PRESET(id=1) 配内置图标「音量+」的方案。 */
-    private fun iconScheme(icon: String? = "builtin:volume_up") = scheme().copy(
-        buttons = scheme().buttons.map { if (it.id == 1L) it.copy(icon = icon) else it },
+    private fun iconScheme(icon: ResourceRef? = ResourceRef.Builtin("volume_up")) = scheme().copy(
+        widgets = scheme().widgets.map { if (it.id == 1L) (it as Action).copy(icon = icon) else it },
     )
 
     @Test
@@ -535,10 +567,10 @@ class WorkspaceScreenTest {
         val channel = RecordingChannel()
         setContent(channel, CAPS_FULL, scheme = iconScheme())
         // 图标模式：按钮文字标签（音量+）不再渲染，组件 testTag 保留
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).assertExists()
+        composeRule.onNodeWithTag(presetTag(1L)).assertExists()
         composeRule.onNodeWithText("音量+").assertDoesNotExist()
         // 发送链路零影响：HOTKEY(0x22) 照常
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         assertEquals(1, channel.events.size)
         assertTrue(channel.events[0] is InputEvent.HotkeyTrigger)
     }
@@ -546,7 +578,8 @@ class WorkspaceScreenTest {
     @Test
     fun runMode_无效图标标识回退文字标签() {
         val channel = RecordingChannel()
-        setContent(channel, CAPS_FULL, scheme = iconScheme(icon = "builtin:nonexistent"))
+        // 内置表未知名的内置标识：类型合法、查表失败 → 渲染回退文字标签
+        setContent(channel, CAPS_FULL, scheme = iconScheme(icon = ResourceRef.Builtin("nonexistent")))
         composeRule.onNodeWithText("音量+").assertExists()
     }
 
@@ -556,8 +589,9 @@ class WorkspaceScreenTest {
         val bitmap = ImageBitmap(16, 16)
         setContent(
             channel, CAPS_FULL,
-            scheme = iconScheme(icon = "file:icon.png"),
-            resolveCustomIcon = { if (it == "file:icon.png") bitmap else null },
+            scheme = iconScheme(icon = ResourceRef.File("icon.png")),
+            // 0.18.0：resolver 收到 file 域文件名（不含前缀）
+            resolveCustomIcon = { if (it == "icon.png") bitmap else null },
         )
         // 位图就绪：图标替代文字
         composeRule.onNodeWithText("音量+").assertDoesNotExist()
@@ -566,7 +600,7 @@ class WorkspaceScreenTest {
     @Test
     fun runMode_resolver未就绪回退文字标签() {
         val channel = RecordingChannel()
-        setContent(channel, CAPS_FULL, scheme = iconScheme(icon = "file:icon.png"), resolveCustomIcon = { null })
+        setContent(channel, CAPS_FULL, scheme = iconScheme(icon = ResourceRef.File("icon.png")), resolveCustomIcon = { null })
         composeRule.onNodeWithText("音量+").assertExists()
     }
 
@@ -578,8 +612,8 @@ class WorkspaceScreenTest {
         // 触摸板选中无图标入口
         composeRule.onNodeWithTag(FAKE_TP_TAG).performClick()
         composeRule.onNodeWithText("图标").assertDoesNotExist()
-        // 选中 PRESET 按钮 → 「图标」入口出现 → 打开弹层 → 选内置 → 保存
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        // 选中 PRESET 组件 → 「图标」入口出现 → 打开弹层 → 选内置 → 保存
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("图标").performClick()
         composeRule.onNodeWithTag("icon_pick_sheet").assertExists()
         composeRule.onNodeWithTag("icon_import_btn").assertExists() // onImportIcon 装配时导入入口可见
@@ -587,7 +621,7 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag("icon_save_btn").performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("保存图标应产生草稿更新")
-        assertEquals("builtin:volume_up", last.findButton(1L)!!.icon)
+        assertEquals(ResourceRef.Builtin("volume_up"), (last.findWidget(1L) as Action).icon)
     }
 
     @Test
@@ -601,9 +635,9 @@ class WorkspaceScreenTest {
         // 初始=自定义图标（删除行锚定当前选中的自定义项）
         setContent(
             RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
-            icons = icons, scheme = iconScheme(icon = "file:my.png"), importIcons = deleted,
+            icons = icons, scheme = iconScheme(icon = ResourceRef.File("my.png")), importIcons = deleted,
         )
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("图标").performClick()
         composeRule.onNodeWithTag("icon_pick_sheet").assertExists()
         // 删除已选自定义图标：先回落「无」再回调删除（防悬挂引用）；断言记录列表收到该标识
@@ -613,7 +647,7 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag("icon_delete_selected_btn").assertDoesNotExist()
         composeRule.onNodeWithTag("icon_save_btn").performClick()
         composeRule.waitForIdle()
-        assertEquals(null, drafts.last().findButton(1L)!!.icon)
+        assertEquals(null, (drafts.last().findWidget(1L) as Action).icon)
     }
 
     @Test
@@ -622,29 +656,29 @@ class WorkspaceScreenTest {
         val icons = listOf(IconItem("builtin:star", "星标", builtin = true))
         setContent(
             RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts,
-            icons = icons, scheme = iconScheme(icon = "builtin:volume_up"),
+            icons = icons, scheme = iconScheme(icon = ResourceRef.Builtin("volume_up")),
         )
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.PRESET, 1L)).performClick()
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
         composeRule.onNodeWithText("图标").performClick()
         composeRule.onNodeWithTag("icon_cell_builtin:star").performClick()
         composeRule.onNodeWithTag("icon_row_none").performClick()
         composeRule.onNodeWithTag("icon_save_btn").performClick()
         composeRule.waitForIdle()
-        assertEquals(null, drafts.last().findButton(1L)!!.icon)
+        assertEquals(null, (drafts.last().findWidget(1L) as Action).icon)
     }
 
     @Test
     fun editMode_图标入口组件域_text出旋钮不出() {
-        // 0.16.0 组件域：preset/custom/text 点按语义按钮；knob/wheel/joystick 专属视觉不参与
+        // 0.16.0 组件域：点按语义组件（含文本）；手势组件专属视觉不参与
         setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = scheme()) // fixture 含 TEXT 组件
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.TEXT, WorkspaceGeometry.TEXT_WIDGET_REF_ID)).performClick()
+        composeRule.onNodeWithTag(textTag()).performClick()
         composeRule.onNodeWithText("图标").assertExists()
     }
 
     @Test
     fun editMode_图标入口组件域_旋钮不出音效对照在() {
         setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = knobScheme(knobWidget()))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performClick()
+        composeRule.onNodeWithTag(knobTag(9L)).performClick()
         composeRule.onNodeWithText("图标").assertDoesNotExist()
         composeRule.onNodeWithText("音效").assertExists() // 对照：音效入口仍在
     }
@@ -653,7 +687,7 @@ class WorkspaceScreenTest {
     fun editMode_拖动按钮产生草稿几何变化() {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts)
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.CUSTOM, CUSTOM_ID)).performTouchInput {
+        composeRule.onNodeWithTag(customTag(CUSTOM_ID)).performTouchInput {
             down(center)
             moveBy(Offset(300f, 0f))
             moveBy(Offset(300f, 0f))
@@ -661,10 +695,10 @@ class WorkspaceScreenTest {
         }
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("拖动应产生草稿更新")
-        val moved = last.findButton(2L) ?: error("草稿应包含被拖动按钮")
+        val moved = last.findWidget(2L) ?: error("草稿应包含被拖动组件")
         assertTrue(
-            "按钮 x 应向右移动（原始 0.5，实际 ${moved.x}）",
-            moved.x > 0.5f,
+            "组件 x 应向右移动（原始 0.5，实际 ${moved.rect.x}）",
+            moved.rect.x > 0.5f,
         )
     }
 
@@ -675,7 +709,7 @@ class WorkspaceScreenTest {
         val channel = RecordingChannel()
         setContent(channel, CAPS_FULL)
         composeRule
-            .onNodeWithTag(buttonTag(ButtonKind.TEXT, WorkspaceGeometry.TEXT_WIDGET_REF_ID))
+            .onNodeWithTag(textTag())
             .assertIsEnabled()
             .performClick()
         composeRule.onNodeWithTag(TEXT_INPUT_FIELD_TAG).performTextInput("hello")
@@ -691,7 +725,7 @@ class WorkspaceScreenTest {
         val channel = RecordingChannel()
         setContent(channel, CAPS_FULL)
         composeRule
-            .onNodeWithTag(buttonTag(ButtonKind.TEXT, WorkspaceGeometry.TEXT_WIDGET_REF_ID))
+            .onNodeWithTag(textTag())
             .performClick()
         val field = composeRule.onNodeWithTag(TEXT_INPUT_FIELD_TAG)
         field.performTextInput("abc")
@@ -711,7 +745,7 @@ class WorkspaceScreenTest {
         val channel = RecordingChannel()
         setContent(channel, CAPS_NONE)
         composeRule
-            .onNodeWithTag(buttonTag(ButtonKind.TEXT, WorkspaceGeometry.TEXT_WIDGET_REF_ID))
+            .onNodeWithTag(textTag())
             .assertIsNotEnabled()
             .performClick()
         composeRule.onNodeWithTag(TEXT_INPUT_FIELD_TAG).assertDoesNotExist()
@@ -722,7 +756,7 @@ class WorkspaceScreenTest {
     fun editMode_picker放置文本组件_重复放置禁用() {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         // 放置流程需要「尚未放置」的初始方案：去掉 fixture 里的文本组件
-        val noTextScheme = scheme().copy(buttons = scheme().buttons.filterNot { it.kind == ButtonKind.TEXT })
+        val noTextScheme = scheme().copy(widgets = scheme().widgets.filterNot { it is Action && it.trigger == null })
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, scheme = noTextScheme)
         composeRule.onNodeWithText("＋ 添加按键").performClick()
         composeRule.waitForIdle()
@@ -730,9 +764,8 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(PICKER_TEXT_ROW_TAG).performScrollTo().performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("picker 放置应产生草稿更新")
-        val text = last.buttons.firstOrNull { it.kind == ButtonKind.TEXT }
+        last.widgets.filterIsInstance<Action>().firstOrNull { it.trigger == null }
             ?: error("草稿应包含文本组件")
-        assertEquals(WorkspaceGeometry.TEXT_WIDGET_REF_ID, text.refId)
 
         // 再次打开 picker：文本行已放置且禁用
         composeRule.onNodeWithText("＋ 添加按键").performClick()
@@ -741,14 +774,14 @@ class WorkspaceScreenTest {
 
     // ---------- 旋钮组件（0.12.0） ----------
 
-    private fun knobWidget(id: Long = 9L, knob: KnobConfig? = KnobConfig.DEFAULT, x: Float = 0.4f, y: Float = 0.35f) =
-        ButtonWidget(id = id, kind = ButtonKind.KNOB, refId = id, x = x, y = y, w = 0.2f, h = 0.2f, knob = knob)
+    private fun knobWidget(id: Long = 9L, knob: KnobConfig = KnobConfig.DEFAULT, x: Float = 0.4f, y: Float = 0.35f) =
+        Knob(id = id, rect = LayoutRect(x, y, 0.2f, 0.2f), config = knob)
 
-    private fun knobScheme(knob: ButtonWidget) = scheme().copy(buttons = listOf(knob))
+    private fun knobScheme(knob: Knob) = scheme().copy(widgets = listOf(knob))
 
     /** 沿圆弧注入旋转手势：从 [startDeg] 到 [endDeg]（屏幕坐标，正角=顺时针）分 [steps] 段。 */
     private fun rotateGesture(startDeg: Float, endDeg: Float, steps: Int) {
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performTouchInput {
+        composeRule.onNodeWithTag(knobTag(9L)).performTouchInput {
             val r = minOf(center.x, center.y) * 0.4f
             fun pos(deg: Float) = Offset(
                 center.x + r * kotlin.math.cos(deg * kotlin.math.PI.toFloat() / 180f),
@@ -768,7 +801,7 @@ class WorkspaceScreenTest {
     fun runMode_旋钮顺时针旋转按灵敏度连发绑定键() {
         val channel = RecordingChannel()
         setContent(channel, CAPS_FULL, scheme = knobScheme(knobWidget()))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).assertIsEnabled()
+        composeRule.onNodeWithTag(knobTag(9L)).assertIsEnabled()
         // 顺时针 100°（15°/格 → 6 格，10° 浮点余量防 flaky）→ 音量+ ×6
         rotateGesture(startDeg = 0f, endDeg = 100f, steps = 10)
         val triggers = channel.events.filterIsInstance<InputEvent.HotkeyTrigger>()
@@ -810,35 +843,35 @@ class WorkspaceScreenTest {
 
     @Test
     fun runMode_旋钮旋转逐格播音效() {
-        // 0.15.2：旋钮手势音效=触发回调粒度（onRotate 每过一格回调一次）——慢转棘轮逐格一声；
+        // 0.15.2：旋钮手势音效=触发回调粒度（每过一格回调一次）——慢转棘轮逐格一声；
         // 6 格连发=6 声，与触发节奏 1:1（SoundPool maxStreams=4 天然限流防重叠爆音）
         val channel = RecordingChannel()
-        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
-        val sounded = knobWidget().copy(sound = "builtin:ding")
-        setContent(channel, CAPS_FULL, scheme = knobScheme(sounded), triggerSounds = triggered)
+        val feedbacks = CopyOnWriteArrayList<TriggerFeedback>()
+        val sounded = knobWidget().copy(feedback = TriggerFeedback(sound = ResourceRef.Builtin("ding")))
+        setContent(channel, CAPS_FULL, scheme = knobScheme(sounded), feedbacks = feedbacks)
         rotateGesture(startDeg = 0f, endDeg = 100f, steps = 10)
         assertEquals(6, channel.events.filterIsInstance<InputEvent.HotkeyTrigger>().size)
-        assertEquals(6, triggered.size)
-        assertTrue(triggered.all { it.first == "builtin:ding" })
+        assertEquals(6, feedbacks.size)
+        assertTrue(feedbacks.all { it.sound == ResourceRef.Builtin("ding") })
     }
 
     @Test
     fun runMode_旋钮单事件大跳音效合并一声() {
         // 快速甩动=单 move 事件跨 100°，onRotate 一次回调 triggers=6 → 发 6 格+播 1 声（自适应防刷屏）
         val channel = RecordingChannel()
-        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
-        val sounded = knobWidget().copy(sound = "builtin:ding")
-        setContent(channel, CAPS_FULL, scheme = knobScheme(sounded), triggerSounds = triggered)
+        val feedbacks = CopyOnWriteArrayList<TriggerFeedback>()
+        val sounded = knobWidget().copy(feedback = TriggerFeedback(sound = ResourceRef.Builtin("ding")))
+        setContent(channel, CAPS_FULL, scheme = knobScheme(sounded), feedbacks = feedbacks)
         rotateGesture(startDeg = 0f, endDeg = 100f, steps = 1)
         assertEquals(6, channel.events.filterIsInstance<InputEvent.HotkeyTrigger>().size)
-        assertEquals("单事件大跳合并一声", 1, triggered.size)
+        assertEquals("单事件大跳合并一声", 1, feedbacks.size)
     }
 
     @Test
     fun runMode_caps缺失旋钮禁用且旋转不触发() {
         val channel = RecordingChannel()
         setContent(channel, CAPS_NONE, scheme = knobScheme(knobWidget()))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).assertIsNotEnabled()
+        composeRule.onNodeWithTag(knobTag(9L)).assertIsNotEnabled()
         rotateGesture(startDeg = 0f, endDeg = 100f, steps = 10)
         assertEquals(0, channel.events.size)
     }
@@ -848,7 +881,7 @@ class WorkspaceScreenTest {
         val channel = RecordingChannel()
         val unbound = KnobConfig(stepDegrees = 15, cw = null, ccw = null)
         setContent(channel, CAPS_FULL, scheme = knobScheme(knobWidget(knob = unbound)))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).assertIsNotEnabled()
+        composeRule.onNodeWithTag(knobTag(9L)).assertIsNotEnabled()
         rotateGesture(startDeg = 0f, endDeg = 100f, steps = 10)
         assertEquals(0, channel.events.size)
     }
@@ -858,7 +891,7 @@ class WorkspaceScreenTest {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         val channel = RecordingChannel()
         setContent(channel, CAPS_FULL, editing = true, drafts = drafts, scheme = knobScheme(knobWidget()))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performTouchInput {
+        composeRule.onNodeWithTag(knobTag(9L)).performTouchInput {
             down(center)
             moveBy(Offset(300f, 0f))
             moveBy(Offset(300f, 0f))
@@ -866,8 +899,8 @@ class WorkspaceScreenTest {
         }
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("拖动应产生草稿更新")
-        val moved = last.findButton(9L) ?: error("草稿应包含被拖动旋钮")
-        assertTrue("旋钮 x 应向右移动（原始 0.4，实际 ${moved.x}）", moved.x > 0.4f)
+        val moved = last.findWidget(9L) ?: error("草稿应包含被拖动旋钮")
+        assertTrue("旋钮 x 应向右移动（原始 0.4，实际 ${moved.rect.x}）", moved.rect.x > 0.4f)
         // 编辑态无旋转手势：拖动不发键
         assertTrue(channel.events.isEmpty())
     }
@@ -886,9 +919,9 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithText("放置").performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("放置应产生草稿更新")
-        val knob = last.buttons.firstOrNull { it.kind == ButtonKind.KNOB } ?: error("草稿应包含旋钮组件")
-        assertEquals(KnobConfig.DEFAULT, knob.knob)
-        assertEquals("refId=创建时 widget id（方案内唯一）", knob.id, knob.refId)
+        val knob = last.widgets.filterIsInstance<Knob>().firstOrNull() ?: error("草稿应包含旋钮组件")
+        assertEquals(KnobConfig.DEFAULT, knob.config)
+        assertTrue("新组件 id 恒为正（方案内唯一）", knob.id > 0L)
     }
 
     @Test
@@ -896,7 +929,7 @@ class WorkspaceScreenTest {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, scheme = knobScheme(knobWidget()))
         // 选中旋钮 → 工具栏「旋钮设置」打开配置弹层
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.KNOB, 9L)).performClick()
+        composeRule.onNodeWithTag(knobTag(9L)).performClick()
         composeRule.onNodeWithText("旋钮设置").performClick()
         composeRule.waitForIdle()
         // 灵敏度拉满 → 90°/步（经无障碍 SetProgress 动作：Material3 1.3 Slider 对
@@ -912,24 +945,24 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithText("确定").performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("旋钮设置应产生草稿更新")
-        val knob = last.findButton(9L)?.knob ?: error("草稿应包含旋钮配置")
+        val knob = (last.findWidget(9L) as Knob).config
         assertEquals(KnobConfig.STEP_MAX_DEGREES, knob.stepDegrees)
-        assertEquals(KnobBinding(ButtonKind.PRESET, 0x0003L), knob.cw)
-        assertEquals(KnobBinding(ButtonKind.PRESET, 0x0002L), knob.ccw)
+        assertEquals(HotkeyBinding.Preset(0x0003), knob.cw)
+        assertEquals(HotkeyBinding.Preset(0x0002), knob.ccw)
     }
 
     // ---------- 滚轮组件（0.13.0） ----------
 
     private fun wheelWidget(
         id: Long = 11L,
-        wheel: WheelConfig? = WheelConfig.DEFAULT,
+        wheel: WheelConfig = WheelConfig.DEFAULT,
         x: Float = 0.4f,
         y: Float = 0.05f,
         w: Float = 0.1f,
         h: Float = 0.4f,
-    ) = ButtonWidget(id = id, kind = ButtonKind.WHEEL, refId = id, x = x, y = y, w = w, h = h, wheel = wheel)
+    ) = Wheel(id = id, rect = LayoutRect(x, y, w, h), config = wheel)
 
-    private fun wheelScheme(wheel: ButtonWidget) = scheme().copy(buttons = listOf(wheel))
+    private fun wheelScheme(wheel: Wheel) = scheme().copy(widgets = listOf(wheel))
 
     /**
      * 沿轴向注入拖动手势：[axisSteps] 为格数（带符号：正=正方向[纵向上/横左]、负=负方向），
@@ -941,7 +974,7 @@ class WorkspaceScreenTest {
         vertical: Boolean = true,
         chunks: Int = 6,
     ) {
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.WHEEL, 11L)).performTouchInput {
+        composeRule.onNodeWithTag(wheelTag(11L)).performTouchInput {
             val stepPx = with(density) { stepDp.dp.toPx() }
             down(center)
             repeat(chunks) {
@@ -957,7 +990,7 @@ class WorkspaceScreenTest {
     fun runMode_纵向滚轮上滑按灵敏度连发绑定键() {
         val channel = RecordingChannel()
         setContent(channel, CAPS_FULL, scheme = wheelScheme(wheelWidget()))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.WHEEL, 11L)).assertIsEnabled()
+        composeRule.onNodeWithTag(wheelTag(11L)).assertIsEnabled()
         // 上滑 3.5 格（32dp/格，0.5 格余量防 flaky）→ 音量+ ×3
         dragWheelGesture(axisSteps = 3.5f)
         val triggers = channel.events.filterIsInstance<InputEvent.HotkeyTrigger>()
@@ -969,13 +1002,13 @@ class WorkspaceScreenTest {
     fun runMode_滚轮拖动逐格播音效() {
         // 0.15.2：滚轮手势音效=触发回调粒度——3 格连发=3 声（同旋钮棘轮语义）
         val channel = RecordingChannel()
-        val triggered = CopyOnWriteArrayList<Pair<String?, Float?>>()
-        val sounded = wheelWidget().copy(sound = "builtin:pop")
-        setContent(channel, CAPS_FULL, scheme = wheelScheme(sounded), triggerSounds = triggered)
+        val feedbacks = CopyOnWriteArrayList<TriggerFeedback>()
+        val sounded = wheelWidget().copy(feedback = TriggerFeedback(sound = ResourceRef.Builtin("pop")))
+        setContent(channel, CAPS_FULL, scheme = wheelScheme(sounded), feedbacks = feedbacks)
         dragWheelGesture(axisSteps = 3.5f)
         assertEquals(3, channel.events.filterIsInstance<InputEvent.HotkeyTrigger>().size)
-        assertEquals(3, triggered.size)
-        assertTrue(triggered.all { it.first == "builtin:pop" })
+        assertEquals(3, feedbacks.size)
+        assertTrue(feedbacks.all { it.sound == ResourceRef.Builtin("pop") })
     }
 
     @Test
@@ -1028,7 +1061,7 @@ class WorkspaceScreenTest {
     fun runMode_caps缺失滚轮禁用且拖动不触发() {
         val channel = RecordingChannel()
         setContent(channel, CAPS_NONE, scheme = wheelScheme(wheelWidget()))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.WHEEL, 11L)).assertIsNotEnabled()
+        composeRule.onNodeWithTag(wheelTag(11L)).assertIsNotEnabled()
         dragWheelGesture(axisSteps = 3.5f)
         assertEquals(0, channel.events.size)
     }
@@ -1038,7 +1071,7 @@ class WorkspaceScreenTest {
         val channel = RecordingChannel()
         val unbound = WheelConfig(positive = null, negative = null)
         setContent(channel, CAPS_FULL, scheme = wheelScheme(wheelWidget(wheel = unbound)))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.WHEEL, 11L)).assertIsNotEnabled()
+        composeRule.onNodeWithTag(wheelTag(11L)).assertIsNotEnabled()
         dragWheelGesture(axisSteps = 3.5f)
         assertEquals(0, channel.events.size)
     }
@@ -1048,7 +1081,7 @@ class WorkspaceScreenTest {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         val channel = RecordingChannel()
         setContent(channel, CAPS_FULL, editing = true, drafts = drafts, scheme = wheelScheme(wheelWidget()))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.WHEEL, 11L)).performTouchInput {
+        composeRule.onNodeWithTag(wheelTag(11L)).performTouchInput {
             down(center)
             moveBy(Offset(300f, 0f))
             moveBy(Offset(300f, 0f))
@@ -1056,8 +1089,8 @@ class WorkspaceScreenTest {
         }
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("拖动应产生草稿更新")
-        val moved = last.findButton(11L) ?: error("草稿应包含被拖动滚轮")
-        assertTrue("滚轮 x 应向右移动（原始 0.4，实际 ${moved.x}）", moved.x > 0.4f)
+        val moved = last.findWidget(11L) ?: error("草稿应包含被拖动滚轮")
+        assertTrue("滚轮 x 应向右移动（原始 0.4，实际 ${moved.rect.x}）", moved.rect.x > 0.4f)
         // 编辑态无滚动手势：拖动不发键
         assertTrue(channel.events.isEmpty())
     }
@@ -1076,9 +1109,9 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithText("放置").performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("放置应产生草稿更新")
-        val wheel = last.buttons.firstOrNull { it.kind == ButtonKind.WHEEL } ?: error("草稿应包含滚轮组件")
-        assertEquals(WheelConfig.DEFAULT, wheel.wheel)
-        assertEquals("refId=创建时 widget id（方案内唯一）", wheel.id, wheel.refId)
+        val wheel = last.widgets.filterIsInstance<Wheel>().firstOrNull() ?: error("草稿应包含滚轮组件")
+        assertEquals(WheelConfig.DEFAULT, wheel.config)
+        assertTrue("新组件 id 恒为正（方案内唯一）", wheel.id > 0L)
     }
 
     @Test
@@ -1086,7 +1119,7 @@ class WorkspaceScreenTest {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, scheme = wheelScheme(wheelWidget()))
         // 选中滚轮 → 工具栏「滚轮设置」打开配置弹层
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.WHEEL, 11L)).performClick()
+        composeRule.onNodeWithTag(wheelTag(11L)).performClick()
         composeRule.onNodeWithText("滚轮设置").performClick()
         composeRule.waitForIdle()
         // 灵敏度拉满 → 96dp/格（同旋钮：Slider 走 a11y SetProgress）
@@ -1104,30 +1137,30 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithText("确定").performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("滚轮设置应产生草稿更新")
-        val wheel = last.findButton(11L)?.wheel ?: error("草稿应包含滚轮配置")
+        val wheel = (last.findWidget(11L) as Wheel).config
         assertEquals(WheelConfig.STEP_MAX_DP, wheel.stepDp)
         assertEquals(WheelOrientation.HORIZONTAL, wheel.orientation)
-        assertEquals(KnobBinding(ButtonKind.PRESET, 0x0003L), wheel.positive)
-        assertEquals("切朝向保留负向绑定", KnobBinding(ButtonKind.PRESET, 0x0002L), wheel.negative)
+        assertEquals(HotkeyBinding.Preset(0x0003), wheel.positive)
+        assertEquals("切朝向保留负向绑定", HotkeyBinding.Preset(0x0002), wheel.negative)
     }
 
     // ---------- 摇杆组件（0.14.0，按住式 KEY down/up 语义） ----------
 
     private fun joystickWidget(
         id: Long = 13L,
-        joystick: JoystickConfig? = JoystickConfig.DEFAULT,
+        joystick: JoystickConfig = JoystickConfig.DEFAULT,
         x: Float = 0.4f,
         y: Float = 0.05f,
-    ) = ButtonWidget(id = id, kind = ButtonKind.JOYSTICK, refId = id, x = x, y = y, w = 0.2f, h = 0.2f, joystick = joystick)
+    ) = Joystick(id = id, rect = LayoutRect(x, y, 0.2f, 0.2f), config = joystick)
 
-    private fun joystickScheme(widget: ButtonWidget) = scheme().copy(buttons = listOf(widget))
+    private fun joystickScheme(widget: Joystick) = scheme().copy(widgets = listOf(widget))
 
     /** 过滤出 KEY 事件（摇杆按住语义的载体）。 */
     private fun keyPresses(channel: RecordingChannel) = channel.events.filterIsInstance<InputEvent.KeyPress>()
 
     /** 推动摇杆：down 中心 → 沿 [dx,dy]（短边比例）推到 0.4×短边半径（必越过 25% 死区）→ 抬手。 */
     private fun pushJoystick(id: Long = 13L, dx: Float, dy: Float) {
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, id)).performTouchInput {
+        composeRule.onNodeWithTag(joystickTag(id)).performTouchInput {
             val r = minOf(width, height)
             down(center)
             moveBy(Offset(r * dx, r * dy))
@@ -1140,7 +1173,7 @@ class WorkspaceScreenTest {
     fun runMode_摇杆推上方按住W_抬手抬起() {
         val channel = RecordingChannel()
         setContent(channel, CAPS_FULL, scheme = joystickScheme(joystickWidget()))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, 13L)).assertIsEnabled()
+        composeRule.onNodeWithTag(joystickTag(13L)).assertIsEnabled()
         pushJoystick(dx = 0f, dy = -0.4f)
         // 按住式语义：down W → up W（无点按/HOTKEY 事件）
         val keys = keyPresses(channel)
@@ -1165,7 +1198,7 @@ class WorkspaceScreenTest {
     fun runMode_摇杆方位切换_旧键抬起新键按下() {
         val channel = RecordingChannel()
         setContent(channel, CAPS_FULL, scheme = joystickScheme(joystickWidget()))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, 13L)).performTouchInput {
+        composeRule.onNodeWithTag(joystickTag(13L)).performTouchInput {
             val r = minOf(width, height)
             down(center)
             moveBy(Offset(0f, -r * 0.4f))                     // 推上方 → W down
@@ -1209,7 +1242,7 @@ class WorkspaceScreenTest {
         val channel = RecordingChannel()
         // KEY(0x20) 是协议 v1 核心能力：CAPS_NONE 下摇杆仍可用（与旋钮/滚轮的差异点）
         setContent(channel, CAPS_NONE, scheme = joystickScheme(joystickWidget()))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, 13L)).assertIsEnabled()
+        composeRule.onNodeWithTag(joystickTag(13L)).assertIsEnabled()
         pushJoystick(dx = 0f, dy = -0.4f)
         assertEquals(2, keyPresses(channel).size)
     }
@@ -1219,7 +1252,7 @@ class WorkspaceScreenTest {
         val channel = RecordingChannel()
         val unbound = JoystickConfig(up = null, down = null, left = null, right = null, center = null)
         setContent(channel, CAPS_FULL, scheme = joystickScheme(joystickWidget(joystick = unbound)))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, 13L)).assertIsNotEnabled()
+        composeRule.onNodeWithTag(joystickTag(13L)).assertIsNotEnabled()
         pushJoystick(dx = 0f, dy = -0.4f)
         assertEquals(0, channel.events.size)
     }
@@ -1229,7 +1262,7 @@ class WorkspaceScreenTest {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         val channel = RecordingChannel()
         setContent(channel, CAPS_FULL, editing = true, drafts = drafts, scheme = joystickScheme(joystickWidget()))
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, 13L)).performTouchInput {
+        composeRule.onNodeWithTag(joystickTag(13L)).performTouchInput {
             down(center)
             moveBy(Offset(300f, 0f))
             moveBy(Offset(300f, 0f))
@@ -1237,8 +1270,8 @@ class WorkspaceScreenTest {
         }
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("拖动应产生草稿更新")
-        val moved = last.findButton(13L) ?: error("草稿应包含被拖动摇杆")
-        assertTrue("摇杆 x 应向右移动（原始 0.4，实际 ${moved.x}）", moved.x > 0.4f)
+        val moved = last.findWidget(13L) ?: error("草稿应包含被拖动摇杆")
+        assertTrue("摇杆 x 应向右移动（原始 0.4，实际 ${moved.rect.x}）", moved.rect.x > 0.4f)
         // 编辑态无摇杆手势：拖动不发键
         assertTrue(channel.events.isEmpty())
     }
@@ -1257,9 +1290,9 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithText("放置").performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("放置应产生草稿更新")
-        val joystick = last.buttons.firstOrNull { it.kind == ButtonKind.JOYSTICK } ?: error("草稿应包含摇杆组件")
-        assertEquals(JoystickConfig.DEFAULT, joystick.joystick)
-        assertEquals("refId=创建时 widget id（方案内唯一）", joystick.id, joystick.refId)
+        val joystick = last.widgets.filterIsInstance<Joystick>().firstOrNull() ?: error("草稿应包含摇杆组件")
+        assertEquals(JoystickConfig.DEFAULT, joystick.config)
+        assertTrue("新组件 id 恒为正（方案内唯一）", joystick.id > 0L)
     }
 
     @Test
@@ -1267,7 +1300,7 @@ class WorkspaceScreenTest {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, scheme = joystickScheme(joystickWidget()))
         // 选中摇杆 → 工具栏「摇杆设置」打开配置弹层
-        composeRule.onNodeWithTag(buttonTag(ButtonKind.JOYSTICK, 13L)).performClick()
+        composeRule.onNodeWithTag(joystickTag(13L)).performClick()
         composeRule.onNodeWithText("摇杆设置").performClick()
         composeRule.waitForIdle()
         // 死区拉满 → 50%（同旋钮：Slider 走 a11y SetProgress）
@@ -1282,7 +1315,7 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithText("确定").performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("摇杆设置应产生草稿更新")
-        val joystick = last.findButton(13L)?.joystick ?: error("草稿应包含摇杆配置")
+        val joystick = (last.findWidget(13L) as Joystick).config
         assertEquals(JoystickConfig.DEAD_ZONE_MAX_PERCENT, joystick.deadZonePercent)
         assertEquals("K 的 HID usage=0x0E（A=0x04 起算，非 ASCII 码）", 0x0E, joystick.up)
         assertEquals("其余向保留出厂绑定", JoystickConfig.DEFAULT_DOWN, joystick.down)

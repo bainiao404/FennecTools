@@ -1,0 +1,265 @@
+package com.simpletouch.feature.workspace
+
+import org.json.JSONArray
+import org.json.JSONObject
+
+/**
+ * settings.json v4 方案/组件序列化（0.18.0）：模型与 serde 同居 workspace 模块——
+ * 模型字段变更时编译期即可发现 serde 缺口（修复旧版「模型在 workspace、16 个手写
+ * serde 在 app SettingsStore」的跨模块劈叉）。
+ *
+ * - 组件多态：type 标签（action/knob/wheel/joystick）分发，逐子类一对 write/parse；
+ *   畸形条目跳过、配置块缺失/畸形回退出厂默认（健壮性而非向后兼容，与 0.10.0 前例一致）
+ * - 触发绑定对象：`{"preset":N}` / `{"custom":id}`，null=文本组件（trigger 缺省）
+ * - 反馈对象：sound/soundGain/vibration/vibeGain 非空才写（空反馈不写 feedback 键）
+ * - 旧 v3 settings.json 由 app SettingsStore 按版本号整体重置，本类不承担迁移
+ *
+ * ⚠ org.json 在 android library 的 JVM 单元测试中不可 mock——本类的测试放
+ * androidTest（WorkspaceJsonTest），先例=app 模块 VibrationPlayerTest。
+ */
+object WorkspaceJson {
+
+    // ---------- 方案 ----------
+
+    fun writeSchemes(schemes: List<LayoutScheme>): JSONArray = JSONArray().apply {
+        schemes.forEach { put(writeScheme(it)) }
+    }
+
+    /** 解析方案数组：畸形方案整条跳过、总量截断到上限（全部畸形由调用方出厂兜底）。 */
+    fun parseSchemes(array: JSONArray?): List<LayoutScheme> {
+        if (array == null) return emptyList()
+        val parsed = mutableListOf<LayoutScheme>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            parseScheme(obj)?.let { parsed.add(it) }
+            if (parsed.size >= WorkspaceGeometry.MAX_SCHEMES) break
+        }
+        return parsed
+    }
+
+    fun writeScheme(scheme: LayoutScheme): JSONObject = JSONObject().apply {
+        put("id", scheme.id)
+        put("name", scheme.name)
+        put("orientation", scheme.orientation.name.lowercase())
+        put("touchpad", writeRect(scheme.touchpad))
+        put("widgets", JSONArray().apply { scheme.widgets.forEach { put(writeWidget(it)) } })
+    }
+
+    fun parseScheme(obj: JSONObject): LayoutScheme? {
+        val id = obj.optLong("id", 0L)
+        if (id == 0L) return null
+        val orientation = when (obj.optString("orientation")) {
+            "landscape" -> SchemeOrientation.LANDSCAPE
+            "portrait" -> SchemeOrientation.PORTRAIT
+            else -> return null
+        }
+        val name = obj.optString("name", "").trim().ifEmpty { "未命名" }
+        val touchpad = parseRect(obj.optJSONObject("touchpad")) ?: return null
+        val widgets = mutableListOf<CanvasWidget>()
+        obj.optJSONArray("widgets")?.let { arr ->
+            for (j in 0 until arr.length()) {
+                val w = arr.optJSONObject(j) ?: continue
+                parseWidget(w)?.let { widgets.add(it) }
+            }
+        }
+        return WorkspaceGeometry.normalizeScheme(LayoutScheme(id, name, orientation, touchpad, widgets))
+    }
+
+    // ---------- 组件（多态） ----------
+
+    fun writeWidget(widget: CanvasWidget): JSONObject = JSONObject().apply {
+        put("type", widget.typeTag)
+        put("id", widget.id)
+        put("shape", widget.shape)
+        put("rect", writeRect(widget.rect))
+        when (widget) {
+            is Action -> {
+                put("trigger", widget.trigger?.let { writeBinding(it) } ?: JSONObject.NULL)
+                widget.icon?.let { put("icon", it.toTag()) }
+                if (!widget.feedback.isEmpty) put("feedback", writeFeedback(widget.feedback))
+            }
+            is Knob -> {
+                put(
+                    "config",
+                    JSONObject().apply {
+                        put("step", widget.config.stepDegrees)
+                        put("cw", widget.config.cw?.let { writeBinding(it) } ?: JSONObject.NULL)
+                        put("ccw", widget.config.ccw?.let { writeBinding(it) } ?: JSONObject.NULL)
+                    },
+                )
+                if (!widget.feedback.isEmpty) put("feedback", writeFeedback(widget.feedback))
+            }
+            is Wheel -> {
+                put(
+                    "config",
+                    JSONObject().apply {
+                        put("orientation", widget.config.orientation)
+                        put("step", widget.config.stepDp)
+                        put("positive", widget.config.positive?.let { writeBinding(it) } ?: JSONObject.NULL)
+                        put("negative", widget.config.negative?.let { writeBinding(it) } ?: JSONObject.NULL)
+                    },
+                )
+                if (!widget.feedback.isEmpty) put("feedback", writeFeedback(widget.feedback))
+            }
+            is Joystick -> {
+                put(
+                    "config",
+                    JSONObject().apply {
+                        put("deadZone", widget.config.deadZonePercent)
+                        // usage 存 int，0=未绑定（与 null 等价，沿用 0.14.0 约定）
+                        put("up", widget.config.up ?: 0)
+                        put("down", widget.config.down ?: 0)
+                        put("left", widget.config.left ?: 0)
+                        put("right", widget.config.right ?: 0)
+                        put("center", widget.config.center ?: 0)
+                    },
+                )
+            }
+        }
+    }
+
+    fun parseWidget(obj: JSONObject): CanvasWidget? {
+        val id = obj.optLong("id", 0L)
+        if (id == 0L) return null
+        val rect = parseRect(obj.optJSONObject("rect")) ?: return null
+        val shape = if (obj.optString("shape") == ButtonShape.RECT) ButtonShape.RECT else ButtonShape.PILL
+        return when (obj.optString("type")) {
+            CanvasWidget.TYPE_ACTION -> Action(
+                id = id,
+                rect = rect,
+                shape = shape,
+                trigger = parseBinding(obj.optJSONObject("trigger")),
+                icon = ResourceRef.parse(obj.optString("icon")),
+                feedback = parseFeedback(obj.optJSONObject("feedback")),
+            )
+            CanvasWidget.TYPE_KNOB -> Knob(
+                id = id,
+                rect = rect,
+                shape = shape,
+                config = parseKnobConfig(obj.optJSONObject("config")),
+                feedback = parseFeedback(obj.optJSONObject("feedback")),
+            )
+            CanvasWidget.TYPE_WHEEL -> Wheel(
+                id = id,
+                rect = rect,
+                shape = shape,
+                config = parseWheelConfig(obj.optJSONObject("config")),
+                feedback = parseFeedback(obj.optJSONObject("feedback")),
+            )
+            CanvasWidget.TYPE_JOYSTICK -> Joystick(
+                id = id,
+                rect = rect,
+                shape = shape,
+                config = parseJoystickConfig(obj.optJSONObject("config")),
+            )
+            else -> null
+        }
+    }
+
+    // ---------- 触发绑定 ----------
+
+    fun writeBinding(binding: HotkeyBinding): JSONObject = when (binding) {
+        is HotkeyBinding.Preset -> JSONObject().put(HotkeyBinding.KEY_PRESET, binding.presetId)
+        is HotkeyBinding.Custom -> JSONObject().put(HotkeyBinding.KEY_CUSTOM, binding.hotkeyId)
+    }
+
+    /** 解析触发绑定对象（{"preset":N}|{"custom":id}）；缺对象/缺键/id=0 返回 null。 */
+    fun parseBinding(obj: JSONObject?): HotkeyBinding? {
+        if (obj == null) return null
+        return when {
+            obj.has(HotkeyBinding.KEY_PRESET) ->
+                HotkeyBinding.fromJsonKeys(HotkeyBinding.KEY_PRESET, obj.optLong(HotkeyBinding.KEY_PRESET, 0L))
+            obj.has(HotkeyBinding.KEY_CUSTOM) ->
+                HotkeyBinding.fromJsonKeys(HotkeyBinding.KEY_CUSTOM, obj.optLong(HotkeyBinding.KEY_CUSTOM, 0L))
+            else -> null
+        }
+    }
+
+    // ---------- 触发反馈 ----------
+
+    fun writeFeedback(feedback: TriggerFeedback): JSONObject = JSONObject().apply {
+        feedback.sound?.let { put("sound", it.toTag()) }
+        feedback.soundGain?.let { put("soundGain", it.toDouble()) }
+        feedback.vibration?.let { put("vibration", it.toTag()) }
+        feedback.vibeGain?.let { put("vibeGain", it.toDouble()) }
+    }
+
+    fun parseFeedback(obj: JSONObject?): TriggerFeedback {
+        if (obj == null) return TriggerFeedback()
+        return TriggerFeedback(
+            sound = ResourceRef.parse(obj.optString("sound")),
+            soundGain = parseGain(obj, "soundGain"),
+            vibration = ResourceRef.parse(obj.optString("vibration")),
+            vibeGain = parseGain(obj, "vibeGain"),
+        ).normalized()
+    }
+
+    /** 组件增益解析：缺失/null 回 null=跟随全局；NaN 视为未配置、超界钳制 0..1（沿用 0.15.4 语义）。 */
+    private fun parseGain(obj: JSONObject, key: String): Float? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        val v = obj.optDouble(key, Double.NaN).toFloat()
+        return if (v.isNaN()) null else v.coerceIn(0f, 1f)
+    }
+
+    // ---------- 几何与配置 ----------
+
+    fun writeRect(rect: LayoutRect): JSONObject = JSONObject().apply {
+        put("x", rect.x.toDouble())
+        put("y", rect.y.toDouble())
+        put("w", rect.w.toDouble())
+        put("h", rect.h.toDouble())
+    }
+
+    fun parseRect(obj: JSONObject?): LayoutRect? {
+        if (obj == null) return null
+        val x = obj.optDouble("x", Double.NaN).toFloat()
+        val y = obj.optDouble("y", Double.NaN).toFloat()
+        val w = obj.optDouble("w", Double.NaN).toFloat()
+        val h = obj.optDouble("h", Double.NaN).toFloat()
+        if (floatArrayOf(x, y, w, h).any { it.isNaN() || !it.isFinite() }) return null
+        return LayoutRect(x, y, w, h)
+    }
+
+    /** 解析旋钮配置：块缺失/畸形回退出厂默认（预绑定音量+/−），step 钳制、绑定畸形置空。 */
+    private fun parseKnobConfig(obj: JSONObject?): KnobConfig {
+        if (obj == null) return KnobConfig.DEFAULT
+        return KnobConfig(
+            stepDegrees = obj.optInt("step", KnobConfig.DEFAULT_STEP_DEGREES)
+                .coerceIn(KnobConfig.STEP_MIN_DEGREES, KnobConfig.STEP_MAX_DEGREES),
+            cw = parseBinding(obj.optJSONObject("cw")),
+            ccw = parseBinding(obj.optJSONObject("ccw")),
+        )
+    }
+
+    /** 解析滚轮配置：块缺失/畸形回退出厂默认，step 钳制、朝向非法回退纵向。 */
+    private fun parseWheelConfig(obj: JSONObject?): WheelConfig {
+        if (obj == null) return WheelConfig.DEFAULT
+        val orientation = when (obj.optString("orientation")) {
+            WheelOrientation.VERTICAL -> WheelOrientation.VERTICAL
+            WheelOrientation.HORIZONTAL -> WheelOrientation.HORIZONTAL
+            else -> WheelConfig.DEFAULT.orientation
+        }
+        return WheelConfig(
+            orientation = orientation,
+            stepDp = obj.optInt("step", WheelConfig.DEFAULT_STEP_DP)
+                .coerceIn(WheelConfig.STEP_MIN_DP, WheelConfig.STEP_MAX_DP),
+            positive = parseBinding(obj.optJSONObject("positive")),
+            negative = parseBinding(obj.optJSONObject("negative")),
+        )
+    }
+
+    /** 解析摇杆配置：块缺失回退出厂默认（预绑 WASD），deadZone 钳制、usage 无效/0 置空（该向无操作不丢组件）。 */
+    private fun parseJoystickConfig(obj: JSONObject?): JoystickConfig {
+        if (obj == null) return JoystickConfig.DEFAULT
+        fun usage(key: String): Int? = obj.optInt(key, 0).takeIf { it != 0 && JoystickKeys.isValid(it) }
+        return JoystickConfig(
+            deadZonePercent = obj.optInt("deadZone", JoystickConfig.DEFAULT_DEAD_ZONE_PERCENT)
+                .coerceIn(JoystickConfig.DEAD_ZONE_MIN_PERCENT, JoystickConfig.DEAD_ZONE_MAX_PERCENT),
+            up = usage("up"),
+            down = usage("down"),
+            left = usage("left"),
+            right = usage("right"),
+            center = usage("center"),
+        )
+    }
+}

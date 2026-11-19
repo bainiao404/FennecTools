@@ -149,8 +149,7 @@ internal fun WheelConfigSheet(
                     KeyPickList(
                         caps = caps,
                         customHotkeys = customHotkeys,
-                        onPick = { kind, refId ->
-                            val binding = KnobBinding(kind, refId)
+                        onPick = { binding ->
                             config = if (pickingDirection == WheelDirection.POSITIVE) {
                                 config.copy(positive = binding)
                             } else {

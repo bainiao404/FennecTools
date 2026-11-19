@@ -53,7 +53,7 @@ import kotlin.math.sqrt
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun KnobWidget(
-    widget: ButtonWidget,
+    widget: Knob,
     canvasW: Float,
     canvasH: Float,
     editing: Boolean,
@@ -63,7 +63,7 @@ internal fun KnobWidget(
     onDrag: (Offset) -> Unit,
     onRotate: (triggers: Int) -> Unit,
 ) {
-    val knob = widget.knob ?: return
+    val knob = widget.config
     val density = LocalDensity.current
 
     // 视觉角（度）：手势期间=起始刻度+连续累计；静止=已完成整格数×步距（松手回弹目标）
@@ -97,12 +97,12 @@ internal fun KnobWidget(
 
     Box(
         modifier = Modifier
-            .offset { IntOffset((widget.x * canvasW).roundToInt(), (widget.y * canvasH).roundToInt()) }
+            .offset { IntOffset((widget.rect.x * canvasW).roundToInt(), (widget.rect.y * canvasH).roundToInt()) }
             .size(
-                with(density) { (widget.w * canvasW).toDp() },
-                with(density) { (widget.h * canvasH).toDp() },
+                with(density) { (widget.rect.w * canvasW).toDp() },
+                with(density) { (widget.rect.h * canvasH).toDp() },
             )
-            .testTag(buttonTag(ButtonKind.KNOB, widget.refId))
+            .testTag(widgetTag(widget))
             // 运行态无点按语义（旋转手势层消费 down）；编辑态点按=选中
             .combinedClickable(
                 enabled = editing || enabled,

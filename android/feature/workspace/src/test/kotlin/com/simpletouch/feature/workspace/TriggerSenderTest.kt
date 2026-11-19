@@ -1,0 +1,143 @@
+package com.simpletouch.feature.workspace
+
+import com.simpletouch.protocol.Capabilities
+import com.simpletouch.protocol.CustomHotkey
+import com.simpletouch.protocol.HotkeyStep
+import com.simpletouch.protocol.InputChannel
+import com.simpletouch.protocol.InputEvent
+import com.simpletouch.protocol.ProtocolConsts
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * 触发发送统一入口单测（纯 JVM，0.18.0）：绑定解析→逐格连发→反馈回调一条路——
+ * 替代旧 sendClick/sendKnobTriggers/sendWheelTriggers 三个近逐字函数的合并语义
+ * （点按=1 次、手势=带符号格数、单事件一次反馈、无效绑定零发送零回调）。
+ */
+class TriggerSenderTest {
+
+    /** 假通道：记录全部发送事件（InputChannel 非阻塞约定，手势回调可同步调用）。 */
+    private class FakeChannel : InputChannel {
+        val sent = mutableListOf<InputEvent>()
+        override val capabilities = Capabilities(
+            textInject = true, clipboard = true, macros = true, consumer = true, customKeys = true,
+        )
+        override fun send(event: InputEvent) {
+            sent += event
+        }
+    }
+
+    private val keys = listOf(
+        CustomHotkey(7L, "静音组合", listOf(HotkeyStep(ProtocolConsts.KeyMods.CTRL, 0x41))),
+    )
+
+    // ---------- sendBinding ----------
+
+    @Test
+    fun `点按语义 times=1 发送一次并回调反馈`() {
+        val channel = FakeChannel()
+        val feedbacks = mutableListOf<TriggerFeedback>()
+        val feedback = TriggerFeedback(sound = ResourceRef.Builtin("ding"))
+        TriggerSender.sendBinding(channel, HotkeyBinding.Preset(ProtocolConsts.HotkeyPreset.VOLUME_UP), 1, keys, feedback, feedbacks::add)
+        assertEquals(1, channel.sent.size)
+        assertEquals(InputEvent.HotkeyTrigger(ProtocolConsts.HotkeyPreset.VOLUME_UP), channel.sent[0])
+        assertEquals(listOf(feedback), feedbacks)
+    }
+
+    @Test
+    fun `手势语义多格连发一次算清且反馈单事件一次`() {
+        val channel = FakeChannel()
+        val feedbacks = mutableListOf<TriggerFeedback>()
+        TriggerSender.sendBinding(
+            channel, HotkeyBinding.Preset(ProtocolConsts.HotkeyPreset.VOLUME_UP), 7, keys,
+            TriggerFeedback(sound = ResourceRef.Builtin("ding")), feedbacks::add,
+        )
+        // 0.15.2 语义：7 格连发=7 次事件、只播一声
+        assertEquals(7, channel.sent.size)
+        assertEquals(1, feedbacks.size)
+    }
+
+    @Test
+    fun `零格与负格不发送`() {
+        val channel = FakeChannel()
+        val feedbacks = mutableListOf<TriggerFeedback>()
+        TriggerSender.sendBinding(channel, HotkeyBinding.Preset(1), 0, keys, TriggerFeedback(), feedbacks::add)
+        TriggerSender.sendBinding(channel, HotkeyBinding.Preset(1), -3, keys, TriggerFeedback(), feedbacks::add)
+        assertTrue(channel.sent.isEmpty())
+        assertTrue(feedbacks.isEmpty())
+    }
+
+    @Test
+    fun `绑定 null 或解析失败零发送零回调`() {
+        val channel = FakeChannel()
+        val feedbacks = mutableListOf<TriggerFeedback>()
+        // 未绑定方向（手势组件 cw=null）
+        TriggerSender.sendBinding(channel, null, 1, keys, TriggerFeedback(sound = ResourceRef.Builtin("ding")), feedbacks::add)
+        // 无效预置 id / 已删除自定义键
+        TriggerSender.sendBinding(channel, HotkeyBinding.Preset(0xFFFF), 1, keys, TriggerFeedback(sound = ResourceRef.Builtin("ding")), feedbacks::add)
+        TriggerSender.sendBinding(channel, HotkeyBinding.Custom(999L), 1, keys, TriggerFeedback(sound = ResourceRef.Builtin("ding")), feedbacks::add)
+        assertTrue(channel.sent.isEmpty())
+        assertTrue(feedbacks.isEmpty())
+    }
+
+    @Test
+    fun `自定义键解析为键序直传`() {
+        val channel = FakeChannel()
+        TriggerSender.sendBinding(channel, HotkeyBinding.Custom(7L), 1, keys, null, {})
+        assertEquals(InputEvent.HotkeyKeys(keys[0].steps), channel.sent[0])
+    }
+
+    @Test
+    fun `空反馈不回调但不影响发送`() {
+        val channel = FakeChannel()
+        val feedbacks = mutableListOf<TriggerFeedback>()
+        TriggerSender.sendBinding(channel, HotkeyBinding.Preset(1), 1, keys, TriggerFeedback(), feedbacks::add)
+        assertEquals(1, channel.sent.size)
+        assertTrue(feedbacks.isEmpty())
+    }
+
+    @Test
+    fun `feedback 为 null 不回调`() {
+        val channel = FakeChannel()
+        val feedbacks = mutableListOf<TriggerFeedback>()
+        TriggerSender.sendBinding(channel, HotkeyBinding.Preset(1), 1, keys, null, feedbacks::add)
+        assertEquals(1, channel.sent.size)
+        assertTrue(feedbacks.isEmpty())
+    }
+
+    // ---------- sendHeldKeys ----------
+
+    @Test
+    fun `按住键差分_抬起先于按下`() {
+        val channel = FakeChannel()
+        val tracker = JoystickHoldTracker()
+        // 先按住 {W}
+        TriggerSender.sendHeldKeys(channel, tracker, 1L, setOf(0x1A))
+        assertEquals(listOf(InputEvent.KeyPress(0x1A, down = true, mods = 0)), channel.sent)
+        // 切到 {W, A}：只新增 A（W 保持无重复 down）
+        channel.sent.clear()
+        TriggerSender.sendHeldKeys(channel, tracker, 1L, setOf(0x1A, 0x04))
+        assertEquals(listOf(InputEvent.KeyPress(0x04, down = true, mods = 0)), channel.sent)
+        // 回中：抬起全部（顺序=按住键集迭代序：W 先入先出）
+        channel.sent.clear()
+        TriggerSender.sendHeldKeys(channel, tracker, 1L, emptySet())
+        assertEquals(
+            listOf(
+                InputEvent.KeyPress(0x1A, down = false, mods = 0),
+                InputEvent.KeyPress(0x04, down = false, mods = 0),
+            ),
+            channel.sent,
+        )
+    }
+
+    @Test
+    fun `目标集未变化零发送`() {
+        val channel = FakeChannel()
+        val tracker = JoystickHoldTracker()
+        TriggerSender.sendHeldKeys(channel, tracker, 1L, setOf(0x1A))
+        channel.sent.clear()
+        TriggerSender.sendHeldKeys(channel, tracker, 1L, setOf(0x1A))
+        assertTrue(channel.sent.isEmpty())
+    }
+}

@@ -81,6 +81,10 @@ class SoundEffectPlayer(context: Context) {
         return runCatching { pool.play(sampleId, v, v, 1, 0, 1f) != 0 }.getOrDefault(false)
     }
 
+    /** 类型化入口（0.18.0）：[ResourceRef] → 字符串标识复用 [play]。 */
+    fun play(ref: com.simpletouch.feature.workspace.ResourceRef?, volumeOverride: Float? = null): Boolean =
+        play(ref?.toTag(), volumeOverride)
+
     /** [soundId] 是否已完成 load+解码（内置/自定义通用；测试与 E2E 探针）。 */
     internal fun isLoaded(soundId: String): Boolean = soundId in readyIds
 

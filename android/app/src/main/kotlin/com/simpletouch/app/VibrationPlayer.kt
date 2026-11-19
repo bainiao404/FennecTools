@@ -86,6 +86,10 @@ class VibrationPlayer(context: Context) {
         return vibrate(segments, eff)
     }
 
+    /** 类型化入口（0.18.0）：[ResourceRef] → 字符串标识复用 [play]。 */
+    fun play(ref: com.simpletouch.feature.workspace.ResourceRef?, intensityOverride: Float? = null): Boolean =
+        play(ref?.toTag(), intensityOverride)
+
     /**
      * 试震编辑器草稿（未保存段序列，VibePickSheet「试震」）：与正式播放同源缩放，
      * 不受总开关限制（开关只管触发路径，试震属用户主动行为）。

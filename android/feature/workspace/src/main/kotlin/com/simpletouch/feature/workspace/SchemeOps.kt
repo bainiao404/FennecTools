@@ -1,13 +1,15 @@
 package com.simpletouch.feature.workspace
 
 /**
- * 方案组件操作（0.10.0）：编辑态画布对方案做的不可变变换，全部经 [WorkspaceGeometry]
- * 钳制；纯 Kotlin，JVM 可测。
+ * 方案组件操作（0.10.0；0.18.0 适配 sealed 组件模型）：编辑态画布对方案做的不可变变换，
+ * 全部经 [WorkspaceGeometry] 钳制；纯 Kotlin，JVM 可测。
  *
- * 组件寻址：[WorkspaceGeometry.TOUCHPAD_WIDGET_ID]=触摸板，其余=ButtonWidget.id。
+ * 组件寻址：[WorkspaceGeometry.TOUCHPAD_WIDGET_ID]=触摸板，其余=CanvasWidget.id。
+ * 类型相关变换（withKnobConfig 等）以 `is 子类` 守卫——新组件类型接入时按需扩展，
+ * 不再有与 kind 常量联动的镜像分支。
  */
 
-/** 平移组件（触摸板或按钮）：位移为画布比例增量，钳制收回画布内。 */
+/** 平移组件（触摸板或画布组件）：位移为画布比例增量，钳制收回画布内。 */
 fun LayoutScheme.moveWidget(id: Long, dxFrac: Float, dyFrac: Float): LayoutScheme {
     if (id == WorkspaceGeometry.TOUCHPAD_WIDGET_ID) {
         val t = touchpad
@@ -17,9 +19,11 @@ fun LayoutScheme.moveWidget(id: Long, dxFrac: Float, dyFrac: Float): LayoutSchem
             )
         )
     }
-    val b = buttons.firstOrNull { it.id == id } ?: return this
-    val moved = b.copy(x = b.x + dxFrac, y = b.y + dyFrac)
-    return copy(buttons = buttons.map { if (it.id == id) WorkspaceGeometry.clampButton(moved) else it })
+    val target = widgets.firstOrNull { it.id == id } ?: return this
+    val moved = target.withRect(
+        target.rect.copy(x = target.rect.x + dxFrac, y = target.rect.y + dyFrac)
+    )
+    return copy(widgets = widgets.map { if (it.id == id) WorkspaceGeometry.clampWidget(moved) else it })
 }
 
 /**
@@ -32,107 +36,106 @@ fun LayoutScheme.resizeWidget(id: Long, newW: Float?, newH: Float?): LayoutSchem
         val h = (newH ?: touchpad.h).coerceIn(WorkspaceGeometry.TOUCHPAD_MIN_H, 1f)
         return copy(touchpad = WorkspaceGeometry.clampTouchpad(LayoutRect(touchpad.x, touchpad.y, w, h)))
     }
-    val b = buttons.firstOrNull { it.id == id } ?: return this
-    val w = (newW ?: b.w).coerceIn(WorkspaceGeometry.BUTTON_MIN, WorkspaceGeometry.BUTTON_MAX)
-    val h = (newH ?: b.h).coerceIn(WorkspaceGeometry.BUTTON_MIN, WorkspaceGeometry.BUTTON_MAX)
+    val target = widgets.firstOrNull { it.id == id } ?: return this
+    val w = (newW ?: target.rect.w).coerceIn(WorkspaceGeometry.WIDGET_MIN, WorkspaceGeometry.WIDGET_MAX)
+    val h = (newH ?: target.rect.h).coerceIn(WorkspaceGeometry.WIDGET_MIN, WorkspaceGeometry.WIDGET_MAX)
+    val resized = target.withRect(target.rect.copy(w = w, h = h))
     return copy(
-        buttons = buttons.map {
-            if (it.id == id) WorkspaceGeometry.clampButton(b.copy(w = w, h = h)) else it
+        widgets = widgets.map {
+            if (it.id == id) WorkspaceGeometry.clampWidget(resized) else it
         }
     )
 }
 
-/** 切换按钮形状（仅按钮；触摸板无形状概念）。 */
-fun LayoutScheme.withButtonShape(id: Long, shape: String): LayoutScheme = copy(
-    buttons = buttons.map { if (it.id == id) it.copy(shape = shape) else it }
+/** 接口无 copy：按具体类型换矩形（exhaustive when，新增组件类型编译器强制同步）。 */
+private fun CanvasWidget.withRect(rect: LayoutRect): CanvasWidget = when (this) {
+    is Action -> copy(rect = rect)
+    is Knob -> copy(rect = rect)
+    is Wheel -> copy(rect = rect)
+    is Joystick -> copy(rect = rect)
+}
+
+/** 切换组件形状（仅点按语义组件；手势组件视觉自带形状、触摸板无形状概念）。 */
+fun LayoutScheme.withShape(id: Long, shape: String): LayoutScheme = copy(
+    widgets = widgets.map { if (it.id == id && it is Action) it.copy(shape = shape) else it }
 )
 
-/** 更新旋钮组件配置（0.12.0：灵敏度/方向绑定；仅对 kind=knob 组件生效，step 经 [KnobConfig.normalized] 钳制）。 */
+/** 更新旋钮组件配置（0.12.0：灵敏度/方向绑定；仅对 Knob 生效，经 [KnobConfig.normalized] 钳制）。 */
 fun LayoutScheme.withKnobConfig(id: Long, knob: KnobConfig): LayoutScheme = copy(
-    buttons = buttons.map {
-        if (it.id == id && it.kind == ButtonKind.KNOB) it.copy(knob = knob.normalized()) else it
+    widgets = widgets.map {
+        if (it.id == id && it is Knob) it.copy(config = knob.normalized()) else it
     }
 )
 
-/** 更新滚轮组件配置（0.13.0：朝向/灵敏度/方向绑定；仅对 kind=wheel 组件生效，经 [WheelConfig.normalized] 钳制）。 */
+/** 更新滚轮组件配置（0.13.0：朝向/灵敏度/方向绑定；仅对 Wheel 生效，经 [WheelConfig.normalized] 钳制）。 */
 fun LayoutScheme.withWheelConfig(id: Long, wheel: WheelConfig): LayoutScheme = copy(
-    buttons = buttons.map {
-        if (it.id == id && it.kind == ButtonKind.WHEEL) it.copy(wheel = wheel.normalized()) else it
+    widgets = widgets.map {
+        if (it.id == id && it is Wheel) it.copy(config = wheel.normalized()) else it
     }
 )
 
-/** 更新摇杆组件配置（0.14.0：死区/方向单键绑定；仅对 kind=joystick 组件生效，经 [JoystickConfig.normalized] 钳制）。 */
+/** 更新摇杆组件配置（0.14.0：死区/方向单键绑定；仅对 Joystick 生效，经 [JoystickConfig.normalized] 钳制）。 */
 fun LayoutScheme.withJoystickConfig(id: Long, joystick: JoystickConfig): LayoutScheme = copy(
-    buttons = buttons.map {
-        if (it.id == id && it.kind == ButtonKind.JOYSTICK) it.copy(joystick = joystick.normalized()) else it
+    widgets = widgets.map {
+        if (it.id == id && it is Joystick) it.copy(config = joystick.normalized()) else it
     }
 )
 
 /**
- * 设置按钮触发音效（0.15.0）：[sound]=音效标识（builtin:xxx / file:xxx），null=静音；
- * [soundVolume]=组件音量 0..1（0.15.4，null=跟随设置页全局音量）。
- * 对 kind=preset/custom（点按）与 knob/wheel（手势触发，单事件一次）生效（0.15.2 放开
- * 旋钮/滚轮）；joystick（按住式无触发沿）/text/触摸板不播，其余组件原样返回。
+ * 设置组件触发反馈（音效/震动通道统一入口，0.18.0 收敛替代 withWidgetSound/withWidgetVibration
+ * 与三张域表双写）：对支持反馈的组件（Action/Knob/Wheel——[CanvasWidget.feedbackOrNull] 域）
+ * 生效，Joystick/触摸板原样返回。[transform] 只改目标通道、原样返回其余通道（两通道独立）。
  */
-fun LayoutScheme.withWidgetSound(id: Long, sound: String?, soundVolume: Float? = null): LayoutScheme = copy(
-    buttons = buttons.map {
-        if (it.id == id && it.kind in setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.KNOB, ButtonKind.WHEEL)) {
-            it.copy(
-                sound = sound?.takeIf { s -> s.isNotBlank() },
-                soundVolume = soundVolume?.coerceIn(0f, 1f),
-            )
+fun LayoutScheme.withFeedback(id: Long, transform: (TriggerFeedback) -> TriggerFeedback): LayoutScheme = copy(
+    widgets = widgets.map {
+        if (it.id == id && it.feedbackOrNull != null) {
+            when (it) {
+                is Action -> it.copy(feedback = transform(it.feedback).normalized())
+                is Knob -> it.copy(feedback = transform(it.feedback).normalized())
+                is Wheel -> it.copy(feedback = transform(it.feedback).normalized())
+                is Joystick -> it
+            }
         } else {
             it
         }
     }
 )
 
-/**
- * 设置按钮自定义图标（0.16.0）：[icon]=图标标识（builtin:xxx / file:xxx），null=清除
- * （回退文字标签）。对 kind=preset/custom 与 text（点按语义按钮，ICON_WIDGET_KINDS）
- * 生效；旋钮/滚轮/摇杆有专属视觉（圆盘/刻度带/摇杆球）不参与，触摸板与其余组件原样返回。
- */
-fun LayoutScheme.withWidgetIcon(id: Long, icon: String?): LayoutScheme = copy(
-    buttons = buttons.map {
-        if (it.id == id && it.kind in setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.TEXT)) {
-            it.copy(icon = icon?.takeIf { s -> s.isNotBlank() })
-        } else {
-            it
-        }
-    }
-)
+/** 设置组件音效（0.15.0 语义）：[sound] null=静音；[soundGain] null=跟随全局，不触碰震动通道。 */
+fun LayoutScheme.withSound(id: Long, sound: ResourceRef?, soundGain: Float? = null): LayoutScheme =
+    withFeedback(id) { it.copy(sound = sound, soundGain = soundGain?.coerceIn(0f, 1f)) }
+
+/** 设置组件震动（0.17.0 语义）：[vibration] null=不震；[vibeGain] null=跟随全局，不触碰音效通道。 */
+fun LayoutScheme.withVibration(id: Long, vibration: ResourceRef?, vibeGain: Float? = null): LayoutScheme =
+    withFeedback(id) { it.copy(vibration = vibration, vibeGain = vibeGain?.coerceIn(0f, 1f)) }
 
 /**
- * 设置按钮触发震动（0.17.0）：[vibration]=震动模式标识（builtin:xxx / file:xxx），
- * null=不震；[vibrationIntensity]=组件强度 0..1（null=跟随设置页全局强度）。
- * 域与 [withWidgetSound] 一致（preset/custom 点按 + knob/wheel 手势触发，单事件一次）；
- * joystick（按住式无触发沿）/text/触摸板不震，其余组件原样返回。与音效通道独立，
- * 不触碰 sound/soundVolume 字段。
+ * 设置组件自定义图标（0.16.0 语义）：[icon] null=清除（回退文字标签）。
+ * 仅对 Action（点按语义组件）生效——图标域由类型表达；触摸板与其余组件原样返回。
  */
-fun LayoutScheme.withWidgetVibration(id: Long, vibration: String?, vibrationIntensity: Float? = null): LayoutScheme = copy(
-    buttons = buttons.map {
-        if (it.id == id && it.kind in setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.KNOB, ButtonKind.WHEEL)) {
-            it.copy(
-                vibration = vibration?.takeIf { v -> v.isNotBlank() },
-                vibrationIntensity = vibrationIntensity?.coerceIn(0f, 1f),
-            )
-        } else {
-            it
-        }
-    }
+fun LayoutScheme.withIcon(id: Long, icon: ResourceRef?): LayoutScheme = copy(
+    widgets = widgets.map { if (it.id == id && it is Action) it.copy(icon = icon) else it }
 )
 
-/** 删除按钮（触摸板不可删——调用方以 id 守卫）。 */
-fun LayoutScheme.withoutButton(id: Long): LayoutScheme = copy(
-    buttons = buttons.filterNot { it.id == id }
+/** 删除组件（触摸板不可删——调用方以 id 守卫）。 */
+fun LayoutScheme.withoutWidget(id: Long): LayoutScheme = copy(
+    widgets = widgets.filterNot { it.id == id }
 )
 
-/** 添加按钮（追加到列表尾=最上层）。 */
-fun LayoutScheme.withAddedButton(widget: ButtonWidget): LayoutScheme = copy(
-    buttons = buttons + widget
+/** 添加组件（追加到列表尾=最上层）。 */
+fun LayoutScheme.withAddedWidget(widget: CanvasWidget): LayoutScheme = copy(
+    widgets = widgets + widget
 )
 
-fun LayoutScheme.findButton(id: Long): ButtonWidget? = buttons.firstOrNull { it.id == id }
+fun LayoutScheme.findWidget(id: Long): CanvasWidget? = widgets.firstOrNull { it.id == id }
 
-/** 按钮 testTag（androidTest 与运行时共用；kind∈preset/custom/text/knob/wheel/joystick）。 */
-fun buttonTag(kind: String, refId: Long): String = "workspace_btn_${kind}_$refId"
+/** 文本组件 testTag 的 id 段（历史值：旧 TEXT_WIDGET_REF_ID 哨兵，保持标签不变）。 */
+private const val TEXT_TAG_ID = 1L
+
+/** 组件 testTag（androidTest 与运行时共用；值与 0.17.0 及之前保持一致）。 */
+fun widgetTag(widget: CanvasWidget): String = when (widget) {
+    is Action -> "workspace_btn_${widget.trigger?.dedupKey?.first ?: "text"}_${widget.trigger?.dedupKey?.second ?: TEXT_TAG_ID}"
+    is Knob -> "workspace_btn_${CanvasWidget.TYPE_KNOB}_${widget.id}"
+    is Wheel -> "workspace_btn_${CanvasWidget.TYPE_WHEEL}_${widget.id}"
+    is Joystick -> "workspace_btn_${CanvasWidget.TYPE_JOYSTICK}_${widget.id}"
+}

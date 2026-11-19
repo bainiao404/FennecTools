@@ -56,7 +56,7 @@ import kotlin.math.sqrt
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun JoystickWidget(
-    widget: ButtonWidget,
+    widget: Joystick,
     canvasW: Float,
     canvasH: Float,
     editing: Boolean,
@@ -66,7 +66,7 @@ internal fun JoystickWidget(
     onDrag: (Offset) -> Unit,
     onHeldKeys: (Set<Int>) -> Unit,
 ) {
-    val joystick = widget.joystick ?: return
+    val joystick = widget.config
     val density = LocalDensity.current
 
     // 手势内手指相对中心的偏移（跟随点显示推进方向；松手由动画收敛回中心）
@@ -105,12 +105,12 @@ internal fun JoystickWidget(
 
     Box(
         modifier = Modifier
-            .offset { IntOffset((widget.x * canvasW).roundToInt(), (widget.y * canvasH).roundToInt()) }
+            .offset { IntOffset((widget.rect.x * canvasW).roundToInt(), (widget.rect.y * canvasH).roundToInt()) }
             .size(
-                with(density) { (widget.w * canvasW).toDp() },
-                with(density) { (widget.h * canvasH).toDp() },
+                with(density) { (widget.rect.w * canvasW).toDp() },
+                with(density) { (widget.rect.h * canvasH).toDp() },
             )
-            .testTag(buttonTag(ButtonKind.JOYSTICK, widget.refId))
+            .testTag(widgetTag(widget))
             // 运行态无点按语义（摇杆手势层消费 down）；编辑态点按=选中
             .combinedClickable(
                 enabled = editing || enabled,

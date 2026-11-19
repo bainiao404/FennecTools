@@ -5,20 +5,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.simpletouch.feature.touchpad.TouchpadConfig
-import com.simpletouch.feature.workspace.ButtonKind
-import com.simpletouch.feature.workspace.ButtonShape
-import com.simpletouch.feature.workspace.ButtonWidget
 import com.simpletouch.feature.workspace.DefaultSchemes
-import com.simpletouch.feature.workspace.JoystickConfig
-import com.simpletouch.feature.workspace.JoystickKeys
-import com.simpletouch.feature.workspace.KnobBinding
-import com.simpletouch.feature.workspace.KnobConfig
-import com.simpletouch.feature.workspace.LayoutRect
 import com.simpletouch.feature.workspace.LayoutScheme
-import com.simpletouch.feature.workspace.SchemeOrientation
-import com.simpletouch.feature.workspace.WheelConfig
-import com.simpletouch.feature.workspace.WheelOrientation
 import com.simpletouch.feature.workspace.WorkspaceGeometry
+import com.simpletouch.feature.workspace.WorkspaceJson
 import com.simpletouch.protocol.CustomHotkey
 import com.simpletouch.protocol.HotkeyStep
 import com.simpletouch.protocol.MAX_CUSTOM_HOTKEYS
@@ -29,10 +19,13 @@ import java.io.File
 import java.util.concurrent.Executors
 
 /**
- * 设置持久化（0.10.0 版本化重构）：
+ * 设置持久化（0.10.0 版本化；0.18.0 重构）：
  * - settings.json 带 [SETTINGS_VERSION] 版本号；读取时版本不符或解析失败 → **整体重置出厂默认**
- *   （0.10.0 起不向后兼容旧格式，数据以可维护和规范为准）
+ *   （不向后兼容旧格式，数据以可维护和规范为准）
  * - 内容：触摸板参数 / 自定义快捷键 / 工作台布局方案库（默认+经典双方案）+ 当前激活方案 id
+ *   + 音效/震动两反馈通道的全局开关与增益
+ * - **方案/组件序列化委托 workspace 模块 [WidgetJson]**（模型与 serde 同居一处，
+ *   0.18.0 起本类不再手写 16 个方案层解析函数）
  * - 写盘走单线程执行器，主线程只改内存态（Compose mutableStateOf），异步落盘全量
  * - [draftScheme] 仅内存：布局编辑草稿（编辑态=draftScheme!=null），旋转/切页不丢、进程死亡丢弃
  */
@@ -44,7 +37,7 @@ class SettingsStore(context: Context) {
     var customHotkeys by mutableStateOf<List<CustomHotkey>>(emptyList())
         private set
 
-    /** 方案库（已规整：名称截断/几何钳制/refId 去重）。 */
+    /** 方案库（已规整：名称截断/几何钳制/去重）。 */
     var schemes by mutableStateOf(DefaultSchemes.createDefaults())
         private set
 
@@ -100,7 +93,9 @@ class SettingsStore(context: Context) {
                     soundVolume = json.optDouble(KEY_SOUND_VOLUME, 1.0).toFloat().coerceIn(0f, 1f)
                     vibrationEnabled = json.optBoolean(KEY_VIBRATION_ENABLED, true)
                     vibrationIntensity = json.optDouble(KEY_VIBRATION_INTENSITY, 1.0).toFloat().coerceIn(0f, 1f)
-                    schemes = parseSchemes(json.optJSONArray(KEY_SCHEMES))
+                    // 方案/组件（v4）：serde 全权委托 workspace WorkspaceJson（畸形方案跳过+钳制）
+                    schemes = WorkspaceJson.parseSchemes(json.optJSONArray(KEY_SCHEMES))
+                        .ifEmpty { DefaultSchemes.createDefaults() }
                     activeSchemeId = schemes.firstOrNull { it.id == json.optLong(KEY_ACTIVE_SCHEME_ID, -1) }?.id
                         ?: DefaultSchemes.DEFAULT_SCHEME_ID
                 } else {
@@ -205,7 +200,7 @@ class SettingsStore(context: Context) {
         if (draftScheme == null) draftScheme = activeScheme
     }
 
-    /** 更新草稿（画布拖动/滑杆/形状/增删按键实时预览）；统一规整钳制。 */
+    /** 更新草稿（画布拖动/滑杆/形状/增删组件实时预览）；统一规整钳制。 */
     fun updateDraft(scheme: LayoutScheme) {
         if (draftScheme == null) return
         draftScheme = WorkspaceGeometry.normalizeScheme(scheme)
@@ -333,165 +328,13 @@ class SettingsStore(context: Context) {
                         put(KEY_VIBRATION_ENABLED, vibrationEnabled)
                         put(KEY_VIBRATION_INTENSITY, vibrationIntensity.toDouble())
                         put(KEY_ACTIVE_SCHEME_ID, activeId)
-                        put(KEY_SCHEMES, JSONArray().apply {
-                            schemeSnapshot.forEach { scheme ->
-                                put(
-                                    JSONObject().apply {
-                                        put("id", scheme.id)
-                                        put("name", scheme.name)
-                                        put("orientation", scheme.orientation.name.lowercase())
-                                        put("touchpad", rectJson(scheme.touchpad))
-                                        put(
-                                            "buttons",
-                                            JSONArray().apply {
-                                                scheme.buttons.forEach { b ->
-                                                    put(
-                                                        JSONObject().apply {
-                                                            put("id", b.id)
-                                                            put("kind", b.kind)
-                                                            put("refId", b.refId)
-                                                            put("shape", b.shape)
-                                                            put("x", b.x.toDouble())
-                                                            put("y", b.y.toDouble())
-                                                            put("w", b.w.toDouble())
-                                                            put("h", b.h.toDouble())
-                                                            // 触发音效（0.15.0）：非空才写（settings.json v3 可加性，
-                                                            // 旧版 App 读到未知字段忽略）
-                                                            b.sound?.let { put("sound", it) }
-                                                            // 组件音量（0.15.4）：非空才写，null=跟随全局
-                                                            b.soundVolume?.let { put("soundVolume", it.toDouble()) }
-                                                            // 自定义图标（0.16.0）：非空才写（settings.json v3 可加性）
-                                                            b.icon?.let { put("icon", it) }
-                                                            // 触发震动（0.17.0）：非空才写（settings.json v3 可加性）
-                                                            b.vibration?.let { put("vibration", it) }
-                                                            // 组件震动强度（0.17.0）：非空才写，null=跟随全局
-                                                            b.vibrationIntensity?.let { put("vibrationIntensity", it.toDouble()) }
-                                                            // 旋钮/滚轮/摇杆配置（0.12.0/0.13.0/0.14.0）：kind 对应时追加
-                                                            // （settings.json v3 可加性兼容，旧版 App 读到未知 kind 静默跳过）
-                                                            if (b.kind == ButtonKind.KNOB) {
-                                                                b.knob?.let { put("knob", knobJson(it)) }
-                                                            }
-                                                            if (b.kind == ButtonKind.WHEEL) {
-                                                                b.wheel?.let { put("wheel", wheelJson(it)) }
-                                                            }
-                                                            if (b.kind == ButtonKind.JOYSTICK) {
-                                                                b.joystick?.let { put("joystick", joystickJson(it)) }
-                                                            }
-                                                        }
-                                                    )
-                                                }
-                                            },
-                                        )
-                                    }
-                                )
-                            }
-                        })
+                        // 方案/组件（v4）：serde 全权委托 workspace WorkspaceJson
+                        put(KEY_SCHEMES, WorkspaceJson.writeSchemes(schemeSnapshot))
                     }.toString()
                 )
             }
         }
     }
-
-    private fun rectJson(rect: LayoutRect) = JSONObject().apply {
-        put("x", rect.x.toDouble())
-        put("y", rect.y.toDouble())
-        put("w", rect.w.toDouble())
-        put("h", rect.h.toDouble())
-    }
-
-    // ---------- 旋钮配置序列化（0.12.0） ----------
-
-    private fun knobJson(knob: KnobConfig) = JSONObject().apply {
-        put("step", knob.stepDegrees)
-        put("cw", bindingJson(knob.cw))
-        put("ccw", bindingJson(knob.ccw))
-    }
-
-    private fun bindingJson(binding: KnobBinding?): Any = binding?.let {
-        JSONObject().apply {
-            put("kind", it.kind)
-            put("refId", it.refId)
-        }
-    } ?: JSONObject.NULL
-
-    /** 解析旋钮配置；字段缺失/畸形回退出厂默认（预绑定音量+/−），step 钳制、非法方向绑定置空。 */
-    private fun parseKnob(obj: JSONObject?): KnobConfig {
-        if (obj == null) return KnobConfig.DEFAULT
-        val step = obj.optInt("step", KnobConfig.DEFAULT_STEP_DEGREES)
-            .coerceIn(KnobConfig.STEP_MIN_DEGREES, KnobConfig.STEP_MAX_DEGREES)
-        return KnobConfig(
-            stepDegrees = step,
-            cw = parseBinding(obj.optJSONObject("cw")),
-            ccw = parseBinding(obj.optJSONObject("ccw")),
-        )
-    }
-
-    private fun parseBinding(obj: JSONObject?): KnobBinding? {
-        if (obj == null) return null
-        val kind = obj.optString("kind")
-        val refId = obj.optLong("refId", 0L)
-        if ((kind != ButtonKind.PRESET && kind != ButtonKind.CUSTOM) || refId == 0L) return null
-        return KnobBinding(kind, refId)
-    }
-
-    // ---------- 滚轮配置序列化（0.13.0） ----------
-
-    private fun wheelJson(wheel: WheelConfig) = JSONObject().apply {
-        put("orientation", wheel.orientation)
-        put("step", wheel.stepDp)
-        put("positive", bindingJson(wheel.positive))
-        put("negative", bindingJson(wheel.negative))
-    }
-
-    /** 解析滚轮配置；字段缺失/畸形回退出厂默认（预绑定音量+/−），step 钳制、朝向非法回退纵向。 */
-    private fun parseWheel(obj: JSONObject?): WheelConfig {
-        if (obj == null) return WheelConfig.DEFAULT
-        val step = obj.optInt("step", WheelConfig.DEFAULT_STEP_DP)
-            .coerceIn(WheelConfig.STEP_MIN_DP, WheelConfig.STEP_MAX_DP)
-        val orientation = when (obj.optString("orientation")) {
-            WheelOrientation.VERTICAL -> WheelOrientation.VERTICAL
-            WheelOrientation.HORIZONTAL -> WheelOrientation.HORIZONTAL
-            else -> WheelConfig.DEFAULT.orientation
-        }
-        return WheelConfig(
-            orientation = orientation,
-            stepDp = step,
-            positive = parseBinding(obj.optJSONObject("positive")),
-            negative = parseBinding(obj.optJSONObject("negative")),
-        )
-    }
-
-    // ---------- 摇杆配置序列化（0.14.0） ----------
-
-    /**
-     * 摇杆配置：deadZone 存百分比，各向存 HID usage（0=未绑定，与 null 等价）；
-     * usage 合法性以 JoystickKeys 目录（PC HidToVk 镜像）为准，无效视为未绑定。
-     */
-    private fun joystickJson(joystick: JoystickConfig) = JSONObject().apply {
-        put("deadZone", joystick.deadZonePercent)
-        put("up", joystick.up ?: 0)
-        put("down", joystick.down ?: 0)
-        put("left", joystick.left ?: 0)
-        put("right", joystick.right ?: 0)
-        put("center", joystick.center ?: 0)
-    }
-
-    /** 解析摇杆配置；块缺失回退出厂默认（预绑定 WASD），deadZone 钳制、usage 无效/0 置空（该向无操作不丢组件）。 */
-    private fun parseJoystick(obj: JSONObject?): JoystickConfig {
-        if (obj == null) return JoystickConfig.DEFAULT
-        fun usage(key: String): Int? = obj.optInt(key, 0).takeIf { it != 0 && JoystickKeys.isValid(it) }
-        return JoystickConfig(
-            deadZonePercent = obj.optInt("deadZone", JoystickConfig.DEFAULT_DEAD_ZONE_PERCENT)
-                .coerceIn(JoystickConfig.DEAD_ZONE_MIN_PERCENT, JoystickConfig.DEAD_ZONE_MAX_PERCENT),
-            up = usage("up"),
-            down = usage("down"),
-            left = usage("left"),
-            right = usage("right"),
-            center = usage("center"),
-        )
-    }
-
-    // ---------- 解析（畸形条目跳过+钳制：健壮性而非向后兼容） ----------
 
     /** 解析 customHotkeys 数组；畸形条目（步数/vk 越界、空标签）跳过，总量截到上限。 */
     private fun parseCustomHotkeys(array: JSONArray?): List<CustomHotkey> {
@@ -516,109 +359,8 @@ class SettingsStore(context: Context) {
         return parsed
     }
 
-    /** 解析方案库；畸形方案（缺 id/朝向非法/缺触摸板）整条跳过，按钮畸形项跳过，总量截到上限。 */
-    private fun parseSchemes(array: JSONArray?): List<LayoutScheme> {
-        if (array == null) return emptyList()
-        val parsed = mutableListOf<LayoutScheme>()
-        for (i in 0 until array.length()) {
-            val obj = array.optJSONObject(i) ?: continue
-            val id = obj.optLong("id", 0L)
-            if (id == 0L) continue
-            val orientation = when (obj.optString("orientation")) {
-                "landscape" -> SchemeOrientation.LANDSCAPE
-                "portrait" -> SchemeOrientation.PORTRAIT
-                else -> continue
-            }
-            val name = obj.optString("name", "").trim().ifEmpty { "未命名" }
-            val touchpadJson = obj.optJSONObject("touchpad") ?: continue
-            val touchpad = parseRect(touchpadJson) ?: continue
-            val buttons = mutableListOf<ButtonWidget>()
-            obj.optJSONArray("buttons")?.let { buttonsJson ->
-                for (j in 0 until buttonsJson.length()) {
-                    val b = buttonsJson.optJSONObject(j) ?: continue
-                    val kind = when (b.optString("kind")) {
-                        ButtonKind.PRESET -> ButtonKind.PRESET
-                        ButtonKind.CUSTOM -> ButtonKind.CUSTOM
-                        ButtonKind.TEXT -> ButtonKind.TEXT
-                        ButtonKind.KNOB -> ButtonKind.KNOB
-                        ButtonKind.WHEEL -> ButtonKind.WHEEL
-                        ButtonKind.JOYSTICK -> ButtonKind.JOYSTICK
-                        else -> continue
-                    }
-                    val refId = b.optLong("refId", 0L)
-                    if (refId == 0L) continue
-                    val x = b.optDouble("x", Double.NaN).toFloat()
-                    val y = b.optDouble("y", Double.NaN).toFloat()
-                    val w = b.optDouble("w", Double.NaN).toFloat()
-                    val h = b.optDouble("h", Double.NaN).toFloat()
-                    if (listOf(x, y, w, h).any { it.isNaN() || !it.isFinite() }) continue
-                    // 旋钮/滚轮/摇杆配置（0.12.0/0.13.0/0.14.0）：缺失/畸形回退出厂默认，不丢组件位置
-                    val knob = if (kind == ButtonKind.KNOB) parseKnob(b.optJSONObject("knob")) else null
-                    val wheel = if (kind == ButtonKind.WHEEL) parseWheel(b.optJSONObject("wheel")) else null
-                    val joystick = if (kind == ButtonKind.JOYSTICK) parseJoystick(b.optJSONObject("joystick")) else null
-                    buttons.add(
-                        ButtonWidget(
-                            id = b.optLong("id", refId),
-                            kind = kind,
-                            refId = refId,
-                            shape = if (b.optString("shape") == ButtonShape.RECT) ButtonShape.RECT else ButtonShape.PILL,
-                            x = x, y = y, w = w, h = h,
-                            sound = parseSound(b),
-                            soundVolume = parseSoundVolume(b),
-                            icon = parseIcon(b),
-                            vibration = parseVibration(b),
-                            vibrationIntensity = parseVibrationIntensity(b),
-                            knob = knob,
-                            wheel = wheel,
-                            joystick = joystick,
-                        )
-                    )
-                }
-            }
-            parsed.add(WorkspaceGeometry.normalizeScheme(LayoutScheme(id, name, orientation, touchpad, buttons)))
-            if (parsed.size >= WorkspaceGeometry.MAX_SCHEMES) break
-        }
-        // 全部畸形 → 出厂双方案兜底
-        return parsed.ifEmpty { DefaultSchemes.createDefaults() }
-    }
-
-    private fun parseRect(obj: JSONObject): LayoutRect? {
-        val x = obj.optDouble("x", Double.NaN).toFloat()
-        val y = obj.optDouble("y", Double.NaN).toFloat()
-        val w = obj.optDouble("w", Double.NaN).toFloat()
-        val h = obj.optDouble("h", Double.NaN).toFloat()
-        if (!floatArrayOf(x, y, w, h).all { !it.isNaN() && it.isFinite() }) return null
-        return LayoutRect(x, y, w, h)
-    }
-
-    /** 音效标识解析（0.15.0）：缺失/空/"null"（JSONObject.NULL 的 optString 产物）回 null 静音；非法标识播放侧静默兜底。 */
-    private fun parseSound(obj: JSONObject): String? =
-        obj.optString("sound").takeIf { it.isNotEmpty() && it != "null" }
-
-    /** 图标标识解析（0.16.0）：缺失/空/"null" 回 null=文字标签；非法标识渲染侧静默回退文字。 */
-    private fun parseIcon(obj: JSONObject): String? =
-        obj.optString("icon").takeIf { it.isNotEmpty() && it != "null" }
-
-    /** 组件音量解析（0.15.4）：缺失/null 回 null=跟随全局；超界钳制 0..1、NaN 视为未配置。 */
-    private fun parseSoundVolume(obj: JSONObject): Float? {
-        if (!obj.has("soundVolume") || obj.isNull("soundVolume")) return null
-        val v = obj.optDouble("soundVolume", Double.NaN).toFloat()
-        return if (v.isNaN()) null else v.coerceIn(0f, 1f)
-    }
-
-    /** 震动模式标识解析（0.17.0）：缺失/空/"null" 回 null 不震；非法标识播放侧静默兜底。 */
-    private fun parseVibration(obj: JSONObject): String? =
-        obj.optString("vibration").takeIf { it.isNotEmpty() && it != "null" }
-
-    /** 组件震动强度解析（0.17.0）：缺失/null 回 null=跟随全局；超界钳制 0..1、NaN 视为未配置。 */
-    private fun parseVibrationIntensity(obj: JSONObject): Float? {
-        if (!obj.has("vibrationIntensity") || obj.isNull("vibrationIntensity")) return null
-        val v = obj.optDouble("vibrationIntensity", Double.NaN).toFloat()
-        return if (v.isNaN()) null else v.coerceIn(0f, 1f)
-    }
-
     private companion object {
-        const val SETTINGS_VERSION = 3
+        const val SETTINGS_VERSION = 4
         const val KEY_VERSION = "version"
         const val KEY_TOUCHPAD = "touchpad"
         const val KEY_CUSTOM_HOTKEYS = "customHotkeys"

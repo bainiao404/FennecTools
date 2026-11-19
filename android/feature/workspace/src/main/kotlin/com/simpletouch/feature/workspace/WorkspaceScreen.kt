@@ -42,7 +42,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -74,16 +73,19 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * 自定义工作台画布（0.10.0）：触摸板与快捷键按钮都是画布组件，按方案几何（比例坐标）
- * 摆放；王者式编辑态支持拖动/尺寸滑杆/形状切换/增删按键/另存为。
+ * 自定义工作台画布（0.10.0；0.18.0 适配 sealed 组件模型）：触摸板与快捷键组件都是
+ * 画布组件，按方案几何（比例坐标）摆放；王者式编辑态支持拖动/尺寸滑杆/形状切换/
+ * 增删组件/另存为。
  *
  * - 运行态：触摸板槽位（app 注入 [com.simpletouch.feature.touchpad.TouchpadGestureArea]）
- *   承载手势语义；快捷键按钮点按发 HOTKEY/HOTKEY_KEYS，文本组件（0.11.0）点按唤出底部输入层
- *   实时同步输入到 PC（0.11.1：提交逐段 TEXT+回删 KEY 退格，caps.textInject 门控灰显）；z 序=按钮列表顺序
+ *   承载手势语义；点按组件经 [TriggerSender.sendBinding] 发 HOTKEY/HOTKEY_KEYS，文本组件
+ *   （trigger=null 的 Action）点按唤出底部输入层实时同步输入到 PC，z 序=组件列表顺序
  * - 编辑态（[editing]=true，草稿由 app 层 SettingsStore.draftScheme 托管）：运行态手势停用
  *   （触摸板槽位以 enabled=false 注入），画布铺网格，组件可拖动/选中；保存/取消/另存为回调 app
  * - 按钮覆盖在触摸板上时（z 序在上）点按优先命中按钮——触摸板手势层 awaitFirstDown
  *   requireUnconsumed=true 保证被消费的按下不再触发指针事件
+ * - 触发反馈统一为一个 [onTriggerFeedback] 回调（app 装配层按 soundEnabled/vibrationEnabled
+ *   分发到两播放器），替代旧 sound/vibration 两个双参回调
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -100,30 +102,26 @@ fun WorkspaceScreen(
     onSaveAsNew: (String) -> Boolean,
     onEditCustom: (CustomHotkey) -> Unit,
     onCreateCustom: () -> Unit,
-    // 触发音效（0.15.0）：全部带默认值（既有测试/调用点零改动）；播放/试听/导入由 app 层装配
-    // （SoundEffectPlayer 在 app 模块，workspace 只回传音效标识——触摸板槽位注入同款解耦）
-    // 0.15.4：回调第二参=组件音量（null=跟随全局，见 ButtonWidget.soundVolume）
+    // 触发反馈（0.18.0 统一）：触发发送成功后回调组件反馈（音效+震动两通道一并），
+    // 总开关判断与播放由 app 层装配（SoundEffectPlayer/VibrationPlayer 静默兜底）
+    onTriggerFeedback: (TriggerFeedback) -> Unit = { _ -> },
+    // 音效弹层（0.15.0）：列表/试听/导入/删除由 app 层 SoundEffectPlayer 装配（触摸板槽位注入同款解耦）
     sounds: List<SoundItem> = emptyList(),
     globalSoundVolume: Float = 1f,
-    onTriggerSound: (String?, Float?) -> Unit = { _, _ -> },
     onPreviewSound: (String, Float?) -> Unit = { _, _ -> },
     onDeleteSound: (String) -> Unit = {},
     /** null=音效弹层隐藏导入入口（SAF 导入能力在 app 层装配时才提供）。 */
     onImportSound: ((Uri) -> String?)? = null,
-    // 自定义图标（0.16.0）：内置目录 + 自定义导入；渲染/回写在 workspace，能力在 app 层装配
-    // （IconStore 在 app 模块；组合期 resolveIcon 纯缓存查询——预解码在启动/刷新时后台完成）
+    // 自定义图标（0.16.0）：列表/位图解析/导入/删除由 app 层 IconStore 装配
     icons: List<IconItem> = emptyList(),
-    /** 自定义图标位图解析（`file:` 域；null=弹层自定义组显示占位框）。 */
+    /** 自定义图标位图解析（`file:` 域文件名；null=弹层自定义组显示占位框）。 */
     resolveCustomIcon: ((String) -> ImageBitmap?)? = null,
     onDeleteIcon: (String) -> Unit = {},
     /** null=图标弹层隐藏导入入口（SAF 导入能力在 app 层装配时才提供）。 */
     onImportIcon: ((Uri) -> String?)? = null,
-    // 触发震动（0.17.0）：独立于音效的第二反馈通道；模式目录/编辑器保存/删除/试震由 app 层
-    // VibrationPlayer 装配（workspace 只回传模式标识与段序列——触摸板槽位注入同款解耦）
-    // 0.17.0：回调第二参=组件强度（null=跟随全局，见 ButtonWidget.vibrationIntensity）
+    // 触发震动（0.17.0）：列表/试震/编辑器保存/删除由 app 层 VibrationPlayer 装配
     patterns: List<VibeItem> = emptyList(),
     globalVibeIntensity: Float = 1f,
-    onTriggerVibration: (String?, Float?) -> Unit = { _, _ -> },
     onPreviewVibration: (String, Float?) -> Unit = { _, _ -> },
     /** 编辑器草稿试震（未保存段序列，app 层 playSegments 同源缩放）。 */
     onPreviewVibeDraft: (List<VibeSegment>, Float) -> Unit = { _, _ -> },
@@ -147,7 +145,7 @@ fun WorkspaceScreen(
     val latestScheme by rememberUpdatedState(scheme)
     val latestCustomHotkeys by rememberUpdatedState(customHotkeys)
 
-    // 编辑态选中组件（TOUCHPAD_WIDGET_ID=触摸板，其余=按钮 id）
+    // 编辑态选中组件（TOUCHPAD_WIDGET_ID=触摸板，其余=组件 id）
     var selectedId by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(editing) { selectedId = null }
 
@@ -164,21 +162,21 @@ fun WorkspaceScreen(
     // 摇杆配置弹层（0.14.0）：同旋钮双层语义
     var joystickSheet by remember { mutableStateOf<JoystickSheetRequest?>(null) }
 
-    // 音效选择弹层（0.15.0）：仅编辑态、preset/custom 按钮；initial=当前音效标识（null=静音）
+    // 音效选择弹层（0.15.0）：仅编辑态、支持反馈组件；initial=当前音效标识（null=静音）
     var soundSheet by remember { mutableStateOf<SoundSheetRequest?>(null) }
 
-    // 图标选择弹层（0.16.0）：仅编辑态、preset/custom/text 点按语义按钮；initial=当前图标标识（null=文字标签）
+    // 图标选择弹层（0.16.0）：仅编辑态、Action 组件；initial=当前图标标识（null=文字标签）
     var iconSheet by remember { mutableStateOf<IconSheetRequest?>(null) }
 
-    // 震动模式选择弹层（0.17.0）：仅编辑态、preset/custom/knob/wheel；initial=当前模式标识（null=不震）
+    // 震动模式选择弹层（0.17.0）：仅编辑态、支持反馈组件；initial=当前模式标识（null=不震）
     var vibeSheet by remember { mutableStateOf<VibeSheetRequest?>(null) }
 
     // 摇杆按住键跨组件计数（0.14.0）：Screen 级共享，防多摇杆绑同一键时 down/up 竞态
     val joystickHoldTracker = remember { JoystickHoldTracker() }
 
-    // 孤儿按钮渲染过滤（custom refId 无定义）
-    val visibleButtons = remember(scheme.buttons, customHotkeys) {
-        WorkspaceGeometry.filterOrphans(scheme.buttons, customHotkeys)
+    // 孤儿组件渲染过滤（custom 引用无定义）
+    val visibleWidgets = remember(scheme.widgets, customHotkeys) {
+        WorkspaceGeometry.filterOrphans(scheme.widgets, customHotkeys)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -220,7 +218,7 @@ fun WorkspaceScreen(
             touchpad(tpOffset.then(tpSize))
 
             if (editing) {
-                // 触摸板编辑覆盖层：点选+拖动（位于触摸板之上、按钮之下）
+                // 触摸板编辑覆盖层：点选+拖动（位于触摸板之上、组件之下）
                 Box(
                     modifier = tpOffset
                         .then(tpSize)
@@ -265,185 +263,179 @@ fun WorkspaceScreen(
                 }
             }
 
-            visibleButtons.forEach { b ->
-                if (b.kind == ButtonKind.KNOB) {
-                    // 旋钮组件（0.12.0）：运行态旋转手势按方向触发，不走点按发送
-                    KnobWidget(
-                        widget = b,
-                        canvasW = canvasW,
-                        canvasH = canvasH,
-                        editing = editing,
-                        selected = selectedId == b.id,
-                        enabled = widgetEnabled(b, caps, latestCustomHotkeys),
-                        onSelect = { selectedId = b.id },
-                        onDrag = { amount ->
-                            onDraftChange(
-                                latestScheme.moveWidget(b.id, amount.x / canvasW, amount.y / canvasH)
-                            )
-                        },
-                        onRotate = { triggers ->
-                            sendKnobTriggers(channel, b, triggers, latestCustomHotkeys, onTriggerSound, onTriggerVibration)
-                        },
-                    )
-                } else if (b.kind == ButtonKind.WHEEL) {
-                    // 滚轮组件（0.13.0）：运行态轴向拖动按方向触发，不走点按发送
-                    WheelWidget(
-                        widget = b,
-                        canvasW = canvasW,
-                        canvasH = canvasH,
-                        editing = editing,
-                        selected = selectedId == b.id,
-                        enabled = widgetEnabled(b, caps, latestCustomHotkeys),
-                        onSelect = { selectedId = b.id },
-                        onDrag = { amount ->
-                            onDraftChange(
-                                latestScheme.moveWidget(b.id, amount.x / canvasW, amount.y / canvasH)
-                            )
-                        },
-                        onWheel = { triggers ->
-                            sendWheelTriggers(channel, b, triggers, latestCustomHotkeys, onTriggerSound, onTriggerVibration)
-                        },
-                    )
-                } else if (b.kind == ButtonKind.JOYSTICK) {
-                    // 摇杆组件（0.14.0）：运行态推向按住触发（KEY down/up 按住语义），不走点按发送
-                    JoystickWidget(
-                        widget = b,
-                        canvasW = canvasW,
-                        canvasH = canvasH,
-                        editing = editing,
-                        selected = selectedId == b.id,
-                        enabled = widgetEnabled(b, caps, latestCustomHotkeys),
-                        onSelect = { selectedId = b.id },
-                        onDrag = { amount ->
-                            onDraftChange(
-                                latestScheme.moveWidget(b.id, amount.x / canvasW, amount.y / canvasH)
-                            )
-                        },
-                        onHeldKeys = { keys ->
-                            sendJoystickKeys(channel, joystickHoldTracker, b.id, keys)
-                        },
-                    )
-                } else {
-                    WorkspaceButton(
-                        widget = b,
-                        canvasW = canvasW,
-                        canvasH = canvasH,
-                        label = buttonLabel(b, latestCustomHotkeys),
-                        editing = editing,
-                        selected = selectedId == b.id,
-                        enabled = widgetEnabled(b, caps, latestCustomHotkeys),
-                        resolveCustomIcon = resolveCustomIcon,
-                        onSelect = { selectedId = b.id },
-                        onClick = {
-                            if (b.kind == ButtonKind.TEXT) {
-                                showTextInput = true
+            visibleWidgets.forEach { w ->
+                when (w) {
+                    is Knob -> {
+                        // 旋钮组件（0.12.0）：运行态旋转手势按方向触发，不走点按发送
+                        KnobWidget(
+                            widget = w,
+                            canvasW = canvasW,
+                            canvasH = canvasH,
+                            editing = editing,
+                            selected = selectedId == w.id,
+                            enabled = WidgetCapabilities.isEnabled(w, caps, latestCustomHotkeys),
+                            onSelect = { selectedId = w.id },
+                            onDrag = { amount ->
+                                onDraftChange(
+                                    latestScheme.moveWidget(w.id, amount.x / canvasW, amount.y / canvasH)
+                                )
+                            },
+                            onRotate = { triggers ->
+                                TriggerSender.sendBinding(
+                                    channel = channel,
+                                    binding = if (triggers > 0) w.config.cw else w.config.ccw,
+                                    times = abs(triggers),
+                                    customKeys = latestCustomHotkeys,
+                                    feedback = w.feedback,
+                                    onFeedback = onTriggerFeedback,
+                                )
+                            },
+                        )
+                    }
+                    is Wheel -> {
+                        // 滚轮组件（0.13.0）：运行态轴向拖动按方向触发，不走点按发送
+                        WheelWidget(
+                            widget = w,
+                            canvasW = canvasW,
+                            canvasH = canvasH,
+                            editing = editing,
+                            selected = selectedId == w.id,
+                            enabled = WidgetCapabilities.isEnabled(w, caps, latestCustomHotkeys),
+                            onSelect = { selectedId = w.id },
+                            onDrag = { amount ->
+                                onDraftChange(
+                                    latestScheme.moveWidget(w.id, amount.x / canvasW, amount.y / canvasH)
+                                )
+                            },
+                            onWheel = { triggers ->
+                                TriggerSender.sendBinding(
+                                    channel = channel,
+                                    binding = if (triggers > 0) w.config.positive else w.config.negative,
+                                    times = abs(triggers),
+                                    customKeys = latestCustomHotkeys,
+                                    feedback = w.feedback,
+                                    onFeedback = onTriggerFeedback,
+                                )
+                            },
+                        )
+                    }
+                    is Joystick -> {
+                        // 摇杆组件（0.14.0）：运行态推向按住触发（KEY down/up 按住语义），不走点按发送
+                        JoystickWidget(
+                            widget = w,
+                            canvasW = canvasW,
+                            canvasH = canvasH,
+                            editing = editing,
+                            selected = selectedId == w.id,
+                            enabled = WidgetCapabilities.isEnabled(w, caps, latestCustomHotkeys),
+                            onSelect = { selectedId = w.id },
+                            onDrag = { amount ->
+                                onDraftChange(
+                                    latestScheme.moveWidget(w.id, amount.x / canvasW, amount.y / canvasH)
+                                )
+                            },
+                            onHeldKeys = { keys ->
+                                TriggerSender.sendHeldKeys(channel, joystickHoldTracker, w.id, keys)
+                            },
+                        )
+                    }
+                    is Action -> {
+                        WorkspaceButton(
+                            widget = w,
+                            canvasW = canvasW,
+                            canvasH = canvasH,
+                            label = WidgetCapabilities.label(w, latestCustomHotkeys),
+                            editing = editing,
+                            selected = selectedId == w.id,
+                            enabled = WidgetCapabilities.isEnabled(w, caps, latestCustomHotkeys),
+                            resolveCustomIcon = resolveCustomIcon,
+                            onSelect = { selectedId = w.id },
+                            onClick = {
+                                if (w.trigger == null) {
+                                    showTextInput = true
+                                } else {
+                                    TriggerSender.sendBinding(
+                                        channel = channel,
+                                        binding = w.trigger,
+                                        times = 1,
+                                        customKeys = latestCustomHotkeys,
+                                        feedback = w.feedback,
+                                        onFeedback = onTriggerFeedback,
+                                    )
+                                }
+                            },
+                            onLongClick = if (!editing && w.trigger is HotkeyBinding.Custom) {
+                                { latestCustomHotkeys.firstOrNull { it.id == w.trigger.hotkeyId }?.let(onEditCustom) }
                             } else {
-                                sendClick(channel, b, latestCustomHotkeys, onTriggerSound, onTriggerVibration)
-                            }
-                        },
-                        onLongClick = if (!editing && b.kind == ButtonKind.CUSTOM) {
-                            { latestCustomHotkeys.firstOrNull { it.id == b.refId }?.let(onEditCustom) }
-                        } else {
-                            null
-                        },
-                        onDrag = { amount ->
-                            onDraftChange(
-                                latestScheme.moveWidget(b.id, amount.x / canvasW, amount.y / canvasH)
-                            )
-                        },
-                    )
+                                null
+                            },
+                            onDrag = { amount ->
+                                onDraftChange(
+                                    latestScheme.moveWidget(w.id, amount.x / canvasW, amount.y / canvasH)
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
 
         if (editing) {
+            val selected = selectedId?.let { scheme.findWidget(it) }
             EditToolbar(
                 scheme = scheme,
                 selectedId = selectedId,
                 onResizeW = { newW -> selectedId?.let { onDraftChange(latestScheme.resizeWidget(it, newW = newW, newH = null)) } },
                 onResizeH = { newH -> selectedId?.let { onDraftChange(latestScheme.resizeWidget(it, newW = null, newH = newH)) } },
-                onSelectShape = { shape -> selectedId?.let { onDraftChange(latestScheme.withButtonShape(it, shape)) } },
-                onKnobSettings = selectedId
-                    ?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }
-                    ?.takeIf { scheme.findButton(it)?.kind == ButtonKind.KNOB }
-                    ?.let { id ->
-                        {
-                            knobSheet = KnobSheetRequest(
-                                editingId = id,
-                                initial = scheme.findButton(id)?.knob ?: KnobConfig.DEFAULT,
-                            )
-                        }
+                onSelectShape = { shape -> selectedId?.let { onDraftChange(latestScheme.withShape(it, shape)) } },
+                onKnobSettings = selected
+                    ?.takeIf { it is Knob }
+                    ?.let { w ->
+                        { knobSheet = KnobSheetRequest(editingId = w.id, initial = (w as Knob).config) }
                     },
-                onWheelSettings = selectedId
-                    ?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }
-                    ?.takeIf { scheme.findButton(it)?.kind == ButtonKind.WHEEL }
-                    ?.let { id ->
-                        {
-                            wheelSheet = WheelSheetRequest(
-                                editingId = id,
-                                initial = scheme.findButton(id)?.wheel ?: WheelConfig.DEFAULT,
-                            )
-                        }
+                onWheelSettings = selected
+                    ?.takeIf { it is Wheel }
+                    ?.let { w ->
+                        { wheelSheet = WheelSheetRequest(editingId = w.id, initial = (w as Wheel).config) }
                     },
-                onJoystickSettings = selectedId
-                    ?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }
-                    ?.takeIf { scheme.findButton(it)?.kind == ButtonKind.JOYSTICK }
-                    ?.let { id ->
-                        {
-                            joystickSheet = JoystickSheetRequest(
-                                editingId = id,
-                                initial = scheme.findButton(id)?.joystick ?: JoystickConfig.DEFAULT,
-                            )
-                        }
+                onJoystickSettings = selected
+                    ?.takeIf { it is Joystick }
+                    ?.let { w ->
+                        { joystickSheet = JoystickSheetRequest(editingId = w.id, initial = (w as Joystick).config) }
                     },
-                onSoundSettings = selectedId
-                    ?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }
-                    ?.takeIf {
-                        // 音效入口组件域（0.15.2 起）：preset/custom 点按 + knob/wheel 手势（单事件一次）
-                        scheme.findButton(it)?.kind in SOUND_WIDGET_KINDS
-                    }
-                    ?.let { id ->
+                onSoundSettings = selected
+                    ?.takeIf { it.feedbackOrNull != null }
+                    ?.let { w ->
                         {
+                            val feedback = w.feedbackOrNull
                             soundSheet = SoundSheetRequest(
-                                editingId = id,
-                                initial = scheme.findButton(id)?.sound,
-                                initialVolume = scheme.findButton(id)?.soundVolume,
+                                editingId = w.id,
+                                initial = feedback?.sound?.toTag(),
+                                initialVolume = feedback?.soundGain,
                             )
                         }
                     },
-                onIconSettings = selectedId
-                    ?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }
-                    ?.takeIf {
-                        // 图标入口组件域（0.16.0）：preset/custom/text 点按语义按钮
-                        scheme.findButton(it)?.kind in ICON_WIDGET_KINDS
-                    }
-                    ?.let { id ->
-                        {
-                            iconSheet = IconSheetRequest(
-                                editingId = id,
-                                initial = scheme.findButton(id)?.icon,
-                            )
-                        }
+                onIconSettings = selected
+                    ?.takeIf { it is Action }
+                    ?.let { w ->
+                        { iconSheet = IconSheetRequest(editingId = w.id, initial = (w as Action).icon?.toTag()) }
                     },
-                onVibeSettings = selectedId
-                    ?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }
-                    ?.takeIf {
-                        // 震动入口组件域（0.17.0）：与音效域一致——preset/custom 点按 + knob/wheel 手势
-                        scheme.findButton(it)?.kind in VIBE_WIDGET_KINDS
-                    }
-                    ?.let { id ->
+                onVibeSettings = selected
+                    ?.takeIf { it.feedbackOrNull != null }
+                    ?.let { w ->
                         {
+                            val feedback = w.feedbackOrNull
                             vibeSheet = VibeSheetRequest(
-                                editingId = id,
-                                initial = scheme.findButton(id)?.vibration,
-                                initialIntensity = scheme.findButton(id)?.vibrationIntensity,
+                                editingId = w.id,
+                                initial = feedback?.vibration?.toTag(),
+                                initialIntensity = feedback?.vibeGain,
                             )
                         }
                     },
                 onAddClick = { showAddPicker = true },
                 onDeleteClick = {
                     selectedId?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }?.let {
-                        onDraftChange(latestScheme.withoutButton(it))
+                        onDraftChange(latestScheme.withoutWidget(it))
                         selectedId = null
                     }
                 },
@@ -460,7 +452,7 @@ fun WorkspaceScreen(
             caps = caps,
             customHotkeys = customHotkeys,
             onAdd = { widget ->
-                onDraftChange(latestScheme.withAddedButton(widget))
+                onDraftChange(latestScheme.withAddedWidget(widget))
                 showAddPicker = false
             },
             onAddKnob = {
@@ -515,22 +507,9 @@ fun WorkspaceScreen(
             onConfirm = { config ->
                 val target = request.editingId
                 if (target == null) {
-                    // 新建旋钮：refId=创建时的 widget id（方案内唯一、无外部语义，去重不塌缩）
-                    val newId = WorkspaceGeometry.newWidgetId(latestScheme.buttons)
+                    // 新建旋钮：id=创建时分配（方案内唯一、无外部语义，去重不塌缩）
                     onDraftChange(
-                        latestScheme.withAddedButton(
-                            ButtonWidget(
-                                id = newId,
-                                kind = ButtonKind.KNOB,
-                                refId = newId,
-                                shape = ButtonShape.PILL,
-                                x = defaultX(latestScheme.buttons.size),
-                                y = defaultY(latestScheme.buttons.size),
-                                w = WorkspaceGeometry.DEFAULT_BUTTON_RECT.w,
-                                h = WorkspaceGeometry.DEFAULT_BUTTON_RECT.h,
-                                knob = config,
-                            )
-                        )
+                        latestScheme.withAddedWidget(WidgetFactory.knob(latestScheme.widgets, config))
                     )
                 } else {
                     onDraftChange(latestScheme.withKnobConfig(target, config))
@@ -550,23 +529,9 @@ fun WorkspaceScreen(
             onConfirm = { config ->
                 val target = request.editingId
                 if (target == null) {
-                    // 新建滚轮：refId=创建时的 widget id（同旋钮，方案内唯一、去重不塌缩）；
-                    // 默认尺寸=纵向长条（横向由宽/高滑杆自行调整）
-                    val newId = WorkspaceGeometry.newWidgetId(latestScheme.buttons)
+                    // 新建滚轮：默认尺寸=纵向长条（横向由宽/高滑杆自行调整）
                     onDraftChange(
-                        latestScheme.withAddedButton(
-                            ButtonWidget(
-                                id = newId,
-                                kind = ButtonKind.WHEEL,
-                                refId = newId,
-                                shape = ButtonShape.PILL,
-                                x = defaultX(latestScheme.buttons.size),
-                                y = defaultY(latestScheme.buttons.size),
-                                w = WHEEL_DEFAULT_W,
-                                h = WHEEL_DEFAULT_H,
-                                wheel = config,
-                            )
-                        )
+                        latestScheme.withAddedWidget(WidgetFactory.wheel(latestScheme.widgets, config))
                     )
                 } else {
                     onDraftChange(latestScheme.withWheelConfig(target, config))
@@ -584,23 +549,9 @@ fun WorkspaceScreen(
             onConfirm = { config ->
                 val target = request.editingId
                 if (target == null) {
-                    // 新建摇杆：refId=创建时的 widget id（同旋钮，方案内唯一、去重不塌缩）；
-                    // 默认尺寸=近似方形圆盘（宽/高滑杆自行调整）
-                    val newId = WorkspaceGeometry.newWidgetId(latestScheme.buttons)
+                    // 新建摇杆：默认尺寸=近似方形圆盘（宽/高滑杆自行调整）
                     onDraftChange(
-                        latestScheme.withAddedButton(
-                            ButtonWidget(
-                                id = newId,
-                                kind = ButtonKind.JOYSTICK,
-                                refId = newId,
-                                shape = ButtonShape.PILL,
-                                x = defaultX(latestScheme.buttons.size),
-                                y = defaultY(latestScheme.buttons.size),
-                                w = JOYSTICK_DEFAULT_W,
-                                h = JOYSTICK_DEFAULT_H,
-                                joystick = config,
-                            )
-                        )
+                        latestScheme.withAddedWidget(WidgetFactory.joystick(latestScheme.widgets, config))
                     )
                 } else {
                     onDraftChange(latestScheme.withJoystickConfig(target, config))
@@ -620,7 +571,8 @@ fun WorkspaceScreen(
             onDelete = onDeleteSound,
             onImport = onImportSound,
             onSave = { sound, volume ->
-                onDraftChange(latestScheme.withWidgetSound(request.editingId, sound, volume))
+                // 弹层仍工作在字符串标识域（0.18.0 模型为 ResourceRef，边界处转换）
+                onDraftChange(latestScheme.withSound(request.editingId, ResourceRef.parse(sound), volume))
             },
             onDismiss = { soundSheet = null },
         )
@@ -634,7 +586,7 @@ fun WorkspaceScreen(
             onDelete = onDeleteIcon,
             onImport = onImportIcon,
             onSave = { icon ->
-                onDraftChange(latestScheme.withWidgetIcon(request.editingId, icon))
+                onDraftChange(latestScheme.withIcon(request.editingId, ResourceRef.parse(icon)))
             },
             onDismiss = { iconSheet = null },
         )
@@ -651,7 +603,7 @@ fun WorkspaceScreen(
             onDelete = onDeleteVibe,
             onSaveCustom = onSaveVibe,
             onSave = { vibe, intensity ->
-                onDraftChange(latestScheme.withWidgetVibration(request.editingId, vibe, intensity))
+                onDraftChange(latestScheme.withVibration(request.editingId, ResourceRef.parse(vibe), intensity))
             },
             onDismiss = { vibeSheet = null },
         )
@@ -667,24 +619,15 @@ private data class WheelSheetRequest(val editingId: Long?, val initial: WheelCon
 /** 摇杆配置弹层打开状态（0.14.0）：语义同 [KnobSheetRequest]。 */
 private data class JoystickSheetRequest(val editingId: Long?, val initial: JoystickConfig)
 
-// ---------- 按钮 ----------
+// ---------- 点按组件 ----------
 
-/** 支持触发音效的组件域（0.15.2）：preset/custom 点按 + knob/wheel 手势（单事件一次）；joystick/text 不播。 */
-private val SOUND_WIDGET_KINDS = setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.KNOB, ButtonKind.WHEEL)
-
-/** 支持自定义图标的组件域（0.16.0）：preset/custom/text 点按语义按钮；knob/wheel/joystick 专属视觉不参与。 */
-private val ICON_WIDGET_KINDS = setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.TEXT)
-
-/** 支持触发震动的组件域（0.17.0）：与音效域一致——preset/custom 点按 + knob/wheel 手势（单事件一次）；joystick/text 不震。 */
-private val VIBE_WIDGET_KINDS = setOf(ButtonKind.PRESET, ButtonKind.CUSTOM, ButtonKind.KNOB, ButtonKind.WHEEL)
-
-/** 图标占按钮短边的比例（0.16.0：图标替代文字标签的渲染尺寸）。 */
+/** 图标占组件短边的比例（0.16.0：图标替代文字标签的渲染尺寸）。 */
 private const val ICON_SIZE_FRACTION = 0.6f
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun WorkspaceButton(
-    widget: ButtonWidget,
+    widget: Action,
     canvasW: Float,
     canvasH: Float,
     label: String,
@@ -708,13 +651,13 @@ private fun WorkspaceButton(
         MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
     }
     val density = LocalDensity.current
-    val widthDp = with(density) { (widget.w * canvasW).toDp() }
-    val heightDp = with(density) { (widget.h * canvasH).toDp() }
+    val widthDp = with(density) { (widget.rect.w * canvasW).toDp() }
+    val heightDp = with(density) { (widget.rect.h * canvasH).toDp() }
     Box(
         modifier = Modifier
-            .offset { IntOffset((widget.x * canvasW).roundToInt(), (widget.y * canvasH).roundToInt()) }
+            .offset { IntOffset((widget.rect.x * canvasW).roundToInt(), (widget.rect.y * canvasH).roundToInt()) }
             .size(widthDp, heightDp)
-            .testTag(buttonTag(widget.kind, widget.refId))
+            .testTag(widgetTag(widget))
             .clip(shape)
             .background(colors.first)
             .border(
@@ -748,18 +691,14 @@ private fun WorkspaceButton(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        when (val iconId = widget.icon) {
+        when (val icon = widget.icon) {
             null -> labelText()
             else -> {
                 // 图标替代文字标签（0.16.0）：内置矢量随主题色着色（灰显自动跟随）、导入图片
                 // 原样显示（灰显半透明）；尺寸=短边×0.6；标识无效/位图未就绪回退文字标签
                 val iconSize = minOf(widthDp, heightDp) * ICON_SIZE_FRACTION
-                val builtinDef = BuiltinIcons.byId(iconId)
-                val bitmap = if (builtinDef == null && iconId.startsWith(FILE_ICON_PREFIX)) {
-                    resolveCustomIcon?.invoke(iconId)
-                } else {
-                    null
-                }
+                val builtinDef = BuiltinIcons.byRef(icon)
+                val bitmap = (icon as? ResourceRef.File)?.let { resolveCustomIcon?.invoke(it.name) }
                 when {
                     builtinDef != null -> Icon(
                         painter = painterResource(builtinDef.res),
@@ -779,164 +718,6 @@ private fun WorkspaceButton(
             }
         }
     }
-}
-
-private fun buttonLabel(widget: ButtonWidget, customHotkeys: List<CustomHotkey>): String =
-    when (widget.kind) {
-        ButtonKind.PRESET -> WorkspacePresets.byId(widget.refId)?.label ?: "未知键"
-        ButtonKind.CUSTOM -> customHotkeys.firstOrNull { it.id == widget.refId }?.label ?: "已失效"
-        ButtonKind.TEXT -> "文本"
-        ButtonKind.KNOB -> "旋钮"
-        ButtonKind.WHEEL -> "滚轮"
-        ButtonKind.JOYSTICK -> "摇杆"
-        else -> "未知键"
-    }
-
-private fun widgetEnabled(widget: ButtonWidget, caps: Capabilities, customHotkeys: List<CustomHotkey>): Boolean =
-    when (widget.kind) {
-        ButtonKind.PRESET -> WorkspacePresets.byId(widget.refId)?.let {
-            if (it.consumer) caps.consumer else caps.macros
-        } ?: false
-        ButtonKind.CUSTOM -> caps.customKeys && customHotkeys.any { it.id == widget.refId }
-        ButtonKind.TEXT -> caps.textInject
-        ButtonKind.KNOB -> knobEnabled(widget.knob, caps, customHotkeys)
-        ButtonKind.WHEEL -> wheelEnabled(widget.wheel, caps, customHotkeys)
-        ButtonKind.JOYSTICK -> joystickEnabled(widget.joystick)
-        else -> false
-    }
-
-/**
- * 快捷键按钮点按发送：PRESET→HOTKEY(0x22) / CUSTOM→HOTKEY_KEYS(0x23)，发送成功后回调
- * [onTriggerSound]（0.15.0 触发音效：组件音效标识 null=静音；0.15.4 第二参=组件音量
- * null=跟随全局——app 层播放器静默兜底）与 [onTriggerVibration]（0.17.0 触发震动：
- * 组件模式标识 null=不震，第二参=组件强度 null=跟随全局，与音效独立互不影响）。
- * 灰显按钮（caps 门控/快捷键已删）combinedClickable enabled=false 不进本函数，天然不响。
- */
-private fun sendClick(
-    channel: InputChannel,
-    widget: ButtonWidget,
-    customHotkeys: List<CustomHotkey>,
-    onTriggerSound: (String?, Float?) -> Unit,
-    onTriggerVibration: (String?, Float?) -> Unit,
-) {
-    when (widget.kind) {
-        ButtonKind.PRESET -> {
-            channel.send(InputEvent.HotkeyTrigger(widget.refId.toInt()))
-            onTriggerSound(widget.sound, widget.soundVolume)
-            onTriggerVibration(widget.vibration, widget.vibrationIntensity)
-        }
-        ButtonKind.CUSTOM ->
-            customHotkeys.firstOrNull { it.id == widget.refId }?.let {
-                channel.send(InputEvent.HotkeyKeys(it.steps))
-                onTriggerSound(widget.sound, widget.soundVolume)
-                onTriggerVibration(widget.vibration, widget.vibrationIntensity)
-            }
-        else -> {}
-    }
-}
-
-/** 旋钮可用=任一方向绑定可解析且 caps 允许（0.12.0）；单侧失效只影响该向，另一向照常触发。 */
-private fun knobEnabled(knob: KnobConfig?, caps: Capabilities, customHotkeys: List<CustomHotkey>): Boolean {
-    if (knob == null) return false
-    return listOf(knob.cw, knob.ccw).any { bindingEnabled(it, caps, customHotkeys) }
-}
-
-/** 滚轮可用=任一方向绑定可解析且 caps 允许（0.13.0，语义同 [knobEnabled]）。 */
-private fun wheelEnabled(wheel: WheelConfig?, caps: Capabilities, customHotkeys: List<CustomHotkey>): Boolean {
-    if (wheel == null) return false
-    return listOf(wheel.positive, wheel.negative).any { bindingEnabled(it, caps, customHotkeys) }
-}
-
-/** 方向绑定是否可触发（预置查 consumer/macros、自定义查 customKeys；语义同画布按钮）。 */
-private fun bindingEnabled(binding: KnobBinding?, caps: Capabilities, customHotkeys: List<CustomHotkey>): Boolean =
-    when (binding?.kind) {
-        ButtonKind.PRESET -> WorkspacePresets.byId(binding.refId)?.let {
-            if (it.consumer) caps.consumer else caps.macros
-        } ?: false
-        ButtonKind.CUSTOM -> caps.customKeys && customHotkeys.any { it.id == binding.refId }
-        else -> false
-    }
-
-/**
- * 摇杆可用=任一方向/中心绑定有效单键（0.14.0）。KEY(0x20) 是协议 v1 核心能力
- * （自研 IME 直通模式同路径），PC 端恒支持——**无 caps 门控**，与旋钮/滚轮的
- * 预置/自定义键路径不同。
- */
-private fun joystickEnabled(joystick: JoystickConfig?): Boolean {
-    if (joystick == null) return false
-    return listOf(joystick.up, joystick.down, joystick.left, joystick.right, joystick.center)
-        .any { it != null && JoystickKeys.isValid(it) }
-}
-
-/**
- * 旋钮触发发送（0.12.0）：方向绑定解析为 HOTKEY/HOTKEY_KEYS 逐格发送（与按钮点按同路径，
- * 零协议变更）；[triggers] 带符号（正=顺时针、负=逆时针），单事件多格连发一次算清。
- * 绑定可解析且发送成功后回调 [onTriggerSound]（0.15.2：旋钮手势音效，**单事件一次**——
- * 多格连发只播一声防刷屏；绑定无效/零格静默不播）与 [onTriggerVibration]（0.17.0：旋钮
- * 手势震动，同单事件一次粒度，与音效独立）。
- */
-private fun sendKnobTriggers(
-    channel: InputChannel,
-    widget: ButtonWidget,
-    triggers: Int,
-    customHotkeys: List<CustomHotkey>,
-    onTriggerSound: (String?, Float?) -> Unit,
-    onTriggerVibration: (String?, Float?) -> Unit,
-) {
-    if (triggers == 0) return
-    val knob = widget.knob ?: return
-    val binding = if (triggers > 0) knob.cw else knob.ccw
-    val event = when (binding?.kind) {
-        ButtonKind.PRESET -> WorkspacePresets.byId(binding.refId)?.let { InputEvent.HotkeyTrigger(it.id) }
-        ButtonKind.CUSTOM -> customHotkeys.firstOrNull { it.id == binding.refId }?.let { InputEvent.HotkeyKeys(it.steps) }
-        else -> null
-    } ?: return
-    repeat(abs(triggers)) { channel.send(event) }
-    onTriggerSound(widget.sound, widget.soundVolume)
-    onTriggerVibration(widget.vibration, widget.vibrationIntensity)
-}
-
-/**
- * 滚轮触发发送（0.13.0）：方向绑定解析为 HOTKEY/HOTKEY_KEYS 逐格发送（与按钮点按同路径，
- * 零协议变更）；[triggers] 带符号（正=正方向[纵向上/横左]、负=负方向[纵向下/横右]），
- * 单事件多格连发一次算清。发送成功后回调 [onTriggerSound]（0.15.2：滚轮手势音效，
- * 语义同旋钮——单事件一次）与 [onTriggerVibration]（0.17.0：滚轮手势震动，同粒度）。
- */
-private fun sendWheelTriggers(
-    channel: InputChannel,
-    widget: ButtonWidget,
-    triggers: Int,
-    customHotkeys: List<CustomHotkey>,
-    onTriggerSound: (String?, Float?) -> Unit,
-    onTriggerVibration: (String?, Float?) -> Unit,
-) {
-    if (triggers == 0) return
-    val wheel = widget.wheel ?: return
-    val binding = if (triggers > 0) wheel.positive else wheel.negative
-    val event = when (binding?.kind) {
-        ButtonKind.PRESET -> WorkspacePresets.byId(binding.refId)?.let { InputEvent.HotkeyTrigger(it.id) }
-        ButtonKind.CUSTOM -> customHotkeys.firstOrNull { it.id == binding.refId }?.let { InputEvent.HotkeyKeys(it.steps) }
-        else -> null
-    } ?: return
-    repeat(abs(triggers)) { channel.send(event) }
-    onTriggerSound(widget.sound, widget.soundVolume)
-    onTriggerVibration(widget.vibration, widget.vibrationIntensity)
-}
-
-/**
- * 摇杆触发发送（0.14.0）：按住式语义——目标键集经 [JoystickHoldTracker] 跨组件计数差分，
- * 抬起先于按下逐键发 KEY(0x20) down/up（协议 v1 核心能力，与自研 IME 直通模式同路径，
- * 零协议变更）；目标集未变化时 tracker 返回空差分、零发送。
- */
-private fun sendJoystickKeys(
-    channel: InputChannel,
-    tracker: JoystickHoldTracker,
-    widgetId: Long,
-    targetKeys: Set<Int>,
-) {
-    val (ups, downs) = tracker.update(widgetId, targetKeys)
-    ups.forEach { channel.send(InputEvent.KeyPress(it, down = false, mods = 0)) }
-    downs.forEach { channel.send(InputEvent.KeyPress(it, down = true, mods = 0)) }
 }
 
 // ---------- 编辑工具栏 ----------
@@ -960,30 +741,28 @@ private fun EditToolbar(
     onCancel: () -> Unit,
     onSaveAs: () -> Unit,
 ) {
-    val isButton = selectedId != null && selectedId != WorkspaceGeometry.TOUCHPAD_WIDGET_ID
-    val selectedKind = selectedId?.takeIf { isButton }?.let { scheme.findButton(it)?.kind }
-    // 旋钮/滚轮/摇杆组件：形状恒定（隐藏形状 chips），配置入口走各自的「设置」弹层
-    val isKnob = selectedKind == ButtonKind.KNOB
-    val isWheel = selectedKind == ButtonKind.WHEEL
-    val isJoystick = selectedKind == ButtonKind.JOYSTICK
-    val selectedW = when (selectedId) {
-        null -> 0f
-        WorkspaceGeometry.TOUCHPAD_WIDGET_ID -> scheme.touchpad.w
-        else -> scheme.findButton(selectedId)?.w ?: 0f
+    val isWidget = selectedId != null && selectedId != WorkspaceGeometry.TOUCHPAD_WIDGET_ID
+    val selected = selectedId?.takeIf { isWidget }?.let { scheme.findWidget(it) }
+    // 手势组件视觉自带形状（隐藏形状 chips），配置入口走各自的「设置」弹层
+    val isGesture = selected !is Action && selected != null
+    val selectedW = when {
+        selectedId == null -> 0f
+        selectedId == WorkspaceGeometry.TOUCHPAD_WIDGET_ID -> scheme.touchpad.w
+        else -> selected?.rect?.w ?: 0f
     }
-    val selectedH = when (selectedId) {
-        null -> 0f
-        WorkspaceGeometry.TOUCHPAD_WIDGET_ID -> scheme.touchpad.h
-        else -> scheme.findButton(selectedId)?.h ?: 0f
+    val selectedH = when {
+        selectedId == null -> 0f
+        selectedId == WorkspaceGeometry.TOUCHPAD_WIDGET_ID -> scheme.touchpad.h
+        else -> selected?.rect?.h ?: 0f
     }
     // 宽/高独立范围（0.10.1：长宽单独配置）
-    val wRange = if (isButton) {
-        WorkspaceGeometry.BUTTON_MIN..WorkspaceGeometry.BUTTON_MAX
+    val wRange = if (isWidget) {
+        WorkspaceGeometry.WIDGET_MIN..WorkspaceGeometry.WIDGET_MAX
     } else {
         WorkspaceGeometry.TOUCHPAD_MIN_W..1f
     }
-    val hRange = if (isButton) {
-        WorkspaceGeometry.BUTTON_MIN..WorkspaceGeometry.BUTTON_MAX
+    val hRange = if (isWidget) {
+        WorkspaceGeometry.WIDGET_MIN..WorkspaceGeometry.WIDGET_MAX
     } else {
         WorkspaceGeometry.TOUCHPAD_MIN_H..1f
     }
@@ -994,7 +773,7 @@ private fun EditToolbar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TextButton(onClick = onAddClick) { Text("＋ 添加按键") }
-                if (isButton) TextButton(onClick = onDeleteClick) { Text("删除") }
+                if (isWidget) TextButton(onClick = onDeleteClick) { Text("删除") }
                 onKnobSettings?.let { settings -> TextButton(onClick = settings) { Text("旋钮设置") } }
                 onWheelSettings?.let { settings -> TextButton(onClick = settings) { Text("滚轮设置") } }
                 onJoystickSettings?.let { settings -> TextButton(onClick = settings) { Text("摇杆设置") } }
@@ -1012,15 +791,15 @@ private fun EditToolbar(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    if (isButton && !isKnob && !isWheel && !isJoystick) {
+                    if (isWidget && !isGesture) {
                         Text("形状", style = MaterialTheme.typography.labelMedium)
                         FilterChip(
-                            selected = scheme.findButton(selectedId)?.shape == ButtonShape.PILL,
+                            selected = (selected as? Action)?.shape == ButtonShape.PILL,
                             onClick = { onSelectShape(ButtonShape.PILL) },
                             label = { Text("胶囊") },
                         )
                         FilterChip(
-                            selected = scheme.findButton(selectedId)?.shape == ButtonShape.RECT,
+                            selected = (selected as? Action)?.shape == ButtonShape.RECT,
                             onClick = { onSelectShape(ButtonShape.RECT) },
                             label = { Text("方角") },
                         )
@@ -1053,15 +832,16 @@ private fun AddButtonPicker(
     scheme: LayoutScheme,
     caps: Capabilities,
     customHotkeys: List<CustomHotkey>,
-    onAdd: (ButtonWidget) -> Unit,
+    onAdd: (CanvasWidget) -> Unit,
     onAddKnob: () -> Unit,
     onAddWheel: () -> Unit,
     onAddJoystick: () -> Unit,
     onCreateCustom: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val placedRefs = remember(scheme) {
-        scheme.buttons.map { it.kind to it.refId }.toSet()
+    // 已放置判断键（预置/自定义按绑定值、文本组件全方案唯一、手势组件按 id）
+    val placedKeys = remember(scheme) {
+        scheme.widgets.map { it.dedupKey }.toSet()
     }
     Dialog(onDismissRequest = onDismiss) {
         Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
@@ -1077,44 +857,22 @@ private fun AddButtonPicker(
                 KeyPickList(
                     caps = caps,
                     customHotkeys = customHotkeys,
-                    placedRefs = placedRefs,
-                    onPick = { kind, refId ->
-                        onAdd(
-                            ButtonWidget(
-                                id = WorkspaceGeometry.newWidgetId(scheme.buttons),
-                                kind = kind,
-                                refId = refId,
-                                shape = ButtonShape.PILL,
-                                x = defaultX(scheme.buttons.size),
-                                y = defaultY(scheme.buttons.size),
-                                w = WorkspaceGeometry.DEFAULT_BUTTON_RECT.w,
-                                h = WorkspaceGeometry.DEFAULT_BUTTON_RECT.h,
-                            )
-                        )
+                    placedKeys = placedKeys,
+                    onPick = { binding ->
+                        onAdd(WidgetFactory.action(scheme.widgets, binding))
                     },
                     onCreateCustom = onCreateCustom,
                 )
 
                 Text("文本输入（TEXT 直注）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
-                val textPlaced = (ButtonKind.TEXT to WorkspaceGeometry.TEXT_WIDGET_REF_ID) in placedRefs
+                val textPlaced = scheme.widgets.any { it is Action && it.trigger == null }
                 PickerRow(
                     label = "文本输入" + if (caps.textInject) "" else "（PC 不支持）",
                     trailing = if (textPlaced) "已放置" else null,
                     enabled = !textPlaced && caps.textInject,
                     modifier = Modifier.testTag(PICKER_TEXT_ROW_TAG),
                     onClick = {
-                        onAdd(
-                            ButtonWidget(
-                                id = WorkspaceGeometry.newWidgetId(scheme.buttons),
-                                kind = ButtonKind.TEXT,
-                                refId = WorkspaceGeometry.TEXT_WIDGET_REF_ID,
-                                shape = ButtonShape.PILL,
-                                x = defaultX(scheme.buttons.size),
-                                y = defaultY(scheme.buttons.size),
-                                w = WorkspaceGeometry.DEFAULT_BUTTON_RECT.w,
-                                h = WorkspaceGeometry.DEFAULT_BUTTON_RECT.h,
-                            )
-                        )
+                        onAdd(WidgetFactory.textWidget(scheme.widgets))
                     },
                 )
 
@@ -1182,33 +940,29 @@ private fun PickerRow(
     }
 }
 
-/** 新增按钮默认落位：按已有数量错开，避免堆叠（normalizeScheme 会钳制）。 */
-private fun defaultX(count: Int): Float = 0.45f + (count % 4) * 0.11f
-private fun defaultY(count: Int): Float = 0.08f + (count % 3) * 0.22f
-
 // ---------- 选键列表（0.12.0 从添加按键 picker 抽出共用） ----------
 
 /**
  * 预置+自定义两分组的选键列表（不含文本行）：caps 门控灰显、「PC 不支持」文案、
- * [placedRefs] 已放置去重（旋钮方向绑定弹层传空集）。点击经 [onPick] 回传 (kind, refId)。
+ * [placedKeys] 已放置去重（旋钮方向绑定弹层传空集）。点击经 [onPick] 回传绑定。
  */
 @Composable
 internal fun KeyPickList(
     caps: Capabilities,
     customHotkeys: List<CustomHotkey>,
-    onPick: (kind: String, refId: Long) -> Unit,
-    placedRefs: Set<Pair<String, Long>> = emptySet(),
+    onPick: (binding: HotkeyBinding) -> Unit,
+    placedKeys: Set<Any> = emptySet(),
     onCreateCustom: (() -> Unit)? = null,
 ) {
     Text("预置（HOTKEY → PC 映射表）", style = MaterialTheme.typography.titleSmall)
     WorkspacePresets.ALL.forEach { preset ->
-        val placed = (ButtonKind.PRESET to preset.id.toLong()) in placedRefs
+        val placed = HotkeyBinding.Preset(preset.id).dedupKey in placedKeys
         val capOk = if (preset.consumer) caps.consumer else caps.macros
         PickerRow(
             label = preset.label + if (capOk) "" else "（PC 不支持）",
             trailing = if (placed) "已放置" else null,
             enabled = !placed && capOk,
-            onClick = { onPick(ButtonKind.PRESET, preset.id.toLong()) },
+            onClick = { onPick(HotkeyBinding.Preset(preset.id)) },
         )
     }
     Text("自定义（键序直传）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
@@ -1220,12 +974,12 @@ internal fun KeyPickList(
         )
     } else {
         customHotkeys.forEach { custom ->
-            val placed = (ButtonKind.CUSTOM to custom.id) in placedRefs
+            val placed = HotkeyBinding.Custom(custom.id).dedupKey in placedKeys
             PickerRow(
                 label = custom.label,
                 trailing = if (placed) "已放置" else null,
                 enabled = !placed,
-                onClick = { onPick(ButtonKind.CUSTOM, custom.id) },
+                onClick = { onPick(HotkeyBinding.Custom(custom.id)) },
             )
         }
         onCreateCustom?.let { create -> TextButton(onClick = create) { Text("＋ 新建自定义按键") } }
@@ -1351,11 +1105,3 @@ const val PICKER_WHEEL_ROW_TAG = "workspace_picker_wheel_row"
 
 /** 添加按键 picker 的摇杆行 testTag（androidTest 定位）。 */
 const val PICKER_JOYSTICK_ROW_TAG = "workspace_picker_joystick_row"
-
-/** 滚轮新建默认尺寸（画布比例）：纵向长条，横向由宽/高滑杆自行调整。 */
-private const val WHEEL_DEFAULT_W = 0.10f
-private const val WHEEL_DEFAULT_H = 0.30f
-
-/** 摇杆新建默认尺寸（画布比例）：近似方形圆盘，宽/高滑杆自行调整。 */
-private const val JOYSTICK_DEFAULT_W = 0.12f
-private const val JOYSTICK_DEFAULT_H = 0.20f

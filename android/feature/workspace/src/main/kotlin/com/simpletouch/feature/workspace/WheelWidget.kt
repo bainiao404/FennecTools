@@ -59,7 +59,7 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun WheelWidget(
-    widget: ButtonWidget,
+    widget: Wheel,
     canvasW: Float,
     canvasH: Float,
     editing: Boolean,
@@ -69,7 +69,7 @@ internal fun WheelWidget(
     onDrag: (Offset) -> Unit,
     onWheel: (triggers: Int) -> Unit,
 ) {
-    val wheel = widget.wheel ?: return
+    val wheel = widget.config
     val density = LocalDensity.current
 
     // 刻度带视觉位置（单位=格）：手势期间=起始刻度+连续累计；静止=已完成整格数（松手回弹目标）
@@ -103,12 +103,12 @@ internal fun WheelWidget(
 
     Box(
         modifier = Modifier
-            .offset { IntOffset((widget.x * canvasW).roundToInt(), (widget.y * canvasH).roundToInt()) }
+            .offset { IntOffset((widget.rect.x * canvasW).roundToInt(), (widget.rect.y * canvasH).roundToInt()) }
             .size(
-                with(density) { (widget.w * canvasW).toDp() },
-                with(density) { (widget.h * canvasH).toDp() },
+                with(density) { (widget.rect.w * canvasW).toDp() },
+                with(density) { (widget.rect.h * canvasH).toDp() },
             )
-            .testTag(buttonTag(ButtonKind.WHEEL, widget.refId))
+            .testTag(widgetTag(widget))
             // 运行态无点按语义（滚动手势层消费 down）；编辑态点按=选中
             .combinedClickable(
                 enabled = editing || enabled,

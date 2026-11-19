@@ -120,11 +120,11 @@ class KnobRotationTest {
     @Test
     fun `KnobConfig_DEFAULT 预绑定音量加减`() {
         assertEquals(
-            KnobBinding(ButtonKind.PRESET, 0x0001L),
+            HotkeyBinding.Preset(0x0001),
             KnobConfig.DEFAULT.cw,
         )
         assertEquals(
-            KnobBinding(ButtonKind.PRESET, 0x0002L),
+            HotkeyBinding.Preset(0x0002),
             KnobConfig.DEFAULT.ccw,
         )
     }

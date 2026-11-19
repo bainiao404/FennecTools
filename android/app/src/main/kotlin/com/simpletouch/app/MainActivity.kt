@@ -229,14 +229,20 @@ class MainActivity : ComponentActivity() {
                                             editorTarget = null
                                             editorVisible = true
                                         },
-                                        // 触发音效（0.15.0）：播放/试听/导入/删除全走 app 层 SoundEffectPlayer；
-                                        // 总开关只管触发路径（settingsStore.soundEnabled），试听与导入不受限；
-                                        // 0.15.4：第二参=组件音量（null=跟随全局 soundVolume）
+                                        // 触发反馈（0.18.0 统一回调）：音效/震动两通道独立分发——
+                                        // 总开关只管触发路径（soundEnabled/vibrationEnabled），
+                                        // 弹层试听/试震不受限；播放器静默兜底（标识无效/无硬件）
+                                        onTriggerFeedback = { feedback ->
+                                            feedback.sound?.takeIf { settingsStore.soundEnabled }?.let {
+                                                soundPlayer.play(it, feedback.soundGain)
+                                            }
+                                            feedback.vibration?.takeIf { settingsStore.vibrationEnabled }?.let {
+                                                vibrationPlayer.play(it, feedback.vibeGain)
+                                            }
+                                        },
+                                        // 音效弹层（0.15.0）：播放/试听/导入/删除全走 app 层 SoundEffectPlayer
                                         sounds = soundPlayer.sounds,
                                         globalSoundVolume = settingsStore.soundVolume,
-                                        onTriggerSound = { sound, volume ->
-                                            if (settingsStore.soundEnabled) soundPlayer.play(sound, volume)
-                                        },
                                         onPreviewSound = { sound, volume -> soundPlayer.play(sound, volume) },
                                         onDeleteSound = { soundId -> soundPlayer.deleteSound(soundId) },
                                         onImportSound = { uri -> soundPlayer.importSound(uri) },
@@ -246,14 +252,9 @@ class MainActivity : ComponentActivity() {
                                         resolveCustomIcon = { iconId -> iconStore.resolveIcon(iconId) },
                                         onDeleteIcon = { iconId -> iconStore.deleteIcon(iconId) },
                                         onImportIcon = { uri -> iconStore.importIcon(uri) },
-                                        // 触发震动（0.17.0）：播放/试震/编辑器保存/删除全走 app 层 VibrationPlayer；
-                                        // 总开关只管触发路径（settingsStore.vibrationEnabled），试震与编辑不受限；
-                                        // 第二参=组件强度（null=跟随全局 vibrationIntensity），与音效通道独立
+                                        // 震动弹层（0.17.0）：播放/试震/编辑器保存/删除全走 app 层 VibrationPlayer
                                         patterns = vibrationPlayer.patterns,
                                         globalVibeIntensity = settingsStore.vibrationIntensity,
-                                        onTriggerVibration = { vibe, intensity ->
-                                            if (settingsStore.vibrationEnabled) vibrationPlayer.play(vibe, intensity)
-                                        },
                                         onPreviewVibration = { vibe, intensity -> vibrationPlayer.play(vibe, intensity) },
                                         onPreviewVibeDraft = { segs, intensity -> vibrationPlayer.playSegments(segs, intensity) },
                                         onDeleteVibe = { vibeId -> vibrationPlayer.deleteCustomPattern(vibeId) },
