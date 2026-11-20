@@ -1,6 +1,6 @@
 # SimpleTouch 通信协议规范
 
-> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
+> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 修订 v1.4（0.22.0）：新增 GAMEPAD_BTN(0x25) 与 caps bit7 GAMEPAD_BTN（按住式手柄键），向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
 > 本文件是协议的**唯一权威来源**。任何变更必须先改本文件与 `test-vectors.json`，再动双端实现（三同步原则）。
 > 双端编解码单测必须加载同一份 `docs/protocol/test-vectors.json`。
 
@@ -44,6 +44,7 @@
 | 0x22 | HOTKEY | 手机→PC | 2 | 预置快捷键/媒体动作（PC 端映射表决定实际键序） |
 | 0x23 | HOTKEY_KEYS | 手机→PC | 3+2n | 自定义快捷键键序直传（v1.1/0.7.0，n=count 步数） |
 | 0x24 | GAMEPAD_TAP | 手机→PC | 1 | 手柄按键单次点按（v1.3/0.21.0，PC 端 ViGEm 虚拟手柄注入） |
+| 0x25 | GAMEPAD_BTN | 手机→PC | 2 | 手柄按键按住式按下/抬起（v1.4/0.22.0，PC 端 ViGEm 虚拟手柄注入） |
 | 0x30 | CLIPBOARD_SET | 双向 | ≥1 | 剪贴板同步（可分帧） |
 | 0x31 | FILE_OFFER | 发起→接收 | 可变（≤297） | 文件互传元数据通告（v1.2/0.8.0，见 §4） |
 | 0x32 | FILE_ACCEPT | 接收→发起 | 2 | 文件互传应答（同意/拒绝/忙） |
@@ -76,6 +77,7 @@
 | 4 | CUSTOM_KEYS (0x10) | 支持自定义快捷键键序直传（HOTKEY_KEYS，v1.1/0.7.0 起） |
 | 5 | FILE (0x20) | 支持文件互传（FILE_* 家族 0x31–0x35，v1.2/0.8.0 起） |
 | 6 | GAMEPAD (0x40) | 支持手柄注入（GAMEPAD_TAP，v1.3/0.21.0 起；仅当 PC 端虚拟手柄就绪时置位） |
+| 7 | GAMEPAD_BTN (0x80) | 支持按住式手柄键（GAMEPAD_BTN，v1.4/0.22.0 起；与 bit6 同条件，仅当 PC 端虚拟手柄就绪时置位） |
 
 ### MOUSE_MOVE (0x10)：`dx:i16, dy:i16`（已含加速度的最终增量）
 
@@ -158,7 +160,7 @@ presetId 枚举表（协议 v1，M2 定稿）：
 - 门控：PC HELLO.caps bit6（GAMEPAD）——**仅当 PC 端虚拟手柄（ViGEmBus）就绪时置位**，
   未装驱动时 PC 握手无此位、手机端手柄入口灰显降级，其余功能零影响
 - 兼容：旧 PC 按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；主版本仍为 1
-- 预留 0x25 GAMEPAD_BTN（down/up 按住语义，future——摇杆/按住式触发接入时启用，暂不实现）
+- 按住式语义由 v1.4 GAMEPAD_BTN(0x25) 承接（见下节）
 
 button 枚举表（协议 v1.3，0.21.0 定稿）：
 
@@ -182,6 +184,24 @@ button 枚举表（协议 v1.3，0.21.0 定稿）：
 | 0x10 | DPAD_RIGHT | 十字→ | 十字键 |
 
 - 0x11–0xFF 预留（含 GUIDE 键）；未收录的 button 一律按协议错误处理
+
+### GAMEPAD_BTN (0x25)：`button:u8, down:u8`（v1.4/0.22.0 新增）
+
+```text
+┌──────────┬─────────┐
+│ button:u8│ down:u8 │
+└──────────┴─────────┘
+```
+
+- button：同 GAMEPAD_TAP 枚举表（1..16）；越界为协议错误
+- down：`1`=按下，`0`=抬起；其余值为协议错误
+- 语义：手柄按键**按住式**（区别于 GAMEPAD_TAP 的合成单次点按）——按下/抬起由发送端显式成对发出；
+  PC 端直接注入虚拟手柄按下态（ViGEm Xbox 360：面键/肩键/摇杆键/十字键 SetButtonState，扳机 LT/RT 轴值 255↔0），
+  并跟踪按下集合；断线时复位全部按下键与轴值（防卡键，同 KEY(0x20) 按住语义的 PC 端兜底）
+- 手机端发送序：抬起先于按下（方位切换差分）；单流有序，PC 端内联按序注入（不入线程池，与 TAP 相反——TAP 有 30ms 合成保持才入池）
+- 门控：PC HELLO.caps bit7（GAMEPAD_BTN）——与 bit6 同条件（ViGEmBus 就绪才置位）；
+  手机端按住式绑定入口按 bit7 灰显（0.21.0 PC 有 bit6 无 bit7 → 新入口自动降级，旧路径零影响）
+- 兼容：旧 PC 按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；主版本仍为 1
 
 ### FILE_* (0x31–0x35)：文件互传（v1.2/0.8.0 新增，双向）
 

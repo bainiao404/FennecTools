@@ -1,5 +1,6 @@
 package com.simpletouch.feature.workspace
 
+import com.simpletouch.protocol.ProtocolConsts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -81,55 +82,82 @@ class JoystickMathTest {
         assertEquals(JoystickZone.W, joystickZone(JoystickZone.N, -200f, 0f, deadZone))
     }
 
-    // ---------- holdKeysFor：4 向展开与斜向组合 ----------
+    // ---------- holdBindingsFor：4 向展开与斜向组合（0.22.0 改产 HeldBinding） ----------
 
     /** 测试配置：W/A/S/D + 中心空格（全绑定）。 */
     private val full = JoystickConfig(
-        up = 0x1A, down = 0x16, left = 0x04, right = 0x07, center = 0x2C,
+        up = HeldBinding.Key(0x1A), down = HeldBinding.Key(0x16),
+        left = HeldBinding.Key(0x04), right = HeldBinding.Key(0x07),
+        center = HeldBinding.Key(0x2C),
     )
 
     @Test
     fun `四正方向各取对应单键`() {
-        assertEquals(listOf(0x1A), holdKeysFor(JoystickZone.N, full))    // W
-        assertEquals(listOf(0x16), holdKeysFor(JoystickZone.S, full))    // S
-        assertEquals(listOf(0x04), holdKeysFor(JoystickZone.W, full))    // A
-        assertEquals(listOf(0x07), holdKeysFor(JoystickZone.E, full))    // D
+        assertEquals(listOf(HeldBinding.Key(0x1A)), holdBindingsFor(JoystickZone.N, full))    // W
+        assertEquals(listOf(HeldBinding.Key(0x16)), holdBindingsFor(JoystickZone.S, full))    // S
+        assertEquals(listOf(HeldBinding.Key(0x04)), holdBindingsFor(JoystickZone.W, full))    // A
+        assertEquals(listOf(HeldBinding.Key(0x07)), holdBindingsFor(JoystickZone.E, full))    // D
     }
 
     @Test
     fun `斜向组合相邻两键_顺序先纵后横`() {
-        assertEquals(listOf(0x1A, 0x07), holdKeysFor(JoystickZone.NE, full)) // W+D
-        assertEquals(listOf(0x1A, 0x04), holdKeysFor(JoystickZone.NW, full)) // W+A
-        assertEquals(listOf(0x16, 0x07), holdKeysFor(JoystickZone.SE, full)) // S+D
-        assertEquals(listOf(0x16, 0x04), holdKeysFor(JoystickZone.SW, full)) // S+A
+        assertEquals(listOf(HeldBinding.Key(0x1A), HeldBinding.Key(0x07)), holdBindingsFor(JoystickZone.NE, full)) // W+D
+        assertEquals(listOf(HeldBinding.Key(0x1A), HeldBinding.Key(0x04)), holdBindingsFor(JoystickZone.NW, full)) // W+A
+        assertEquals(listOf(HeldBinding.Key(0x16), HeldBinding.Key(0x07)), holdBindingsFor(JoystickZone.SE, full)) // S+D
+        assertEquals(listOf(HeldBinding.Key(0x16), HeldBinding.Key(0x04)), holdBindingsFor(JoystickZone.SW, full)) // S+A
     }
 
     @Test
     fun `中心绑定按住中心_未绑定则空集`() {
-        assertEquals(listOf(0x2C), holdKeysFor(JoystickZone.CENTER, full))
-        assertEquals(emptyList<Int>(), holdKeysFor(JoystickZone.CENTER, full.copy(center = null)))
+        assertEquals(listOf(HeldBinding.Key(0x2C)), holdBindingsFor(JoystickZone.CENTER, full))
+        assertEquals(emptyList<HeldBinding>(), holdBindingsFor(JoystickZone.CENTER, full.copy(center = null)))
     }
 
     @Test
     fun `未绑定方向为空集_不影响其他方向`() {
         val partial = full.copy(left = null)
-        assertEquals(emptyList<Int>(), holdKeysFor(JoystickZone.W, partial))
-        assertEquals(listOf(0x16, 0x04).filter { it != 0x04 }, holdKeysFor(JoystickZone.SW, partial)) // 仅 S
-        assertEquals(listOf(0x1A), holdKeysFor(JoystickZone.N, partial))
+        assertEquals(emptyList<HeldBinding>(), holdBindingsFor(JoystickZone.W, partial))
+        assertEquals(
+            listOf(HeldBinding.Key(0x16)),
+            holdBindingsFor(JoystickZone.SW, partial),
+        ) // 仅 S
+        assertEquals(listOf(HeldBinding.Key(0x1A)), holdBindingsFor(JoystickZone.N, partial))
     }
 
     @Test
     fun `无效usage视为未绑定`() {
-        val invalid = full.copy(up = 0x99) // 不在 JoystickKeys 目录
+        val invalid = full.copy(up = HeldBinding.Key(0x99)) // 不在 JoystickKeys 目录
         assertTrue(!JoystickKeys.isValid(0x99))
-        assertEquals(emptyList<Int>(), holdKeysFor(JoystickZone.N, invalid))
-        assertEquals(listOf(0x07), holdKeysFor(JoystickZone.NE, invalid)) // 仅 D
+        assertEquals(emptyList<HeldBinding>(), holdBindingsFor(JoystickZone.N, invalid))
+        assertEquals(listOf(HeldBinding.Key(0x07)), holdBindingsFor(JoystickZone.NE, invalid)) // 仅 D
     }
 
     @Test
     fun `斜向两键同键时去重`() {
-        val same = full.copy(right = 0x1A) // 右也绑 W
-        assertEquals(listOf(0x1A), holdKeysFor(JoystickZone.NE, same))
+        val same = full.copy(right = HeldBinding.Key(0x1A)) // 右也绑 W
+        assertEquals(listOf(HeldBinding.Key(0x1A)), holdBindingsFor(JoystickZone.NE, same))
+    }
+
+    @Test
+    fun `手柄键与单键混排_斜向组合保持先纵后横且同键去重`() {
+        val mixed = full.copy(
+            up = HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A),
+            right = HeldBinding.Key(0x1A),
+        )
+        // NE = 上(手柄A) + 右(W)：手柄键/单键混排
+        assertEquals(
+            listOf(HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A), HeldBinding.Key(0x1A)),
+            holdBindingsFor(JoystickZone.NE, mixed),
+        )
+        // 上与右同手柄键：去重
+        val same = full.copy(
+            up = HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A),
+            right = HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A),
+        )
+        assertEquals(
+            listOf(HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A)),
+            holdBindingsFor(JoystickZone.NE, same),
+        )
     }
 
     // ---------- JoystickKeys 目录 ----------

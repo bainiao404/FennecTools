@@ -10,15 +10,16 @@ package com.simpletouch.feature.workspace
  * 0↔1 跳变时产出注入差分，且**抬起先于按下**（方位切换时先释放旧键再按新键）。
  *
  * 调用约定：每个运行态摇杆组件在手势内方位变化时调 [update]、手势结束（含取消）
- * 调 [release]；返回值由调用方逐键转成 KEY(0x20) down/up 事件发送。
+ * 调 [release]；返回值由调用方逐键转成 down/up 事件发送（KEY 0x20 或 GAMEPAD_BTN 0x25，
+ * 0.22.0 起身份泛化为 [HeldBinding]，数据类相等即同键）。
  */
 class JoystickHoldTracker {
 
     /** 各组件当前声明的按住键集（差分基准）。 */
-    private val contributions = mutableMapOf<Long, Set<Int>>()
+    private val contributions = mutableMapOf<Long, Set<HeldBinding>>()
 
-    /** usage → 仍在按住该键的组件数。 */
-    private val counts = mutableMapOf<Int, Int>()
+    /** 绑定 → 仍在按住该键的组件数。 */
+    private val counts = mutableMapOf<HeldBinding, Int>()
 
     /** 全局仍有键处于按住态（诊断用）。 */
     val hasHeldKeys: Boolean get() = counts.any { it.value > 0 }
@@ -27,11 +28,11 @@ class JoystickHoldTracker {
      * 更新某组件的目标按键集，返回需注入的差分：first=需抬起列表（先发）、
      * second=需按下列表。目标集未变化时返回空对（重复调用零开销）。
      */
-    fun update(widgetId: Long, target: Set<Int>): Pair<List<Int>, List<Int>> {
+    fun update(widgetId: Long, target: Set<HeldBinding>): Pair<List<HeldBinding>, List<HeldBinding>> {
         val prev = contributions[widgetId] ?: emptySet()
-        if (prev == target) return emptyList<Int>() to emptyList()
-        val ups = mutableListOf<Int>()
-        val downs = mutableListOf<Int>()
+        if (prev == target) return emptyList<HeldBinding>() to emptyList()
+        val ups = mutableListOf<HeldBinding>()
+        val downs = mutableListOf<HeldBinding>()
         (prev - target).forEach { usage ->
             val remaining = (counts[usage] ?: 0) - 1
             if (remaining <= 0) {
@@ -51,6 +52,6 @@ class JoystickHoldTracker {
     }
 
     /** 组件停止按住（手势结束/取消/组件销毁）：返回该组件此前按住、且无其他组件仍按住的键。 */
-    fun release(widgetId: Long): List<Int> =
+    fun release(widgetId: Long): List<HeldBinding> =
         update(widgetId, emptySet()).first
 }

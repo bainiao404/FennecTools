@@ -1,6 +1,6 @@
 package com.simpletouch.protocol
 
-/** 协议常量，与 docs/protocol.md v1（修订至 v1.3）对应。 */
+/** 协议常量，与 docs/protocol.md v1（修订至 v1.4）对应。 */
 object ProtocolConsts {
     const val PROTOCOL_VERSION = 1
     const val MAX_PAYLOAD = 4096
@@ -20,6 +20,7 @@ object ProtocolConsts {
         const val HOTKEY = 0x22
         const val HOTKEY_KEYS = 0x23
         const val GAMEPAD_TAP = 0x24
+        const val GAMEPAD_BTN = 0x25
         const val CLIPBOARD_SET = 0x30
         const val FILE_OFFER = 0x31
         const val FILE_ACCEPT = 0x32
@@ -65,6 +66,7 @@ object ProtocolConsts {
         const val CUSTOM_KEYS = 0x10
         const val FILE = 0x20
         const val GAMEPAD = 0x40
+        const val GAMEPAD_BTN = 0x80
     }
 
     /** FILE_* (0x31–0x35) 文件互传常量（协议 v1.2/0.8.0）。 */

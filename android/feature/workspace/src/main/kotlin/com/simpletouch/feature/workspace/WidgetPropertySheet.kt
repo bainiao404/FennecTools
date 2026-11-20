@@ -71,6 +71,9 @@ const val JOYSTICK_LEFT_ROW_TAG = "workspace_joystick_left_row"
 const val JOYSTICK_RIGHT_ROW_TAG = "workspace_joystick_right_row"
 const val JOYSTICK_CENTER_ROW_TAG = "workspace_joystick_center_row"
 
+/** 摇杆选键面板手柄区 chip testTag 前缀（0.22.0，后接 GamepadButton id）。 */
+const val JOYSTICK_PICK_GAMEPAD_CHIP_PREFIX = "workspace_joystick_pick_gp_"
+
 /** 内切面板状态机：主面板 ↔ 选键/图标/音效/震动（同弹层内容切换，不叠二级弹窗）。 */
 private sealed interface PropertyPane {
     data object Main : PropertyPane
@@ -78,7 +81,7 @@ private sealed interface PropertyPane {
     /** 绑定选键（预置/自定义）：[BindingTarget] 决定回写槽位，[placedKeys] 过滤已放置键。 */
     data class BindingPick(val target: BindingTarget, val placedKeys: Set<Any>) : PropertyPane
 
-    /** 摇杆单键选键（HID usage 域，与 HotkeyBinding 域不同源）。 */
+    /** 摇杆按住式选键（[HeldBinding] 域：单键/手柄键，与点按域 HotkeyBinding 不同源）。 */
     data class JoystickPick(val slot: JoystickSlot) : PropertyPane
     data object IconPick : PropertyPane
     data object SoundPick : PropertyPane
@@ -211,6 +214,7 @@ internal fun WidgetPropertySheet(
             is PropertyPane.JoystickPick -> {
                 val joystick = widget as? Joystick
                 JoystickKeyPickList(
+                    caps = caps,
                     current = when (p.slot) {
                         JoystickSlot.UP -> joystick?.config?.up
                         JoystickSlot.DOWN -> joystick?.config?.down
@@ -218,14 +222,14 @@ internal fun WidgetPropertySheet(
                         JoystickSlot.RIGHT -> joystick?.config?.right
                         JoystickSlot.CENTER -> joystick?.config?.center
                     },
-                    onPick = { usage ->
+                    onPick = { binding ->
                         joystick?.let {
                             val config = when (p.slot) {
-                                JoystickSlot.UP -> it.config.copy(up = usage)
-                                JoystickSlot.DOWN -> it.config.copy(down = usage)
-                                JoystickSlot.LEFT -> it.config.copy(left = usage)
-                                JoystickSlot.RIGHT -> it.config.copy(right = usage)
-                                JoystickSlot.CENTER -> it.config.copy(center = usage)
+                                JoystickSlot.UP -> it.config.copy(up = binding)
+                                JoystickSlot.DOWN -> it.config.copy(down = binding)
+                                JoystickSlot.LEFT -> it.config.copy(left = binding)
+                                JoystickSlot.RIGHT -> it.config.copy(right = binding)
+                                JoystickSlot.CENTER -> it.config.copy(center = binding)
                             }
                             onDraftChange(scheme.withJoystickConfig(it.id, config))
                         }
@@ -466,35 +470,35 @@ private fun JoystickSection(
     )
     JoystickBindingRow(
         label = "上",
-        usage = config.up,
+        binding = config.up,
         modifier = Modifier.testTag(JOYSTICK_UP_ROW_TAG),
         onClick = { onEditSlot(JoystickSlot.UP) },
         onClear = { onConfigChange(config.copy(up = null)) },
     )
     JoystickBindingRow(
         label = "下",
-        usage = config.down,
+        binding = config.down,
         modifier = Modifier.testTag(JOYSTICK_DOWN_ROW_TAG),
         onClick = { onEditSlot(JoystickSlot.DOWN) },
         onClear = { onConfigChange(config.copy(down = null)) },
     )
     JoystickBindingRow(
         label = "左",
-        usage = config.left,
+        binding = config.left,
         modifier = Modifier.testTag(JOYSTICK_LEFT_ROW_TAG),
         onClick = { onEditSlot(JoystickSlot.LEFT) },
         onClear = { onConfigChange(config.copy(left = null)) },
     )
     JoystickBindingRow(
         label = "右",
-        usage = config.right,
+        binding = config.right,
         modifier = Modifier.testTag(JOYSTICK_RIGHT_ROW_TAG),
         onClick = { onEditSlot(JoystickSlot.RIGHT) },
         onClear = { onConfigChange(config.copy(right = null)) },
     )
     JoystickBindingRow(
         label = "中心（按住）",
-        usage = config.center,
+        binding = config.center,
         modifier = Modifier.testTag(JOYSTICK_CENTER_ROW_TAG),
         onClick = { onEditSlot(JoystickSlot.CENTER) },
         onClear = { onConfigChange(config.copy(center = null)) },
@@ -586,12 +590,12 @@ internal fun resourceLabel(tag: String?, items: List<ResourceItem>, noneLabel: S
 
 // ---------- 摇杆选键（自 JoystickConfigSheet 迁入，渲染不变） ----------
 
-/** 单键绑定行（布局遵循 BindingRow 教训：Spacer 占位、行尾清除按钮不抢行点击）。 */
+/** 摇杆按住式绑定行（0.22.0 槽位类型化为 [HeldBinding]；布局遵循 BindingRow 教训：Spacer 占位、行尾清除按钮不抢行点击）。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun JoystickBindingRow(
     label: String,
-    usage: Int?,
+    binding: HeldBinding?,
     onClick: () -> Unit,
     onClear: () -> Unit,
     modifier: Modifier = Modifier,
@@ -608,20 +612,25 @@ internal fun JoystickBindingRow(
         Text(label, style = MaterialTheme.typography.bodyMedium)
         Spacer(modifier = Modifier.weight(1f))
         Text(
-            JoystickKeys.labelOrInvalid(usage),
+            binding?.label() ?: HotkeyBinding.LABEL_UNBOUND,
             style = MaterialTheme.typography.bodyMedium,
-            color = if (usage == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            color = if (binding == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
         )
         TextButton(onClick = onClear) { Text("清除") }
     }
 }
 
-/** 分组单键选键面板（FilterChip 流式布局；current=当前槽位绑定，选中态回显）。 */
+/**
+ * 分组按住式选键面板（FilterChip 流式布局；current=当前槽位绑定，选中态回显）。
+ * 0.22.0 追加手柄按键区（[HeldBinding.Gamepad]，caps.gamepadBtn 门控——未装 ViGEmBus
+ * 驱动时降级文案，措辞对齐 KeyPickList 手柄区）。
+ */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun JoystickKeyPickList(
-    current: Int?,
-    onPick: (Int) -> Unit,
+    caps: Capabilities,
+    current: HeldBinding?,
+    onPick: (HeldBinding) -> Unit,
     onBack: () -> Unit,
 ) {
     Column(
@@ -636,9 +645,30 @@ internal fun JoystickKeyPickList(
             ) {
                 keys.forEach { key ->
                     FilterChip(
-                        selected = current == key.usage,
-                        onClick = { onPick(key.usage) },
+                        selected = current == HeldBinding.Key(key.usage),
+                        onClick = { onPick(HeldBinding.Key(key.usage)) },
                         label = { Text(key.label) },
+                    )
+                }
+            }
+        }
+        Text("手柄按键（按住式）", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+        if (!caps.gamepadBtn) {
+            Text(
+                "PC 端虚拟手柄不可用（未安装 ViGEmBus 驱动）——安装驱动并重连后启用",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                GamepadButtons.ALL.forEach { button ->
+                    FilterChip(
+                        selected = current == HeldBinding.Gamepad(button.id),
+                        onClick = { onPick(HeldBinding.Gamepad(button.id)) },
+                        label = { Text(button.label) },
+                        modifier = Modifier.testTag(JOYSTICK_PICK_GAMEPAD_CHIP_PREFIX + button.id),
                     )
                 }
             }

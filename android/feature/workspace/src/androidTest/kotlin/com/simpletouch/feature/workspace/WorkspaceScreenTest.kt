@@ -79,6 +79,9 @@ class WorkspaceScreenTest {
             macros = false, consumer = false, customKeys = false,
         )
 
+        /** 0.22.0 按住式手柄键能力（bit7）：CAPS_FULL 之上追加，gamepadBtn 门控用。 */
+        val CAPS_GAMEPAD_BTN = CAPS_FULL.copy(gamepadBtn = true)
+
         // testTag 值与 0.17.0 及之前完全一致（widgetTag 运行时生成同值，此处镜像字面量便于断言）
         fun presetTag(presetId: Long) = "workspace_btn_preset_$presetId"
         fun customTag(id: Long) = "workspace_btn_custom_$id"
@@ -1231,7 +1234,7 @@ class WorkspaceScreenTest {
     @Test
     fun runMode_中心键按住语义() {
         val channel = RecordingChannel()
-        val withCenter = JoystickConfig(center = 0x2C) // 中心=空格，方向仍 W/A/S/D
+        val withCenter = JoystickConfig(center = HeldBinding.Key(0x2C)) // 中心=空格，方向仍 W/A/S/D
         setContent(channel, CAPS_FULL, scheme = joystickScheme(joystickWidget(joystick = withCenter)))
         // 原地按下+抬手（不推出死区）→ 中心键按住/抬起
         pushJoystick(dx = 0f, dy = 0f)
@@ -1257,6 +1260,186 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(joystickTag(13L)).assertIsNotEnabled()
         pushJoystick(dx = 0f, dy = -0.4f)
         assertEquals(0, channel.events.size)
+    }
+
+    // ---------- 摇杆×手柄键按住式（0.22.0 GAMEPAD_BTN，HeldBinding 绑定域） ----------
+
+    @Test
+    fun runMode_摇杆推上手柄A按住GAMEPAD_BTN_抬手抬起() {
+        val channel = RecordingChannel()
+        val config = JoystickConfig(up = HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A))
+        setContent(channel, CAPS_GAMEPAD_BTN, scheme = joystickScheme(joystickWidget(joystick = config)))
+        composeRule.onNodeWithTag(joystickTag(13L)).assertIsEnabled()
+        pushJoystick(dx = 0f, dy = -0.4f)
+        // 按住式语义：down A → up A（无 TAP/KEY 事件）
+        val btns = channel.events.filterIsInstance<InputEvent.GamepadBtn>()
+        assertEquals(
+            listOf(
+                ProtocolConsts.GamepadButton.A to true,
+                ProtocolConsts.GamepadButton.A to false,
+            ),
+            btns.map { it.buttonId to it.down },
+        )
+        assertTrue(channel.events.all { it is InputEvent.GamepadBtn })
+    }
+
+    @Test
+    fun runMode_摇杆斜向混绑_手柄键与单键组合先纵后横() {
+        val channel = RecordingChannel()
+        val config = JoystickConfig(
+            up = HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A),
+            left = HeldBinding.Key(0x04),
+            down = null,
+            right = null,
+        )
+        setContent(channel, CAPS_GAMEPAD_BTN, scheme = joystickScheme(joystickWidget(joystick = config)))
+        // 推左上（NW）= 纵(手柄A) + 横(W)：down 按先纵后横，抬手按 prev 集序逆序释放
+        pushJoystick(dx = -0.283f, dy = -0.283f)
+        assertEquals(
+            listOf(
+                InputEvent.GamepadBtn(ProtocolConsts.GamepadButton.A, down = true),
+                InputEvent.KeyPress(0x04, down = true, mods = 0),
+                InputEvent.GamepadBtn(ProtocolConsts.GamepadButton.A, down = false),
+                InputEvent.KeyPress(0x04, down = false, mods = 0),
+            ),
+            channel.events,
+        )
+    }
+
+    @Test
+    fun runMode_摇杆仅手柄键caps缺位禁用不触发() {
+        val channel = RecordingChannel()
+        val config = JoystickConfig(
+            up = HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A),
+            down = null,
+            left = null,
+            right = null,
+        )
+        // CAPS_FULL 有 bit6 无 bit7：按住式手柄键不可用（0.21.0 PC 配对场景）
+        setContent(channel, CAPS_FULL, scheme = joystickScheme(joystickWidget(joystick = config)))
+        composeRule.onNodeWithTag(joystickTag(13L)).assertIsNotEnabled()
+        pushJoystick(dx = 0f, dy = -0.4f)
+        assertEquals(0, channel.events.size)
+    }
+
+    @Test
+    fun runMode_摇杆手柄键缺位但单键有效_手柄路径被过滤() {
+        val channel = RecordingChannel()
+        val config = JoystickConfig(
+            up = HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A),
+            left = HeldBinding.Key(0x04),
+            down = null,
+            right = null,
+        )
+        setContent(channel, CAPS_FULL, scheme = joystickScheme(joystickWidget(joystick = config)))
+        composeRule.onNodeWithTag(joystickTag(13L)).assertIsEnabled() // 左=W 单键可用
+        pushJoystick(dx = 0f, dy = -0.4f)
+        // 推上=手柄 A 槽：目标集被 caps 过滤零发送（运行态双守卫，UI 灰显之外的最后防线）
+        assertEquals(0, channel.events.size)
+        // 推左=W 单键槽：照常 down/up
+        pushJoystick(dx = -0.4f, dy = 0f)
+        assertEquals(
+            listOf(
+                InputEvent.KeyPress(0x04, down = true, mods = 0),
+                InputEvent.KeyPress(0x04, down = false, mods = 0),
+            ),
+            channel.events,
+        )
+    }
+
+    @Test
+    fun settings_摇杆绑定serde_旧int兼容与新对象往返() {
+        // 新对象形式往返（单键+手柄键混合，未绑定为 0）
+        val config = JoystickConfig(
+            up = HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A),
+            down = HeldBinding.Key(0x16),
+            left = null,
+            right = null,
+            center = HeldBinding.Gamepad(ProtocolConsts.GamepadButton.LS),
+        )
+        val widget = Joystick(id = 7L, rect = LayoutRect(0.1f, 0.1f, 0.2f, 0.2f), config = config)
+        assertEquals(widget, WorkspaceJson.parseWidget(WorkspaceJson.writeWidget(widget)))
+        // 旧版 int 形式兼容读取（0.21.0 及更早 settings 升级不重置）
+        val legacy = WorkspaceJson.parseWidget(
+            JSONObject()
+                .put("type", "joystick")
+                .put("id", 7L)
+                .put("shape", "pill")
+                .put("rect", WorkspaceJson.writeRect(LayoutRect(0.1f, 0.1f, 0.2f, 0.2f)))
+                .put(
+                    "config",
+                    JSONObject()
+                        .put("deadZone", 25)
+                        .put("up", 0x1A)
+                        .put("down", 0x16)
+                        .put("left", 0x04)
+                        .put("right", 0)
+                        .put("center", 0),
+                ),
+        ) as Joystick
+        assertEquals(HeldBinding.Key(0x1A), legacy.config.up)
+        assertEquals(HeldBinding.Key(0x16), legacy.config.down)
+        assertEquals(HeldBinding.Key(0x04), legacy.config.left)
+        assertNull(legacy.config.right)
+        assertNull(legacy.config.center)
+        // 畸形绑定置空不丢组件（{"key":目录外} / {"gamepad":越界} / 未知域对象）
+        val malformed = WorkspaceJson.parseWidget(
+            JSONObject()
+                .put("type", "joystick")
+                .put("id", 8L)
+                .put("shape", "pill")
+                .put("rect", WorkspaceJson.writeRect(LayoutRect(0.1f, 0.1f, 0.2f, 0.2f)))
+                .put(
+                    "config",
+                    JSONObject()
+                        .put("deadZone", 25)
+                        .put("up", JSONObject().put(HeldBinding.KEY_KEY, 0x99))
+                        .put("down", JSONObject().put(HeldBinding.KEY_GAMEPAD, 0x11))
+                        .put("left", JSONObject().put(HotkeyBinding.KEY_PRESET, 1))
+                        .put("right", 0)
+                        .put("center", 0),
+                ),
+        ) as Joystick
+        assertNull(malformed.config.up)
+        assertNull(malformed.config.down)
+        assertNull(malformed.config.left)
+    }
+
+    @Test
+    fun editMode_属性面板摇杆换绑手柄键() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_GAMEPAD_BTN, editing = true, drafts = drafts, scheme = joystickScheme(joystickWidget()))
+        composeRule.onNodeWithTag(joystickTag(13L)).performClick()
+        composeRule.onNodeWithText("属性").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(JOYSTICK_UP_ROW_TAG).performClick()
+        composeRule.waitForIdle()
+        // 手柄区在限高滚动列底部（经验 #49）：先滚动到 A chip 再点选
+        composeRule.onNodeWithTag(JOYSTICK_PICK_GAMEPAD_CHIP_PREFIX + ProtocolConsts.GamepadButton.A)
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("属性面板改动应产生草稿更新")
+        assertEquals(
+            HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A),
+            (last.findWidget(13L) as Joystick).config.up,
+        )
+    }
+
+    @Test
+    fun editMode_摇杆选键面板caps缺手柄区降级() {
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = joystickScheme(joystickWidget()))
+        composeRule.onNodeWithTag(joystickTag(13L)).performClick()
+        composeRule.onNodeWithText("属性").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(JOYSTICK_UP_ROW_TAG).performClick()
+        composeRule.waitForIdle()
+        // 无 bit7：降级文案可见、手柄 chip 不存在
+        composeRule.onNodeWithText("PC 端虚拟手柄不可用（未安装 ViGEmBus 驱动）——安装驱动并重连后启用")
+            .performScrollTo()
+            .assertExists()
+        composeRule.onNodeWithTag(JOYSTICK_PICK_GAMEPAD_CHIP_PREFIX + ProtocolConsts.GamepadButton.A)
+            .assertDoesNotExist()
     }
 
     @Test
@@ -1314,10 +1497,10 @@ class WorkspaceScreenTest {
         val last = drafts.lastOrNull() ?: error("属性面板改动应产生草稿更新")
         val joystick = (last.findWidget(13L) as Joystick).config
         assertEquals(JoystickConfig.DEAD_ZONE_MAX_PERCENT, joystick.deadZonePercent)
-        assertEquals("K 的 HID usage=0x0E（A=0x04 起算，非 ASCII 码）", 0x0E, joystick.up)
-        assertEquals("其余向保留出厂绑定", JoystickConfig.DEFAULT_DOWN, joystick.down)
-        assertEquals(JoystickConfig.DEFAULT_LEFT, joystick.left)
-        assertEquals(JoystickConfig.DEFAULT_RIGHT, joystick.right)
+        assertEquals("K 的 HID usage=0x0E（A=0x04 起算，非 ASCII 码）", HeldBinding.Key(0x0E), joystick.up)
+        assertEquals("其余向保留出厂绑定", HeldBinding.Key(JoystickConfig.DEFAULT_DOWN), joystick.down)
+        assertEquals(HeldBinding.Key(JoystickConfig.DEFAULT_LEFT), joystick.left)
+        assertEquals(HeldBinding.Key(JoystickConfig.DEFAULT_RIGHT), joystick.right)
     }
 
     /** 给 PRESET(id=1) 配内置震动「咔哒」的方案。 */

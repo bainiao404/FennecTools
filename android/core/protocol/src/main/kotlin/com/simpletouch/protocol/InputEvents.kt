@@ -30,6 +30,12 @@ sealed class InputEvent {
      * 枚举（1..16），PC 端合成 down→保持→up 注入虚拟手柄（ViGEm）。仅 caps.gamepad 为真时触发。
      */
     data class GamepadTap(val buttonId: Int) : InputEvent()
+
+    /**
+     * 手柄按键按住式按下/抬起（协议 v1.4 GAMEPAD_BTN，0.22.0 起）：区别于 [GamepadTap] 的合成
+     * 单次点按，down/up 由发送端显式成对发出（摇杆按住语义）。仅 caps.gamepadBtn 为真时触发。
+     */
+    data class GamepadBtn(val buttonId: Int, val down: Boolean) : InputEvent()
 }
 
 /** HOTKEY_KEYS 单步：修饰键位掩码（KeyMods）+ Windows 虚拟键码。 */
@@ -44,6 +50,7 @@ data class Capabilities(
     val customKeys: Boolean = false, // v1.1 bit4：自定义快捷键键序直传（旧 PC 握手无此位 → 置 0）
     val file: Boolean = false, // v1.2 bit5：文件互传（旧 PC 握手无此位 → 置 0）
     val gamepad: Boolean = false, // v1.3 bit6：手柄注入（旧 PC 握手无此位/未装 ViGEmBus → 置 0）
+    val gamepadBtn: Boolean = false, // v1.4 bit7：按住式手柄键（旧 PC 握手无此位 → 置 0）
 ) {
     fun toMask(): Int {
         var mask = 0
@@ -54,6 +61,7 @@ data class Capabilities(
         if (customKeys) mask = mask or ProtocolConsts.CapsBits.CUSTOM_KEYS
         if (file) mask = mask or ProtocolConsts.CapsBits.FILE
         if (gamepad) mask = mask or ProtocolConsts.CapsBits.GAMEPAD
+        if (gamepadBtn) mask = mask or ProtocolConsts.CapsBits.GAMEPAD_BTN
         return mask
     }
 
@@ -66,6 +74,7 @@ data class Capabilities(
             customKeys = mask and ProtocolConsts.CapsBits.CUSTOM_KEYS != 0,
             file = mask and ProtocolConsts.CapsBits.FILE != 0,
             gamepad = mask and ProtocolConsts.CapsBits.GAMEPAD != 0,
+            gamepadBtn = mask and ProtocolConsts.CapsBits.GAMEPAD_BTN != 0,
         )
     }
 }

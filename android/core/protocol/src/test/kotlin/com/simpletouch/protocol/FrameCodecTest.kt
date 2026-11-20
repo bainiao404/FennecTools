@@ -102,4 +102,47 @@ class FrameCodecTest {
         assertFailsWith<IllegalStateException> { FrameCodec.encode(StMessage.GamepadTap(0), 0) }
         assertFailsWith<IllegalStateException> { FrameCodec.encode(StMessage.GamepadTap(0x11), 0) }
     }
+
+    @Test
+    fun gamepadBtn往返与值域校验() {
+        // 往返：全 16 键 × down/up 双态
+        (ProtocolConsts.GamepadButton.MIN..ProtocolConsts.GamepadButton.MAX).forEach { button ->
+            listOf(true, false).forEach { down ->
+                val frame = FrameCodec.decode(FrameCodec.encode(StMessage.GamepadBtn(button, down), seq = 0x2B))
+                val btn = assertIs<StMessage.GamepadBtn>(frame.message)
+                assertEquals(button, btn.buttonId)
+                assertEquals(down, btn.down)
+                assertEquals(0x2B, frame.seq)
+            }
+        }
+        // 解码越界：button 0x00/0x11、down 非 0/1 =协议异常
+        assertFailsWith<ProtocolException> { FrameCodec.decode(hexToBytes("020025200001")) }
+        assertFailsWith<ProtocolException> { FrameCodec.decode(hexToBytes("020025201101")) }
+        assertFailsWith<ProtocolException> { FrameCodec.decode(hexToBytes("020025210102")) }
+        // 编码越界同样拒绝
+        assertFailsWith<IllegalStateException> { FrameCodec.encode(StMessage.GamepadBtn(0, true), 0) }
+        assertFailsWith<IllegalStateException> { FrameCodec.encode(StMessage.GamepadBtn(0x11, false), 0) }
+    }
+
+    @Test
+    fun gamepadBtn向量字段断言() {
+        val down = FrameCodec.decode(hexToBytes("020025180101"))
+        val btnDown = assertIs<StMessage.GamepadBtn>(down.message)
+        assertEquals(0x01, btnDown.buttonId)
+        assertEquals(true, btnDown.down)
+        val up = FrameCodec.decode(hexToBytes("020025190C00"))
+        val btnUp = assertIs<StMessage.GamepadBtn>(up.message)
+        assertEquals(0x0C, btnUp.buttonId)
+        assertEquals(false, btnUp.down)
+    }
+
+    @Test
+    fun capsBit7掩码往返() {
+        val caps = Capabilities(textInject = true, clipboard = true, macros = true, consumer = true)
+        assertEquals(0x0F, caps.toMask())
+        // bit7 独立位：旧握手掩码不含 → false；置位 → true
+        assertTrue(!Capabilities.fromMask(0x0F).gamepadBtn)
+        assertTrue(Capabilities.fromMask(0x8F).gamepadBtn)
+        assertEquals(0x8F, caps.copy(gamepadBtn = true).toMask())
+    }
 }

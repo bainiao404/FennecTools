@@ -88,9 +88,9 @@ data class WheelConfig(
 }
 
 /**
- * 方向摇杆组件配置（0.14.0）：[deadZonePercent]=死区半径占组件短边半宽的百分比
- * （推入死区内=回中不触发，防误触）；[up]/[down]/[left]/[right]/[center]=各向绑定的
- * 单键 HID usage（Keyboard 页，取值域见 [JoystickKeys]），null=该向不触发。
+ * 方向摇杆组件配置（0.14.0；0.22.0 槽位类型化）：[deadZonePercent]=死区半径占组件短边
+ * 半宽的百分比（推入死区内=回中不触发，防误触）；[up]/[down]/[left]/[right]/[center]=
+ * 各向绑定（[HeldBinding]：单键 HID usage 或手柄按键按住式），null=该向不触发。
  *
  * 键位语义为**按住式**（推住方向=按键按下、回中/松手=抬起），出厂默认预绑 WASD
  * （上=W、下=S、左=A、右=D）开箱即用、可改绑；斜向（NE/SE/SW/NW）无需配置，
@@ -98,11 +98,11 @@ data class WheelConfig(
  */
 data class JoystickConfig(
     val deadZonePercent: Int = DEFAULT_DEAD_ZONE_PERCENT,
-    val up: Int? = DEFAULT_UP,
-    val down: Int? = DEFAULT_DOWN,
-    val left: Int? = DEFAULT_LEFT,
-    val right: Int? = DEFAULT_RIGHT,
-    val center: Int? = null,
+    val up: HeldBinding? = HeldBinding.Key(DEFAULT_UP),
+    val down: HeldBinding? = HeldBinding.Key(DEFAULT_DOWN),
+    val left: HeldBinding? = HeldBinding.Key(DEFAULT_LEFT),
+    val right: HeldBinding? = HeldBinding.Key(DEFAULT_RIGHT),
+    val center: HeldBinding? = null,
 ) {
     /** deadZone 钳制到合法域；usage 合法性由触发/解析路径校验（无效视为未绑定）。 */
     fun normalized(): JoystickConfig = copy(
@@ -120,13 +120,13 @@ data class JoystickConfig(
         const val DEFAULT_LEFT = 0x04    // A
         const val DEFAULT_RIGHT = 0x07   // D
 
-        /** 出厂默认配置：预绑定 WASD，中心不绑定（纯回中死区）。 */
+        /** 出厂默认配置：预绑定 WASD（单键按住），中心不绑定（纯回中死区）。 */
         val DEFAULT = JoystickConfig(
             deadZonePercent = DEFAULT_DEAD_ZONE_PERCENT,
-            up = DEFAULT_UP,
-            down = DEFAULT_DOWN,
-            left = DEFAULT_LEFT,
-            right = DEFAULT_RIGHT,
+            up = HeldBinding.Key(DEFAULT_UP),
+            down = HeldBinding.Key(DEFAULT_DOWN),
+            left = HeldBinding.Key(DEFAULT_LEFT),
+            right = HeldBinding.Key(DEFAULT_RIGHT),
             center = null,
         )
     }
