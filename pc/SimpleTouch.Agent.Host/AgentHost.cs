@@ -32,12 +32,13 @@ public sealed class AgentHost : IAsyncDisposable
                                        | ProtocolConsts.CapsBits.CustomKeys | ProtocolConsts.CapsBits.File;
 
     /// <summary>
-    /// 本机握手 caps：基础位 + GAMEPAD/GAMEPAD_BTN 位（0.21.0/0.22.0）——仅当 ViGEmBus
-    /// 驱动就绪时置位（动态能力，未装驱动的 PC 握手无此位、手机端手柄入口灰显降级）。
+    /// 本机握手 caps：基础位 + GAMEPAD/GAMEPAD_BTN/GAMEPAD_AXIS 位（0.21.0/0.22.0/0.23.0）
+    /// ——仅当 ViGEmBus 驱动就绪时置位（动态能力，未装驱动的 PC 握手无此位、手机端手柄入口灰显降级）。
     /// </summary>
     public int HandshakeCaps => BaseHandshakeCaps
                               | (_injector.GamepadAvailable
                                   ? ProtocolConsts.CapsBits.Gamepad | ProtocolConsts.CapsBits.GamepadBtn
+                                  | ProtocolConsts.CapsBits.GamepadAxis
                                   : 0);
 
     /// <summary>点按 down/up 目标按住时长（M1 验收报告建议 40–60ms）；设 55 补偿 Thread.Sleep ~15ms 定时器粒度。</summary>
@@ -268,6 +269,7 @@ public sealed class AgentHost : IAsyncDisposable
 
         var exitTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         long moveCount = 0;
+        long axisCount = 0;
         long lastButtonDownTicks = 0;
         byte lastDownBtn = 0xFF;
         session.Disconnected += _ =>
@@ -373,6 +375,12 @@ public sealed class AgentHost : IAsyncDisposable
                     // 不入线程池（与 TAP 相反，协议 v1.4/0.22.0）；注入器跟踪按下集合供断线复位
                     _injector.GamepadBtn(gb.Button, gb.Down);
                     break;
+                case GamepadAxisMessage ga:
+                    // 轴状态帧高频（发送侧已 16ms 合并限频 ≤62.5 帧/s）且瞬时注入——内联执行；
+                    // 不逐帧记日志（对齐 MOUSE_MOVE 先例，读回断言走 XInputGetState，协议 v1.5/0.23.0）
+                    _injector.GamepadAxis(ga.X, ga.Y);
+                    Interlocked.Increment(ref axisCount);
+                    break;
                 case FileOfferMessage or FileAcceptMessage or FileDataMessage or FileCancelMessage or FileResultMessage:
                     fileTransfer.HandleFrame(m);
                     break;
@@ -388,7 +396,8 @@ public sealed class AgentHost : IAsyncDisposable
             {
                 try { await Task.Delay(5000, ct); } catch (OperationCanceledException) { break; }
                 var n = Interlocked.Exchange(ref moveCount, 0);
-                Log.Info($"吞吐: {n / 5.0:F0} move/s");
+                var ax = Interlocked.Exchange(ref axisCount, 0);
+                Log.Info($"吞吐: {n / 5.0:F0} move/s, 轴 {ax / 5.0:F0} 帧/s");
             }
         });
         await exitTcs.Task.WaitAsync(ct);

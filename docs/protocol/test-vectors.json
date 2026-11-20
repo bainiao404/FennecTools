@@ -28,6 +28,8 @@
     { "name": "gamepad_tap_a", "desc": "GAMEPAD_TAP button=0x01 A 面键", "hex": "0100241601" },
     { "name": "gamepad_tap_dpad_right", "desc": "GAMEPAD_TAP button=0x10 十字→", "hex": "0100241710" },
     { "name": "gamepad_btn_a_down", "desc": "GAMEPAD_BTN button=0x01 A 面键 down=1 按下", "hex": "020025180101" },
-    { "name": "gamepad_btn_rt_up", "desc": "GAMEPAD_BTN button=0x0C RT 扳机 down=0 抬起", "hex": "020025190C00" }
+    { "name": "gamepad_btn_rt_up", "desc": "GAMEPAD_BTN button=0x0C RT 扳机 down=0 抬起", "hex": "020025190C00" },
+    { "name": "gamepad_axis_center", "desc": "GAMEPAD_AXIS x=0 y=0 居中", "hex": "0400261A00000000" },
+    { "name": "gamepad_axis_ne_full", "desc": "GAMEPAD_AXIS x=23170 y=23170 斜推满（32767/√2）", "hex": "0400261B825A825A" }
   ]
 }

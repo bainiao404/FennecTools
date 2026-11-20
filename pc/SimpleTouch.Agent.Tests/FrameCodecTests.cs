@@ -248,4 +248,33 @@ public class FrameCodecTests
         Assert.Throws<InvalidOperationException>(() => FrameCodec.Encode(new GamepadBtnMessage(0, true), 1));
         Assert.Throws<InvalidOperationException>(() => FrameCodec.Encode(new GamepadBtnMessage(0x11, false), 1));
     }
+
+    [Fact]
+    public void GamepadAxis_往返一致_端值与零()
+    {
+        var cases = new[] { (0, 0), (32767, 0), (0, 32767), (-32768, 0), (0, -32768), (23170, 23170), (-23170, -23170) };
+        foreach (var (x, y) in cases)
+        {
+            var encoded = FrameCodec.Encode(new GamepadAxisMessage((short)x, (short)y), 0x2C);
+            var frame = FrameCodec.Decode(encoded);
+            var axis = Assert.IsType<GamepadAxisMessage>(frame.Message);
+            Assert.Equal((short)x, axis.X);
+            Assert.Equal((short)y, axis.Y);
+            Assert.Equal(0x2C, frame.Seq);
+            Assert.Equal(encoded, FrameCodec.Encode(axis, frame.Seq));
+        }
+    }
+
+    [Fact]
+    public void GamepadAxis_向量字段断言()
+    {
+        var center = FrameCodec.Decode(Convert.FromHexString("0400261A00000000"));
+        var axisCenter = Assert.IsType<GamepadAxisMessage>(center.Message);
+        Assert.Equal(0, axisCenter.X);
+        Assert.Equal(0, axisCenter.Y);
+        var ne = FrameCodec.Decode(Convert.FromHexString("0400261B825A825A"));
+        var axisNe = Assert.IsType<GamepadAxisMessage>(ne.Message);
+        Assert.Equal(23170, axisNe.X);
+        Assert.Equal(23170, axisNe.Y);
+    }
 }

@@ -14,20 +14,26 @@ object WidgetCapabilities {
      * 组件运行态是否可用（caps 门控 + 引用有效性）：灰显渲染与触发守卫同源。
      * - Action：预置/自定义查 [HotkeyBinding.isSupported]；文本组件查 caps.textInject
      * - Knob/Wheel：任一方向绑定可解析且 caps 允许（单侧失效只影响该向，另一向照常触发）
-     * - Joystick：任一方向/中心绑定可支持（单键 KEY 无 caps 门控；手柄键查 gamepadBtn 位——0.22.0）
+     * - Joystick：轴模式查 gamepadAxis 位（0.23.0）；按键模式任一方向/中心绑定可支持
+     *   （单键 KEY 无 caps 门控；手柄键查 gamepadBtn 位——0.22.0）
      */
     fun isEnabled(widget: CanvasWidget, caps: Capabilities, customKeys: List<CustomHotkey>): Boolean =
         when (widget) {
             is Action -> widget.trigger?.isSupported(caps, customKeys) ?: caps.textInject
             is Knob -> listOf(widget.config.cw, widget.config.ccw).any { bindingEnabled(it, caps, customKeys) }
             is Wheel -> listOf(widget.config.positive, widget.config.negative).any { bindingEnabled(it, caps, customKeys) }
-            is Joystick -> listOf(
-                widget.config.up,
-                widget.config.down,
-                widget.config.left,
-                widget.config.right,
-                widget.config.center,
-            ).any { it?.isSupported(caps) == true }
+            is Joystick ->
+                if (widget.config.output == JoystickOutput.GAMEPAD_AXIS) {
+                    caps.gamepadAxis
+                } else {
+                    listOf(
+                        widget.config.up,
+                        widget.config.down,
+                        widget.config.left,
+                        widget.config.right,
+                        widget.config.center,
+                    ).any { it?.isSupported(caps) == true }
+                }
         }
 
     /** 组件画布标签（运行态渲染与灰显文案）：预置/自定义查绑定标签、文本=「文本」、手势组件=类型名。 */

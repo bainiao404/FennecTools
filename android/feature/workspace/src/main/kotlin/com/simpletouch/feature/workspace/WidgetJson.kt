@@ -107,6 +107,8 @@ object WorkspaceJson {
                     "config",
                     JSONObject().apply {
                         put("deadZone", widget.config.deadZonePercent)
+                        // 输出模式（0.23.0 可加性）：缺省 keys=按键绑定
+                        put("output", widget.config.output)
                         // 槽位=绑定对象 {"key":N}|{"gamepad":N}（0.22.0），0=未绑定（沿用 0.14.0 旧 int 约定）
                         put("up", widget.config.up?.let { writeHeldBinding(it) } ?: 0)
                         put("down", widget.config.down?.let { writeHeldBinding(it) } ?: 0)
@@ -259,12 +261,18 @@ object WorkspaceJson {
     }
 
     /** 解析摇杆配置：块缺失回退出厂默认（预绑 WASD），deadZone 钳制、绑定无效置空（该向无操作不丢组件）。
-     *  槽位双格式（0.22.0）：旧版 int（usage，0=未绑定）兼容读取、升级不重置，新版为绑定对象。 */
+     *  槽位双格式（0.22.0）：旧版 int（usage，0=未绑定）兼容读取、升级不重置，新版为绑定对象；
+     *  output（0.23.0 可加性）缺失/非法回退按键模式。 */
     private fun parseJoystickConfig(obj: JSONObject?): JoystickConfig {
         if (obj == null) return JoystickConfig.DEFAULT
         return JoystickConfig(
             deadZonePercent = obj.optInt("deadZone", JoystickConfig.DEFAULT_DEAD_ZONE_PERCENT)
                 .coerceIn(JoystickConfig.DEAD_ZONE_MIN_PERCENT, JoystickConfig.DEAD_ZONE_MAX_PERCENT),
+            output = if (obj.optString("output") == JoystickOutput.GAMEPAD_AXIS) {
+                JoystickOutput.GAMEPAD_AXIS
+            } else {
+                JoystickOutput.KEYS
+            },
             up = parseHeldSlot(obj, "up"),
             down = parseHeldSlot(obj, "down"),
             left = parseHeldSlot(obj, "left"),

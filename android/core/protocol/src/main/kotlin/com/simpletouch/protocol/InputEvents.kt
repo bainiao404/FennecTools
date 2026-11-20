@@ -36,6 +36,13 @@ sealed class InputEvent {
      * 单次点按，down/up 由发送端显式成对发出（摇杆按住语义）。仅 caps.gamepadBtn 为真时触发。
      */
     data class GamepadBtn(val buttonId: Int, val down: Boolean) : InputEvent()
+
+    /**
+     * 虚拟手柄左摇杆轴（协议 v1.5 GAMEPAD_AXIS，0.23.0 起）：**状态帧**（每帧携带完整当前
+     * 状态，可安全合并/丢弃旧值）——x/y 为 XInput sThumbLX/LY 同语义（-32768..32767，0=居中，
+     * 上推 y 为正）。仅 caps.gamepadAxis 为真时触发；发送侧 16ms 合并限频。
+     */
+    data class GamepadAxis(val x: Int, val y: Int) : InputEvent()
 }
 
 /** HOTKEY_KEYS 单步：修饰键位掩码（KeyMods）+ Windows 虚拟键码。 */
@@ -51,6 +58,7 @@ data class Capabilities(
     val file: Boolean = false, // v1.2 bit5：文件互传（旧 PC 握手无此位 → 置 0）
     val gamepad: Boolean = false, // v1.3 bit6：手柄注入（旧 PC 握手无此位/未装 ViGEmBus → 置 0）
     val gamepadBtn: Boolean = false, // v1.4 bit7：按住式手柄键（旧 PC 握手无此位 → 置 0）
+    val gamepadAxis: Boolean = false, // v1.5 bit8：虚拟手柄摇杆轴（旧 PC 握手无此位 → 置 0）
 ) {
     fun toMask(): Int {
         var mask = 0
@@ -62,6 +70,7 @@ data class Capabilities(
         if (file) mask = mask or ProtocolConsts.CapsBits.FILE
         if (gamepad) mask = mask or ProtocolConsts.CapsBits.GAMEPAD
         if (gamepadBtn) mask = mask or ProtocolConsts.CapsBits.GAMEPAD_BTN
+        if (gamepadAxis) mask = mask or ProtocolConsts.CapsBits.GAMEPAD_AXIS
         return mask
     }
 
@@ -75,6 +84,7 @@ data class Capabilities(
             file = mask and ProtocolConsts.CapsBits.FILE != 0,
             gamepad = mask and ProtocolConsts.CapsBits.GAMEPAD != 0,
             gamepadBtn = mask and ProtocolConsts.CapsBits.GAMEPAD_BTN != 0,
+            gamepadAxis = mask and ProtocolConsts.CapsBits.GAMEPAD_AXIS != 0,
         )
     }
 }

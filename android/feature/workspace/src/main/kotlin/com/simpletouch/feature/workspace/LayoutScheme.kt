@@ -29,6 +29,15 @@ object WheelOrientation {
 }
 
 /**
+ * 摇杆输出模式（0.23.0，二选互斥）：[KEYS]=按住式按键绑定（五槽位生效，0.14.0 语义）；
+ * [GAMEPAD_AXIS]=虚拟手柄左摇杆轴（连续模拟量，五槽位不生效——连续量与边沿按键语义不可混用）。
+ */
+object JoystickOutput {
+    const val KEYS = "keys"
+    const val GAMEPAD_AXIS = "gamepadAxis"
+}
+
+/**
  * 旋钮组件配置（0.12.0）：[stepDegrees]=触发灵敏度（每转过 N° 触发一次方向绑定按键，
  * 手抬起后重置当前段已走弧度）；[cw]/[ccw]=顺/逆时针绑定（[HotkeyBinding]），null=该向不触发。
  */
@@ -88,25 +97,29 @@ data class WheelConfig(
 }
 
 /**
- * 方向摇杆组件配置（0.14.0；0.22.0 槽位类型化）：[deadZonePercent]=死区半径占组件短边
- * 半宽的百分比（推入死区内=回中不触发，防误触）；[up]/[down]/[left]/[right]/[center]=
- * 各向绑定（[HeldBinding]：单键 HID usage 或手柄按键按住式），null=该向不触发。
+ * 方向摇杆组件配置（0.14.0；0.22.0 槽位类型化、0.23.0 输出模式）：[deadZonePercent]=死区
+ * 半径占组件短边半宽的百分比（推入死区内=回中不触发，防误触；轴模式下为轴值低端死区）；
+ * [up]/[down]/[left]/[right]/[center]=各向绑定（[HeldBinding]：单键 HID usage 或手柄按键
+ * 按住式），null=该向不触发（仅 [JoystickOutput.KEYS] 模式生效）；[output]=输出模式
+ * （[JoystickOutput]，0.23.0 起二选互斥）。
  *
- * 键位语义为**按住式**（推住方向=按键按下、回中/松手=抬起），出厂默认预绑 WASD
+ * KEYS 模式语义为**按住式**（推住方向=按键按下、回中/松手=抬起），出厂默认预绑 WASD
  * （上=W、下=S、左=A、右=D）开箱即用、可改绑；斜向（NE/SE/SW/NW）无需配置，
  * 自动展开为相邻两向的组合键（推左上=按住 上+左）。
  */
 data class JoystickConfig(
     val deadZonePercent: Int = DEFAULT_DEAD_ZONE_PERCENT,
+    val output: String = JoystickOutput.KEYS,
     val up: HeldBinding? = HeldBinding.Key(DEFAULT_UP),
     val down: HeldBinding? = HeldBinding.Key(DEFAULT_DOWN),
     val left: HeldBinding? = HeldBinding.Key(DEFAULT_LEFT),
     val right: HeldBinding? = HeldBinding.Key(DEFAULT_RIGHT),
     val center: HeldBinding? = null,
 ) {
-    /** deadZone 钳制到合法域；usage 合法性由触发/解析路径校验（无效视为未绑定）。 */
+    /** deadZone 钳制到合法域、output 非法回退按键模式；绑定合法性由触发/解析路径校验。 */
     fun normalized(): JoystickConfig = copy(
         deadZonePercent = deadZonePercent.coerceIn(DEAD_ZONE_MIN_PERCENT, DEAD_ZONE_MAX_PERCENT),
+        output = if (output == JoystickOutput.GAMEPAD_AXIS) JoystickOutput.GAMEPAD_AXIS else JoystickOutput.KEYS,
     )
 
     companion object {

@@ -145,4 +145,44 @@ class FrameCodecTest {
         assertTrue(Capabilities.fromMask(0x8F).gamepadBtn)
         assertEquals(0x8F, caps.copy(gamepadBtn = true).toMask())
     }
+
+    @Test
+    fun gamepadAxis往返_端值与零() {
+        listOf(
+            0 to 0,
+            32767 to 0,
+            0 to 32767,
+            -32768 to 0,
+            0 to -32768,
+            23170 to 23170,
+            -23170 to -23170,
+        ).forEach { (x, y) ->
+            val frame = FrameCodec.decode(FrameCodec.encode(StMessage.GamepadAxis(x, y), seq = 0x2C))
+            val axis = assertIs<StMessage.GamepadAxis>(frame.message)
+            assertEquals(x, axis.x)
+            assertEquals(y, axis.y)
+            assertEquals(0x2C, frame.seq)
+        }
+    }
+
+    @Test
+    fun gamepadAxis向量字段断言() {
+        val center = FrameCodec.decode(hexToBytes("0400261A00000000"))
+        val axisCenter = assertIs<StMessage.GamepadAxis>(center.message)
+        assertEquals(0, axisCenter.x)
+        assertEquals(0, axisCenter.y)
+        val ne = FrameCodec.decode(hexToBytes("0400261B825A825A"))
+        val axisNe = assertIs<StMessage.GamepadAxis>(ne.message)
+        assertEquals(23170, axisNe.x)
+        assertEquals(23170, axisNe.y)
+    }
+
+    @Test
+    fun capsBit8掩码往返() {
+        // bit8 独立位：旧握手掩码不含 → false；置位 → true（0x1FF=0xFF|0x100）
+        assertTrue(!Capabilities.fromMask(0xFF).gamepadAxis)
+        assertTrue(Capabilities.fromMask(0x1FF).gamepadAxis)
+        val caps = Capabilities(textInject = true, clipboard = true, macros = true, consumer = true, gamepadAxis = true)
+        assertEquals(0x10F, caps.toMask())
+    }
 }

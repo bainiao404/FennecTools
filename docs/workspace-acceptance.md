@@ -305,3 +305,27 @@ androidTest 运行自身会卸载被测 App（AGP connectedAndroidTest 常规行
 ### C. 新经验（并入 任务继承.md §5）
 
 - **#53 E2E 长推手势的时序账要按死区跨越算 + 状态复位断言要「杀在按住中」**：①`input swipe` 长推的按键 down 时刻=**死区跨越时刻**（死区半径/推距×时长），杀 App 类断言必须让跨越早于杀点（推距拉大缩短跨越时间），否则 A 从未按下、测试白跑（本轮三次翻车：杀点早于跨越/`sleep 2 + 1.8` 笔误/swipe 未后台化）；②force-stop 后 App 回连接页且方案朝向锁释放——重启后必须重新导航+重新 screencap 定位（旋转/页面全变）；③断线复位断言的证据是「kill 时刻 vs 抬起时刻」差（本轮 108ms<200ms）且 swipe 仍在进行（排除自然抬手）；④GetAsyncKeyState/XInput 轮询器要盯**实际绑定的键**（NE=上+右绑 D 时盯 VK 0x44 而非 W）
+
+## 0.23.0 附录：摇杆组件轴映射——虚拟手柄左摇杆（协议 v1.5 additive，双端）
+
+> 分支 `feature/joystick-gamepad-axis`。0.22.0 批准设计的第二阶段：手机摇杆连续偏移映射虚拟手柄左摇杆轴模拟量（游戏内视角/移动类操控），与按键绑定**模式互斥**（连续量与边沿按键语义不可混用）。
+
+### A. 改动内容
+
+- **协议 v1.5（三同步先行）**：新帧 `GAMEPAD_AXIS 0x26 [x:s16][y:s16]`（XInput sThumbLX/LY 同语义，0=居中、上推 y 为正）+ caps bit8 `GAMEPAD_AXIS 0x100`（与 bit6/7 同条件动态置位）+ `test-vectors.json` +2 向量（gamepad_axis_center / gamepad_axis_ne_full=±23170=32767/√2）；语义=**状态帧**（每帧携带完整当前状态，可安全合并/丢弃旧值——区别于边沿帧）；右摇杆不在此帧范围（0x27–0xFF 预留）
+- **安卓 core/bluetooth**：`RfcommChannel` 16ms 合并循环扩展**轴值最新槽位**（pendingAxis 槽位仅保留最新值、与上次已发值相同则跳过——天然限频 ≤62.5 帧/s、丢旧保新、多摇杆并发安全；同 accX/accY 模式）
+- **安卓 feature/workspace**：`JoystickOutput`（keys|gamepadAxis 二选互斥，镜像 WheelOrientation 先例）+ `JoystickConfig.output` 字段 + 新纯函数 `joystickAxis(dx,dy,maxR,deadR)`（**死区连续重映射**：模长≤死区→(0,0)；否则 (模长−死区)/(maxR−死区) 钳 0..1 避免死区边缘跳变，方向分量×32767 取整钳 s16、y 取负对齐 XInput；斜推满=分量 32767/√2≈23170）+ `TriggerSender.sendGamepadAxis`（caps.gamepadAxis 守卫+钳制）+ `WidgetCapabilities` Joystick 分支按 output 分流（轴模式查 bit8）+ `JoystickWidget` 双模式手势（轴模式 down/move 逐事件发轴值、finally 恒 (0,0)；hub 内点轴模式恒不亮）+ `WidgetPropertySheet` JoystickSection 顶部**输出模式 FilterChip 二选行**（轴 chip 缺 bit8 禁用+降级文案；轴模式隐藏五绑定行+说明文案切换）+ serde `output` 字段（缺失/非法回退 keys，0.22.0 及更早文件兼容）
+- **PC 端**：ProtocolConsts/Messages/FrameCodec 同步（s16 双字段）+ `IInputInjector.GamepadAxis` + `ViGEmGamepad.Axis`（SetAxisValue LeftThumbX/Y+最后轴值跟踪）+ `ReleaseAll` 补轴复位归零（防推杆卡死）+ `AgentHost` HandshakeCaps 叠 bit8 + `case GamepadAxisMessage` **内联执行**（状态帧瞬时注入，不逐帧记日志对齐 MOUSE_MOVE 先例）+ 吞吐日志加「轴 N 帧/s」
+- 出厂默认/音效震动域/0.22.0 按键模式路径零改动（additive）
+
+### B. 验证
+
+- JVM：**231 例全绿**（+14：gamepadAxis 往返端值/向量字段断言/capsBit8 掩码、JoystickAxisTest 8 例[死区零/边缘连续/四向满值/斜推满 23170/超界钳制/非法半径/半程重映射]、sendGamepadAxis 门控与钳制、output normalized 回退）
+- PC：**85/85**（+4：GamepadAxis 往返端值/向量字段断言）；构建 0 警告；版本 0.23.0
+- 真机 androidTest（Pad 5 Pro）：**127/127**（workspace 94 含 7 新例：轴推上/死区恒零/斜推符号/缺位禁用/output serde/面板切模式/轴 chip 降级）；回归前备份/恢复测试机 settings
+- 真机 E2E（Pad 5 Pro + ViGEmBus，settings 直写 output:"gamepadAxis"）：**HELLO caps=0x1ff 实证 bit8 点亮** → 推上 0.85×半径 → **XInputGetState 轮询读回 sThumbLY 峰值 25901（理论重映射 26147，-0.9% 吻合）、sThumbLX=0**（上推 y 正向=发送端 -dy 对齐 XInput 实证）→ 45° 斜推 0.99×半径 → **LX/LY 同步爬升至 22595/22693（理论分量 22594，+0.04% 精确吻合）** → 死区内短推 → **零轴帧**（死区内恒 (0,0) 被发送侧同值跳过=零冗余设计行为证据）→ 三段抬手均见回中帧 (0,0) → **按住中 force-stop App → kill 后 120ms 轴复位 15190→0**（ReleaseAllGamepad 轴复位路径，swipe 仍在进行）→ 吞吐日志「轴 7-8 帧/s」（16ms 限频+同值跳过工作）→ 触摸板滑动 6 move/s（链路零影响）
+- 人工复核遗留：游戏内左摇杆真实手感（视角灵敏度/移动线性度）、轴+按键双摇杆满配、未装驱动 PC 的轴 chip 灰显走查
+
+### C. 新经验（并入 任务继承.md §5 #53 追加）
+
+- ⑤**长轮询器输出重定向文件而非 pipe head**——`ps1 | head -N` 在轮询器继续跑时 pipe 提前关闭丢后半日志（本轮推满/回中帧全丢），`> 文件` 全量落盘后解析；⑥**多次 force-stop 后设备注入点击普遍丢失**（抽屉项/页面按钮 tap 与按压式 swipe 连续无效）——`am start --ez auto_touchpad true` 直达触摸板页是唯一可靠路径（force-stop 先行，#20 不生效陷阱的反向利用）

@@ -21,6 +21,8 @@ import kotlinx.coroutines.launch
  * 线程模型：
  * - [send] 非阻塞，可在手势回调/主线程直接调用；
  * - PointerMove 只做增量累积（锁保护），由 16ms 定时循环合并发送（§4 数据流设计）；
+ * - GamepadAxis 同走 16ms 循环的**最新值槽位**（0.23.0：状态帧合并限频 ≤62.5 帧/s，
+ *   仅保留最新值、与上次已发值相同则跳过——丢旧保新，多摇杆组件并发安全）；
  * - 其余事件进内部队列，由单消费者协程按序发送（保证 down→up 等顺序）。
  */
 class RfcommChannel(
@@ -34,6 +36,13 @@ class RfcommChannel(
     private var accX = 0f
     private var accY = 0f
 
+    /** GAMEPAD_AXIS 最新值槽位（pendingAxis=true 表示槽位有待发值；last*=上次已发值用于同值跳过）。 */
+    private var pendingAxisX = 0
+    private var pendingAxisY = 0
+    private var pendingAxis = false
+    private var lastAxisX = 0
+    private var lastAxisY = 0
+
     /** 上一次派发的按键 down（用于识别快速 down→up 点按对，M1 已知问题 #2）。仅单消费者协程访问。 */
     private var lastDownButton = -1
     private var lastDownDispatchNanos = 0L
@@ -42,7 +51,7 @@ class RfcommChannel(
     private var running = true
 
     init {
-        // 16ms 移动合并循环
+        // 16ms 移动/轴值合并循环
         scope.launch {
             while (isActive && running) {
                 delay(FLUSH_INTERVAL_MS)
@@ -53,6 +62,24 @@ class RfcommChannel(
                 if (dx != 0f || dy != 0f) {
                     val ok = runCatching { sendMove(dx, dy) }
                     if (ok.isFailure) running = false
+                }
+                // 轴值状态帧：取最新值槽位，与上次已发值相同则跳过（零冗余帧）
+                val axis = synchronized(lock) {
+                    if (pendingAxis) {
+                        pendingAxis = false
+                        pendingAxisX to pendingAxisY
+                    } else {
+                        null
+                    }
+                }
+                if (axis != null && (axis.first != lastAxisX || axis.second != lastAxisY)) {
+                    val ok = runCatching { server.send(StMessage.GamepadAxis(axis.first, axis.second)) }
+                    if (ok.isFailure) {
+                        running = false
+                    } else {
+                        lastAxisX = axis.first
+                        lastAxisY = axis.second
+                    }
                 }
             }
         }
@@ -74,6 +101,11 @@ class RfcommChannel(
             is InputEvent.PointerMove -> synchronized(lock) {
                 accX += event.dx
                 accY += event.dy
+            }
+            is InputEvent.GamepadAxis -> synchronized(lock) {
+                pendingAxisX = event.x
+                pendingAxisY = event.y
+                pendingAxis = true
             }
             else -> queue.trySend(event)
         }
@@ -121,6 +153,7 @@ class RfcommChannel(
             is InputEvent.GamepadBtn -> server.send(
                 StMessage.GamepadBtn(event.buttonId, event.down),
             )
+            is InputEvent.GamepadAxis -> Unit // 走合并槽位路径，不会入队
             is InputEvent.TextInput -> sendText(event.text)
             is InputEvent.ClipboardSet -> sendClipboard(event.text)
             is InputEvent.PointerMove -> Unit // 走合并路径，不会入队

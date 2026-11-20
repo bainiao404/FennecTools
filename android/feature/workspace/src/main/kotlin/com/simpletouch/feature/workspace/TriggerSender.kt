@@ -51,4 +51,24 @@ object TriggerSender {
         ups.forEach { channel.send(it.toEvent(down = false)) }
         downs.forEach { channel.send(it.toEvent(down = true)) }
     }
+
+    /**
+     * 摇杆轴发送（0.23.0 轴模式）：caps.gamepadAxis 守卫（缺位零发送）→ GAMEPAD_AXIS
+     * 状态帧进通道合并槽位（16ms 限频、同值跳过）；状态帧无成对语义，抬手/回中由调用方
+     * 发 (0,0)。
+     */
+    fun sendGamepadAxis(
+        channel: InputChannel,
+        x: Int,
+        y: Int,
+        caps: Capabilities,
+    ) {
+        if (!caps.gamepadAxis) return
+        channel.send(
+            InputEvent.GamepadAxis(
+                x.coerceIn(-32768, 32767),
+                y.coerceIn(-32768, 32767),
+            ),
+        )
+    }
 }

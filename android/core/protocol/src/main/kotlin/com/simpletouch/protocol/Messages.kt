@@ -25,6 +25,12 @@ sealed class StMessage {
      * down/up 由发送端显式成对发出（摇杆按住语义）；button 用 ProtocolConsts.GamepadButton（1..16）。
      */
     data class GamepadBtn(val buttonId: Int, val down: Boolean) : StMessage()
+
+    /**
+     * 虚拟手柄左摇杆轴（协议 v1.5/0.23.0）：**状态帧**（每帧携带完整当前状态）——x/y 为
+     * XInput sThumbLX/LY 同语义（-32768..32767，0=居中，上推 y 为正）；发送侧 16ms 合并限频。
+     */
+    data class GamepadAxis(val x: Int, val y: Int) : StMessage()
     data class ClipboardSet(val fin: Boolean, val data: ByteArray) : StMessage() {
         override fun equals(other: Any?): Boolean =
             other is ClipboardSet && other.fin == fin && other.data.contentEquals(data)
