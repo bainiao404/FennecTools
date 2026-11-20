@@ -1442,6 +1442,123 @@ class WorkspaceScreenTest {
             .assertDoesNotExist()
     }
 
+    // ---------- 摇杆轴模式（0.23.0 GAMEPAD_AXIS 状态帧，与按键模式互斥） ----------
+
+    @Test
+    fun runMode_轴模式推上发GamepadAxis_抬手回中零() {
+        val channel = RecordingChannel()
+        val config = JoystickConfig(output = JoystickOutput.GAMEPAD_AXIS)
+        val caps = CAPS_GAMEPAD_BTN.copy(gamepadAxis = true)
+        setContent(channel, caps, scheme = joystickScheme(joystickWidget(joystick = config)))
+        composeRule.onNodeWithTag(joystickTag(13L)).assertIsEnabled()
+        pushJoystick(dx = 0f, dy = -0.4f)
+        val axes = channel.events.filterIsInstance<InputEvent.GamepadAxis>()
+        assertTrue("应有轴帧", axes.isNotEmpty())
+        assertTrue("按住位应有上推帧 y>0（-dy 对齐 XInput）", axes.dropLast(1).any { it.y > 0 })
+        assertEquals("抬手恒发回中 (0,0)", 0 to 0, axes.last().x to axes.last().y)
+        assertTrue(channel.events.all { it is InputEvent.GamepadAxis })
+    }
+
+    @Test
+    fun runMode_轴模式死区内恒零() {
+        val channel = RecordingChannel()
+        val config = JoystickConfig(output = JoystickOutput.GAMEPAD_AXIS)
+        val caps = CAPS_GAMEPAD_BTN.copy(gamepadAxis = true)
+        setContent(channel, caps, scheme = joystickScheme(joystickWidget(joystick = config)))
+        pushJoystick(dx = 0.1f, dy = 0f)
+        val axes = channel.events.filterIsInstance<InputEvent.GamepadAxis>()
+        assertTrue(axes.isNotEmpty())
+        assertTrue("死区内所有轴帧应为 (0,0)", axes.all { it.x == 0 && it.y == 0 })
+    }
+
+    @Test
+    fun runMode_轴模式斜推_分量符号正确() {
+        val channel = RecordingChannel()
+        val config = JoystickConfig(output = JoystickOutput.GAMEPAD_AXIS)
+        val caps = CAPS_GAMEPAD_BTN.copy(gamepadAxis = true)
+        setContent(channel, caps, scheme = joystickScheme(joystickWidget(joystick = config)))
+        pushJoystick(dx = 0.283f, dy = -0.283f)
+        val axes = channel.events.filterIsInstance<InputEvent.GamepadAxis>()
+        assertTrue("右上推（按住位）：x>0 且 y>0", axes.dropLast(1).any { it.x > 0 && it.y > 0 })
+    }
+
+    @Test
+    fun runMode_轴模式caps缺位禁用不触发() {
+        val channel = RecordingChannel()
+        val config = JoystickConfig(output = JoystickOutput.GAMEPAD_AXIS)
+        // CAPS_GAMEPAD_BTN 无 bit8：轴模式不可用（0.22.0 PC 配对场景）
+        setContent(channel, CAPS_GAMEPAD_BTN, scheme = joystickScheme(joystickWidget(joystick = config)))
+        composeRule.onNodeWithTag(joystickTag(13L)).assertIsNotEnabled()
+        pushJoystick(dx = 0f, dy = -0.4f)
+        assertEquals(0, channel.events.size)
+    }
+
+    @Test
+    fun settings_摇杆outputSerde往返与缺失回退() {
+        // 新格式往返（轴模式）
+        val widget = Joystick(id = 9L, rect = LayoutRect(0.1f, 0.1f, 0.2f, 0.2f), config = JoystickConfig(output = JoystickOutput.GAMEPAD_AXIS))
+        assertEquals(widget, WorkspaceJson.parseWidget(WorkspaceJson.writeWidget(widget)))
+        // 缺失 output（0.22.0 及更早 settings）→ 回退按键模式
+        val legacy = WorkspaceJson.parseWidget(
+            JSONObject()
+                .put("type", "joystick")
+                .put("id", 9L)
+                .put("shape", "pill")
+                .put("rect", WorkspaceJson.writeRect(LayoutRect(0.1f, 0.1f, 0.2f, 0.2f)))
+                .put(
+                    "config",
+                    JSONObject()
+                        .put("deadZone", 25)
+                        .put("up", 0x1A)
+                        .put("down", 0x16)
+                        .put("left", 0x04)
+                        .put("right", 0x07)
+                        .put("center", 0),
+                ),
+        ) as Joystick
+        assertEquals(JoystickOutput.KEYS, legacy.config.output)
+        assertEquals(HeldBinding.Key(0x1A), legacy.config.up)
+        // 非法 output → 回退
+        val bogus = WorkspaceJson.parseWidget(
+            JSONObject(WorkspaceJson.writeWidget(widget).toString().replace("\"gamepadAxis\"", "\"bogus\"")),
+        ) as Joystick
+        assertEquals(JoystickOutput.KEYS, bogus.config.output)
+    }
+
+    @Test
+    fun editMode_属性面板切轴模式_绑定行隐藏与回切() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val caps = CAPS_GAMEPAD_BTN.copy(gamepadAxis = true)
+        setContent(RecordingChannel(), caps, editing = true, drafts = drafts, scheme = joystickScheme(joystickWidget()))
+        composeRule.onNodeWithTag(joystickTag(13L)).performClick()
+        composeRule.onNodeWithText("属性").performClick()
+        composeRule.waitForIdle()
+        // 切轴模式：草稿 output 变更 + 五绑定行隐藏（互斥语义）
+        composeRule.onNodeWithTag(JOYSTICK_OUTPUT_AXIS_CHIP_TAG).performClick()
+        composeRule.waitForIdle()
+        val axisDraft = (drafts.lastOrNull()?.findWidget(13L) as Joystick).config
+        assertEquals(JoystickOutput.GAMEPAD_AXIS, axisDraft.output)
+        composeRule.onNodeWithTag(JOYSTICK_UP_ROW_TAG).assertDoesNotExist()
+        // 切回按键模式：绑定行回归
+        composeRule.onNodeWithTag(JOYSTICK_OUTPUT_KEYS_CHIP_TAG).performClick()
+        composeRule.waitForIdle()
+        val keysDraft = (drafts.lastOrNull()?.findWidget(13L) as Joystick).config
+        assertEquals(JoystickOutput.KEYS, keysDraft.output)
+        composeRule.onNodeWithTag(JOYSTICK_UP_ROW_TAG).assertExists()
+    }
+
+    @Test
+    fun editMode_属性面板轴chip缺位禁用() {
+        // 无 bit8：轴 chip 禁用 + 降级文案
+        setContent(RecordingChannel(), CAPS_GAMEPAD_BTN, editing = true, scheme = joystickScheme(joystickWidget()))
+        composeRule.onNodeWithTag(joystickTag(13L)).performClick()
+        composeRule.onNodeWithText("属性").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(JOYSTICK_OUTPUT_AXIS_CHIP_TAG).assertIsNotEnabled()
+        composeRule.onNodeWithText("PC 端虚拟手柄不可用（未安装 ViGEmBus 驱动）——安装驱动并重连后启用")
+            .assertExists()
+    }
+
     @Test
     fun editMode_拖动摇杆产生草稿几何变化() {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()

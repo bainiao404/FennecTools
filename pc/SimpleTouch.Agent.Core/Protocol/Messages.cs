@@ -25,6 +25,12 @@ public sealed record GamepadTapMessage(byte Button) : ProtocolMessage;
 /// down/up 由发送端显式成对发出（摇杆按住语义）；PC 端跟踪按下集合并注入虚拟手柄。
 /// </summary>
 public sealed record GamepadBtnMessage(byte Button, bool Down) : ProtocolMessage;
+
+/// <summary>
+/// 虚拟手柄左摇杆轴（协议 v1.5/0.23.0）：**状态帧**（每帧携带完整当前状态，发送侧 16ms
+/// 合并限频）——X/Y 为 XInput sThumbLX/LY 同语义（0=居中，上推 Y 为正）。
+/// </summary>
+public sealed record GamepadAxisMessage(short X, short Y) : ProtocolMessage;
 public sealed record ClipboardSetMessage(bool Fin, byte[] Data) : ProtocolMessage;
 
 /// <summary>文件互传消息族（协议 v1.2/0.8.0，docs/protocol.md §4 FILE_*）。tid=传输 id，发起方分配。</summary>

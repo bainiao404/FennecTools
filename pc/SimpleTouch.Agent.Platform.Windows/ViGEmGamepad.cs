@@ -28,6 +28,10 @@ public sealed class ViGEmGamepad : IDisposable
     /// <summary>GAMEPAD_BTN 仍处于按下态的按键集合（ReleaseAll 复位与 Tap 守护的依据）。</summary>
     private readonly HashSet<byte> _held = new();
 
+    /// <summary>GAMEPAD_AXIS 最后轴值（ReleaseAll 复位依据；0,0=居中）。</summary>
+    private short _axisX;
+    private short _axisY;
+
     private ViGEmClient? _client;
     private IXbox360Controller? _controller;
 
@@ -97,7 +101,26 @@ public sealed class ViGEmGamepad : IDisposable
         }
     }
 
-    /// <summary>复位虚拟手柄全部按下态（断线兜底，对齐 ReleaseAllKeys 防卡键——LT/RT 扳机轴同步归零）。</summary>
+    /// <summary>
+    /// 虚拟手柄左摇杆轴（GAMEPAD_AXIS 状态帧，摇杆轴模式）：直接提交轴值（AutoSubmitReport），
+    /// 跟踪最后值供断线复位归零（防推杆卡死）；调用方可内联执行（高频状态帧）。
+    /// </summary>
+    public void Axis(short x, short y)
+    {
+        if (!Available || _controller is null) return;
+        lock (_tapLock)
+        {
+            _controller.SetAxisValue(Xbox360Axis.LeftThumbX, x);
+            _controller.SetAxisValue(Xbox360Axis.LeftThumbY, y);
+            _axisX = x;
+            _axisY = y;
+        }
+    }
+
+    /// <summary>
+    /// 复位虚拟手柄全部按下态与轴值（断线兜底，对齐 ReleaseAllKeys 防卡键——
+    /// LT/RT 扳机轴同步归零、左摇杆轴回中，0.23.0 补轴复位）。
+    /// </summary>
     public void ReleaseAll()
     {
         if (!Available || _controller is null) return;
@@ -105,6 +128,13 @@ public sealed class ViGEmGamepad : IDisposable
         {
             foreach (var button in _held) SetButton(button, pressed: false);
             _held.Clear();
+            if (_axisX != 0 || _axisY != 0)
+            {
+                _controller.SetAxisValue(Xbox360Axis.LeftThumbX, 0);
+                _controller.SetAxisValue(Xbox360Axis.LeftThumbY, 0);
+                _axisX = 0;
+                _axisY = 0;
+            }
         }
     }
 

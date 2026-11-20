@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 32
-        versionName = "0.22.0" // 摇杆组件手柄按键（按住式）：GAMEPAD_BTN(0x25)+caps bit7，HeldBinding 绑定域类型化
+        versionCode = 33
+        versionName = "0.23.0" // 摇杆组件轴映射：GAMEPAD_AXIS(0x26)+caps bit8，虚拟手柄左摇杆模拟量（发送侧 16ms 限频）
     }
 
     signingConfigs {

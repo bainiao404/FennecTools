@@ -74,6 +74,10 @@ const val JOYSTICK_CENTER_ROW_TAG = "workspace_joystick_center_row"
 /** 摇杆选键面板手柄区 chip testTag 前缀（0.22.0，后接 GamepadButton id）。 */
 const val JOYSTICK_PICK_GAMEPAD_CHIP_PREFIX = "workspace_joystick_pick_gp_"
 
+/** 摇杆输出模式 chip testTag（0.23.0 轴模式）。 */
+const val JOYSTICK_OUTPUT_KEYS_CHIP_TAG = "workspace_joystick_output_keys_chip"
+const val JOYSTICK_OUTPUT_AXIS_CHIP_TAG = "workspace_joystick_output_axis_chip"
+
 /** 内切面板状态机：主面板 ↔ 选键/图标/音效/震动（同弹层内容切换，不叠二级弹窗）。 */
 private sealed interface PropertyPane {
     data object Main : PropertyPane
@@ -174,6 +178,7 @@ internal fun WidgetPropertySheet(
                     )
                     is Joystick -> JoystickSection(
                         joystick = widget,
+                        caps = caps,
                         onConfigChange = { onDraftChange(scheme.withJoystickConfig(widget.id, it)) },
                         onEditSlot = { pane = PropertyPane.JoystickPick(it) },
                     )
@@ -445,10 +450,39 @@ private fun WheelSection(
 @Composable
 private fun JoystickSection(
     joystick: Joystick,
+    caps: Capabilities,
     onConfigChange: (JoystickConfig) -> Unit,
     onEditSlot: (JoystickSlot) -> Unit,
 ) {
     val config = joystick.config
+    val axisMode = config.output == JoystickOutput.GAMEPAD_AXIS
+    // 输出模式二选（0.23.0，互斥）：轴 chip 在缺 bit8 时禁用 + 降级文案（对齐手柄区措辞）
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("输出", style = MaterialTheme.typography.labelMedium)
+        FilterChip(
+            selected = !axisMode,
+            onClick = { onConfigChange(config.copy(output = JoystickOutput.KEYS)) },
+            label = { Text("按键绑定") },
+            modifier = Modifier.testTag(JOYSTICK_OUTPUT_KEYS_CHIP_TAG),
+        )
+        FilterChip(
+            selected = axisMode,
+            enabled = caps.gamepadAxis,
+            onClick = { onConfigChange(config.copy(output = JoystickOutput.GAMEPAD_AXIS)) },
+            label = { Text("手柄摇杆轴") },
+            modifier = Modifier.testTag(JOYSTICK_OUTPUT_AXIS_CHIP_TAG),
+        )
+    }
+    if (!caps.gamepadAxis) {
+        Text(
+            "PC 端虚拟手柄不可用（未安装 ViGEmBus 驱动）——安装驱动并重连后启用",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -464,45 +498,51 @@ private fun JoystickSection(
         Text("${config.deadZonePercent}%", style = MaterialTheme.typography.labelMedium)
     }
     Text(
-        "推住方向=按住绑定键（松手/回中抬起，类似 WASD）；斜向自动组合相邻两键",
+        if (axisMode) {
+            "推杆=虚拟手柄左摇杆轴模拟量（推满拉满、死区内回中；绑定槽位不生效）"
+        } else {
+            "推住方向=按住绑定键（松手/回中抬起，类似 WASD）；斜向自动组合相邻两键"
+        },
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
-    JoystickBindingRow(
-        label = "上",
-        binding = config.up,
-        modifier = Modifier.testTag(JOYSTICK_UP_ROW_TAG),
-        onClick = { onEditSlot(JoystickSlot.UP) },
-        onClear = { onConfigChange(config.copy(up = null)) },
-    )
-    JoystickBindingRow(
-        label = "下",
-        binding = config.down,
-        modifier = Modifier.testTag(JOYSTICK_DOWN_ROW_TAG),
-        onClick = { onEditSlot(JoystickSlot.DOWN) },
-        onClear = { onConfigChange(config.copy(down = null)) },
-    )
-    JoystickBindingRow(
-        label = "左",
-        binding = config.left,
-        modifier = Modifier.testTag(JOYSTICK_LEFT_ROW_TAG),
-        onClick = { onEditSlot(JoystickSlot.LEFT) },
-        onClear = { onConfigChange(config.copy(left = null)) },
-    )
-    JoystickBindingRow(
-        label = "右",
-        binding = config.right,
-        modifier = Modifier.testTag(JOYSTICK_RIGHT_ROW_TAG),
-        onClick = { onEditSlot(JoystickSlot.RIGHT) },
-        onClear = { onConfigChange(config.copy(right = null)) },
-    )
-    JoystickBindingRow(
-        label = "中心（按住）",
-        binding = config.center,
-        modifier = Modifier.testTag(JOYSTICK_CENTER_ROW_TAG),
-        onClick = { onEditSlot(JoystickSlot.CENTER) },
-        onClear = { onConfigChange(config.copy(center = null)) },
-    )
+    if (!axisMode) {
+        JoystickBindingRow(
+            label = "上",
+            binding = config.up,
+            modifier = Modifier.testTag(JOYSTICK_UP_ROW_TAG),
+            onClick = { onEditSlot(JoystickSlot.UP) },
+            onClear = { onConfigChange(config.copy(up = null)) },
+        )
+        JoystickBindingRow(
+            label = "下",
+            binding = config.down,
+            modifier = Modifier.testTag(JOYSTICK_DOWN_ROW_TAG),
+            onClick = { onEditSlot(JoystickSlot.DOWN) },
+            onClear = { onConfigChange(config.copy(down = null)) },
+        )
+        JoystickBindingRow(
+            label = "左",
+            binding = config.left,
+            modifier = Modifier.testTag(JOYSTICK_LEFT_ROW_TAG),
+            onClick = { onEditSlot(JoystickSlot.LEFT) },
+            onClear = { onConfigChange(config.copy(left = null)) },
+        )
+        JoystickBindingRow(
+            label = "右",
+            binding = config.right,
+            modifier = Modifier.testTag(JOYSTICK_RIGHT_ROW_TAG),
+            onClick = { onEditSlot(JoystickSlot.RIGHT) },
+            onClear = { onConfigChange(config.copy(right = null)) },
+        )
+        JoystickBindingRow(
+            label = "中心（按住）",
+            binding = config.center,
+            modifier = Modifier.testTag(JOYSTICK_CENTER_ROW_TAG),
+            onClick = { onEditSlot(JoystickSlot.CENTER) },
+            onClear = { onConfigChange(config.copy(center = null)) },
+        )
+    }
 }
 
 // ---------- 主面板共用件 ----------

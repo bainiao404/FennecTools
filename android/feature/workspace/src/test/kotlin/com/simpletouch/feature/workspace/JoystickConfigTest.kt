@@ -22,6 +22,13 @@ class JoystickConfigTest {
     }
 
     @Test
+    fun `JoystickConfig_normalized 非法output回退按键模式`() {
+        assertEquals(JoystickOutput.KEYS, JoystickConfig.DEFAULT.output)
+        assertEquals(JoystickOutput.GAMEPAD_AXIS, JoystickConfig(output = JoystickOutput.GAMEPAD_AXIS).normalized().output)
+        assertEquals(JoystickOutput.KEYS, JoystickConfig(output = "bogus").normalized().output)
+    }
+
+    @Test
     fun `JoystickConfig_normalized 不动键位绑定`() {
         val config = JoystickConfig(
             up = HeldBinding.Key(0x1A), down = null,

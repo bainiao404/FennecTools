@@ -21,6 +21,9 @@ public interface IInputInjector
     /// <summary>手柄按键按住式按下/抬起（GAMEPAD_BTN，协议 v1.4/0.22.0）：显式成对调用，内部跟踪按下集合；瞬时调用可内联执行。</summary>
     void GamepadBtn(byte button, bool down);
 
+    /// <summary>虚拟手柄左摇杆轴（GAMEPAD_AXIS，协议 v1.5/0.23.0）：状态帧直接提交（高频，发送侧已 16ms 限频）；可内联执行。</summary>
+    void GamepadAxis(short x, short y);
+
     /// <summary>虚拟手柄是否就绪（ViGEmBus 驱动已装）；false 时握手 caps 不含 GAMEPAD 位（降级灰显）。</summary>
     bool GamepadAvailable { get; }
 

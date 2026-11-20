@@ -215,4 +215,24 @@ class TriggerSenderTest {
         )
         assertTrue(channel.sent.isEmpty())
     }
+
+    // ---------- sendGamepadAxis ----------
+
+    @Test
+    fun `轴帧caps缺位零发送_到位直传`() {
+        val channel = FakeChannel()
+        // 无 gamepadAxis 位：零发送（0.23.0 门控）
+        TriggerSender.sendGamepadAxis(channel, 1000, -2000, channel.capabilities)
+        assertTrue(channel.sent.isEmpty())
+        val capsWithAxis = channel.capabilities.copy(gamepadAxis = true)
+        TriggerSender.sendGamepadAxis(channel, 1000, -2000, capsWithAxis)
+        assertEquals(listOf(InputEvent.GamepadAxis(1000, -2000)), channel.sent)
+    }
+
+    @Test
+    fun `轴帧超界钳到s16域`() {
+        val channel = FakeChannel()
+        TriggerSender.sendGamepadAxis(channel, 99999, -99999, channel.capabilities.copy(gamepadAxis = true))
+        assertEquals(listOf(InputEvent.GamepadAxis(32767, -32768)), channel.sent)
+    }
 }

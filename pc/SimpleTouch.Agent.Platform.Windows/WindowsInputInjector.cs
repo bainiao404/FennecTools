@@ -74,6 +74,9 @@ public sealed class WindowsInputInjector : IInputInjector
     /// <summary>手柄按键按住式按下/抬起（GAMEPAD_BTN）：瞬时注入+按下集合跟踪（调用方可内联执行）。</summary>
     public void GamepadBtn(byte button, bool down) => _gamepad.Btn(button, down);
 
+    /// <summary>虚拟手柄左摇杆轴（GAMEPAD_AXIS 状态帧）：直接提交轴值（调用方可内联执行）。</summary>
+    public void GamepadAxis(short x, short y) => _gamepad.Axis(x, y);
+
     /// <summary>复位虚拟手柄全部按下态（GAMEPAD_BTN 按住集合，断线兜底对齐 ReleaseAllKeys）。</summary>
     public void ReleaseAllGamepad() => _gamepad.ReleaseAll();
 

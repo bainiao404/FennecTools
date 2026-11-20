@@ -18,6 +18,7 @@ object FrameCodec {
         is StMessage.HotkeyKeys -> ProtocolConsts.MsgType.HOTKEY_KEYS
         is StMessage.GamepadTap -> ProtocolConsts.MsgType.GAMEPAD_TAP
         is StMessage.GamepadBtn -> ProtocolConsts.MsgType.GAMEPAD_BTN
+        is StMessage.GamepadAxis -> ProtocolConsts.MsgType.GAMEPAD_AXIS
         is StMessage.ClipboardSet -> ProtocolConsts.MsgType.CLIPBOARD_SET
         is StMessage.FileOffer -> ProtocolConsts.MsgType.FILE_OFFER
         is StMessage.FileAccept -> ProtocolConsts.MsgType.FILE_ACCEPT
@@ -99,6 +100,7 @@ object FrameCodec {
             }
             byteArrayOf(m.buttonId.toByte(), if (m.down) 0x01 else 0x00)
         }
+        is StMessage.GamepadAxis -> short2(m.x.toShort(), m.y.toShort())
         is StMessage.ClipboardSet -> fragment(m.fin, m.data)
         is StMessage.FileOffer -> encodeFileOffer(m)
         is StMessage.FileAccept -> byteArrayOf(m.tid.toByte(), m.result.toByte())
@@ -180,6 +182,11 @@ object FrameCodec {
                 1 -> StMessage.GamepadBtn(button, down = true)
                 else -> throw ProtocolException("GAMEPAD_BTN down 值非法（仅 0/1）")
             }
+        }
+        ProtocolConsts.MsgType.GAMEPAD_AXIS -> {
+            requireLen(p, 4)
+            val bb = ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN)
+            StMessage.GamepadAxis(bb.short.toInt(), bb.short.toInt())
         }
         ProtocolConsts.MsgType.CLIPBOARD_SET -> {
             requireMin(p, 1)

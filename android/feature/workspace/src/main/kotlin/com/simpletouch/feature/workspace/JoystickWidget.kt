@@ -28,16 +28,21 @@ import kotlin.math.sqrt
  * 推住方向=绑定键按下（KEY 0x20 down/up）、回中/松手=抬起（真 WASD 手感）。
  *
  * - 运行态：自定义 awaitEachGesture 拖向识别（不用 drag 检测，语义=「按住位置」而非
- *   「位移增量」），down 事件即按 down 坐标判定方位（参考就位——同旋钮经验 #39）；
- *   方位判定带死区/扇区双滞回（[joystickZone]）；只跟踪起始 pointerId、逐 move 消费
- *   （叠放触摸板防指针手势误触发——任务继承.md #33）；**finally（含手势取消）回中
- *   释放全部按住键**，保证任何退出路径不卡键（KEY 0x20 / GAMEPAD_BTN 0x25 同路径）
+ *   「位移增量」）；只跟踪起始 pointerId、逐 move 消费（叠放触摸板防指针手势误触发——
+ *   任务继承.md #33）；**finally（含手势取消）恒回中**，保证任何退出路径不卡键/卡轴
+ * - 按键模式（0.14.0）：down 事件即按 down 坐标判定方位（参考就位——同旋钮经验 #39），
+ *   方位判定带死区/扇区双滞回（[joystickZone]）；推住=绑定键按下（KEY 0x20 / GAMEPAD_BTN
+ *   0x25 同路径）、回中/松手=抬起
+ * - 轴模式（0.23.0）：down/move 逐事件经 [joystickAxis] 死区重映射发送 GAMEPAD_AXIS
+ *   状态帧（通道层 16ms 合并限频），finally 恒发 (0,0) 回中
  * - 视觉：深色圆盘+外环+四向三角箭头（激活方向高亮，斜向点亮相邻两个）+中心圆钮
- *   （中心键按住时点亮）+手指跟随点（钳制在环内显示推进方向，松手 140ms 回中）
+ *   （按键模式中心键按住时点亮；轴模式中心槽不生效恒不亮）+手指跟随点（钳制在环内
+ *   显示推进方向，松手 140ms 回中）
  * - 编辑态：点按选中+拖动（同 WorkspaceButton/旋钮），无摇杆手势；禁用态灰显
  *
- * 触发回调 [onHeldKeys] 传当前应按住的绑定集（[HeldBinding]：单键/手柄键，0.22.0 起；
- * 差分与跨组件计数由 [JoystickHoldTracker] 在 WorkspaceScreen 侧统一处理）。
+ * 触发回调 [onHeldKeys] 传当前应按住的绑定集（按键模式；差分与跨组件计数由
+ * [JoystickHoldTracker] 在 WorkspaceScreen 侧统一处理）；[onGamepadAxis] 传轴值
+ * （轴模式，Pair(x, y) s16 域）。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -51,6 +56,7 @@ internal fun JoystickWidget(
     onSelect: () -> Unit,
     onDrag: (Offset) -> Unit,
     onHeldKeys: (Set<HeldBinding>) -> Unit,
+    onGamepadAxis: (Int, Int) -> Unit,
 ) {
     val joystick = widget.config
 
@@ -71,6 +77,7 @@ internal fun JoystickWidget(
     val displayDot = if (gestureActive) fingerOffset else dotAnim.value
 
     val active = editing || enabled
+    val axisMode = joystick.output == JoystickOutput.GAMEPAD_AXIS
     // 调色板在组合作用域读取（drawBehind 非 Composable 上下文，不可直接调 MaterialTheme）
     val scheme = MaterialTheme.colorScheme
     val palette = JoystickPalette(
@@ -105,46 +112,71 @@ internal fun JoystickWidget(
                     down.consume()
                     gestureActive = true
                     val center = Offset(size.width / 2f, size.height / 2f)
-                    val deadZoneRadius = minOf(size.width, size.height) / 2f *
-                        joystick.deadZonePercent / 100f
+                    val maxRadius = minOf(size.width, size.height) / 2f
+                    val deadZoneRadius = maxRadius * joystick.deadZonePercent / 100f
                     val pointerId = down.id
-                    // down 即按 down 坐标判定方位（参考就位：按压中直接推入也算有效方位）
-                    var zone = joystickZone(
-                        JoystickZone.CENTER,
-                        down.position.x - center.x,
-                        down.position.y - center.y,
-                        deadZoneRadius,
-                    )
                     fingerOffset = down.position - center
-                    activeZone = zone
-                    onHeldKeys(holdBindingsFor(zone, joystick).toSet())
-                    try {
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == pointerId }
-                            if (change == null || !change.pressed) {
-                                change?.consume()
-                                break
+                    if (axisMode) {
+                        // 轴模式（0.23.0）：down 即按 down 坐标发轴值（死区连续重映射，
+                        // 死区内天然 (0,0)），逐 move 更新；通道层 16ms 合并限频
+                        joystickAxis(fingerOffset.x, fingerOffset.y, maxRadius, deadZoneRadius)
+                            .let { (ax, ay) -> onGamepadAxis(ax, ay) }
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId }
+                                if (change == null || !change.pressed) {
+                                    change?.consume()
+                                    break
+                                }
+                                fingerOffset = change.position - center
+                                joystickAxis(fingerOffset.x, fingerOffset.y, maxRadius, deadZoneRadius)
+                                    .let { (ax, ay) -> onGamepadAxis(ax, ay) }
+                                change.consume()
                             }
-                            fingerOffset = change.position - center
-                            val newZone = joystickZone(
-                                zone,
-                                fingerOffset.x,
-                                fingerOffset.y,
-                                deadZoneRadius,
-                            )
-                            if (newZone != zone) {
-                                zone = newZone
-                                activeZone = newZone
-                                onHeldKeys(holdBindingsFor(zone, joystick).toSet())
-                            }
-                            change.consume()
+                        } finally {
+                            // 手势结束/取消（含组合销毁、编辑切换）：恒回中 (0,0) 防卡轴
+                            gestureActive = false
+                            onGamepadAxis(0, 0)
                         }
-                    } finally {
-                        // 手势结束/取消（含组合销毁、编辑切换）：回中并抬起全部按住键
-                        gestureActive = false
-                        activeZone = JoystickZone.CENTER
-                        onHeldKeys(emptySet())
+                    } else {
+                        // 按键模式（0.14.0）：down 即按 down 坐标判定方位（参考就位：按压中直接推入也算有效方位）
+                        var zone = joystickZone(
+                            JoystickZone.CENTER,
+                            down.position.x - center.x,
+                            down.position.y - center.y,
+                            deadZoneRadius,
+                        )
+                        activeZone = zone
+                        onHeldKeys(holdBindingsFor(zone, joystick).toSet())
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == pointerId }
+                                if (change == null || !change.pressed) {
+                                    change?.consume()
+                                    break
+                                }
+                                fingerOffset = change.position - center
+                                val newZone = joystickZone(
+                                    zone,
+                                    fingerOffset.x,
+                                    fingerOffset.y,
+                                    deadZoneRadius,
+                                )
+                                if (newZone != zone) {
+                                    zone = newZone
+                                    activeZone = newZone
+                                    onHeldKeys(holdBindingsFor(zone, joystick).toSet())
+                                }
+                                change.consume()
+                            }
+                        } finally {
+                            // 手势结束/取消（含组合销毁、编辑切换）：回中并抬起全部按住键
+                            gestureActive = false
+                            activeZone = JoystickZone.CENTER
+                            onHeldKeys(emptySet())
+                        }
                     }
                 }
             }
@@ -152,7 +184,8 @@ internal fun JoystickWidget(
                 drawJoystickFace(
                     palette = palette,
                     selected = selected,
-                    centerBinding = joystick.center,
+                    // 轴模式下中心槽不生效：hub 内点恒不亮
+                    centerBinding = if (axisMode) null else joystick.center,
                     zone = activeZone,
                     gestureActive = gestureActive,
                     displayDot = displayDot,

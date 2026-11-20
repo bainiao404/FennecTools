@@ -457,6 +457,9 @@ private fun CanvasWidgetNode(
             onHeldKeys = { bindings ->
                 TriggerSender.sendHeld(channel, holdTracker, widget.id, bindings, caps)
             },
+            onGamepadAxis = { x, y ->
+                TriggerSender.sendGamepadAxis(channel, x, y, caps)
+            },
         )
     }
 }
