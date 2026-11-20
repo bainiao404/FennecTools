@@ -201,4 +201,51 @@ public class FrameCodecTests
         Assert.Throws<InvalidOperationException>(() => FrameCodec.Encode(new GamepadTapMessage(0), 1));
         Assert.Throws<InvalidOperationException>(() => FrameCodec.Encode(new GamepadTapMessage(0x11), 1));
     }
+
+    [Fact]
+    public void GamepadBtn_往返一致_全值域双态()
+    {
+        for (byte button = ProtocolConsts.GamepadButton.Min; button <= ProtocolConsts.GamepadButton.Max; button++)
+        {
+            foreach (var down in new[] { true, false })
+            {
+                var encoded = FrameCodec.Encode(new GamepadBtnMessage(button, down), 0x2B);
+                var frame = FrameCodec.Decode(encoded);
+                var btn = Assert.IsType<GamepadBtnMessage>(frame.Message);
+                Assert.Equal(button, btn.Button);
+                Assert.Equal(down, btn.Down);
+                Assert.Equal(0x2B, frame.Seq);
+                Assert.Equal(encoded, FrameCodec.Encode(btn, frame.Seq));
+            }
+        }
+    }
+
+    [Fact]
+    public void GamepadBtn_向量字段断言()
+    {
+        var down = FrameCodec.Decode(Convert.FromHexString("020025180101"));
+        var btnDown = Assert.IsType<GamepadBtnMessage>(down.Message);
+        Assert.Equal(0x01, btnDown.Button);
+        Assert.True(btnDown.Down);
+        var up = FrameCodec.Decode(Convert.FromHexString("020025190C00"));
+        var btnUp = Assert.IsType<GamepadBtnMessage>(up.Message);
+        Assert.Equal(0x0C, btnUp.Button);
+        Assert.False(btnUp.Down);
+    }
+
+    [Theory]
+    [InlineData("020025200001")] // button=0x00 越下界
+    [InlineData("020025201101")] // button=0x11 越上界
+    [InlineData("020025210102")] // down=2 非 0/1
+    public void GamepadBtn_非法载荷_抛InvalidData(string hex)
+    {
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString(hex)));
+    }
+
+    [Fact]
+    public void GamepadBtn_button越界_编码抛InvalidOperation()
+    {
+        Assert.Throws<InvalidOperationException>(() => FrameCodec.Encode(new GamepadBtnMessage(0, true), 1));
+        Assert.Throws<InvalidOperationException>(() => FrameCodec.Encode(new GamepadBtnMessage(0x11, false), 1));
+    }
 }

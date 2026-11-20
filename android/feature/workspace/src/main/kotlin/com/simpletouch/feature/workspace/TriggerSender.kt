@@ -1,5 +1,6 @@
 package com.simpletouch.feature.workspace
 
+import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.CustomHotkey
 import com.simpletouch.protocol.InputChannel
 import com.simpletouch.protocol.InputEvent
@@ -33,18 +34,21 @@ object TriggerSender {
     }
 
     /**
-     * 摇杆按住键差分发送（0.14.0 语义）：目标键集经 [JoystickHoldTracker] 跨组件计数
-     * 差分，**抬起先于按下**逐键发 KEY(0x20) down/up（协议 v1 核心能力，无 caps 门控）；
-     * 目标集未变化时 tracker 返回空差分、零发送。
+     * 摇杆按住键差分发送（0.14.0 语义；0.22.0 承接手柄键）：目标绑定集先经
+     * [HeldBinding.isSupported] 过滤（手柄键查 caps.gamepadBtn，单键恒可用）再进
+     * [JoystickHoldTracker] 跨组件计数差分，**抬起先于按下**逐键发 KEY(0x20) 或
+     * GAMEPAD_BTN(0x25) down/up；目标集未变化时 tracker 返回空差分、零发送。
      */
-    fun sendHeldKeys(
+    fun sendHeld(
         channel: InputChannel,
         tracker: JoystickHoldTracker,
         widgetId: Long,
-        targetKeys: Set<Int>,
+        targetBindings: Set<HeldBinding>,
+        caps: Capabilities,
     ) {
-        val (ups, downs) = tracker.update(widgetId, targetKeys)
-        ups.forEach { channel.send(InputEvent.KeyPress(it, down = false, mods = 0)) }
-        downs.forEach { channel.send(InputEvent.KeyPress(it, down = true, mods = 0)) }
+        val target = targetBindings.filter { it.isSupported(caps) }.toSet()
+        val (ups, downs) = tracker.update(widgetId, target)
+        ups.forEach { channel.send(it.toEvent(down = false)) }
+        downs.forEach { channel.send(it.toEvent(down = true)) }
     }
 }

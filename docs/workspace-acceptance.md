@@ -276,3 +276,32 @@ androidTest 运行自身会卸载被测 App（AGP connectedAndroidTest 常规行
 ### C. 新经验（并入 任务继承.md §5）
 
 - **#52 ViGEm 构造期不可读 UserIndex + 虚拟手柄 E2E 用 XInputGetState 轮询**：①`controller.Connect()` 成功后 `UserIndex` 在 XInput 子系统首次上报前访问抛 `Xbox360UserIndexNotReportedException`（挂载成功≠立即可读）——构造期日志不读它、注入不依赖它；②**PC 侧读回断言用 xinput1_4.dll XInputGetState P/Invoke 轮询**（同经验 #42 GetAsyncKeyState 思路：测「状态」而非日志，15ms 采样抓脉冲沿）；③Nefarius.ViGEm.Client NuGet 经 Costura 内嵌 native ViGEmClient.dll（x86+x64），发布产物零额外文件；工厂 `CreateXbox360Controller()` **不自动插拔**须显式 `Connect()`，`AutoSubmitReport` 默认 true（Set* 即提交）；PS5 跑 here-string 脚本必须 CRLF 行尾（LF 文件解析失败，#25 编码坑的行尾版）
+
+## 0.22.0 附录：摇杆组件适配手柄按键——按住式 GAMEPAD_BTN（协议 v1.4 additive，双端）
+
+> 分支 `feature/joystick-gamepad-btn`。设计方案经用户审核批准（含范围决策：按钮绑定与摇杆轴映射都做，轴映射拆 0.23.0 另立版本）。动因：0.21.0 手柄点按绑定承接了 Action/旋钮/滚轮，触发组件仅剩摇杆（五槽位 `Int?` usage + 按住式 KEY 0x20）——手柄游戏需要「推住方向=按住手柄键」语义（TAP 的合成单次点按无法表达蓄力/蹲下）。
+
+### A. 改动内容
+
+- **协议 v1.4（三同步先行）**：兑现 protocol.md 预留位——新帧 `GAMEPAD_BTN 0x25 [button:u8][down:u8]`（down 1=按下/0=抬起，其余值协议错误；button 值域复用 GamepadButton 1..16）+ caps bit7 `GAMEPAD_BTN 0x80`（**与 bit6 同条件动态置位**：ViGEmBus 就绪）+ `test-vectors.json` +2 向量（gamepad_btn_a_down / gamepad_btn_rt_up）；语义=按住式（区别 TAP 合成点按），PC 端跟踪按下集合并断线复位
+- **安卓 core/protocol**：`MsgType.GAMEPAD_BTN` + `CapsBits.GAMEPAD_BTN` + `StMessage.GamepadBtn(buttonId, down)` + FrameCodec 编解码（down 值域校验）+ `InputEvent.GamepadBtn` + `Capabilities.gamepadBtn`（additive 缺省 false）
+- **安卓 core/bluetooth**：`RfcommChannel` dispatch GamepadBtn 分支（**走单消费者队列保 down/up 顺序**，与 TAP 单帧直发同路径）
+- **安卓 feature/workspace 模型层**：新 sealed **`HeldBinding`**（`Key(usage)` / `Gamepad(buttonId)`；isValid/isSupported[toEvent/label]——单键无 caps 门控 KEY v1 核心、手柄键查 gamepadBtn 位；与点按域 HotkeyBinding 刻意分源：按住式只允许单键粒度，宏/键序/预置无意义）+ `JoystickConfig` 五槽位 `Int?`→`HeldBinding?`（出厂 WASD 包装 Key）+ `JoystickMath.holdKeysFor`→`holdBindingsFor`（数据类相等天然支持手柄/单键混排去重）+ `JoystickHoldTracker` 身份泛化（Int→HeldBinding，0↔1 计数语义不变）+ `TriggerSender.sendHeldKeys`→`sendHeld`（目标集先经 isSupported(caps) 过滤再进 tracker——caps 缺位差分自动释放）+ `WidgetCapabilities` Joystick 分支改 isSupported
+- **serde（WidgetJson）**：摇杆槽位**双格式解析**——新对象 `{"key":N}|{"gamepad":N}`，**旧 int（0=未绑定）兼容读取升级不重置**（v4 保持 v4 不 bump，先例 0.21.0 additive）；畸形/值域无效置空不丢组件
+- **UI（WidgetPropertySheet）**：`JoystickBindingRow` 参数类型化（label 走 HeldBinding.label）+ `JoystickKeyPickList` 追加**「手柄按键（按住式）」区**（16 键 FilterChip 网格 + caps.gamepadBtn 门控降级文案对齐 KeyPickList；GamepadButtons 目录首个全量消费方）+ `PropertyPane.JoystickPick` 回写 HeldBinding
+- **运行态**：`JoystickWidget.onHeldKeys` 签名改 `Set<HeldBinding>`（手势/滞回/finally 释放零改动）+ `WorkspaceScreen` 接线传 caps
+- **PC Core**：ProtocolConsts/Messages/FrameCodec 同步（BTN down 值域校验）+ `IInputInjector` +`GamepadBtn`/`ReleaseAllGamepad`
+- **PC Platform.Windows**：`ViGEmGamepad` 增按下集合 `_held` + `Btn(button, down)`（瞬时注入+集合跟踪，与 Tap **共用一把锁**）+ **Tap 守护**（Tap 抬起后若该按钮正被按住则重新按下——同按钮混绑边界）+ `ReleaseAll()`（含 LT/RT 扳机轴归零）
+- **PC Host**：`HandshakeCaps` 叠加 bit7（与 bit6 同条件）+ `case GamepadBtnMessage` **内联处理**（瞬时注入且 down/up 顺序必须保持，与 TAP 的 Task.Run 相反）+ `session.Disconnected` 挂点追加 `ReleaseAllGamepad()`（防卡键/卡扳机，对齐 #42）
+
+### B. 验证
+
+- JVM：core/protocol + workspace 共 **217 例全绿**（+16：gamepadBtn 往返/越界/向量字段断言/capsBit7 掩码、HeldBindingTest 6 例、tracker 混排计数、sendHeld caps 过滤、混绑差分、holdBindingsFor 混排去重）
+- PC：**81/81**（+8：GamepadBtn 全值域双态往返/向量字段断言/非法载荷 Theory×3/编码越界）；构建 0 警告；版本 0.22.0
+- 真机 androidTest（Pad 5 Pro）：**workspace 87/87（+7：推上 A 按住/斜向混绑先纵后横/仅手柄键缺位禁用/缺位但单键有效手柄路径过滤/serde 旧 int 兼容+新对象往返+畸形置空/属性面板换绑手柄键/选键面板缺位降级）+ app 30 + touchpad 3 = 120/120 全绿**；回归前备份/恢复测试机 settings（0.20.2 流程）
+- 真机 E2E（Pad 5 Pro + ViGEmBus，settings 直写摇杆 up={"gamepad":1}/left={"key":26}/right={"key":7}）：**HELLO caps=0xff 实证新位点亮** → 长推上 2500ms → **XInputGetState 读回 A=0x1000 持续按住窗口 ~0.9s → 抬手 0x0000**（Agent 日志 GAMEPAD_BTN DOWN/UP 与读回吻合）→ 长推左 → **GetAsyncKeyState W 按住窗口 1.15s** → 斜推 NE → **GAMEPAD_BTN DOWN 与 KEY 0x07 同毫秒（18.436/18.437）**，A 读回与 D 读回各自成对 → **按住中 force-stop App → kill 后 108ms A 复位**（swipe 仍在进行=断线复位路径 ReleaseAllGamepad 生效，非自然抬手）→ 触摸板滑动 3 move/s（链路零影响）；0.21.0 TAP 路径由 androidTest 全量回归覆盖
+- 人工复核遗留：真实游戏内按住手感（蓄力/蹲下类长按）、同按钮 TAP×HOLD 混绑极端场景、ViGEmBus 未装机器的摇杆手柄区降级走查
+
+### C. 新经验（并入 任务继承.md §5）
+
+- **#53 E2E 长推手势的时序账要按死区跨越算 + 状态复位断言要「杀在按住中」**：①`input swipe` 长推的按键 down 时刻=**死区跨越时刻**（死区半径/推距×时长），杀 App 类断言必须让跨越早于杀点（推距拉大缩短跨越时间），否则 A 从未按下、测试白跑（本轮三次翻车：杀点早于跨越/`sleep 2 + 1.8` 笔误/swipe 未后台化）；②force-stop 后 App 回连接页且方案朝向锁释放——重启后必须重新导航+重新 screencap 定位（旋转/页面全变）；③断线复位断言的证据是「kill 时刻 vs 抬起时刻」差（本轮 108ms<200ms）且 swipe 仍在进行（排除自然抬手）；④GetAsyncKeyState/XInput 轮询器要盯**实际绑定的键**（NE=上+右绑 D 时盯 VK 0x44 而非 W）

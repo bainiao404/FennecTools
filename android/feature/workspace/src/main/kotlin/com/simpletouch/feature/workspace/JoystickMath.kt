@@ -87,27 +87,28 @@ private fun wrappedDelta(a: Float, b: Float): Float {
 }
 
 /**
- * 方位 → 需按住的单键 usage 列表（按住式核心映射）：4 向各取 [JoystickConfig] 对应槽，
- * 斜向=相邻两向组合（先纵后横，顺序稳定使 PC 端注入次序确定）；CENTER=中心绑定。
- * 无效 usage（不在 [JoystickKeys] 目录）视为未绑定、同键去重。
+ * 方位 → 需按住的绑定列表（按住式核心映射，0.22.0 改产 [HeldBinding]）：4 向各取
+ * [JoystickConfig] 对应槽，斜向=相邻两向组合（先纵后横，顺序稳定使 PC 端注入次序
+ * 确定）；CENTER=中心绑定。无效绑定（值域校验不过）视为未绑定、同键去重
+ * （[HeldBinding] 数据类相等，单键/手柄键天然可混排去重）。
  */
-fun holdKeysFor(zone: JoystickZone, config: JoystickConfig): List<Int> {
-    val up = config.up?.takeIf { JoystickKeys.isValid(it) }
-    val down = config.down?.takeIf { JoystickKeys.isValid(it) }
-    val left = config.left?.takeIf { JoystickKeys.isValid(it) }
-    val right = config.right?.takeIf { JoystickKeys.isValid(it) }
-    val vertical: Int? = when (zone) {
+fun holdBindingsFor(zone: JoystickZone, config: JoystickConfig): List<HeldBinding> {
+    val up = config.up?.takeIf { it.isValid() }
+    val down = config.down?.takeIf { it.isValid() }
+    val left = config.left?.takeIf { it.isValid() }
+    val right = config.right?.takeIf { it.isValid() }
+    val vertical: HeldBinding? = when (zone) {
         JoystickZone.N, JoystickZone.NE, JoystickZone.NW -> up
         JoystickZone.S, JoystickZone.SE, JoystickZone.SW -> down
         else -> null
     }
-    val horizontal: Int? = when (zone) {
+    val horizontal: HeldBinding? = when (zone) {
         JoystickZone.E, JoystickZone.NE, JoystickZone.SE -> right
         JoystickZone.W, JoystickZone.NW, JoystickZone.SW -> left
         else -> null
     }
     return when (zone) {
-        JoystickZone.CENTER -> listOfNotNull(config.center?.takeIf { JoystickKeys.isValid(it) })
+        JoystickZone.CENTER -> listOfNotNull(config.center?.takeIf { it.isValid() })
         else -> listOfNotNull(vertical, horizontal).distinct()
     }
 }

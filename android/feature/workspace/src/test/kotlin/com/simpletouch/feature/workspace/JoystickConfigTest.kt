@@ -23,13 +23,17 @@ class JoystickConfigTest {
 
     @Test
     fun `JoystickConfig_normalized 不动键位绑定`() {
-        val config = JoystickConfig(up = 0x1A, down = null, left = 0x04, right = null, center = 0x2C)
+        val config = JoystickConfig(
+            up = HeldBinding.Key(0x1A), down = null,
+            left = HeldBinding.Key(0x04), right = null,
+            center = HeldBinding.Key(0x2C),
+        )
         val normalized = config.normalized()
-        assertEquals(0x1A, normalized.up)
+        assertEquals(HeldBinding.Key(0x1A), normalized.up)
         assertNull(normalized.down)
-        assertEquals(0x04, normalized.left)
+        assertEquals(HeldBinding.Key(0x04), normalized.left)
         assertNull(normalized.right)
-        assertEquals(0x2C, normalized.center)
+        assertEquals(HeldBinding.Key(0x2C), normalized.center)
     }
 
     // ---------- JoystickConfig.DEFAULT ----------
@@ -37,10 +41,10 @@ class JoystickConfigTest {
     @Test
     fun `JoystickConfig_DEFAULT 预绑定WASD且中心不绑定`() {
         assertEquals(JoystickConfig.DEFAULT_DEAD_ZONE_PERCENT, JoystickConfig.DEFAULT.deadZonePercent)
-        assertEquals(JoystickConfig.DEFAULT_UP, JoystickConfig.DEFAULT.up)       // W
-        assertEquals(JoystickConfig.DEFAULT_DOWN, JoystickConfig.DEFAULT.down)   // S
-        assertEquals(JoystickConfig.DEFAULT_LEFT, JoystickConfig.DEFAULT.left)   // A
-        assertEquals(JoystickConfig.DEFAULT_RIGHT, JoystickConfig.DEFAULT.right) // D
+        assertEquals(HeldBinding.Key(JoystickConfig.DEFAULT_UP), JoystickConfig.DEFAULT.up)       // W
+        assertEquals(HeldBinding.Key(JoystickConfig.DEFAULT_DOWN), JoystickConfig.DEFAULT.down)   // S
+        assertEquals(HeldBinding.Key(JoystickConfig.DEFAULT_LEFT), JoystickConfig.DEFAULT.left)   // A
+        assertEquals(HeldBinding.Key(JoystickConfig.DEFAULT_RIGHT), JoystickConfig.DEFAULT.right) // D
         assertNull(JoystickConfig.DEFAULT.center)
     }
 

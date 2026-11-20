@@ -19,6 +19,12 @@ sealed class StMessage {
 
     /** 手柄按键单次点按（协议 v1.3/0.21.0）：button 用 ProtocolConsts.GamepadButton（1..16）。 */
     data class GamepadTap(val buttonId: Int) : StMessage()
+
+    /**
+     * 手柄按键按住式按下/抬起（协议 v1.4/0.22.0）：区别于 GAMEPAD_TAP 的合成单次点按，
+     * down/up 由发送端显式成对发出（摇杆按住语义）；button 用 ProtocolConsts.GamepadButton（1..16）。
+     */
+    data class GamepadBtn(val buttonId: Int, val down: Boolean) : StMessage()
     data class ClipboardSet(val fin: Boolean, val data: ByteArray) : StMessage() {
         override fun equals(other: Any?): Boolean =
             other is ClipboardSet && other.fin == fin && other.data.contentEquals(data)

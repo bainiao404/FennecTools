@@ -131,22 +131,22 @@ class TriggerSenderTest {
         assertTrue(feedbacks.isEmpty())
     }
 
-    // ---------- sendHeldKeys ----------
+    // ---------- sendHeld ----------
 
     @Test
     fun `按住键差分_抬起先于按下`() {
         val channel = FakeChannel()
         val tracker = JoystickHoldTracker()
         // 先按住 {W}
-        TriggerSender.sendHeldKeys(channel, tracker, 1L, setOf(0x1A))
+        TriggerSender.sendHeld(channel, tracker, 1L, setOf(HeldBinding.Key(0x1A)), channel.capabilities)
         assertEquals(listOf(InputEvent.KeyPress(0x1A, down = true, mods = 0)), channel.sent)
         // 切到 {W, A}：只新增 A（W 保持无重复 down）
         channel.sent.clear()
-        TriggerSender.sendHeldKeys(channel, tracker, 1L, setOf(0x1A, 0x04))
+        TriggerSender.sendHeld(channel, tracker, 1L, setOf(HeldBinding.Key(0x1A), HeldBinding.Key(0x04)), channel.capabilities)
         assertEquals(listOf(InputEvent.KeyPress(0x04, down = true, mods = 0)), channel.sent)
         // 回中：抬起全部（顺序=按住键集迭代序：W 先入先出）
         channel.sent.clear()
-        TriggerSender.sendHeldKeys(channel, tracker, 1L, emptySet())
+        TriggerSender.sendHeld(channel, tracker, 1L, emptySet(), channel.capabilities)
         assertEquals(
             listOf(
                 InputEvent.KeyPress(0x1A, down = false, mods = 0),
@@ -160,9 +160,59 @@ class TriggerSenderTest {
     fun `目标集未变化零发送`() {
         val channel = FakeChannel()
         val tracker = JoystickHoldTracker()
-        TriggerSender.sendHeldKeys(channel, tracker, 1L, setOf(0x1A))
+        TriggerSender.sendHeld(channel, tracker, 1L, setOf(HeldBinding.Key(0x1A)), channel.capabilities)
         channel.sent.clear()
-        TriggerSender.sendHeldKeys(channel, tracker, 1L, setOf(0x1A))
+        TriggerSender.sendHeld(channel, tracker, 1L, setOf(HeldBinding.Key(0x1A)), channel.capabilities)
+        assertTrue(channel.sent.isEmpty())
+    }
+
+    @Test
+    fun `按住手柄键发送GAMEPAD_BTN_caps缺位被过滤`() {
+        val channel = FakeChannel()
+        val tracker = JoystickHoldTracker()
+        // caps 无 gamepadBtn：目标集被过滤，零发送零差分（0.22.0 门控）
+        TriggerSender.sendHeld(channel, tracker, 1L, setOf(HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A)), channel.capabilities)
+        assertTrue(channel.sent.isEmpty())
+        // caps 有 gamepadBtn：按下/抬起成对直传
+        val capsWithGamepad = channel.capabilities.copy(gamepadBtn = true)
+        TriggerSender.sendHeld(channel, tracker, 1L, setOf(HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A)), capsWithGamepad)
+        assertEquals(listOf(InputEvent.GamepadBtn(ProtocolConsts.GamepadButton.A, down = true)), channel.sent)
+        channel.sent.clear()
+        TriggerSender.sendHeld(channel, tracker, 1L, emptySet(), capsWithGamepad)
+        assertEquals(listOf(InputEvent.GamepadBtn(ProtocolConsts.GamepadButton.A, down = false)), channel.sent)
+    }
+
+    @Test
+    fun `按住混绑_单键与手柄键各自成对发送`() {
+        val channel = FakeChannel()
+        val capsWithGamepad = channel.capabilities.copy(gamepadBtn = true)
+        val tracker = JoystickHoldTracker()
+        // 斜向混绑：NE = 手柄A + 键盘W（先纵后横=先 W 后 A…… holdBindingsFor 顺序；此处直接验证差分序）
+        TriggerSender.sendHeld(
+            channel, tracker, 1L,
+            setOf(HeldBinding.Key(0x1A), HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A)),
+            capsWithGamepad,
+        )
+        assertEquals(
+            listOf(
+                InputEvent.KeyPress(0x1A, down = true, mods = 0),
+                InputEvent.GamepadBtn(ProtocolConsts.GamepadButton.A, down = true),
+            ),
+            channel.sent,
+        )
+    }
+
+    @Test
+    fun `按住无效绑定零发送`() {
+        val channel = FakeChannel()
+        val capsWithGamepad = channel.capabilities.copy(gamepadBtn = true)
+        val tracker = JoystickHoldTracker()
+        // 越界手柄键 / 目录外 usage：isSupported=false 过滤
+        TriggerSender.sendHeld(
+            channel, tracker, 1L,
+            setOf(HeldBinding.Gamepad(0x11), HeldBinding.Key(0xFF)),
+            capsWithGamepad,
+        )
         assertTrue(channel.sent.isEmpty())
     }
 }

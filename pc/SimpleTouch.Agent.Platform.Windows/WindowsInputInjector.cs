@@ -71,6 +71,12 @@ public sealed class WindowsInputInjector : IInputInjector
     /// <summary>手柄按键单次点按（GAMEPAD_TAP）：down→保持→up，内部串行化（调用方在线程池执行）。</summary>
     public void TapGamepad(byte button) => _gamepad.Tap(button);
 
+    /// <summary>手柄按键按住式按下/抬起（GAMEPAD_BTN）：瞬时注入+按下集合跟踪（调用方可内联执行）。</summary>
+    public void GamepadBtn(byte button, bool down) => _gamepad.Btn(button, down);
+
+    /// <summary>复位虚拟手柄全部按下态（GAMEPAD_BTN 按住集合，断线兜底对齐 ReleaseAllKeys）。</summary>
+    public void ReleaseAllGamepad() => _gamepad.ReleaseAll();
+
     public void MouseMove(short dx, short dy) =>
         SendMouse(new MouseInput { Dx = dx, Dy = dy, Flags = MouseEventfMove });
 

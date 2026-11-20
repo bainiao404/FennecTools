@@ -32,11 +32,13 @@ public sealed class AgentHost : IAsyncDisposable
                                        | ProtocolConsts.CapsBits.CustomKeys | ProtocolConsts.CapsBits.File;
 
     /// <summary>
-    /// 本机握手 caps：基础位 + GAMEPAD 位（0.21.0）——仅当 ViGEmBus 驱动就绪时置位
-    /// （动态能力，未装驱动的 PC 握手无此位、手机端手柄入口灰显降级）。
+    /// 本机握手 caps：基础位 + GAMEPAD/GAMEPAD_BTN 位（0.21.0/0.22.0）——仅当 ViGEmBus
+    /// 驱动就绪时置位（动态能力，未装驱动的 PC 握手无此位、手机端手柄入口灰显降级）。
     /// </summary>
     public int HandshakeCaps => BaseHandshakeCaps
-                              | (_injector.GamepadAvailable ? ProtocolConsts.CapsBits.Gamepad : 0);
+                              | (_injector.GamepadAvailable
+                                  ? ProtocolConsts.CapsBits.Gamepad | ProtocolConsts.CapsBits.GamepadBtn
+                                  : 0);
 
     /// <summary>点按 down/up 目标按住时长（M1 验收报告建议 40–60ms）；设 55 补偿 Thread.Sleep ~15ms 定时器粒度。</summary>
     private const int TapGapMs = 55;
@@ -272,6 +274,8 @@ public sealed class AgentHost : IAsyncDisposable
         {
             // 摇杆按住型语义（0.14.0）：断开时抬起全部仍按住的键，防按键永久卡在按下态
             _injector.ReleaseAllKeys();
+            // GAMEPAD_BTN 按住式手柄键（0.22.0）：断开时复位虚拟手柄全部按下态（同上防卡键/卡轴）
+            _injector.ReleaseAllGamepad();
             exitTcs.TrySetResult();
         };
         session.MessageReceived += m =>
@@ -362,6 +366,12 @@ public sealed class AgentHost : IAsyncDisposable
                     // TapGamepad 内部阻塞 holdMs（虚拟手柄 down→up 合成）；放线程池避免拖慢接收线程，
                     // 注入器内部串行化防连发吞步（同 HOTKEY→TapKey 机制，协议 v1.3/0.21.0）
                     _ = Task.Run(() => _injector.TapGamepad(g.Button));
+                    break;
+                case GamepadBtnMessage gb:
+                    Log.Info($"GAMEPAD_BTN button=0x{gb.Button:X2} action={(gb.Down ? "DOWN" : "UP")}");
+                    // 按住式按下/抬起为瞬时注入（无合成保持）且 down/up 顺序必须保持——内联执行
+                    // 不入线程池（与 TAP 相反，协议 v1.4/0.22.0）；注入器跟踪按下集合供断线复位
+                    _injector.GamepadBtn(gb.Button, gb.Down);
                     break;
                 case FileOfferMessage or FileAcceptMessage or FileDataMessage or FileCancelMessage or FileResultMessage:
                     fileTransfer.HandleFrame(m);

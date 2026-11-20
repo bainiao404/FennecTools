@@ -31,13 +31,13 @@ import kotlin.math.sqrt
  *   「位移增量」），down 事件即按 down 坐标判定方位（参考就位——同旋钮经验 #39）；
  *   方位判定带死区/扇区双滞回（[joystickZone]）；只跟踪起始 pointerId、逐 move 消费
  *   （叠放触摸板防指针手势误触发——任务继承.md #33）；**finally（含手势取消）回中
- *   释放全部按住键**，保证任何退出路径不卡键
+ *   释放全部按住键**，保证任何退出路径不卡键（KEY 0x20 / GAMEPAD_BTN 0x25 同路径）
  * - 视觉：深色圆盘+外环+四向三角箭头（激活方向高亮，斜向点亮相邻两个）+中心圆钮
  *   （中心键按住时点亮）+手指跟随点（钳制在环内显示推进方向，松手 140ms 回中）
  * - 编辑态：点按选中+拖动（同 WorkspaceButton/旋钮），无摇杆手势；禁用态灰显
  *
- * 触发回调 [onHeldKeys] 传当前应按住的 usage 集（差分与跨组件计数由
- * [JoystickHoldTracker] 在 WorkspaceScreen 侧统一处理）。
+ * 触发回调 [onHeldKeys] 传当前应按住的绑定集（[HeldBinding]：单键/手柄键，0.22.0 起；
+ * 差分与跨组件计数由 [JoystickHoldTracker] 在 WorkspaceScreen 侧统一处理）。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -50,7 +50,7 @@ internal fun JoystickWidget(
     enabled: Boolean,
     onSelect: () -> Unit,
     onDrag: (Offset) -> Unit,
-    onHeldKeys: (Set<Int>) -> Unit,
+    onHeldKeys: (Set<HeldBinding>) -> Unit,
 ) {
     val joystick = widget.config
 
@@ -117,7 +117,7 @@ internal fun JoystickWidget(
                     )
                     fingerOffset = down.position - center
                     activeZone = zone
-                    onHeldKeys(holdKeysFor(zone, joystick).toSet())
+                    onHeldKeys(holdBindingsFor(zone, joystick).toSet())
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
@@ -136,7 +136,7 @@ internal fun JoystickWidget(
                             if (newZone != zone) {
                                 zone = newZone
                                 activeZone = newZone
-                                onHeldKeys(holdKeysFor(zone, joystick).toSet())
+                                onHeldKeys(holdBindingsFor(zone, joystick).toSet())
                             }
                             change.consume()
                         }
@@ -179,7 +179,7 @@ internal data class JoystickPalette(
 internal fun DrawScope.drawJoystickFace(
     palette: JoystickPalette,
     selected: Boolean,
-    centerBinding: Int?,
+    centerBinding: HeldBinding?,
     zone: JoystickZone,
     gestureActive: Boolean,
     displayDot: Offset,

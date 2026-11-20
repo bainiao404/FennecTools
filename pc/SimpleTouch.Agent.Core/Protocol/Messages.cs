@@ -19,6 +19,12 @@ public sealed record HotkeyKeysMessage(IReadOnlyList<HotkeyStep> Steps) : Protoc
 
 /// <summary>手柄按键单次点按（协议 v1.3/0.21.0）：Button 用 ProtocolConsts.GamepadButton（1..16），ViGEm 虚拟手柄注入。</summary>
 public sealed record GamepadTapMessage(byte Button) : ProtocolMessage;
+
+/// <summary>
+/// 手柄按键按住式按下/抬起（协议 v1.4/0.22.0）：区别于 GAMEPAD_TAP 的合成单次点按，
+/// down/up 由发送端显式成对发出（摇杆按住语义）；PC 端跟踪按下集合并注入虚拟手柄。
+/// </summary>
+public sealed record GamepadBtnMessage(byte Button, bool Down) : ProtocolMessage;
 public sealed record ClipboardSetMessage(bool Fin, byte[] Data) : ProtocolMessage;
 
 /// <summary>文件互传消息族（协议 v1.2/0.8.0，docs/protocol.md §4 FILE_*）。tid=传输 id，发起方分配。</summary>

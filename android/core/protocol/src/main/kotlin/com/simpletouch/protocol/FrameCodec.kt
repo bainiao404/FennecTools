@@ -17,6 +17,7 @@ object FrameCodec {
         is StMessage.Hotkey -> ProtocolConsts.MsgType.HOTKEY
         is StMessage.HotkeyKeys -> ProtocolConsts.MsgType.HOTKEY_KEYS
         is StMessage.GamepadTap -> ProtocolConsts.MsgType.GAMEPAD_TAP
+        is StMessage.GamepadBtn -> ProtocolConsts.MsgType.GAMEPAD_BTN
         is StMessage.ClipboardSet -> ProtocolConsts.MsgType.CLIPBOARD_SET
         is StMessage.FileOffer -> ProtocolConsts.MsgType.FILE_OFFER
         is StMessage.FileAccept -> ProtocolConsts.MsgType.FILE_ACCEPT
@@ -92,6 +93,12 @@ object FrameCodec {
             }
             byteArrayOf(m.buttonId.toByte())
         }
+        is StMessage.GamepadBtn -> {
+            check(ProtocolConsts.GamepadButton.isValid(m.buttonId)) {
+                "GAMEPAD_BTN button ${m.buttonId} 越界（1..${ProtocolConsts.GamepadButton.MAX}）"
+            }
+            byteArrayOf(m.buttonId.toByte(), if (m.down) 0x01 else 0x00)
+        }
         is StMessage.ClipboardSet -> fragment(m.fin, m.data)
         is StMessage.FileOffer -> encodeFileOffer(m)
         is StMessage.FileAccept -> byteArrayOf(m.tid.toByte(), m.result.toByte())
@@ -161,6 +168,18 @@ object FrameCodec {
                 throw ProtocolException("GAMEPAD_TAP button $button 越界（1..${ProtocolConsts.GamepadButton.MAX}）")
             }
             StMessage.GamepadTap(button)
+        }
+        ProtocolConsts.MsgType.GAMEPAD_BTN -> {
+            requireLen(p, 2)
+            val button = p[0].toInt() and 0xFF
+            if (!ProtocolConsts.GamepadButton.isValid(button)) {
+                throw ProtocolException("GAMEPAD_BTN button $button 越界（1..${ProtocolConsts.GamepadButton.MAX}）")
+            }
+            when (p[1].toInt() and 0xFF) {
+                0 -> StMessage.GamepadBtn(button, down = false)
+                1 -> StMessage.GamepadBtn(button, down = true)
+                else -> throw ProtocolException("GAMEPAD_BTN down 值非法（仅 0/1）")
+            }
         }
         ProtocolConsts.MsgType.CLIPBOARD_SET -> {
             requireMin(p, 1)

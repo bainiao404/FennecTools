@@ -1,6 +1,6 @@
 namespace SimpleTouch.Core.Protocol;
 
-/// <summary>协议常量，与 docs/protocol.md v1（修订至 v1.3）对应。</summary>
+/// <summary>协议常量，与 docs/protocol.md v1（修订至 v1.4）对应。</summary>
 public static class ProtocolConsts
 {
     public const int ProtocolVersion = 1;
@@ -22,6 +22,7 @@ public static class ProtocolConsts
         public const byte Hotkey = 0x22;
         public const byte HotkeyKeys = 0x23;
         public const byte GamepadTap = 0x24;
+        public const byte GamepadBtn = 0x25;
         public const byte ClipboardSet = 0x30;
         public const byte FileOffer = 0x31;
         public const byte FileAccept = 0x32;
@@ -72,6 +73,7 @@ public static class ProtocolConsts
         public const int CustomKeys = 0x10;
         public const int File = 0x20;
         public const int Gamepad = 0x40;
+        public const int GamepadBtn = 0x80;
     }
 
     /// <summary>FILE_* (0x31–0x35) 文件互传常量（协议 v1.2/0.8.0）。</summary>

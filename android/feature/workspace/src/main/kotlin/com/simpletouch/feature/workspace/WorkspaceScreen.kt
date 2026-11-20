@@ -454,8 +454,8 @@ private fun CanvasWidgetNode(
             enabled = enabled,
             onSelect = onSelect,
             onDrag = onDrag,
-            onHeldKeys = { keys ->
-                TriggerSender.sendHeldKeys(channel, holdTracker, widget.id, keys)
+            onHeldKeys = { bindings ->
+                TriggerSender.sendHeld(channel, holdTracker, widget.id, bindings, caps)
             },
         )
     }

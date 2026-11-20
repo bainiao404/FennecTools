@@ -17,6 +17,7 @@ public static class FrameCodec
         HotkeyMessage => ProtocolConsts.MsgType.Hotkey,
         HotkeyKeysMessage => ProtocolConsts.MsgType.HotkeyKeys,
         GamepadTapMessage => ProtocolConsts.MsgType.GamepadTap,
+        GamepadBtnMessage => ProtocolConsts.MsgType.GamepadBtn,
         ClipboardSetMessage => ProtocolConsts.MsgType.ClipboardSet,
         FileOfferMessage => ProtocolConsts.MsgType.FileOffer,
         FileAcceptMessage => ProtocolConsts.MsgType.FileAccept,
@@ -74,6 +75,7 @@ public static class FrameCodec
         HotkeyMessage hk => Bytes16((short)hk.PresetId),
         HotkeyKeysMessage k => EncodeHotkeyKeys(k),
         GamepadTapMessage g => EncodeGamepadTap(g),
+        GamepadBtnMessage g => EncodeGamepadBtn(g),
         ClipboardSetMessage c => EncodeFragment(c.Fin, c.Data),
         FileOfferMessage o => EncodeFileOffer(o),
         FileAcceptMessage a => [a.TransferId, a.Result],
@@ -101,6 +103,7 @@ public static class FrameCodec
         ProtocolConsts.MsgType.Hotkey => RequireLen(p, 2, new HotkeyMessage(BinaryPrimitives.ReadUInt16LittleEndian(p))),
         ProtocolConsts.MsgType.HotkeyKeys => DecodeHotkeyKeys(p),
         ProtocolConsts.MsgType.GamepadTap => DecodeGamepadTap(p),
+        ProtocolConsts.MsgType.GamepadBtn => DecodeGamepadBtn(p),
         ProtocolConsts.MsgType.ClipboardSet => DecodeFragment(p, static (fin, data) => new ClipboardSetMessage(fin, data)),
         ProtocolConsts.MsgType.FileOffer => DecodeFileOffer(p),
         ProtocolConsts.MsgType.FileAccept => RequireLen(p, 2, new FileAcceptMessage(p[0], p[1])),
@@ -225,6 +228,29 @@ public static class FrameCodec
         if (!ProtocolConsts.GamepadButton.IsValid(button))
             throw new InvalidDataException($"GAMEPAD_TAP button {button} 越界（1..{ProtocolConsts.GamepadButton.Max}）");
         return new GamepadTapMessage(button);
+    }
+
+    /// <summary>GAMEPAD_BTN 编码：[button:u8][down:u8]（down: 1=按下, 0=抬起），越界即编码异常（协议 v1.4/0.22.0）。</summary>
+    private static byte[] EncodeGamepadBtn(GamepadBtnMessage g)
+    {
+        if (!ProtocolConsts.GamepadButton.IsValid(g.Button))
+            throw new InvalidOperationException($"GAMEPAD_BTN button {g.Button} 越界（1..{ProtocolConsts.GamepadButton.Max}）");
+        return [g.Button, g.Down ? (byte)0x01 : (byte)0x00];
+    }
+
+    private static ProtocolMessage DecodeGamepadBtn(byte[] p)
+    {
+        if (p.Length != 2)
+            throw new InvalidDataException($"载荷长度 {p.Length} ≠ 期望 2");
+        byte button = p[0];
+        if (!ProtocolConsts.GamepadButton.IsValid(button))
+            throw new InvalidDataException($"GAMEPAD_BTN button {button} 越界（1..{ProtocolConsts.GamepadButton.Max}）");
+        return p[1] switch
+        {
+            0x00 => new GamepadBtnMessage(button, Down: false),
+            0x01 => new GamepadBtnMessage(button, Down: true),
+            _ => throw new InvalidDataException($"GAMEPAD_BTN down 值非法: 0x{p[1]:X2}（仅 0/1）"),
+        };
     }
 
     /// <summary>FILE_OFFER 编码：[tid][nameLen][name UTF-8][size:u64 LE][sha256:32B]（协议 v1.2/0.8.0）。</summary>

@@ -1,5 +1,6 @@
 package com.simpletouch.feature.workspace
 
+import com.simpletouch.protocol.ProtocolConsts
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -106,12 +107,12 @@ object WorkspaceJson {
                     "config",
                     JSONObject().apply {
                         put("deadZone", widget.config.deadZonePercent)
-                        // usage 存 int，0=未绑定（与 null 等价，沿用 0.14.0 约定）
-                        put("up", widget.config.up ?: 0)
-                        put("down", widget.config.down ?: 0)
-                        put("left", widget.config.left ?: 0)
-                        put("right", widget.config.right ?: 0)
-                        put("center", widget.config.center ?: 0)
+                        // 槽位=绑定对象 {"key":N}|{"gamepad":N}（0.22.0），0=未绑定（沿用 0.14.0 旧 int 约定）
+                        put("up", widget.config.up?.let { writeHeldBinding(it) } ?: 0)
+                        put("down", widget.config.down?.let { writeHeldBinding(it) } ?: 0)
+                        put("left", widget.config.left?.let { writeHeldBinding(it) } ?: 0)
+                        put("right", widget.config.right?.let { writeHeldBinding(it) } ?: 0)
+                        put("center", widget.config.center?.let { writeHeldBinding(it) } ?: 0)
                     },
                 )
             }
@@ -162,6 +163,12 @@ object WorkspaceJson {
         is HotkeyBinding.Preset -> JSONObject().put(HotkeyBinding.KEY_PRESET, binding.presetId)
         is HotkeyBinding.Custom -> JSONObject().put(HotkeyBinding.KEY_CUSTOM, binding.hotkeyId)
         is HotkeyBinding.Gamepad -> JSONObject().put(HotkeyBinding.KEY_GAMEPAD, binding.buttonId)
+    }
+
+    /** 按住绑定写出（0.22.0）：摇杆槽位对象形式 {"key":N}|{"gamepad":N}。 */
+    fun writeHeldBinding(binding: HeldBinding): JSONObject = when (binding) {
+        is HeldBinding.Key -> JSONObject().put(HeldBinding.KEY_KEY, binding.usage)
+        is HeldBinding.Gamepad -> JSONObject().put(HeldBinding.KEY_GAMEPAD, binding.buttonId)
     }
 
     /** 解析触发绑定对象（{"preset":N}|{"custom":id}|{"gamepad":N}）；缺对象/缺键/畸形返回 null。 */
@@ -251,18 +258,43 @@ object WorkspaceJson {
         )
     }
 
-    /** 解析摇杆配置：块缺失回退出厂默认（预绑 WASD），deadZone 钳制、usage 无效/0 置空（该向无操作不丢组件）。 */
+    /** 解析摇杆配置：块缺失回退出厂默认（预绑 WASD），deadZone 钳制、绑定无效置空（该向无操作不丢组件）。
+     *  槽位双格式（0.22.0）：旧版 int（usage，0=未绑定）兼容读取、升级不重置，新版为绑定对象。 */
     private fun parseJoystickConfig(obj: JSONObject?): JoystickConfig {
         if (obj == null) return JoystickConfig.DEFAULT
-        fun usage(key: String): Int? = obj.optInt(key, 0).takeIf { it != 0 && JoystickKeys.isValid(it) }
         return JoystickConfig(
             deadZonePercent = obj.optInt("deadZone", JoystickConfig.DEFAULT_DEAD_ZONE_PERCENT)
                 .coerceIn(JoystickConfig.DEAD_ZONE_MIN_PERCENT, JoystickConfig.DEAD_ZONE_MAX_PERCENT),
-            up = usage("up"),
-            down = usage("down"),
-            left = usage("left"),
-            right = usage("right"),
-            center = usage("center"),
+            up = parseHeldSlot(obj, "up"),
+            down = parseHeldSlot(obj, "down"),
+            left = parseHeldSlot(obj, "left"),
+            right = parseHeldSlot(obj, "right"),
+            center = parseHeldSlot(obj, "center"),
         )
+    }
+
+    /** 摇杆槽位解析（双格式）：对象→按住绑定；旧版 int（0=未绑定）→单键；畸形/值域无效→null。 */
+    private fun parseHeldSlot(obj: JSONObject, key: String): HeldBinding? {
+        if (obj.isNull(key)) return null
+        obj.optJSONObject(key)?.let { return parseHeldBinding(it) }
+        val usage = obj.optInt(key, 0)
+        return if (usage != 0 && JoystickKeys.isValid(usage)) HeldBinding.Key(usage) else null
+    }
+
+    /** 解析按住绑定对象（{"key":N}|{"gamepad":N}）；缺对象/缺键/值域无效返回 null。 */
+    private fun parseHeldBinding(obj: JSONObject): HeldBinding? = when {
+        obj.has(HeldBinding.KEY_KEY) -> {
+            val usage = obj.optInt(HeldBinding.KEY_KEY, 0)
+            if (usage != 0 && JoystickKeys.isValid(usage)) HeldBinding.Key(usage) else null
+        }
+        obj.has(HeldBinding.KEY_GAMEPAD) -> {
+            val buttonId = obj.optInt(HeldBinding.KEY_GAMEPAD, 0)
+            if (ProtocolConsts.GamepadButton.isValid(buttonId)) {
+                HeldBinding.Gamepad(buttonId)
+            } else {
+                null
+            }
+        }
+        else -> null
     }
 }
