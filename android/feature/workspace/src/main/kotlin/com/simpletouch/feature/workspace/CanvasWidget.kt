@@ -23,7 +23,7 @@ sealed interface CanvasWidget {
 
     /** 编辑工具栏是否提供形状切换（胶囊/方角）；手势组件视觉自带形状恒 false。 */
     val supportsShapeEditing: Boolean
-        get() = this is Action
+        get() = this is Action || this is Taskbar
 
     /** settings.json v4 的 type 标签值。 */
     val typeTag: String
@@ -32,6 +32,7 @@ sealed interface CanvasWidget {
             is Knob -> TYPE_KNOB
             is Wheel -> TYPE_WHEEL
             is Joystick -> TYPE_JOYSTICK
+            is Taskbar -> TYPE_TASKBAR
         }
 
     companion object {
@@ -39,6 +40,7 @@ sealed interface CanvasWidget {
         const val TYPE_KNOB = "knob"
         const val TYPE_WHEEL = "wheel"
         const val TYPE_JOYSTICK = "joystick"
+        const val TYPE_TASKBAR = "taskbar"
     }
 }
 
@@ -94,6 +96,18 @@ data class Joystick(
     val config: JoystickConfig = JoystickConfig.DEFAULT,
 ) : CanvasWidget
 
+/**
+ * 任务栏组件（0.24.0 语义）：镜像 PC 系统任务栏（运行中窗口+固定未运行项）为图标 dock——
+ * 点按图标=仿真任务栏单击（未在前台→激活/还原、已在前台→最小化，固定未运行项=启动）、
+ * 长按=关闭确认弹层。内容为运行态实时数据（[TaskbarPort] 推送，TaskbarSync 全量快照），
+ * 组件本身零配置；**每方案至多一个**（dedupKey 全方案唯一，同文本哨兵机制）。
+ */
+data class Taskbar(
+    override val id: Long,
+    override val rect: LayoutRect,
+    override val shape: String = ButtonShape.PILL,
+) : CanvasWidget
+
 // ---------- 能力域查询（唯一事实来源：新增子类时本文件两处 when 编译器强制同步） ----------
 
 /**
@@ -107,6 +121,7 @@ val CanvasWidget.feedbackOrNull: TriggerFeedback?
         is Knob -> feedback
         is Wheel -> feedback
         is Joystick -> null
+        is Taskbar -> null
     }
 
 /**
@@ -120,4 +135,5 @@ val CanvasWidget.dedupKey: Pair<String, Long>
         is Knob -> CanvasWidget.TYPE_KNOB to id
         is Wheel -> CanvasWidget.TYPE_WHEEL to id
         is Joystick -> CanvasWidget.TYPE_JOYSTICK to id
+        is Taskbar -> CanvasWidget.TYPE_TASKBAR to 0L
     }

@@ -157,6 +157,9 @@ class RfcommChannel(
             is InputEvent.TextInput -> sendText(event.text)
             is InputEvent.ClipboardSet -> sendClipboard(event.text)
             is InputEvent.PointerMove -> Unit // 走合并路径，不会入队
+            // 0.24.0 任务栏镜像：动作/图标请求低频点击语义，直入 UNLIMITED FIFO（与点按同路径）
+            is InputEvent.TaskbarAction -> server.send(StMessage.TaskbarAction(event.id, event.action))
+            is InputEvent.TaskbarIconRequest -> server.send(StMessage.TaskbarIconRequest(event.iconIdHex))
         }
     }
 

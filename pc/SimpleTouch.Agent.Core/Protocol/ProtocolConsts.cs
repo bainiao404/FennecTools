@@ -1,6 +1,6 @@
 namespace SimpleTouch.Core.Protocol;
 
-/// <summary>协议常量，与 docs/protocol.md v1（修订至 v1.5）对应。</summary>
+/// <summary>协议常量，与 docs/protocol.md v1（修订至 v1.6）对应。</summary>
 public static class ProtocolConsts
 {
     public const int ProtocolVersion = 1;
@@ -24,6 +24,10 @@ public static class ProtocolConsts
         public const byte GamepadTap = 0x24;
         public const byte GamepadBtn = 0x25;
         public const byte GamepadAxis = 0x26;
+        public const byte TaskbarSync = 0x27;
+        public const byte TaskbarAction = 0x28;
+        public const byte TaskbarIconReq = 0x29;
+        public const byte TaskbarIcon = 0x2A;
         public const byte ClipboardSet = 0x30;
         public const byte FileOffer = 0x31;
         public const byte FileAccept = 0x32;
@@ -76,6 +80,7 @@ public static class ProtocolConsts
         public const int Gamepad = 0x40;
         public const int GamepadBtn = 0x80;
         public const int GamepadAxis = 0x100;
+        public const int Taskbar = 0x200;
     }
 
     /// <summary>FILE_* (0x31–0x35) 文件互传常量（协议 v1.2/0.8.0）。</summary>
@@ -114,6 +119,45 @@ public static class ProtocolConsts
 
     /// <summary>HOTKEY_KEYS (0x23) 键序步数上限（协议 v1.1；0 或超限为协议错误）。</summary>
     public const int MaxHotkeyKeysSteps = 8;
+
+    /// <summary>
+    /// TASKBAR_* (0x27–0x2A) 任务栏镜像常量（协议 v1.6/0.24.0，docs/protocol.md §4）。
+    /// iconId = MD5(小写规范化 exe 路径或 AUMID) 16 字节，双端以 32 位小写 hex 作缓存键。
+    /// </summary>
+    public static class Taskbar
+    {
+        /// <summary>快照条目数上限（SYNC count 超限为协议错误）。</summary>
+        public const int MaxItems = 32;
+
+        /// <summary>iconId 字节数（16B=MD5）。</summary>
+        public const int IconIdBytes = 16;
+
+        /// <summary>标题 UTF-8 字节数上限（发送端按码点边界截断）。</summary>
+        public const int TitleMaxBytes = 60;
+
+        /// <summary>单帧图标数据上限（payload 4096 − iconId 16B − flags 1B）。</summary>
+        public const int MaxChunkDataBytes = MaxPayloadSize - IconIdBytes - 1;
+
+        public static class ItemState
+        {
+            public const byte Normal = 0;
+            public const byte Minimized = 1;
+            public const byte Foreground = 2;
+            public const byte PinnedNotRunning = 3;
+
+            public static bool IsValid(int state) => state is >= Normal and <= PinnedNotRunning;
+        }
+
+        public static class Action
+        {
+            public const byte Activate = 1;
+            public const byte Close = 2;
+            public const byte Launch = 3;
+
+            /// <summary>值域校验（越界即协议错误）。</summary>
+            public static bool IsValid(int action) => action is >= Activate and <= Launch;
+        }
+    }
 
     /// <summary>
     /// GAMEPAD_TAP (0x24) 手柄按键枚举表（协议 v1.3/0.21.0，docs/protocol.md §4）。

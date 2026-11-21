@@ -1,11 +1,20 @@
 package com.simpletouch.feature.workspace
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -107,4 +116,39 @@ internal fun JoystickPreviewVisual(modifier: Modifier = Modifier) {
             )
         },
     )
+}
+
+/** 任务栏预览（0.24.0：图标 dock 条示意——4 占位圆+指示条，与画布 [TaskbarWidget] 运行态同风格）。 */
+@Composable
+internal fun TaskbarPreviewVisual(modifier: Modifier = Modifier) {
+    val baseColor = MaterialTheme.colorScheme.onSurfaceVariant
+    val indicatorOn = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(4) { index ->
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(baseColor.copy(alpha = 0.5f)),
+                )
+                Box(
+                    modifier = Modifier
+                        .size(width = 12.dp, height = 2.dp)
+                        .clip(RoundedCornerShape(1.dp))
+                        .background(indicatorOn.copy(alpha = if (index == 0) 0.95f else 0.35f)),
+                )
+            }
+        }
+    }
 }

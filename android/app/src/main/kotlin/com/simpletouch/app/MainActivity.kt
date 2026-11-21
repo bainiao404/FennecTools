@@ -63,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -72,6 +73,8 @@ import com.simpletouch.feature.workspace.HotkeyEditorDialog
 import com.simpletouch.feature.workspace.IconPort
 import com.simpletouch.feature.workspace.SchemeEditorPort
 import com.simpletouch.feature.workspace.SoundPort
+import com.simpletouch.feature.workspace.TaskbarItem
+import com.simpletouch.feature.workspace.TaskbarPort
 import com.simpletouch.feature.workspace.VibePort
 import com.simpletouch.feature.workspace.VibeSegment
 import com.simpletouch.feature.workspace.SchemeManagementSheet
@@ -83,6 +86,7 @@ import com.simpletouch.feature.workspace.LayoutScheme
 import com.simpletouch.feature.workspace.SchemeOrientation
 import com.simpletouch.feature.workspace.WorkspaceScreen
 import com.simpletouch.protocol.CustomHotkey
+import com.simpletouch.protocol.InputEvent
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
@@ -93,6 +97,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var soundPlayer: SoundEffectPlayer
     private lateinit var iconStore: IconStore
     private lateinit var vibrationPlayer: VibrationPlayer
+    private lateinit var taskbarIcons: TaskbarIconStore
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -111,6 +116,7 @@ class MainActivity : ComponentActivity() {
         soundPlayer = (application as SimpleTouchApp).soundPlayer
         iconStore = (application as SimpleTouchApp).iconStore
         vibrationPlayer = (application as SimpleTouchApp).vibrationPlayer
+        taskbarIcons = (application as SimpleTouchApp).taskbarIcons
         // 调试/自动化入口：-e auto_touchpad true → 连接建立后自动进入触摸板页；
         // -e auto_send <uri> → 连接+caps 就绪后自动发送该文件（绕过 SAF picker：
         // MIUI documentsui 不响应 adb 注入点按，实测 0.8.0 踩坑，同 auto_touchpad 先例）
@@ -296,6 +302,26 @@ class MainActivity : ComponentActivity() {
                                             // 同步 IO（写 vibes/*.json），VibePickSheet 内部切 IO 线程调用
                                             override fun saveCustom(name: String, segments: List<VibeSegment>) =
                                                 vibrationPlayer.saveCustomPattern(name, segments)
+                                        },
+                                        // 任务栏端口（0.24.0）：快照转接 SessionController、动作走事件通道、
+                                        // 图标走 TaskbarIconStore（miss 内部自动发 REQ 拉取）；revision 驱动重组
+                                        taskbar = object : TaskbarPort {
+                                            override val items
+                                                get() = session.taskbarItems.value.map {
+                                                    TaskbarItem(it.id, it.state, it.iconId, it.title)
+                                                }
+                                            override val supported
+                                                get() = channel != null && session.peerCaps.value.taskbar
+
+                                            override fun resolveIcon(iconId: String): ImageBitmap? {
+                                                // 读 revision 订阅图标到货（resolveIcon 本身纯缓存查询）
+                                                taskbarIcons.revision
+                                                return taskbarIcons.resolveIcon(iconId)
+                                            }
+
+                                            override fun sendAction(id: Long, action: Int) {
+                                                channel?.send(InputEvent.TaskbarAction(id, action))
+                                            }
                                         },
                                     )
                                     if (editorVisible) {

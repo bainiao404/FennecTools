@@ -65,3 +65,33 @@ interface VibePort {
     /** 编辑器保存自定义模式（同步 IO）；返回实际标识（重名避让=每次保存新文件），失败 null。 */
     fun saveCustom(name: String, segments: List<VibeSegment>): String?
 }
+
+/**
+ * 任务栏条目（0.24.0）：PC 任务栏快照条目的 workspace 侧值类型（TaskbarSync.item 镜像）——
+ * [id] 双语义（运行窗口=HWND；固定未运行项=PC 端 .lnk 稳定 id），手机原样回发动作。
+ */
+data class TaskbarItem(
+    val id: Long,
+    val state: Int, // ProtocolConsts.Taskbar.ItemState
+    val iconId: String, // 32 位小写 hex 缓存键
+    val title: String,
+)
+
+/**
+ * 任务栏端口（0.24.0）：运行态快照由 app 层从 SessionController 转接（TaskbarSync 全量
+ * 替换语义），动作发送走 InputEvent.TaskbarAction（caps.taskbar 门控由 UI 侧
+ * WidgetCapabilities 保证），图标经 [resolveIcon] 纯缓存查询（miss 由 app 层去重发 REQ 拉取）。
+ */
+interface TaskbarPort {
+    /** 当前任务栏快照（全量替换；未连接/不支持时为空列表=组件渲染占位）。 */
+    val items: List<TaskbarItem>
+
+    /** 组件运行态是否可用（已连接且 caps.taskbar——与 WidgetCapabilities.isEnabled 同源）。 */
+    val supported: Boolean
+
+    /** 图标解析：组合期纯缓存查询（缺失返回 null=占位渲染，app 层按需发 REQ 拉取）。 */
+    fun resolveIcon(iconId: String): ImageBitmap?
+
+    /** 发送任务栏动作（ACTIVATE/CLOSE/LAUNCH；id=快照条目 id 原样回发）。 */
+    fun sendAction(id: Long, action: Int)
+}

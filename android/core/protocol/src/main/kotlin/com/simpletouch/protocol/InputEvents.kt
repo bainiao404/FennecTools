@@ -43,6 +43,19 @@ sealed class InputEvent {
      * 上推 y 为正）。仅 caps.gamepadAxis 为真时触发；发送侧 16ms 合并限频。
      */
     data class GamepadAxis(val x: Int, val y: Int) : InputEvent()
+
+    /**
+     * 任务栏动作（协议 v1.6 TASKBAR_ACTION，0.24.0 起）：[id] 原样回发快照条目 id（运行窗口
+     * HWND / 固定项稳定 id），action 用 [ProtocolConsts.Taskbar.Action]（1=ACTIVATE 2=CLOSE
+     * 3=LAUNCH）。仅 caps.taskbar 为真时触发。
+     */
+    data class TaskbarAction(val id: Long, val action: Int) : InputEvent()
+
+    /**
+     * 任务栏图标请求（协议 v1.6 TASKBAR_ICON_REQ，0.24.0 起）：PC 端回 TASKBAR_ICON 分帧 PNG；
+     * [iconIdHex] 为 32 位小写 hex（缓存键）。仅 caps.taskbar 为真时触发。
+     */
+    data class TaskbarIconRequest(val iconIdHex: String) : InputEvent()
 }
 
 /** HOTKEY_KEYS 单步：修饰键位掩码（KeyMods）+ Windows 虚拟键码。 */
@@ -59,6 +72,7 @@ data class Capabilities(
     val gamepad: Boolean = false, // v1.3 bit6：手柄注入（旧 PC 握手无此位/未装 ViGEmBus → 置 0）
     val gamepadBtn: Boolean = false, // v1.4 bit7：按住式手柄键（旧 PC 握手无此位 → 置 0）
     val gamepadAxis: Boolean = false, // v1.5 bit8：虚拟手柄摇杆轴（旧 PC 握手无此位 → 置 0）
+    val taskbar: Boolean = false, // v1.6 bit9：任务栏镜像（静态位，旧 PC 握手无此位 → 置 0）
 ) {
     fun toMask(): Int {
         var mask = 0
@@ -71,6 +85,7 @@ data class Capabilities(
         if (gamepad) mask = mask or ProtocolConsts.CapsBits.GAMEPAD
         if (gamepadBtn) mask = mask or ProtocolConsts.CapsBits.GAMEPAD_BTN
         if (gamepadAxis) mask = mask or ProtocolConsts.CapsBits.GAMEPAD_AXIS
+        if (taskbar) mask = mask or ProtocolConsts.CapsBits.TASKBAR
         return mask
     }
 
@@ -85,6 +100,7 @@ data class Capabilities(
             gamepad = mask and ProtocolConsts.CapsBits.GAMEPAD != 0,
             gamepadBtn = mask and ProtocolConsts.CapsBits.GAMEPAD_BTN != 0,
             gamepadAxis = mask and ProtocolConsts.CapsBits.GAMEPAD_AXIS != 0,
+            taskbar = mask and ProtocolConsts.CapsBits.TASKBAR != 0,
         )
     }
 }

@@ -19,6 +19,10 @@ object FrameCodec {
         is StMessage.GamepadTap -> ProtocolConsts.MsgType.GAMEPAD_TAP
         is StMessage.GamepadBtn -> ProtocolConsts.MsgType.GAMEPAD_BTN
         is StMessage.GamepadAxis -> ProtocolConsts.MsgType.GAMEPAD_AXIS
+        is StMessage.TaskbarSync -> ProtocolConsts.MsgType.TASKBAR_SYNC
+        is StMessage.TaskbarAction -> ProtocolConsts.MsgType.TASKBAR_ACTION
+        is StMessage.TaskbarIconRequest -> ProtocolConsts.MsgType.TASKBAR_ICON_REQ
+        is StMessage.TaskbarIcon -> ProtocolConsts.MsgType.TASKBAR_ICON
         is StMessage.ClipboardSet -> ProtocolConsts.MsgType.CLIPBOARD_SET
         is StMessage.FileOffer -> ProtocolConsts.MsgType.FILE_OFFER
         is StMessage.FileAccept -> ProtocolConsts.MsgType.FILE_ACCEPT
@@ -101,6 +105,23 @@ object FrameCodec {
             byteArrayOf(m.buttonId.toByte(), if (m.down) 0x01 else 0x00)
         }
         is StMessage.GamepadAxis -> short2(m.x.toShort(), m.y.toShort())
+        is StMessage.TaskbarSync -> encodeTaskbarSync(m)
+        is StMessage.TaskbarAction -> {
+            check(ProtocolConsts.Taskbar.Action.isValid(m.action)) {
+                "TASKBAR_ACTION action ${m.action} 越界（1..3）"
+            }
+            long8(m.id) + byteArrayOf(m.action.toByte())
+        }
+        is StMessage.TaskbarIconRequest -> hexTo16(m.iconId, "TASKBAR_ICON_REQ iconId")
+        is StMessage.TaskbarIcon -> {
+            val data = m.data
+            check(data.size <= ProtocolConsts.Taskbar.MAX_CHUNK_DATA_BYTES) {
+                "TASKBAR_ICON 数据块 ${data.size} 字节超上限 ${ProtocolConsts.Taskbar.MAX_CHUNK_DATA_BYTES}"
+            }
+            hexTo16(m.iconId, "TASKBAR_ICON iconId") +
+                byteArrayOf(if (m.fin) 0x01 else 0x00) +
+                data
+        }
         is StMessage.ClipboardSet -> fragment(m.fin, m.data)
         is StMessage.FileOffer -> encodeFileOffer(m)
         is StMessage.FileAccept -> byteArrayOf(m.tid.toByte(), m.result.toByte())
@@ -192,6 +213,30 @@ object FrameCodec {
             requireMin(p, 1)
             StMessage.ClipboardSet(p[0].toInt() and 0x01 != 0, p.copyOfRange(1, p.size))
         }
+        ProtocolConsts.MsgType.TASKBAR_SYNC -> decodeTaskbarSync(p)
+        ProtocolConsts.MsgType.TASKBAR_ACTION -> {
+            requireLen(p, 9)
+            val action = p[8].toInt() and 0xFF
+            if (!ProtocolConsts.Taskbar.Action.isValid(action)) {
+                throw ProtocolException("TASKBAR_ACTION action $action 越界（1..3）")
+            }
+            StMessage.TaskbarAction(
+                id = ByteBuffer.wrap(p, 0, 8).order(ByteOrder.LITTLE_ENDIAN).long,
+                action = action,
+            )
+        }
+        ProtocolConsts.MsgType.TASKBAR_ICON_REQ -> {
+            requireLen(p, ProtocolConsts.Taskbar.ICON_ID_BYTES)
+            StMessage.TaskbarIconRequest(bytesToHex(p))
+        }
+        ProtocolConsts.MsgType.TASKBAR_ICON -> {
+            requireMin(p, ProtocolConsts.Taskbar.ICON_ID_BYTES + 1)
+            StMessage.TaskbarIcon(
+                iconId = bytesToHex(p.copyOfRange(0, ProtocolConsts.Taskbar.ICON_ID_BYTES)),
+                fin = p[ProtocolConsts.Taskbar.ICON_ID_BYTES].toInt() and 0x01 != 0,
+                data = p.copyOfRange(ProtocolConsts.Taskbar.ICON_ID_BYTES + 1, p.size),
+            )
+        }
         ProtocolConsts.MsgType.FILE_OFFER -> decodeFileOffer(p)
         ProtocolConsts.MsgType.FILE_ACCEPT -> {
             requireLen(p, 2)
@@ -275,6 +320,99 @@ object FrameCodec {
         m.data.copyInto(payload, 1)
         return payload
     }
+
+    /**
+     * TASKBAR_SYNC 编码：[count][item×(id:u64][state][iconId:16B][titleLen][title]]（协议 v1.6/0.24.0）。
+     * 条目数/iconId 长度/标题字节数越界均为编码错误。
+     */
+    private fun encodeTaskbarSync(m: StMessage.TaskbarSync): ByteArray {
+        check(m.items.size <= ProtocolConsts.Taskbar.MAX_ITEMS) {
+            "TASKBAR_SYNC 条目数 ${m.items.size} 越界（≤${ProtocolConsts.Taskbar.MAX_ITEMS}）"
+        }
+        val out = java.io.ByteArrayOutputStream()
+        out.write(m.items.size)
+        for (item in m.items) {
+            val title = item.title.toByteArray(Charsets.UTF_8)
+            check(title.size <= ProtocolConsts.Taskbar.TITLE_MAX_BYTES) {
+                "TASKBAR_SYNC 标题 ${title.size} 字节超上限 ${ProtocolConsts.Taskbar.TITLE_MAX_BYTES}"
+            }
+            check(ProtocolConsts.Taskbar.isValidState(item.state)) {
+                "TASKBAR_SYNC state ${item.state} 越界（0..3）"
+            }
+            out.write(long8(item.id), 0, 8)
+            out.write(item.state)
+            out.write(hexTo16(item.iconId, "TASKBAR_SYNC iconId"), 0, ProtocolConsts.Taskbar.ICON_ID_BYTES)
+            out.write(title.size)
+            out.write(title, 0, title.size)
+        }
+        return out.toByteArray()
+    }
+
+    private fun decodeTaskbarSync(p: ByteArray): StMessage {
+        requireMin(p, 1)
+        val count = p[0].toInt() and 0xFF
+        if (count > ProtocolConsts.Taskbar.MAX_ITEMS) {
+            throw ProtocolException("TASKBAR_SYNC 条目数 $count 越界（≤${ProtocolConsts.Taskbar.MAX_ITEMS}）")
+        }
+        val items = ArrayList<StMessage.TaskbarApp>(count)
+        var i = 1
+        for (n in 0 until count) {
+            val fixed = 8 + 1 + ProtocolConsts.Taskbar.ICON_ID_BYTES + 1
+            if (p.size - i < fixed) throw ProtocolException("TASKBAR_SYNC 条目 $n 截断")
+            val id = ByteBuffer.wrap(p, i, 8).order(ByteOrder.LITTLE_ENDIAN).long
+            i += 8
+            val state = p[i].toInt() and 0xFF
+            i += 1
+            if (!ProtocolConsts.Taskbar.isValidState(state)) {
+                throw ProtocolException("TASKBAR_SYNC state $state 越界（0..3）")
+            }
+            val iconId = bytesToHex(p.copyOfRange(i, i + ProtocolConsts.Taskbar.ICON_ID_BYTES))
+            i += ProtocolConsts.Taskbar.ICON_ID_BYTES
+            val titleLen = p[i].toInt() and 0xFF
+            i += 1
+            if (p.size - i < titleLen) throw ProtocolException("TASKBAR_SYNC 条目 $n 标题截断")
+            val title = String(p, i, titleLen, Charsets.UTF_8)
+            i += titleLen
+            items.add(StMessage.TaskbarApp(id, state, iconId, title))
+        }
+        if (i != p.size) throw ProtocolException("TASKBAR_SYNC 载荷尾部多余 ${p.size - i} 字节")
+        return StMessage.TaskbarSync(items)
+    }
+
+    /** 16 字节 iconId ↔ 32 位小写 hex（双端缓存键统一小写）。 */
+    private fun bytesToHex(bytes: ByteArray): String {
+        val sb = StringBuilder(bytes.size * 2)
+        for (b in bytes) {
+            sb.append(HEX_CHARS[(b.toInt() shr 4) and 0x0F])
+            sb.append(HEX_CHARS[b.toInt() and 0x0F])
+        }
+        return sb.toString()
+    }
+
+    private fun hexTo16(hex: String, what: String): ByteArray {
+        check(hex.length == ProtocolConsts.Taskbar.ICON_ID_BYTES * 2) {
+            "$what 必须是 ${ProtocolConsts.Taskbar.ICON_ID_BYTES * 2} 位 hex，实际 ${hex.length} 位"
+        }
+        val out = ByteArray(ProtocolConsts.Taskbar.ICON_ID_BYTES)
+        for (i in out.indices) {
+            val hi = hexCharValue(hex[i * 2], what)
+            val lo = hexCharValue(hex[i * 2 + 1], what)
+            out[i] = ((hi shl 4) or lo).toByte()
+        }
+        return out
+    }
+
+    private fun hexCharValue(c: Char, what: String): Int {
+        val v = when (c) {
+            in '0'..'9' -> c - '0'
+            in 'a'..'f' -> c - 'a' + 10
+            in 'A'..'F' -> c - 'A' + 10
+            else -> throw IllegalArgumentException("$what 含非法 hex 字符 '$c'")
+        }
+        return v
+    }
+
+    private val HEX_CHARS = "0123456789abcdef".toCharArray()
 
     private fun short2(a: Short, b: Short? = null): ByteArray {
         val n = if (b == null) 2 else 4

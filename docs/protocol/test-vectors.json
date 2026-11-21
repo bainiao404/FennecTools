@@ -1,35 +1,200 @@
 {
   "version": 1,
   "vectors": [
-    { "name": "hello_agent", "desc": "HELLO 手机端 (ver=1, caps=0x0F, name=SimpleTouch.Agent)", "hex": "1800010101000F0000001153696D706C65546F7563682E4167656E74" },
-    { "name": "hello_pc", "desc": "HELLO PC 端 (ver=1, caps=0x0F, name=SimpleTouch.PC)", "hex": "1500010201000F0000000E53696D706C65546F7563682E5043" },
-    { "name": "ready", "desc": "READY 空载荷", "hex": "00000203" },
-    { "name": "mouse_move", "desc": "MOUSE_MOVE dx=15 dy=-30", "hex": "040010040F00E2FF" },
-    { "name": "mouse_button", "desc": "MOUSE_BUTTON 左键按下", "hex": "020011050000" },
-    { "name": "mouse_scroll", "desc": "MOUSE_SCROLL dx=0 dy=-2", "hex": "0200120600FE" },
-    { "name": "key", "desc": "KEY code=A(0x04) down, mods=Ctrl", "hex": "03002007040001" },
-    { "name": "text_fin", "desc": "TEXT 单帧 FIN 内容=你好", "hex": "0700210801E4BDA0E5A5BD" },
-    { "name": "text_frag_1", "desc": "TEXT 分帧第1帧(无FIN) 你好", "hex": "0700210900E4BDA0E5A5BD" },
-    { "name": "text_frag_2", "desc": "TEXT 分帧第2帧(FIN) !", "hex": "0200210A0121" },
-    { "name": "hotkey", "desc": "HOTKEY presetId=5 (MEDIA_PREV)", "hex": "0200220B0500" },
-    { "name": "hotkey_win_d", "desc": "HOTKEY presetId=0x000B (WIN_D)", "hex": "020022200B00" },
-    { "name": "hotkey_keys_win_r", "desc": "HOTKEY_KEYS count=1 Win+R (mods=0x08 vk=0x52)", "hex": "03002310010852" },
-    { "name": "hotkey_keys_two_step", "desc": "HOTKEY_KEYS count=2 Ctrl+S → Ctrl+P", "hex": "050023110201530150" },
-    { "name": "clipboard_set", "desc": "CLIPBOARD_SET FIN 内容=剪贴板", "hex": "0A00300C01E589AAE8B4B4E69DBF" },
-    { "name": "ping", "desc": "PING ts=1000", "hex": "0800400DE803000000000000" },
-    { "name": "pong", "desc": "PONG 回显 ts=1000", "hex": "0800410EE803000000000000" },
-    { "name": "bye", "desc": "BYE reason=0 正常断开", "hex": "0100500F00" },
-    { "name": "file_offer", "desc": "FILE_OFFER tid=1 name=报告.txt size=4096 sha256=32B 占位(空输入摘要)", "hex": "34003110010AE68AA5E5918A2E7478740010000000000000E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855" },
-    { "name": "file_accept", "desc": "FILE_ACCEPT tid=1 result=0 同意", "hex": "020032110100" },
-    { "name": "file_data_1", "desc": "FILE_DATA tid=1 数据块1 内容=文件", "hex": "0700331201E69687E4BBB6" },
-    { "name": "file_data_2", "desc": "FILE_DATA tid=1 数据块2(末块) 内容=!", "hex": "020033130121" },
-    { "name": "file_cancel", "desc": "FILE_CANCEL tid=1 reason=0 用户取消", "hex": "020034140100" },
-    { "name": "file_result", "desc": "FILE_RESULT tid=1 result=0 校验通过", "hex": "020035150100" },
-    { "name": "gamepad_tap_a", "desc": "GAMEPAD_TAP button=0x01 A 面键", "hex": "0100241601" },
-    { "name": "gamepad_tap_dpad_right", "desc": "GAMEPAD_TAP button=0x10 十字→", "hex": "0100241710" },
-    { "name": "gamepad_btn_a_down", "desc": "GAMEPAD_BTN button=0x01 A 面键 down=1 按下", "hex": "020025180101" },
-    { "name": "gamepad_btn_rt_up", "desc": "GAMEPAD_BTN button=0x0C RT 扳机 down=0 抬起", "hex": "020025190C00" },
-    { "name": "gamepad_axis_center", "desc": "GAMEPAD_AXIS x=0 y=0 居中", "hex": "0400261A00000000" },
-    { "name": "gamepad_axis_ne_full", "desc": "GAMEPAD_AXIS x=23170 y=23170 斜推满（32767/√2）", "hex": "0400261B825A825A" }
+    {
+      "name": "hello_agent",
+      "desc": "HELLO 手机端 (ver=1, caps=0x0F, name=SimpleTouch.Agent)",
+      "hex": "1800010101000F0000001153696D706C65546F7563682E4167656E74"
+    },
+    {
+      "name": "hello_pc",
+      "desc": "HELLO PC 端 (ver=1, caps=0x0F, name=SimpleTouch.PC)",
+      "hex": "1500010201000F0000000E53696D706C65546F7563682E5043"
+    },
+    {
+      "name": "ready",
+      "desc": "READY 空载荷",
+      "hex": "00000203"
+    },
+    {
+      "name": "mouse_move",
+      "desc": "MOUSE_MOVE dx=15 dy=-30",
+      "hex": "040010040F00E2FF"
+    },
+    {
+      "name": "mouse_button",
+      "desc": "MOUSE_BUTTON 左键按下",
+      "hex": "020011050000"
+    },
+    {
+      "name": "mouse_scroll",
+      "desc": "MOUSE_SCROLL dx=0 dy=-2",
+      "hex": "0200120600FE"
+    },
+    {
+      "name": "key",
+      "desc": "KEY code=A(0x04) down, mods=Ctrl",
+      "hex": "03002007040001"
+    },
+    {
+      "name": "text_fin",
+      "desc": "TEXT 单帧 FIN 内容=你好",
+      "hex": "0700210801E4BDA0E5A5BD"
+    },
+    {
+      "name": "text_frag_1",
+      "desc": "TEXT 分帧第1帧(无FIN) 你好",
+      "hex": "0700210900E4BDA0E5A5BD"
+    },
+    {
+      "name": "text_frag_2",
+      "desc": "TEXT 分帧第2帧(FIN) !",
+      "hex": "0200210A0121"
+    },
+    {
+      "name": "hotkey",
+      "desc": "HOTKEY presetId=5 (MEDIA_PREV)",
+      "hex": "0200220B0500"
+    },
+    {
+      "name": "hotkey_win_d",
+      "desc": "HOTKEY presetId=0x000B (WIN_D)",
+      "hex": "020022200B00"
+    },
+    {
+      "name": "hotkey_keys_win_r",
+      "desc": "HOTKEY_KEYS count=1 Win+R (mods=0x08 vk=0x52)",
+      "hex": "03002310010852"
+    },
+    {
+      "name": "hotkey_keys_two_step",
+      "desc": "HOTKEY_KEYS count=2 Ctrl+S → Ctrl+P",
+      "hex": "050023110201530150"
+    },
+    {
+      "name": "clipboard_set",
+      "desc": "CLIPBOARD_SET FIN 内容=剪贴板",
+      "hex": "0A00300C01E589AAE8B4B4E69DBF"
+    },
+    {
+      "name": "ping",
+      "desc": "PING ts=1000",
+      "hex": "0800400DE803000000000000"
+    },
+    {
+      "name": "pong",
+      "desc": "PONG 回显 ts=1000",
+      "hex": "0800410EE803000000000000"
+    },
+    {
+      "name": "bye",
+      "desc": "BYE reason=0 正常断开",
+      "hex": "0100500F00"
+    },
+    {
+      "name": "file_offer",
+      "desc": "FILE_OFFER tid=1 name=报告.txt size=4096 sha256=32B 占位(空输入摘要)",
+      "hex": "34003110010AE68AA5E5918A2E7478740010000000000000E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+    },
+    {
+      "name": "file_accept",
+      "desc": "FILE_ACCEPT tid=1 result=0 同意",
+      "hex": "020032110100"
+    },
+    {
+      "name": "file_data_1",
+      "desc": "FILE_DATA tid=1 数据块1 内容=文件",
+      "hex": "0700331201E69687E4BBB6"
+    },
+    {
+      "name": "file_data_2",
+      "desc": "FILE_DATA tid=1 数据块2(末块) 内容=!",
+      "hex": "020033130121"
+    },
+    {
+      "name": "file_cancel",
+      "desc": "FILE_CANCEL tid=1 reason=0 用户取消",
+      "hex": "020034140100"
+    },
+    {
+      "name": "file_result",
+      "desc": "FILE_RESULT tid=1 result=0 校验通过",
+      "hex": "020035150100"
+    },
+    {
+      "name": "gamepad_tap_a",
+      "desc": "GAMEPAD_TAP button=0x01 A 面键",
+      "hex": "0100241601"
+    },
+    {
+      "name": "gamepad_tap_dpad_right",
+      "desc": "GAMEPAD_TAP button=0x10 十字→",
+      "hex": "0100241710"
+    },
+    {
+      "name": "gamepad_btn_a_down",
+      "desc": "GAMEPAD_BTN button=0x01 A 面键 down=1 按下",
+      "hex": "020025180101"
+    },
+    {
+      "name": "gamepad_btn_rt_up",
+      "desc": "GAMEPAD_BTN button=0x0C RT 扳机 down=0 抬起",
+      "hex": "020025190C00"
+    },
+    {
+      "name": "gamepad_axis_center",
+      "desc": "GAMEPAD_AXIS x=0 y=0 居中",
+      "hex": "0400261A00000000"
+    },
+    {
+      "name": "gamepad_axis_ne_full",
+      "desc": "GAMEPAD_AXIS x=23170 y=23170 斜推满（32767/√2）",
+      "hex": "0400261B825A825A"
+    },
+    {
+      "name": "taskbar_sync_snapshot",
+      "desc": "TASKBAR_SYNC count=2 前台窗口 0x10204 state=2 title=Notepad + 最小化窗口 0x10205 state=1 title=Explorer（同一 iconId）",
+      "hex": "4400272a020402010000000000020123456789abcdef0123456789abcdef074e6f74657061640502010000000000010123456789abcdef0123456789abcdef084578706c6f726572"
+    },
+    {
+      "name": "taskbar_sync_pinned",
+      "desc": "TASKBAR_SYNC count=1 固定未运行项 id=0x1122334455667788 state=3 title=Paint",
+      "hex": "2000272b01887766554433221103aabbccddeeff00112233445566778899055061696e74"
+    },
+    {
+      "name": "taskbar_action_activate",
+      "desc": "TASKBAR_ACTION id=0x10204 action=1 ACTIVATE",
+      "hex": "0900282c040201000000000001"
+    },
+    {
+      "name": "taskbar_action_close",
+      "desc": "TASKBAR_ACTION id=0x10205 action=2 CLOSE",
+      "hex": "0900282d050201000000000002"
+    },
+    {
+      "name": "taskbar_action_launch",
+      "desc": "TASKBAR_ACTION id=0x1122334455667788 action=3 LAUNCH",
+      "hex": "0900282e887766554433221103"
+    },
+    {
+      "name": "taskbar_icon_req",
+      "desc": "TASKBAR_ICON_REQ iconId=0123456789abcdef0123456789abcdef",
+      "hex": "1000292f0123456789abcdef0123456789abcdef"
+    },
+    {
+      "name": "taskbar_icon_single_fin",
+      "desc": "TASKBAR_ICON iconId=…0123456789abcdef flags=FIN data=PNG magic 8B（单帧传输）",
+      "hex": "19002a300123456789abcdef0123456789abcdef0189504e470d0a1a0a"
+    },
+    {
+      "name": "taskbar_icon_chunk_first",
+      "desc": "TASKBAR_ICON 分帧第 1 帧 flags=0 非 FIN data=IHDR 头 8B（同一 iconId）",
+      "hex": "19002a310123456789abcdef0123456789abcdef000000000d49484452"
+    },
+    {
+      "name": "taskbar_icon_chunk_fin",
+      "desc": "TASKBAR_ICON 分帧第 2 帧 flags=FIN data=IEND 尾 8B（同一 iconId，累积至 FIN 结束）",
+      "hex": "19002a320123456789abcdef0123456789abcdef0149454e44ae426082"
+    }
   ]
 }

@@ -104,6 +104,8 @@ object WorkspaceGeometry {
         is Knob -> widget.copy(rect = clampWidgetRect(widget.rect), config = widget.config.normalized())
         is Wheel -> widget.copy(rect = clampWidgetRect(widget.rect), config = widget.config.normalized())
         is Joystick -> widget.copy(rect = clampWidgetRect(widget.rect), config = widget.config.normalized())
+        // 任务栏（0.24.0）：零配置，仅几何钳制
+        is Taskbar -> widget.copy(rect = clampWidgetRect(widget.rect))
     }
 
     private fun clampWidgetRect(rect: LayoutRect): LayoutRect =

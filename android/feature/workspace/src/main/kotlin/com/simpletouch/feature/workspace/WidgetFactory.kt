@@ -14,6 +14,10 @@ object WidgetFactory {
     private const val JOYSTICK_DEFAULT_W = 0.12f
     private const val JOYSTICK_DEFAULT_H = 0.20f
 
+    /** 任务栏组件新建默认尺寸（横条 dock，画布比例；缩放手柄可再调）。 */
+    private const val TASKBAR_DEFAULT_W = 0.72f
+    private const val TASKBAR_DEFAULT_H = 0.12f
+
     /** picker 选键（预置/自定义绑定）→ 点按组件。 */
     fun action(scheme: LayoutScheme, trigger: HotkeyBinding): Action = Action(
         id = WorkspaceGeometry.newWidgetId(scheme.widgets),
@@ -47,6 +51,12 @@ object WidgetFactory {
         id = WorkspaceGeometry.newWidgetId(scheme.widgets),
         rect = dropRect(scheme, JOYSTICK_DEFAULT_W, JOYSTICK_DEFAULT_H),
         config = config,
+    )
+
+    /** picker 任务栏行 → 任务栏组件（0.24.0：零配置横条 dock，每方案至多一个由 normalize 保证）。 */
+    fun taskbar(scheme: LayoutScheme): Taskbar = Taskbar(
+        id = WorkspaceGeometry.newWidgetId(scheme.widgets),
+        rect = dropRect(scheme, TASKBAR_DEFAULT_W, TASKBAR_DEFAULT_H),
     )
 
     /** 默认落位：智能空位优先（占用=既有组件矩形+触摸板），画布满时回退数量错开。 */
