@@ -16,7 +16,9 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -95,16 +97,24 @@ class WorkspaceScreenTest {
         fun joystickTag(id: Long) = "workspace_btn_joystick_$id"
     }
 
-    /** 测试方案：触摸板底部全宽 + 预置「音量+」、自定义、文本输入三个组件。 */
+    /** 测试方案：触摸板底部全宽 + 预置「音量+」、自定义、文本输入三个组件（0.27.0 单页包装）。 */
     private fun scheme() = LayoutScheme(
         id = 10L, name = "测试", orientation = SchemeOrientation.LANDSCAPE,
-        touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
-        widgets = listOf(
-            Action(id = 1L, rect = LayoutRect(0.1f, 0.1f, 0.2f, 0.2f), trigger = HotkeyBinding.Preset(1)),
-            Action(id = 2L, rect = LayoutRect(0.5f, 0.1f, 0.2f, 0.2f), trigger = HotkeyBinding.Custom(CUSTOM_ID)),
-            Action(id = 3L, rect = LayoutRect(0.75f, 0.1f, 0.2f, 0.2f), trigger = null),
+        pages = listOf(
+            CanvasPage(
+                touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
+                widgets = listOf(
+                    Action(id = 1L, rect = LayoutRect(0.1f, 0.1f, 0.2f, 0.2f), trigger = HotkeyBinding.Preset(1)),
+                    Action(id = 2L, rect = LayoutRect(0.5f, 0.1f, 0.2f, 0.2f), trigger = HotkeyBinding.Custom(CUSTOM_ID)),
+                    Action(id = 3L, rect = LayoutRect(0.75f, 0.1f, 0.2f, 0.2f), trigger = null),
+                ),
+            ),
         ),
     )
+
+    /** 0.27.0：替换第 0 页组件列表（其余页原样保留；测试方案均为单页）。 */
+    private fun LayoutScheme.copyPage0(widgets: List<CanvasWidget>): LayoutScheme =
+        copy(pages = listOf(CanvasPage(pages[0].touchpad, widgets)))
 
     private val customs = listOf(CustomHotkey(CUSTOM_ID, "测试键", listOf(HotkeyStep(0, 0x41))))
 
@@ -259,8 +269,8 @@ class WorkspaceScreenTest {
     // ---------- 手柄按键（0.21.0 GAMEPAD_TAP 直传） ----------
 
     /** 手柄按键方案：把 fixture 的 id=1 预置键换成手柄键（默认 A）。 */
-    private fun gamepadScheme(buttonId: Int = ProtocolConsts.GamepadButton.A) = scheme().copy(
-        widgets = scheme().widgets.map {
+    private fun gamepadScheme(buttonId: Int = ProtocolConsts.GamepadButton.A) = scheme().copyPage0(
+        scheme().pages[0].widgets.map {
             if (it.id == 1L) (it as Action).copy(trigger = HotkeyBinding.Gamepad(buttonId)) else it
         },
     )
@@ -316,8 +326,8 @@ class WorkspaceScreenTest {
     // ---------- 触发反馈（0.18.0 统一单回调；0.15.0/0.17.0 语义等价） ----------
 
     /** 给 PRESET(id=1) 配内置音效「叮」的方案。 */
-    private fun soundScheme() = scheme().copy(
-        widgets = scheme().widgets.map {
+    private fun soundScheme() = scheme().copyPage0(
+        scheme().pages[0].widgets.map {
             if (it.id == 1L) (it as Action).copy(feedback = TriggerFeedback(sound = ResourceRef.Builtin("ding"))) else it
         },
     )
@@ -342,8 +352,8 @@ class WorkspaceScreenTest {
         // 0.15.4：组件级音量经触发反馈透传（null=跟随全局由 app 层解析）
         val channel = RecordingChannel()
         val feedbacks = CopyOnWriteArrayList<TriggerFeedback>()
-        val sounded = scheme().copy(
-            widgets = scheme().widgets.map {
+        val sounded = scheme().copyPage0(
+            scheme().pages[0].widgets.map {
                 if (it.id == 1L) {
                     (it as Action).copy(
                         feedback = TriggerFeedback(
@@ -824,14 +834,14 @@ class WorkspaceScreenTest {
     fun editMode_picker放置文本组件_重复放置禁用() {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         // 放置流程需要「尚未放置」的初始方案：去掉 fixture 里的文本组件
-        val noTextScheme = scheme().copy(widgets = scheme().widgets.filterNot { it is Action && it.trigger == null })
+        val noTextScheme = scheme().copyPage0(scheme().pages[0].widgets.filterNot { it is Action && it.trigger == null })
         setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, scheme = noTextScheme)
         composeRule.onNodeWithText("＋ 添加组件").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(PICKER_TEXT_ROW_TAG).performScrollTo().performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("picker 放置应产生草稿更新")
-        last.widgets.filterIsInstance<Action>().firstOrNull { it.trigger == null }
+        last.pages[0].widgets.filterIsInstance<Action>().firstOrNull { it.trigger == null }
             ?: error("草稿应包含文本组件")
 
         // 再次打开 picker：文本卡已放置且禁用
@@ -848,7 +858,7 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(PICKER_GAMEPAD_CHIP_PREFIX + "A").performScrollTo().performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("手柄 chip 放置应产生草稿更新")
-        last.widgets.filterIsInstance<Action>().firstOrNull { it.trigger is HotkeyBinding.Gamepad }
+        last.pages[0].widgets.filterIsInstance<Action>().firstOrNull { it.trigger is HotkeyBinding.Gamepad }
             ?: error("草稿应包含手柄按键组件")
 
         // 再次打开 picker：A 键已放置且禁用
@@ -986,7 +996,7 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(KNOB_STEP_SLIDER_TAG).assertExists()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("放置应产生草稿更新")
-        val knob = last.widgets.filterIsInstance<Knob>().firstOrNull() ?: error("草稿应包含旋钮组件")
+        val knob = last.pages[0].widgets.filterIsInstance<Knob>().firstOrNull() ?: error("草稿应包含旋钮组件")
         assertEquals(KnobConfig.DEFAULT, knob.config)
         assertTrue("新组件 id 恒为正（方案内唯一）", knob.id > 0L)
         // 智能落位：不与触摸板（y≥0.55）重叠
@@ -1159,7 +1169,7 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(WHEEL_STEP_SLIDER_TAG).assertExists()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("放置应产生草稿更新")
-        val wheel = last.widgets.filterIsInstance<Wheel>().firstOrNull() ?: error("草稿应包含滚轮组件")
+        val wheel = last.pages[0].widgets.filterIsInstance<Wheel>().firstOrNull() ?: error("草稿应包含滚轮组件")
         assertEquals(WheelConfig.DEFAULT, wheel.config)
         assertTrue("新组件 id 恒为正（方案内唯一）", wheel.id > 0L)
     }
@@ -1606,7 +1616,7 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(JOYSTICK_DEADZONE_SLIDER_TAG).assertExists()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("放置应产生草稿更新")
-        val joystick = last.widgets.filterIsInstance<Joystick>().firstOrNull() ?: error("草稿应包含摇杆组件")
+        val joystick = last.pages[0].widgets.filterIsInstance<Joystick>().firstOrNull() ?: error("草稿应包含摇杆组件")
         assertEquals(JoystickConfig.DEFAULT, joystick.config)
         assertTrue("新组件 id 恒为正（方案内唯一）", joystick.id > 0L)
     }
@@ -1637,21 +1647,21 @@ class WorkspaceScreenTest {
     }
 
     /** 给 PRESET(id=1) 配内置震动「咔哒」的方案。 */
-    private fun vibeScheme() = scheme().copy(
-        widgets = scheme().widgets.map {
+    private fun vibeScheme() = scheme().copyPage0(
+        scheme().pages[0].widgets.map {
             if (it.id == 1L) (it as Action).copy(feedback = TriggerFeedback(vibration = ResourceRef.Builtin("click"))) else it
         },
     )
 
     /** 给 PRESET(id=1) 配内置图标「音量+」的方案。 */
-    private fun iconScheme(icon: ResourceRef? = ResourceRef.Builtin("volume_up")) = scheme().copy(
-        widgets = scheme().widgets.map { if (it.id == 1L) (it as Action).copy(icon = icon) else it },
+    private fun iconScheme(icon: ResourceRef? = ResourceRef.Builtin("volume_up")) = scheme().copyPage0(
+        scheme().pages[0].widgets.map { if (it.id == 1L) (it as Action).copy(icon = icon) else it },
     )
 
     private fun knobWidget(id: Long = 9L, knob: KnobConfig = KnobConfig.DEFAULT, x: Float = 0.4f, y: Float = 0.35f) =
         Knob(id = id, rect = LayoutRect(x, y, 0.2f, 0.2f), config = knob)
 
-    private fun knobScheme(knob: Knob) = scheme().copy(widgets = listOf(knob))
+    private fun knobScheme(knob: Knob) = scheme().copyPage0(listOf(knob))
 
     /** 沿圆弧注入旋转手势：从 [startDeg] 到 [endDeg]（屏幕坐标，正角=顺时针）分 [steps] 段。 */
     private fun rotateGesture(startDeg: Float, endDeg: Float, steps: Int) {
@@ -1680,7 +1690,7 @@ class WorkspaceScreenTest {
         h: Float = 0.4f,
     ) = Wheel(id = id, rect = LayoutRect(x, y, w, h), config = wheel)
 
-    private fun wheelScheme(wheel: Wheel) = scheme().copy(widgets = listOf(wheel))
+    private fun wheelScheme(wheel: Wheel) = scheme().copyPage0(listOf(wheel))
 
     /**
      * 沿轴向注入拖动手势：[axisSteps] 为格数（带符号：正=正方向[纵向上/横左]、负=负方向），
@@ -1711,7 +1721,7 @@ class WorkspaceScreenTest {
         y: Float = 0.05f,
     ) = Joystick(id = id, rect = LayoutRect(x, y, 0.2f, 0.2f), config = joystick)
 
-    private fun joystickScheme(widget: Joystick) = scheme().copy(widgets = listOf(widget))
+    private fun joystickScheme(widget: Joystick) = scheme().copyPage0(listOf(widget))
 
     /** 过滤出 KEY 事件（摇杆按住语义的载体）。 */
     private fun keyPresses(channel: RecordingChannel) = channel.events.filterIsInstance<InputEvent.KeyPress>()
@@ -1752,14 +1762,14 @@ class WorkspaceScreenTest {
     @Test
     fun editMode_picker组件数达上限全禁用() {
         // 27 个预置组件占满 → picker 全区禁用（防 normalize 静默截断）
-        val full = (1..WorkspaceGeometry.MAX_WIDGETS_PER_SCHEME).map { i ->
+        val full = (1..WorkspaceGeometry.MAX_WIDGETS_PER_PAGE).map { i ->
             Action(
                 id = i.toLong(),
                 rect = LayoutRect(0f, 0f, 0.1f, 0.1f),
                 trigger = HotkeyBinding.Preset(((i - 1) % 11) + 1),
             )
         }
-        setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = scheme().copy(widgets = full))
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = scheme().copyPage0(full))
         composeRule.onNodeWithText("＋ 添加组件").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(PICKER_TEXT_ROW_TAG).assertIsNotEnabled()
@@ -1801,7 +1811,7 @@ class WorkspaceScreenTest {
         }
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("手柄拖拽应产生草稿更新")
-        assertTrue("触摸板宽应缩小（原始 1.0，实际 ${last.touchpad.w}）", last.touchpad.w < 1f)
+        assertTrue("触摸板宽应缩小（原始 1.0，实际 ${last.pages[0].touchpad.w}）", last.pages[0].touchpad.w < 1f)
     }
 
     @Test
@@ -1852,7 +1862,7 @@ class WorkspaceScreenTest {
         config: TaskbarConfig = TaskbarConfig.DEFAULT,
     ) = Taskbar(id = id, rect = LayoutRect(x, y, 0.4f, 0.12f), config = config)
 
-    private fun taskbarScheme(t: Taskbar) = scheme().copy(widgets = scheme().widgets + t)
+    private fun taskbarScheme(t: Taskbar) = scheme().copyPage0(scheme().pages[0].widgets + t)
 
     /** 任务栏 testTag 镜像（widgetTag 运行时生成同值）。 */
     private fun taskbarTag(id: Long) = "workspace_btn_taskbar_$id"
@@ -1881,9 +1891,13 @@ class WorkspaceScreenTest {
     @Test
     fun taskbar_每方案至多一个_dedupKey哨兵归并() {
         val s = taskbarScheme(taskbarWidget(20L))
-            .copy(widgets = taskbarScheme(taskbarWidget(20L)).widgets + taskbarWidget(21L, x = 0.1f))
+            .copyPage0(taskbarScheme(taskbarWidget(20L)).pages[0].widgets + taskbarWidget(21L, x = 0.1f))
         val normalized = WorkspaceGeometry.normalizeScheme(s)
-        assertEquals("两个任务栏组件按 dedupKey 归并为一个", 1, normalized.widgets.filterIsInstance<Taskbar>().size)
+        assertEquals(
+            "两个任务栏组件按 dedupKey 归并为一个",
+            1,
+            normalized.pages[0].widgets.filterIsInstance<Taskbar>().size,
+        )
     }
 
     @Test
@@ -1989,7 +2003,7 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(PICKER_TASKBAR_ROW_TAG).performScrollTo().performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("放置应产生草稿更新")
-        val taskbar = last.widgets.filterIsInstance<Taskbar>().firstOrNull() ?: error("草稿应包含任务栏组件")
+        val taskbar = last.pages[0].widgets.filterIsInstance<Taskbar>().firstOrNull() ?: error("草稿应包含任务栏组件")
         assertTrue("新组件 id 恒为正", taskbar.id > 0L)
         // 再开 picker：已放置 → 任务栏行灰显（dedupKey 哨兵）
         composeRule.onNodeWithText("＋ 添加组件").performClick()
@@ -2161,5 +2175,161 @@ class WorkspaceScreenTest {
         ) as Taskbar
         assertEquals(TaskbarConfig.ICON_SIZE_MAX_DP, over.config.iconSizeDp)
         assertFalse(over.config.stack)
+    }
+    // ---------- 多页画布（0.27.0） ----------
+
+    /** 双页方案：第 0 页=fixture 三组件；第 1 页=触摸板左半 + 预置「音量−」(presetId=2)。 */
+    private fun twoPageScheme() = LayoutScheme(
+        id = 10L, name = "测试", orientation = SchemeOrientation.LANDSCAPE,
+        pages = listOf(
+            CanvasPage(touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f), widgets = scheme().pages[0].widgets),
+            CanvasPage(
+                touchpad = LayoutRect(0f, 0f, 0.5f, 1f),
+                widgets = listOf(
+                    Action(id = 4L, rect = LayoutRect(0.7f, 0.2f, 0.2f, 0.2f), trigger = HotkeyBinding.Preset(2)),
+                ),
+            ),
+        ),
+    )
+
+    @Test
+    fun runMode_单页方案不显示页点指示器() {
+        setContent(RecordingChannel(), CAPS_FULL)
+        composeRule.onNodeWithTag(PAGE_INDICATOR_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_多页方案显示页点_点按切页_跨页组件隔离() {
+        setContent(RecordingChannel(), CAPS_FULL, scheme = twoPageScheme())
+        composeRule.onNodeWithTag(PAGE_INDICATOR_TAG).assertExists()
+        // 第 1 页组件可见、第 2 页组件不可见
+        composeRule.onNodeWithTag(presetTag(1L)).assertExists()
+        composeRule.onNodeWithTag(presetTag(2L)).assertDoesNotExist()
+        // 点页点 2 → 切页
+        composeRule.onNodeWithTag(PAGE_DOT_TAG_PREFIX + "1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(presetTag(2L)).assertExists()
+        composeRule.onNodeWithTag(presetTag(1L)).assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_切页后点按发送当前页绑定() {
+        val channel = RecordingChannel()
+        setContent(channel, CAPS_FULL, scheme = twoPageScheme())
+        composeRule.onNodeWithTag(PAGE_DOT_TAG_PREFIX + "1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(presetTag(2L)).assertIsEnabled().performClick()
+        assertEquals(1, channel.events.size)
+        val event = channel.events[0] as InputEvent.HotkeyTrigger
+        assertEquals(2, event.presetId)
+    }
+
+    @Test
+    fun runMode_空白区横滑翻页() {
+        setContent(RecordingChannel(), CAPS_FULL, scheme = twoPageScheme())
+        // 空白落点=(0.35w, 0.45h)：低于组件带(y≤0.3)、高于触摸板(y≥0.55)
+        composeRule.onNodeWithTag(WORKSPACE_CANVAS_TAG).performTouchInput {
+            swipe(Offset(width * 0.85f, height * 0.45f), Offset(width * 0.15f, height * 0.45f))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(presetTag(2L)).assertExists()
+        composeRule.onNodeWithTag(presetTag(1L)).assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_触摸板区横滑不翻页() {
+        setContent(RecordingChannel(), CAPS_FULL, scheme = twoPageScheme())
+        // 触摸板矩形内滑动（fake 槽位不消费，命中测试排除法让位）
+        composeRule.onNodeWithTag(WORKSPACE_CANVAS_TAG).performTouchInput {
+            swipe(Offset(width * 0.8f, height * 0.8f), Offset(width * 0.2f, height * 0.8f))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(presetTag(1L)).assertExists()
+        composeRule.onNodeWithTag(presetTag(2L)).assertDoesNotExist()
+    }
+
+    @Test
+    fun editMode_页点加页_复制触摸板_空组件() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts)
+        composeRule.onNodeWithTag(PAGE_ADD_TAG).performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("加页应产生草稿更新")
+        assertEquals(2, last.pages.size)
+        assertEquals("新页触摸板复制当前页", last.pages[0].touchpad, last.pages[1].touchpad)
+        assertTrue("新页无组件", last.pages[1].widgets.isEmpty())
+    }
+
+    @Test
+    fun editMode_长按页点删页_二次确认后生效() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts, scheme = twoPageScheme())
+        composeRule.onNodeWithTag(PAGE_DOT_TAG_PREFIX + "1").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(WORKSPACE_PAGE_DELETE_CONFIRM_TAG).assertExists()
+        composeRule.onNodeWithText("删除").performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("删页应产生草稿更新")
+        assertEquals(1, last.pages.size)
+    }
+
+    @Test
+    fun editMode_切页清空选中() {
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, scheme = twoPageScheme())
+        // 选中第 1 页组件 → 工具栏出现「属性」
+        composeRule.onNodeWithTag(presetTag(1L)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("属性").onFirst().assertExists()
+        // 切到第 2 页 → 选中清空，「属性」消失
+        composeRule.onNodeWithTag(PAGE_DOT_TAG_PREFIX + "1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onAllNodesWithText("属性").assertCountEquals(0)
+    }
+
+    @Test
+    fun settings_页结构双格式_单页写出与0_26_x逐字段一致() {
+        val single = WorkspaceJson.writeScheme(scheme())
+        assertFalse("单页方案不写 pages 键", single.has("pages"))
+        assertTrue(single.has("touchpad") && single.has("widgets"))
+        assertEquals(scheme().pages[0].touchpad, WorkspaceJson.parseScheme(single)?.pages?.get(0)?.touchpad)
+    }
+
+    @Test
+    fun settings_页结构双格式_多页写出含pages与旧字段镜像() {
+        val written = WorkspaceJson.writeScheme(twoPageScheme())
+        assertTrue(written.has("pages"))
+        assertEquals(2, written.optJSONArray("pages")!!.length())
+        // 旧字段镜像第 1 页（旧版 App 读新文件仍可用第 1 页）
+        assertEquals(
+            twoPageScheme().pages[0].touchpad,
+            WorkspaceJson.parseRect(written.optJSONObject("touchpad")),
+        )
+        // 往返
+        val parsed = WorkspaceJson.parseScheme(written)
+        assertEquals(2, parsed?.pages?.size)
+        assertEquals(twoPageScheme().pages, parsed?.pages)
+    }
+
+    @Test
+    fun settings_旧格式无pages解析为单页_畸形页跳过回退旧字段() {
+        // 0.26.x 旧格式（无 pages 键）
+        val legacy = JSONObject(
+            """{"id":7,"name":"旧","orientation":"landscape",
+                "touchpad":{"x":0,"y":0.5,"w":1,"h":0.5},
+                "widgets":[{"type":"action","id":3,"shape":"pill",
+                            "rect":{"x":0.1,"y":0.1,"w":0.1,"h":0.14},"trigger":{"preset":1}}]}""",
+        )
+        val parsed = WorkspaceJson.parseScheme(legacy)
+        assertEquals(1, parsed?.pages?.size)
+        assertEquals(LayoutRect(0f, 0.5f, 1f, 0.5f), parsed?.pages?.get(0)?.touchpad)
+        assertEquals(1, parsed?.pages?.get(0)?.widgets?.size)
+        // pages 全部畸形（缺触摸板）→ 回退旧字段单页
+        val fallback = legacy.put(
+            "pages",
+            org.json.JSONArray().put(JSONObject().put("widgets", org.json.JSONArray())),
+        )
+        val parsedFallback = WorkspaceJson.parseScheme(fallback)
+        assertEquals(1, parsedFallback?.pages?.size)
+        assertEquals(LayoutRect(0f, 0.5f, 1f, 0.5f), parsedFallback?.pages?.get(0)?.touchpad)
     }
 }

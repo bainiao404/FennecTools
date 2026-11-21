@@ -27,6 +27,8 @@ internal fun WidgetSheetHost(
     icon: IconPort,
     vibe: VibePort,
     scheme: LayoutScheme,
+    /** 被编辑组件所在页下标（0.27.0 多页：属性面板回写恒作用该页）。 */
+    pageIndex: Int,
     onDraftChange: (LayoutScheme) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -36,6 +38,7 @@ internal fun WidgetSheetHost(
             WidgetPropertySheet(
                 widget = widget,
                 scheme = scheme,
+                pageIndex = pageIndex,
                 caps = caps,
                 customHotkeys = customHotkeys,
                 sound = sound,

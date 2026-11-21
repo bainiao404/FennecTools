@@ -79,29 +79,21 @@ class WorkspaceGeometryTest {
 
     @Test
     fun `WidgetFactory 默认落位避开触摸板`() {
-        val scheme = LayoutScheme(
-            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
-            touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
-            widgets = emptyList(),
-        )
-        val widget = WidgetFactory.action(scheme, HotkeyBinding.Preset(1))
+        val scheme = singlePageScheme(LayoutRect(0f, 0.55f, 1f, 0.45f))
+        val widget = WidgetFactory.action(scheme, 0, HotkeyBinding.Preset(1))
         assertTrue(widget.rect.y + widget.rect.h <= 0.55f)
         assertEquals(1L, widget.id)
     }
 
     @Test
     fun `WidgetFactory 连续创建不堆叠`() {
-        var scheme = LayoutScheme(
-            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
-            touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
-            widgets = emptyList(),
-        )
+        var scheme = singlePageScheme(LayoutRect(0f, 0.55f, 1f, 0.45f))
         repeat(6) { i ->
-            val widget = WidgetFactory.action(scheme, HotkeyBinding.Preset(i + 1))
-            scheme = scheme.withAddedWidget(widget)
+            val widget = WidgetFactory.action(scheme, 0, HotkeyBinding.Preset(i + 1))
+            scheme = scheme.withAddedWidget(0, widget)
         }
         // 两两不重叠（智能落位核心承诺）
-        val rects = scheme.widgets.map { it.rect }
+        val rects = scheme.pages[0].widgets.map { it.rect }
         for (i in rects.indices) for (j in i + 1 until rects.size) {
             assertTrue(!intersects(rects[i], rects[j]))
         }
@@ -146,6 +138,16 @@ class WorkspaceGeometryTest {
 
     // ---------- normalizeScheme ----------
 
+    /** 0.27.0：单页方案测试构造（触摸板/组件语义与 0.26.x 相同，包一层 CanvasPage）。 */
+    private fun singlePageScheme(
+        touchpad: LayoutRect = LayoutRect(0f, 0.5f, 1f, 0.5f),
+        widgets: List<CanvasWidget> = emptyList(),
+        name: String = "t",
+    ): LayoutScheme = LayoutScheme(
+        id = 10L, name = name, orientation = SchemeOrientation.LANDSCAPE,
+        pages = listOf(CanvasPage(touchpad = touchpad, widgets = widgets)),
+    )
+
     private fun presetAction(id: Long, presetId: Int, x: Float = 0f) = Action(
         id = id, rect = LayoutRect(x, 0f, 0.1f, 0.1f), trigger = HotkeyBinding.Preset(presetId),
     )
@@ -156,35 +158,25 @@ class WorkspaceGeometryTest {
 
     @Test
     fun `normalizeScheme 同触发绑定去重保留先出现者`() {
-        val scheme = LayoutScheme(
-            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
-            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f),
-            widgets = listOf(presetAction(1L, 1), presetAction(2L, 1, x = 0.5f)),
-        )
+        val scheme = singlePageScheme(widgets = listOf(presetAction(1L, 1), presetAction(2L, 1, x = 0.5f)))
         val normalized = WorkspaceGeometry.normalizeScheme(scheme)
-        assertEquals(1, normalized.widgets.size)
-        assertEquals(0f, normalized.widgets[0].rect.x, 1e-4f)
+        assertEquals(1, normalized.pages[0].widgets.size)
+        assertEquals(0f, normalized.pages[0].widgets[0].rect.x, 1e-4f)
     }
 
     @Test
     fun `normalizeScheme 组件数截断到上限`() {
         val widgets = (1..40L).map { presetAction(it, presetId = it.toInt()) }
-        val scheme = LayoutScheme(
-            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
-            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f), widgets = widgets,
-        )
+        val scheme = singlePageScheme(widgets = widgets)
         assertEquals(
-            WorkspaceGeometry.MAX_WIDGETS_PER_SCHEME,
-            WorkspaceGeometry.normalizeScheme(scheme).widgets.size,
+            WorkspaceGeometry.MAX_WIDGETS_PER_PAGE,
+            WorkspaceGeometry.normalizeScheme(scheme).pages[0].widgets.size,
         )
     }
 
     @Test
     fun `normalizeScheme 名称截断且空白回退`() {
-        val longName = LayoutScheme(
-            id = 10L, name = "a".repeat(30), orientation = SchemeOrientation.LANDSCAPE,
-            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f), widgets = emptyList(),
-        )
+        val longName = singlePageScheme(name = "a".repeat(30))
         assertEquals(WorkspaceGeometry.MAX_NAME_LENGTH, WorkspaceGeometry.normalizeScheme(longName).name.length)
         val blank = longName.copy(name = "   ")
         assertEquals("未命名", WorkspaceGeometry.normalizeScheme(blank).name)
@@ -195,14 +187,11 @@ class WorkspaceGeometryTest {
         val wild = Action(
             id = 1L, rect = LayoutRect(0.9f, 0.9f, 2f, -1f), trigger = HotkeyBinding.Preset(1),
         )
-        val scheme = LayoutScheme(
-            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
-            touchpad = LayoutRect(0f, 0f, 10f, 10f), widgets = listOf(wild),
-        )
+        val scheme = singlePageScheme(touchpad = LayoutRect(0f, 0f, 10f, 10f), widgets = listOf(wild))
         val normalized = WorkspaceGeometry.normalizeScheme(scheme)
-        assertTrue(normalized.touchpad.w <= 1f)
-        assertTrue(normalized.widgets[0].rect.w in WorkspaceGeometry.WIDGET_MIN..WorkspaceGeometry.WIDGET_MAX)
-        assertTrue(normalized.widgets[0].rect.x + normalized.widgets[0].rect.w <= 1f)
+        assertTrue(normalized.pages[0].touchpad.w <= 1f)
+        assertTrue(normalized.pages[0].widgets[0].rect.w in WorkspaceGeometry.WIDGET_MIN..WorkspaceGeometry.WIDGET_MAX)
+        assertTrue(normalized.pages[0].widgets[0].rect.x + normalized.pages[0].widgets[0].rect.w <= 1f)
     }
 
     // ---------- filterOrphans ----------
@@ -227,33 +216,22 @@ class WorkspaceGeometryTest {
     @Test
     fun `normalizeScheme 保留并钳制文本组件`() {
         val text = Action(id = 5L, rect = LayoutRect(0.95f, 0.9f, 2f, 0.1f), trigger = null)
-        val scheme = LayoutScheme(
-            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
-            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f), widgets = listOf(text),
-        )
+        val scheme = singlePageScheme(widgets = listOf(text))
         val normalized = WorkspaceGeometry.normalizeScheme(scheme)
-        assertEquals(1, normalized.widgets.size)
-        val first = normalized.widgets[0] as Action
+        assertEquals(1, normalized.pages[0].widgets.size)
+        val first = normalized.pages[0].widgets[0] as Action
         assertTrue(first.trigger == null)
-        assertTrue(normalized.widgets[0].rect.w in WorkspaceGeometry.WIDGET_MIN..WorkspaceGeometry.WIDGET_MAX)
-        assertTrue(normalized.widgets[0].rect.x + normalized.widgets[0].rect.w <= 1f)
+        assertTrue(normalized.pages[0].widgets[0].rect.w in WorkspaceGeometry.WIDGET_MIN..WorkspaceGeometry.WIDGET_MAX)
+        assertTrue(normalized.pages[0].widgets[0].rect.x + normalized.pages[0].widgets[0].rect.w <= 1f)
     }
 
     @Test
     fun `normalizeScheme 第二个文本组件被去重（每方案至多一个）`() {
-        val scheme = LayoutScheme(
-            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
-            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f),
-            widgets = listOf(
-                textWidget(5L),
-                presetAction(1L, 1),
-                textWidget(6L, x = 0.5f),
-            ),
-        )
+        val scheme = singlePageScheme(widgets = listOf(textWidget(5L), presetAction(1L, 1), textWidget(6L, x = 0.5f)))
         val normalized = WorkspaceGeometry.normalizeScheme(scheme)
-        assertEquals(2, normalized.widgets.size)
-        assertEquals(1, normalized.widgets.count { it is Action && it.trigger == null })
-        assertEquals(0f, normalized.widgets.first { it is Action && it.trigger == null }.rect.x, 1e-4f)
+        assertEquals(2, normalized.pages[0].widgets.size)
+        assertEquals(1, normalized.pages[0].widgets.count { it is Action && it.trigger == null })
+        assertEquals(0f, normalized.pages[0].widgets.first { it is Action && it.trigger == null }.rect.x, 1e-4f)
     }
 
     @Test
@@ -272,26 +250,18 @@ class WorkspaceGeometryTest {
     @Test
     fun `normalizeScheme 保留多个旋钮且去重不塌缩`() {
         // 旋钮 id=创建时分配（方案内唯一）：多个旋钮去重后应全部保留
-        val scheme = LayoutScheme(
-            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
-            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f),
-            widgets = listOf(knob(9L), knob(10L), presetAction(1L, 1)),
-        )
+        val scheme = singlePageScheme(widgets = listOf(knob(9L), knob(10L), presetAction(1L, 1)))
         val normalized = WorkspaceGeometry.normalizeScheme(scheme)
-        assertEquals(3, normalized.widgets.size)
-        assertEquals(2, normalized.widgets.count { it is Knob })
+        assertEquals(3, normalized.pages[0].widgets.size)
+        assertEquals(2, normalized.pages[0].widgets.count { it is Knob })
     }
 
     @Test
     fun `normalizeScheme 钳制旋钮灵敏度到合法域`() {
         val normalized = WorkspaceGeometry.normalizeScheme(
-            LayoutScheme(
-                id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
-                touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f),
-                widgets = listOf(knob(9L, stepDegrees = 200)),
-            )
+            singlePageScheme(widgets = listOf(knob(9L, stepDegrees = 200)))
         )
-        assertEquals(KnobConfig.STEP_MAX_DEGREES, (normalized.widgets[0] as Knob).config.stepDegrees)
+        assertEquals(KnobConfig.STEP_MAX_DEGREES, (normalized.pages[0].widgets[0] as Knob).config.stepDegrees)
     }
 
     @Test
@@ -316,26 +286,18 @@ class WorkspaceGeometryTest {
     @Test
     fun `normalizeScheme 保留多个滚轮且去重不塌缩`() {
         // 滚轮 id=创建时分配（同旋钮，方案内唯一）：多个滚轮去重后应全部保留
-        val scheme = LayoutScheme(
-            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
-            touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f),
-            widgets = listOf(wheel(11L), wheel(12L), presetAction(1L, 1)),
-        )
+        val scheme = singlePageScheme(widgets = listOf(wheel(11L), wheel(12L), presetAction(1L, 1)))
         val normalized = WorkspaceGeometry.normalizeScheme(scheme)
-        assertEquals(3, normalized.widgets.size)
-        assertEquals(2, normalized.widgets.count { it is Wheel })
+        assertEquals(3, normalized.pages[0].widgets.size)
+        assertEquals(2, normalized.pages[0].widgets.count { it is Wheel })
     }
 
     @Test
     fun `normalizeScheme 钳制滚轮灵敏度到合法域`() {
         val normalized = WorkspaceGeometry.normalizeScheme(
-            LayoutScheme(
-                id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
-                touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f),
-                widgets = listOf(wheel(11L, stepDp = 500)),
-            )
+            singlePageScheme(widgets = listOf(wheel(11L, stepDp = 500)))
         )
-        assertEquals(WheelConfig.STEP_MAX_DP, (normalized.widgets[0] as Wheel).config.stepDp)
+        assertEquals(WheelConfig.STEP_MAX_DP, (normalized.pages[0].widgets[0] as Wheel).config.stepDp)
     }
 
     @Test
@@ -348,5 +310,63 @@ class WorkspaceGeometryTest {
             )
         )
         assertEquals(1, WorkspaceGeometry.filterOrphans(widgets, emptyList()).size)
+    }
+
+    // ---------- 多页规整与跨页 id（0.27.0） ----------
+
+    @Test
+    fun `normalizeScheme 同预置键分布在不同页各自保留`() {
+        // 去重域=页：同绑定跨页不塌缩（不同页=不同上下文）
+        val scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            pages = listOf(
+                CanvasPage(touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f), widgets = listOf(presetAction(1L, 1))),
+                CanvasPage(touchpad = LayoutRect(0f, 0f, 1f, 0.5f), widgets = listOf(presetAction(2L, 1))),
+            ),
+        )
+        val normalized = WorkspaceGeometry.normalizeScheme(scheme)
+        assertEquals(2, normalized.pages.size)
+        assertEquals(1, normalized.pages[0].widgets.size)
+        assertEquals(1, normalized.pages[1].widgets.size)
+    }
+
+    @Test
+    fun `normalizeScheme 每页组件数各自截断到上限`() {
+        val widgets = (1..40L).map { presetAction(it, presetId = it.toInt()) }
+        val scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            pages = listOf(
+                CanvasPage(touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f), widgets = widgets),
+                CanvasPage(touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f), widgets = widgets),
+            ),
+        )
+        val normalized = WorkspaceGeometry.normalizeScheme(scheme)
+        assertEquals(WorkspaceGeometry.MAX_WIDGETS_PER_PAGE, normalized.pages[0].widgets.size)
+        assertEquals(WorkspaceGeometry.MAX_WIDGETS_PER_PAGE, normalized.pages[1].widgets.size)
+    }
+
+    @Test
+    fun `normalizeScheme 页数截断到上限且空页列表兜底单页`() {
+        val pages = (1..6).map { CanvasPage(touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f)) }
+        val normalized = WorkspaceGeometry.normalizeScheme(
+            LayoutScheme(id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE, pages = pages)
+        )
+        assertEquals(WorkspaceGeometry.MAX_PAGES, normalized.pages.size)
+        val empty = WorkspaceGeometry.normalizeScheme(
+            LayoutScheme(id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE, pages = emptyList())
+        )
+        assertEquals(1, empty.pages.size)
+    }
+
+    @Test
+    fun `newWidgetId 跨页取最大 id 加一`() {
+        val scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            pages = listOf(
+                CanvasPage(touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f), widgets = listOf(presetAction(1L, 1))),
+                CanvasPage(touchpad = LayoutRect(0f, 0.5f, 1f, 0.5f), widgets = listOf(presetAction(7L, 2))),
+            ),
+        )
+        assertEquals(8L, WorkspaceGeometry.newWidgetId(scheme))
     }
 }

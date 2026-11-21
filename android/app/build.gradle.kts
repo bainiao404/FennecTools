@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 37
-        versionName = "0.26.1" // 音频镜像延迟优化：85ms 液位闸门+积压裁剪+低延迟播放路径（纯安卓端）
+        versionCode = 38
+        versionName = "0.27.0" // 画布多页：方案内 1-4 页横向翻页（页点+空白区横滑），settings v4 页结构双格式（纯安卓端）
     }
 
     signingConfigs {

@@ -14,7 +14,7 @@ class SchemeLibraryTest {
 
     private fun scheme(id: Long, name: String = "方案$id") = LayoutScheme(
         id = id, name = name, orientation = SchemeOrientation.LANDSCAPE,
-        touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f), widgets = emptyList(),
+        pages = listOf(CanvasPage(touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f))),
     )
 
     private fun library(vararg schemes: LayoutScheme, activeId: Long = DefaultSchemes.DEFAULT_SCHEME_ID) =

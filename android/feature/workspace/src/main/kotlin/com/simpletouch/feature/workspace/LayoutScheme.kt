@@ -1,17 +1,18 @@
 package com.simpletouch.feature.workspace
 
 /**
- * 工作台布局方案数据模型（0.10.0 引入；0.18.0 重构为 sealed 多态组件，见 [CanvasWidget]）。
+ * 工作台布局方案数据模型（0.10.0 引入；0.18.0 重构为 sealed 多态组件，见 [CanvasWidget]；
+ * 0.27.0 引入方案内多页画布，见 [CanvasPage]）。
  *
  * 设计要点：
  * - 方案绑定单场景朝向（[SchemeOrientation]）：激活方案时设备锁定到该朝向
  *   （MainActivity requestedOrientation），因此坐标无需存双份、旋转不产生形变
  * - 所有几何量为画布比例（0..1）：x/w 相对画布宽度、y/h 相对画布高度，
  *   由 WorkspaceScreen 的 BoxWithConstraints 换算为像素
- * - 触摸板与快捷键组件都是画布组件：触摸板每方案有且仅有一个（不可删除），
- *   组件 z 序=列表顺序（后加的在上层）
- * - 持久化在 settings.json（version=4，序列化在本模块 [WidgetJson]；
- *   畸形数据解析时跳过+钳制，旧版本文件整体重置不迁移）
+ * - 触摸板与快捷键组件都是画布组件；0.27.0 起方案含 1..N 页（[CanvasPage]），
+ *   每页各自持有触摸板矩形与组件，运行态横向翻页切换
+ * - 持久化在 settings.json（version=4，序列化在本模块 [WidgetJson]；畸形数据解析时
+ *   跳过+钳制，旧版本文件整体重置不迁移；页结构双格式兼容——无 pages 键=单页）
  */
 enum class SchemeOrientation { LANDSCAPE, PORTRAIT }
 
@@ -201,13 +202,23 @@ data class VibeSegment(val durationMs: Int, val amplitude: Int) {
 }
 
 /**
- * 工作台布局方案：触摸板 + 画布组件集合（[CanvasWidget] sealed 子类），绑定
- * [orientation] 场景朝向。
+ * 画布页（0.27.0）：一页=完整迷你画布（触摸板矩形 + 组件集合），方案内横向翻页切换
+ * （类安卓桌面分页）。触摸板每页有且仅有一个（不可删除）；组件 z 序=列表顺序（后加的
+ * 在上层）；去重/组件上限均以页为域（文本/任务栏每页至多一个、每页 ≤[WorkspaceGeometry.MAX_WIDGETS_PER_PAGE]）。
+ */
+data class CanvasPage(
+    val touchpad: LayoutRect,
+    val widgets: List<CanvasWidget> = emptyList(),
+)
+
+/**
+ * 工作台布局方案：1..N 页画布（[CanvasPage]）+ 场景朝向绑定 [orientation]；组件 id
+ * 全方案唯一（跨页分配，见 [WorkspaceGeometry.newWidgetId]），保证编辑寻址/摇杆按住
+ * 计数/属性面板跨页不歧义。
  */
 data class LayoutScheme(
     val id: Long,
     val name: String,
     val orientation: SchemeOrientation,
-    val touchpad: LayoutRect,
-    val widgets: List<CanvasWidget>,
+    val pages: List<CanvasPage>,
 )

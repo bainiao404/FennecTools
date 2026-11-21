@@ -122,6 +122,7 @@ private fun widgetTitle(widget: CanvasWidget): String = when (widget) {
 internal fun WidgetPropertySheet(
     widget: CanvasWidget,
     scheme: LayoutScheme,
+    pageIndex: Int,
     caps: Capabilities,
     customHotkeys: List<CustomHotkey>,
     sound: SoundPort,
@@ -145,6 +146,7 @@ internal fun WidgetPropertySheet(
                     is Action -> ActionSection(
                         action = widget,
                         scheme = scheme,
+                        pageIndex = pageIndex,
                         customHotkeys = customHotkeys,
                         iconItems = icon.items,
                         soundItems = sound.items,
@@ -152,7 +154,7 @@ internal fun WidgetPropertySheet(
                         onDraftChange = onDraftChange,
                         onEditTrigger = {
                             // 已放置过滤=排除自身（换绑时自身旧绑定即将被替换）
-                            val placed = scheme.widgets
+                            val placed = scheme.pages[pageIndex].widgets
                                 .filter { it.id != widget.id }
                                 .map { it.dedupKey }
                                 .toSet()
@@ -167,7 +169,7 @@ internal fun WidgetPropertySheet(
                         customHotkeys = customHotkeys,
                         soundItems = sound.items,
                         vibeItems = vibe.items,
-                        onConfigChange = { onDraftChange(scheme.withKnobConfig(widget.id, it)) },
+                        onConfigChange = { onDraftChange(scheme.withKnobConfig(pageIndex, widget.id, it)) },
                         onEditBinding = { pane = PropertyPane.BindingPick(it, emptySet()) },
                         onEditSound = { pane = PropertyPane.SoundPick },
                         onEditVibe = { pane = PropertyPane.VibePick },
@@ -177,7 +179,7 @@ internal fun WidgetPropertySheet(
                         customHotkeys = customHotkeys,
                         soundItems = sound.items,
                         vibeItems = vibe.items,
-                        onConfigChange = { onDraftChange(scheme.withWheelConfig(widget.id, it)) },
+                        onConfigChange = { onDraftChange(scheme.withWheelConfig(pageIndex, widget.id, it)) },
                         onEditBinding = { pane = PropertyPane.BindingPick(it, emptySet()) },
                         onEditSound = { pane = PropertyPane.SoundPick },
                         onEditVibe = { pane = PropertyPane.VibePick },
@@ -185,12 +187,13 @@ internal fun WidgetPropertySheet(
                     is Joystick -> JoystickSection(
                         joystick = widget,
                         caps = caps,
-                        onConfigChange = { onDraftChange(scheme.withJoystickConfig(widget.id, it)) },
+                        onConfigChange = { onDraftChange(scheme.withJoystickConfig(pageIndex, widget.id, it)) },
                         onEditSlot = { pane = PropertyPane.JoystickPick(it) },
                     )
                     is Taskbar -> TaskbarSection(
                         taskbar = widget,
                         scheme = scheme,
+                        pageIndex = pageIndex,
                         onDraftChange = onDraftChange,
                     )
                 }
@@ -208,18 +211,18 @@ internal fun WidgetPropertySheet(
                 placedKeys = p.placedKeys,
                 onPick = { binding ->
                     when (p.target) {
-                        BindingTarget.ActionTrigger -> onDraftChange(scheme.withTrigger(widget.id, binding))
+                        BindingTarget.ActionTrigger -> onDraftChange(scheme.withTrigger(pageIndex, widget.id, binding))
                         BindingTarget.KnobCW -> (widget as? Knob)?.let {
-                            onDraftChange(scheme.withKnobConfig(it.id, it.config.copy(cw = binding)))
+                            onDraftChange(scheme.withKnobConfig(pageIndex, it.id, it.config.copy(cw = binding)))
                         }
                         BindingTarget.KnobCCW -> (widget as? Knob)?.let {
-                            onDraftChange(scheme.withKnobConfig(it.id, it.config.copy(ccw = binding)))
+                            onDraftChange(scheme.withKnobConfig(pageIndex, it.id, it.config.copy(ccw = binding)))
                         }
                         BindingTarget.WheelPositive -> (widget as? Wheel)?.let {
-                            onDraftChange(scheme.withWheelConfig(it.id, it.config.copy(positive = binding)))
+                            onDraftChange(scheme.withWheelConfig(pageIndex, it.id, it.config.copy(positive = binding)))
                         }
                         BindingTarget.WheelNegative -> (widget as? Wheel)?.let {
-                            onDraftChange(scheme.withWheelConfig(it.id, it.config.copy(negative = binding)))
+                            onDraftChange(scheme.withWheelConfig(pageIndex, it.id, it.config.copy(negative = binding)))
                         }
                     }
                     pane = PropertyPane.Main
@@ -247,7 +250,7 @@ internal fun WidgetPropertySheet(
                                 JoystickSlot.RIGHT -> it.config.copy(right = binding)
                                 JoystickSlot.CENTER -> it.config.copy(center = binding)
                             }
-                            onDraftChange(scheme.withJoystickConfig(it.id, config))
+                            onDraftChange(scheme.withJoystickConfig(pageIndex, it.id, config))
                         }
                         pane = PropertyPane.Main
                     },
@@ -261,7 +264,7 @@ internal fun WidgetPropertySheet(
                 resolveCustom = icon::resolve,
                 onDelete = icon::delete,
                 onImport = icon::import,
-                onApply = { tag -> onDraftChange(scheme.withIcon(widget.id, ResourceRef.parse(tag))) },
+                onApply = { tag -> onDraftChange(scheme.withIcon(pageIndex, widget.id, ResourceRef.parse(tag))) },
                 onBack = { pane = PropertyPane.Main },
             )
 
@@ -276,7 +279,7 @@ internal fun WidgetPropertySheet(
                     onDelete = sound::delete,
                     onImport = sound::import,
                     onApply = { tag, gain ->
-                        onDraftChange(scheme.withSound(widget.id, ResourceRef.parse(tag), gain))
+                        onDraftChange(scheme.withSound(pageIndex, widget.id, ResourceRef.parse(tag), gain))
                     },
                     onBack = { pane = PropertyPane.Main },
                 )
@@ -295,7 +298,7 @@ internal fun WidgetPropertySheet(
                     onDelete = vibe::delete,
                     onSaveCustom = vibe::saveCustom,
                     onApply = { tag, gain ->
-                        onDraftChange(scheme.withVibration(widget.id, ResourceRef.parse(tag), gain))
+                        onDraftChange(scheme.withVibration(pageIndex, widget.id, ResourceRef.parse(tag), gain))
                     },
                     onBack = { pane = PropertyPane.Main },
                 )
@@ -310,6 +313,7 @@ internal fun WidgetPropertySheet(
 private fun ActionSection(
     action: Action,
     scheme: LayoutScheme,
+    pageIndex: Int,
     customHotkeys: List<CustomHotkey>,
     iconItems: List<ResourceItem>,
     soundItems: List<ResourceItem>,
@@ -323,10 +327,10 @@ private fun ActionSection(
     val trigger = action.trigger
     if (trigger != null) {
         PropertyRow(label = "按键", value = bindingLabel(trigger, customHotkeys), onEdit = onEditTrigger)
-        ShapeChipsRow(shape = action.shape, onSelect = { onDraftChange(scheme.withShape(action.id, it)) })
+        ShapeChipsRow(shape = action.shape, onSelect = { onDraftChange(scheme.withShape(pageIndex, action.id, it)) })
     } else {
         Text(
-            "文本输入组件：运行态点按唤出输入弹层，实时同步到 PC（每方案至多一个）",
+            "文本输入组件：运行态点按唤出输入弹层，实时同步到 PC（每页至多一个）",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -563,9 +567,10 @@ private fun JoystickSection(
 private fun TaskbarSection(
     taskbar: Taskbar,
     scheme: LayoutScheme,
+    pageIndex: Int,
     onDraftChange: (LayoutScheme) -> Unit,
 ) {
-    ShapeChipsRow(shape = taskbar.shape, onSelect = { onDraftChange(scheme.withShape(taskbar.id, it)) })
+    ShapeChipsRow(shape = taskbar.shape, onSelect = { onDraftChange(scheme.withShape(pageIndex, taskbar.id, it)) })
     val config = taskbar.config
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -575,7 +580,7 @@ private fun TaskbarSection(
         QuantizedSlider(
             value = config.iconSizeDp.toFloat(),
             onValueChange = {
-                onDraftChange(scheme.withTaskbarConfig(taskbar.id, config.copy(iconSizeDp = it.toInt())))
+                onDraftChange(scheme.withTaskbarConfig(pageIndex, taskbar.id, config.copy(iconSizeDp = it.toInt())))
             },
             range = TaskbarConfig.ICON_SIZE_MIN_DP.toFloat()..TaskbarConfig.ICON_SIZE_MAX_DP.toFloat(),
             step = 2f,
@@ -592,7 +597,7 @@ private fun TaskbarSection(
         Switch(
             checked = config.stack,
             onCheckedChange = {
-                onDraftChange(scheme.withTaskbarConfig(taskbar.id, config.copy(stack = it)))
+                onDraftChange(scheme.withTaskbarConfig(pageIndex, taskbar.id, config.copy(stack = it)))
             },
             modifier = Modifier.testTag(TASKBAR_STACK_SWITCH_TAG),
         )

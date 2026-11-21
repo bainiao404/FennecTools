@@ -15,14 +15,19 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,6 +36,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -42,15 +48,23 @@ import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.CustomHotkey
 import com.simpletouch.protocol.InputChannel
 import com.simpletouch.protocol.InputEvent
+import kotlinx.coroutines.launch
 import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlin.math.roundToInt
 
 /**
- * 自定义工作台画布（0.10.0；0.18.0 瘦身为编排层）：触摸板与快捷键组件都是画布组件，
- * 按方案几何（比例坐标）摆放；王者式编辑态支持拖动/尺寸滑杆/形状切换/增删组件/另存为。
- * 渲染（WorkspaceButton/三手势 Widget）、编辑工具栏、picker、弹层挂载（WidgetSheetHost）、
- * 文本输入（TextInputSheet）各自独立文件——本文件只管状态编排与触发接线。
+ * 自定义工作台画布（0.10.0；0.18.0 瘦身为编排层；0.27.0 多页化）：触摸板与快捷键组件
+ * 都是画布组件，按方案几何（比例坐标）摆放；方案含 1..N 页（[CanvasPage]），运行态/
+ * 编辑态像安卓桌面一样横向翻页（页点直达 + 空白区横滑跟手）。渲染（WorkspaceButton/三手势
+ * Widget）、编辑工具栏、picker、弹层挂载（WidgetSheetHost）、文本输入（TextInputSheet）
+ * 各自独立文件——本文件只管状态编排与触发接线。
  *
+ * - 多页（0.27.0）：编辑/组件操作恒作用当前页（[CanvasPagerState.pageIndex]，方案切换
+ *   重置第 1 页）；翻页手势只接管画布空白区（命中测试排除当前页触摸板/可见组件矩形，
+ *   触摸板与组件手势零冲突——与经验 #33 同一消费链语义）；页点指示器运行态仅多页显示
+ *   （存量单页用户零变化）；组件 id 全方案唯一，编辑寻址/摇杆按住计数跨页不歧义
  * - 运行态：触摸板槽位（app 注入 [com.simpletouch.feature.touchpad.TouchpadGestureArea]）
  *   承载手势语义；点按组件经 [TriggerSender.sendBinding] 发 HOTKEY/HOTKEY_KEYS，文本组件
  *   （trigger=null 的 Action）点按唤出 [TextInputSheet] 实时同步输入，z 序=组件列表顺序
@@ -96,22 +110,36 @@ fun WorkspaceScreen(
     val latestScheme by rememberUpdatedState(scheme)
     val latestCustomHotkeys by rememberUpdatedState(customHotkeys)
 
-    // 编辑态选中组件（TOUCHPAD_WIDGET_ID=触摸板，其余=组件 id）
+    // ---- 多页状态（0.27.0）：编辑态恒作用当前页；切换方案重置第 1 页 ----
+    val pagerState = remember(scheme.id) { CanvasPagerState(0) }
+    val pageCount = scheme.pages.size
+    // 页数变化（加/删页）钳制当前页下标（删当前页→钳到新末页）
+    LaunchedEffect(pageCount) {
+        if (pagerState.pageIndex > pageCount - 1) pagerState.resetTo(pageCount - 1)
+    }
+    val settledIndex = pagerState.pageIndex.coerceIn(0, pageCount - 1)
+
+    // 编辑态选中组件（TOUCHPAD_WIDGET_ID=触摸板，其余=组件 id）；切页/切模式清空
     var selectedId by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(editing) { selectedId = null }
+    LaunchedEffect(settledIndex) { selectedId = null }
 
     var showAddPicker by remember { mutableStateOf(false) }
     var showSaveAs by remember { mutableStateOf(false) }
     var showTextInput by remember { mutableStateOf(false) }
     // 编辑态组件弹层（0.18.0 统一状态，替代旧六个独立弹层变量）
     var sheet by remember { mutableStateOf<WidgetSheet?>(null) }
+    // 待删页下标（0.27.0：编辑态长按页点 → 二次确认）
+    var pendingDeletePage by remember { mutableStateOf<Int?>(null) }
 
     // 摇杆按住键跨组件计数（0.14.0）：Screen 级共享，防多摇杆绑同一键时 down/up 竞态
     val joystickHoldTracker = remember { JoystickHoldTracker() }
+    val scope = rememberCoroutineScope()
 
-    // 孤儿组件渲染过滤（custom 引用无定义）
-    val visibleWidgets = remember(scheme.widgets, customHotkeys) {
-        WorkspaceGeometry.filterOrphans(scheme.widgets, customHotkeys)
+    // 草稿变换入口：以最新草稿为基准应用页内变换（pointerInput 陈旧闭包只捕获
+    // rememberUpdatedState 的 State 实例，读到的恒为最新值——经验 #51）
+    val onDraft: ((LayoutScheme) -> LayoutScheme) -> Unit = { transform ->
+        editor.onDraftChange(transform(latestScheme))
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -139,105 +167,81 @@ fun WorkspaceScreen(
             val canvasW = constraints.maxWidth.toFloat()
             val canvasH = constraints.maxHeight.toFloat()
 
-            val tp = scheme.touchpad
-            val tpOffset = Modifier.offset {
-                IntOffset((tp.x * canvasW).roundToInt(), (tp.y * canvasH).roundToInt())
-            }
-            val tpSize = Modifier.size(
-                with(LocalDensity.current) { (tp.w * canvasW).toDp() },
-                with(LocalDensity.current) { (tp.h * canvasH).toDp() },
-            )
-
-            // 触摸板槽位（app 注入手势表面；编辑态由 app 以 enabled=false 注入）
-            touchpad(tpOffset.then(tpSize))
-
-            if (editing) {
-                TouchpadEditOverlay(
-                    tpOffset = tpOffset,
-                    tpSize = tpSize,
-                    selected = selectedId == WorkspaceGeometry.TOUCHPAD_WIDGET_ID,
-                    onSelect = { selectedId = WorkspaceGeometry.TOUCHPAD_WIDGET_ID },
-                    onDrag = { amount ->
-                        editor.onDraftChange(
-                            latestScheme.moveWidget(
-                                WorkspaceGeometry.TOUCHPAD_WIDGET_ID,
-                                amount.x / canvasW,
-                                amount.y / canvasH,
-                            )
-                        )
-                    },
-                )
-            } else {
-                // 手势提示覆盖（无 pointerInput，不拦截触摸；0.20.1 触摸板改黑色拟物面，
-                // 提示文字随板面改浅色——深灰字在炭黑底上不可见）
-                Box(modifier = tpOffset.then(tpSize), contentAlignment = Alignment.BottomCenter) {
-                    Text(
-                        "单指滑动=移动 · 点按=左键 · 长按=拖拽 · 双指点按=右键 · 双指滑动=滚轮 · 三指点按=中键",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.45f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(bottom = 6.dp),
-                    )
-                }
-            }
-
-            visibleWidgets.forEach { w ->
-                CanvasWidgetNode(
-                    widget = w,
-                    canvasW = canvasW,
-                    canvasH = canvasH,
-                    editing = editing,
-                    selectedId = selectedId,
-                    caps = caps,
-                    customHotkeys = latestCustomHotkeys,
-                    resolveCustomIcon = icon::resolve,
-                    onSelect = { selectedId = w.id },
-                    onDrag = { amount ->
-                        editor.onDraftChange(
-                            latestScheme.moveWidget(w.id, amount.x / canvasW, amount.y / canvasH)
-                        )
-                    },
-                    channel = channel,
-                    holdTracker = joystickHoldTracker,
-                    onTriggerFeedback = onTriggerFeedback,
-                    onEditText = { showTextInput = true },
-                    onEditCustom = customKeys::edit,
-                    taskbar = taskbar,
-                )
-            }
-
-            // 选中对象缩放手柄（0.19.0 直接操纵尺寸；组件之上，触摸板与画布组件统一）
-            if (editing) {
-                val selId = selectedId
-                val selRect = when (selId) {
-                    null -> null
-                    WorkspaceGeometry.TOUCHPAD_WIDGET_ID -> scheme.touchpad
-                    else -> scheme.findWidget(selId)?.rect
-                }
-                if (selId != null && selRect != null) {
-                    ResizeHandleOverlay(
-                        rect = selRect,
+            // 页容器：背景横滑翻页手势（运行态+编辑态同开；空白区命中测试排除触摸板/组件）
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .canvasPageDragGesture(
+                        state = pagerState,
+                        pageCount = pageCount,
                         canvasW = canvasW,
                         canvasH = canvasH,
-                        onResize = { dxF, dyF ->
-                            val current = if (selId == WorkspaceGeometry.TOUCHPAD_WIDGET_ID) {
-                                latestScheme.touchpad
-                            } else {
-                                latestScheme.findWidget(selId)?.rect
-                            }
-                            if (current != null) {
-                                editor.onDraftChange(
-                                    latestScheme.resizeWidget(
-                                        selId,
-                                        newW = current.w + dxF,
-                                        newH = current.h + dyF,
-                                    )
-                                )
-                            }
+                        excludedRects = {
+                            val s = latestScheme
+                            val idx = settledIndex.coerceIn(0, s.pages.size - 1)
+                            val page = s.pages[idx]
+                            WorkspaceGeometry.filterOrphans(page.widgets, latestCustomHotkeys)
+                                .map { it.rect } + page.touchpad
                         },
-                    )
+                    ),
+            ) {
+                // 相邻页渲染（floor/ceil）：position 仅在 graphicsLayer 内逐帧读取
+                // （重组只在页对变化时发生，拖动帧零重组）
+                val pagePair by remember(pageCount) {
+                    derivedStateOf {
+                        val pos = pagerState.position
+                        val lo = floor(pos).toInt().coerceIn(0, pageCount - 1)
+                        val hi = ceil(pos).toInt().coerceIn(0, pageCount - 1)
+                        lo to hi
+                    }
                 }
+                for (i in pagePair.first..pagePair.second) {
+                    key(i) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer { translationX = (i - pagerState.position) * canvasW },
+                        ) {
+                            CanvasPageContent(
+                                page = scheme.pages[i],
+                                pageIndex = i,
+                                canvasW = canvasW,
+                                canvasH = canvasH,
+                                editing = editing,
+                                pageDotsVisible = pageCount > 1,
+                                selectedId = selectedId,
+                                caps = caps,
+                                customHotkeys = latestCustomHotkeys,
+                                channel = channel,
+                                holdTracker = joystickHoldTracker,
+                                icon = icon,
+                                taskbar = taskbar,
+                                onTriggerFeedback = onTriggerFeedback,
+                                onEditText = { showTextInput = true },
+                                onEditCustom = customKeys::edit,
+                                touchpad = touchpad,
+                                onSelect = { selectedId = it },
+                                onDraft = onDraft,
+                            )
+                        }
+                    }
+                }
+
+                // 页点指示器（运行态仅多页显示=存量单页零变化；编辑态恒显+「＋」加页）
+                PageIndicator(
+                    pageCount = pageCount,
+                    currentPage = settledIndex,
+                    editing = editing,
+                    onSelectPage = { target -> scope.launch { pagerState.animateToPage(target) } },
+                    onAddPage = {
+                        onDraft { it.withPageAdded(settledIndex) }
+                        scope.launch { pagerState.animateToPage(settledIndex + 1) }
+                    },
+                    onRequestDeletePage = { pendingDeletePage = it },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 2.dp),
+                )
             }
         }
 
@@ -247,7 +251,7 @@ fun WorkspaceScreen(
                 onAddClick = { showAddPicker = true },
                 onDeleteClick = {
                     selectedId?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }?.let {
-                        editor.onDraftChange(latestScheme.withoutWidget(it))
+                        editor.onDraftChange(latestScheme.withoutWidget(settledIndex, it))
                         selectedId = null
                     }
                 },
@@ -266,20 +270,21 @@ fun WorkspaceScreen(
         // 统一创建流（0.19.0 先放置后配置）：点选即以默认配置落位（智能空位）+ 自动选中；
         // 手势组件（旋钮/滚轮/摇杆）随即自动打开属性面板（预填默认值），点按/文本落位即用
         val addCreated: (CanvasWidget) -> Unit = { widget ->
-            editor.onDraftChange(latestScheme.withAddedWidget(widget))
+            editor.onDraftChange(latestScheme.withAddedWidget(settledIndex, widget))
             selectedId = widget.id
             showAddPicker = false
             if (widget !is Action) sheet = WidgetSheet.Property(widget.id)
         }
         AddWidgetPicker(
             scheme = scheme,
+            pageIndex = settledIndex,
             caps = caps,
             customHotkeys = customHotkeys,
             onAdd = addCreated,
-            onAddKnob = { addCreated(WidgetFactory.knob(latestScheme)) },
-            onAddWheel = { addCreated(WidgetFactory.wheel(latestScheme)) },
-            onAddJoystick = { addCreated(WidgetFactory.joystick(latestScheme)) },
-            onAddTaskbar = { addCreated(WidgetFactory.taskbar(latestScheme)) },
+            onAddKnob = { addCreated(WidgetFactory.knob(latestScheme, settledIndex)) },
+            onAddWheel = { addCreated(WidgetFactory.wheel(latestScheme, settledIndex)) },
+            onAddJoystick = { addCreated(WidgetFactory.joystick(latestScheme, settledIndex)) },
+            onAddTaskbar = { addCreated(WidgetFactory.taskbar(latestScheme, settledIndex)) },
             onCreateCustom = {
                 showAddPicker = false
                 customKeys.create()
@@ -311,6 +316,25 @@ fun WorkspaceScreen(
         )
     }
 
+    pendingDeletePage?.let { target ->
+        AlertDialog(
+            onDismissRequest = { pendingDeletePage = null },
+            title = { Text("删除页面") },
+            text = { Text("删除第 ${target + 1} 页？该页上的组件将一并删除。") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDraft { it.withPageRemoved(target) }
+                    pendingDeletePage = null
+                    selectedId = null
+                }) { Text("删除") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeletePage = null }) { Text("取消") }
+            },
+            modifier = Modifier.testTag(WORKSPACE_PAGE_DELETE_CONFIRM_TAG),
+        )
+    }
+
     WidgetSheetHost(
         sheet = sheet,
         caps = caps,
@@ -319,9 +343,145 @@ fun WorkspaceScreen(
         icon = icon,
         vibe = vibe,
         scheme = latestScheme,
+        pageIndex = settledIndex,
         onDraftChange = editor::onDraftChange,
         onDismiss = { sheet = null },
     )
+}
+
+/**
+ * 单页画布内容（0.27.0 自 WorkspaceScreen 内联块抽取）：触摸板槽位 + 手势提示/编辑
+ * 覆盖层 + 组件循环 + 缩放手柄，全部以 [page] 为几何源。[pageIndex] 绑定该页下标
+ * （组件 id 全方案唯一、组件不跨页迁移，pointerInput 陈旧闭包持有的 pageIndex 恒正确）。
+ * 草稿变换统一走 [onDraft]（以最新草稿为基准，见 WorkspaceScreen 内注释）。
+ */
+@Composable
+private fun CanvasPageContent(
+    page: CanvasPage,
+    pageIndex: Int,
+    canvasW: Float,
+    canvasH: Float,
+    editing: Boolean,
+    pageDotsVisible: Boolean,
+    selectedId: Long?,
+    caps: Capabilities,
+    customHotkeys: List<CustomHotkey>,
+    channel: InputChannel,
+    holdTracker: JoystickHoldTracker,
+    icon: IconPort,
+    taskbar: TaskbarPort,
+    onTriggerFeedback: (TriggerFeedback) -> Unit,
+    onEditText: () -> Unit,
+    onEditCustom: (CustomHotkey) -> Unit,
+    touchpad: @Composable (Modifier) -> Unit,
+    onSelect: (Long) -> Unit,
+    onDraft: ((LayoutScheme) -> LayoutScheme) -> Unit,
+) {
+    val tp = page.touchpad
+    val tpOffset = Modifier.offset {
+        IntOffset((tp.x * canvasW).roundToInt(), (tp.y * canvasH).roundToInt())
+    }
+    val tpSize = Modifier.size(
+        with(LocalDensity.current) { (tp.w * canvasW).toDp() },
+        with(LocalDensity.current) { (tp.h * canvasH).toDp() },
+    )
+
+    // 触摸板槽位（app 注入手势表面；编辑态由 app 以 enabled=false 注入）
+    touchpad(tpOffset.then(tpSize))
+
+    if (editing) {
+        TouchpadEditOverlay(
+            tpOffset = tpOffset,
+            tpSize = tpSize,
+            selected = selectedId == WorkspaceGeometry.TOUCHPAD_WIDGET_ID,
+            onSelect = { onSelect(WorkspaceGeometry.TOUCHPAD_WIDGET_ID) },
+            onDrag = { amount ->
+                onDraft {
+                    it.moveWidget(
+                        pageIndex,
+                        WorkspaceGeometry.TOUCHPAD_WIDGET_ID,
+                        amount.x / canvasW,
+                        amount.y / canvasH,
+                    )
+                }
+            },
+        )
+    } else {
+        // 手势提示覆盖（无 pointerInput，不拦截触摸；0.20.1 触摸板改黑色拟物面，
+        // 提示文字随板面改浅色——深灰字在炭黑底上不可见）；0.27.0 页点悬于画布底部
+        // 时提示文字上抬避让
+        Box(modifier = tpOffset.then(tpSize), contentAlignment = Alignment.BottomCenter) {
+            Text(
+                "单指滑动=移动 · 点按=左键 · 长按=拖拽 · 双指点按=右键 · 双指滑动=滚轮 · 三指点按=中键",
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.45f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(bottom = if (pageDotsVisible) 26.dp else 6.dp),
+            )
+        }
+    }
+
+    // 孤儿组件渲染过滤（custom 引用无定义）——按页
+    val visibleWidgets = remember(page.widgets, customHotkeys) {
+        WorkspaceGeometry.filterOrphans(page.widgets, customHotkeys)
+    }
+    visibleWidgets.forEach { w ->
+        CanvasWidgetNode(
+            widget = w,
+            canvasW = canvasW,
+            canvasH = canvasH,
+            editing = editing,
+            selectedId = selectedId,
+            caps = caps,
+            customHotkeys = customHotkeys,
+            resolveCustomIcon = icon::resolve,
+            onSelect = { onSelect(w.id) },
+            onDrag = { amount ->
+                onDraft { it.moveWidget(pageIndex, w.id, amount.x / canvasW, amount.y / canvasH) }
+            },
+            channel = channel,
+            holdTracker = holdTracker,
+            onTriggerFeedback = onTriggerFeedback,
+            onEditText = onEditText,
+            onEditCustom = onEditCustom,
+            taskbar = taskbar,
+        )
+    }
+
+    // 选中对象缩放手柄（0.19.0 直接操纵尺寸；组件之上，触摸板与画布组件统一）
+    if (editing) {
+        val selId = selectedId
+        val selRect = when (selId) {
+            null -> null
+            WorkspaceGeometry.TOUCHPAD_WIDGET_ID -> page.touchpad
+            else -> page.findWidget(selId)?.rect
+        }
+        if (selId != null && selRect != null) {
+            ResizeHandleOverlay(
+                rect = selRect,
+                canvasW = canvasW,
+                canvasH = canvasH,
+                onResize = { dxF, dyF ->
+                    val current = if (selId == WorkspaceGeometry.TOUCHPAD_WIDGET_ID) {
+                        page.touchpad
+                    } else {
+                        page.findWidget(selId)?.rect
+                    }
+                    if (current != null) {
+                        onDraft {
+                            it.resizeWidget(
+                                pageIndex,
+                                selId,
+                                newW = current.w + dxF,
+                                newH = current.h + dyF,
+                            )
+                        }
+                    }
+                },
+            )
+        }
+    }
 }
 
 /** 编辑态触摸板覆盖层（点选+拖动，位于触摸板之上、组件之下）。 */
@@ -484,3 +644,6 @@ private fun CanvasWidgetNode(
 
 /** 画布 testTag（androidTest 定位）。 */
 const val WORKSPACE_CANVAS_TAG = "workspace_canvas"
+
+/** 删页二次确认弹层 testTag（androidTest 定位）。 */
+const val WORKSPACE_PAGE_DELETE_CONFIRM_TAG = "workspace_page_delete_confirm"

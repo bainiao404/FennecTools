@@ -20,31 +20,31 @@ class DefaultSchemesTest {
 
     @Test
     fun `默认方案 触摸板底部全宽无组件`() {
-        val tp = DefaultSchemes.defaultScheme().touchpad
+        val tp = DefaultSchemes.defaultScheme().pages[0].touchpad
         assertEquals(0f, tp.x, 1e-4f)
         assertEquals(1f, tp.w, 1e-4f)
         assertEquals(0.55f, tp.y, 1e-4f)
         assertEquals(0.45f, tp.h, 1e-4f)
-        assertTrue(DefaultSchemes.defaultScheme().widgets.isEmpty())
+        assertTrue(DefaultSchemes.defaultScheme().pages[0].widgets.isEmpty())
     }
 
     @Test
     fun `经典方案 11 预置键网格全部在画布内且绑定唯一`() {
         val classic = DefaultSchemes.classicScheme()
-        assertEquals(11, classic.widgets.size)
-        val triggers = classic.widgets.map { (it as Action).trigger }
+        assertEquals(11, classic.pages[0].widgets.size)
+        val triggers = classic.pages[0].widgets.map { (it as Action).trigger }
         assertEquals(11, triggers.distinct().size)
         assertEquals(
             WorkspacePresets.ALL.map { HotkeyBinding.Preset(it.id) }.toSet(),
             triggers.toSet(),
         )
-        classic.widgets.forEach {
+        classic.pages[0].widgets.forEach {
             assertTrue(it is Action)
             assertTrue("x+w 越界", it.rect.x + it.rect.w <= 1f + 1e-4f)
             assertTrue("y+h 越界", it.rect.y + it.rect.h <= 1f + 1e-4f)
             assertTrue("宽下限", it.rect.w >= WorkspaceGeometry.WIDGET_MIN)
         }
-        assertEquals(LayoutRect(0f, 0f, 0.5f, 1f), classic.touchpad)
+        assertEquals(LayoutRect(0f, 0f, 0.5f, 1f), classic.pages[0].touchpad)
     }
 
     @Test
@@ -59,10 +59,11 @@ class DefaultSchemesTest {
         listOf(SchemeOrientation.LANDSCAPE, SchemeOrientation.PORTRAIT).forEach { orientation ->
             val template = DefaultSchemes.blankTemplate(id = 99L, name = "新方案", orientation = orientation)
             assertEquals(orientation, template.orientation)
-            assertEquals(0f, template.touchpad.x, 1e-4f)
-            assertEquals(1f, template.touchpad.w, 1e-4f)
-            assertTrue(template.touchpad.y + template.touchpad.h <= 1f)
-            assertTrue(template.widgets.isEmpty())
+            assertTrue("出厂方案均单页", template.pages.size == 1)
+            assertEquals(0f, template.pages[0].touchpad.x, 1e-4f)
+            assertEquals(1f, template.pages[0].touchpad.w, 1e-4f)
+            assertTrue(template.pages[0].touchpad.y + template.pages[0].touchpad.h <= 1f)
+            assertTrue(template.pages[0].widgets.isEmpty())
             assertEquals(template, WorkspaceGeometry.normalizeScheme(template))
         }
     }
