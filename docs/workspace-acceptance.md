@@ -357,3 +357,29 @@ androidTest 运行自身会卸载被测 App（AGP connectedAndroidTest 常规行
 ### C. 新经验（并入 任务继承.md §5 #54）
 
 - ①**COM 接口字符串出参默认 marshal 踩坑双连**：IShellLinkW.GetPath 的 `[Out] char[]` 在 COM 接口方法里默认走 SafeArray marshaler → **CLR FailFast 0x80131506 崩进程**（P/Invoke 里 char[] 默认 LPArray 不炸，仅 COM 接口）；改 StringBuilder+LPWStr 后字符串被 **ANSI 字节错位解码成乱码**（"C:\Windows..." 每两字节一汉字）——IShellLink 系列**一律绕开字符串出参**：GetIDList→SHGetPathFromIDListW（纯 P/Invoke）。②**GDI+ 经典缺陷**：GdipCreateBitmapFromHBITMAP 对 32bpp 带 alpha 的 DIB section（IShellItemImageFactory.GetImage 的产物）恒返回 InvalidParameter——**GetDIBits 取像素→GdipCreateBitmapFromScan0(PARGB)→GdipSaveImageToStream** 才是正路。③**IShellItemImageFactory 的 IID 以本机 SDK idl 为准**（shobjidl_core.idl：bcc18b79-ba16-442f-**80c4**-8a59c30c463b——凭记忆写尾段必错，QI 恒 E_NOINTERFACE 且注册表 HKCR\Interface 无此键可自查）。④**COM shell 调用（SHCreateItemFromParsingName 等）在常驻轮询线程有偶发阻塞风险**（实测单次挂死线程）——**降频缓存**（pinned 30s）+ 单轮耗时告警，勿每秒全量 COM 解析。⑤**ExcludedClasses 之外的坑**：UWP ApplicationFrameWindow 的宿主进程恒为 ApplicationFrameHost.exe（多 frame 共享）——窗口身份须经子窗口（CoreWindow）pid 解析真实 AUMID，否则图标/固定项匹配全错。⑥**z 序即 dock 顺序**：ACTIVATE/MINIMIZE 改变窗口 z 序 → 下轮 SYNC 重排 dock 图标位置——E2E 点按坐标必须每步重新截图定位，不能复用上一步坐标（本轮两次点错目标）。⑦**Android 侧 Compose testTag 不进 uiautomator dump**（testTagsAsResourceId 未开）——画布组件 E2E 定位用截图裁剪放大+像素核对，或读 contentDescription（Image 的 title）。⑧**agent exe 目录 DLL 缺失假象**：`dotnet build` 报成功但旧进程文件锁致拷贝失败（MSB3027 静默吞进 grep）——启动前 `Get-Process SimpleTouch.Agent* | Stop-Process` + ls 验 DLL 存在（#9/#34 强化版）。
+
+## 0.25.0 附录：画布任务栏组件显示配置——图标大小+网格换行+同应用多窗口堆叠（纯安卓端）
+
+> 分支 `feature/taskbar-grid-stack`。设计方案经用户审核批准（四决策：**点击堆叠组=弹窗口列表**[点行=激活，近似 Windows 缩略图菜单]、**长按堆叠组=窗口列表弹层**[行尾「关闭」仍走 0.24.0 二次确认]、**堆叠做属性面板开关**[默认开]、**图标大小 24–64dp 默认 40**）。关键结论：PC 端 iconId=MD5(窗口 identity)，同应用多窗口天然同值且快照已带每窗口 id/title/state/z 序——**堆叠分组纯安卓端做，协议 v1.6 与 PC 端零改动**。
+
+### A. 改动内容
+
+- **模型**：`TaskbarConfig`（`iconSizeDp` 24–64 默认 40 + `stack` 默认 true，`normalized()` 钳制，LayoutScheme.kt 同 Knob/Wheel/JoystickConfig 惯例）+ `CanvasWidget.Taskbar` 增 `config` 字段（零配置→显示配置，dedupKey 语义不变）
+- **serde（settings v4 可加性，不 bump）**：WidgetJson taskbar 分支写/读 `config` 对象（缺 key/缺对象=出厂默认、iconSize 越界钳制）——旧 APK 未知键忽略、新 APK 读旧文件回默认，双向兼容
+- **分组纯函数 `TaskbarStacking.kt`**：`groupTaskbarItems(items, stackEnabled)` 按 iconId 归并（LinkedHashMap 保首现位置=固定项槽位语义保留，组员保持快照原序=PC z 序）；`TaskbarGroup` 值类型（stacked/hasWindow/aggregateState——任一前台=前台样式/全最小化=最小化样式/否则后台）
+- **TaskbarWidget 重写**：格子=配置值钳 24–64dp（自适应尺寸退役）；**行数=floor(可视高/行高[cell+5dp])、列数=floor(可视宽/格)**——1 行=单行+横向滚动（0.24.0 行为）、≥2 行=**行主序网格+溢出纵向滚动**；堆叠组=合并一格+右上角计数角标（14dp 圆徽 primary/onPrimary）+指示条按 aggregateState 聚合+contentDescription「… 等 N 个窗口」；堆叠组点按/长按=`TaskbarWindowListDialog`（行=组员 title+状态标签[前台/后台/最小化/固定项]，点行=激活[固定项=LAUNCH]，withClose=长按语义行尾「关闭」→复用 0.24.0 关闭二次确认弹层）；单条目组行为与 0.24.0 完全一致
+- **属性面板**：TaskbarSection 增「图标大小」QuantizedSlider（24–64dp step2，实时回写）+「堆叠同应用窗口」Switch；`SchemeOps.withTaskbarConfig`（经 normalized 钳制）；说明文字更新
+- **picker 预览卡**：TaskbarPreviewVisual 第二格示意计数角标
+- app/core:protocol/core:bluetooth/PC 双端：**零改动**（versionCode 35/versionName 0.25.0 仅版本号）
+
+### B. 验证
+
+- JVM：**workspace 全绿**（新增 TaskbarStackingTest 8 例[归并保序/首现位置/开关关闭平铺/空快照/三种聚合状态/纯固定项组]+SchemeOpsTest withTaskbarConfig 3 例[定点更新/钳制/非目标无操作]）
+- 真机 androidTest（Pad 5 Pro）：**148/148 全绿**（workspace 111=104+7 新例：堆叠合并+角标[unmerged 树]/开关关闭平铺/点按堆叠组弹列表+点行激活不发直达动作/长按弹列表+逐窗口关闭走二次确认/网格换行几何断言[y 跨行差>格宽+行内 x 递增]/属性面板滑杆 SetProgress+开关回写/serde config 往返+旧格式默认+越界钳制；app 34+touchpad 3 首轮通过）——**新坑：combinedClickable 合并语义边界内 testTag 仅 unmerged 树可见**（badge 断言需 `useUnmergedTree=true`，首轮 1 例红即此）
+- 真机 E2E（Pad 5 Pro + Win10 21H2 真实桌面）：备份/恢复 settings → settings 直写 taskbar（rect 0.8×0.30 + config iconSize=48/stack=true）→ **TASKBAR_SYNC count=16 实证**（3 个 notepad 窗口+真实桌面）→ **网格换行实证**（48dp 格两行 10+2，12 组=16 条目−4 合并精确吻合）→ **堆叠角标实证**（notepad「3」/白鸟GKD「2」/资源管理器「2」，真实图标+前台指示条齐备）→ **点击堆叠组=窗口列表**（「窗口列表（3）」3 行按 z 序+状态标签[前台/后台]，无关闭按钮=点击语义正确）→ **点行激活**：点 note1 行→`TASKBAR_ACTION id=0x81190 action=ACTIVATE`→**PC GetForegroundWindow=0x81190「note1.txt - 记事本」精确一致** → **长按堆叠组=列表带「关闭」**（行序随 z 序更新 note1 居首）→ 点 note2「关闭」→「确定关闭「note2.txt - 记事本」吗？」二次确认 → `action=CLOSE` → **SYNC 16→15+notepad 进程 3→2** → dock 角标 3→2 更新 → **配置生效实证**（改 iconSize=24+stack=false 重启：15 格平铺单行小图标、无角标、notepad×3/GKD×2/资源管理器×2 各自独立成格）→ 触摸板回归 7 move/s（链路零影响）
+- 人工复核遗留：堆叠组在 PC z 序变化时组位置随首成员漂移（Windows 任务栏同语义，符合预期）、固定项+同 identity 双 .lnk 罕见场景归并显示（点击列表行 LAUNCH 可用）、角标在小格子（24dp）下占图标比例较大（观感可接受）、网格溢出纵向滚动仅在条目超容量时出现（E2E 未触发，几何断言由 androidTest 覆盖）
+
+### C. 新经验（并入 任务继承.md §5 #55）
+
+- **combinedClickable 合并语义边界内 testTag 仅 unmerged 树可见**：可点击祖先（combinedClickable/clickable）是合并边界，子节点 testTag 在 merged 树被吞——断言须 `onNodeWithTag(tag, useUnmergedTree = true)`（0.24.0 的格子 testTag 挂在可点击节点自身故未踩到，0.25.0 角标挂在子节点首轮即红）
+- **connectedAndroidTest 结束后被测 App 可能被整体卸载**（本轮 app 模块跑完 com.simpletouch.app 消失、run-as 报 unknown package）——androidTest 后 E2E 前先 `dumpsys package` 确认版本存在，必要时 `install -r` 重装+重推 settings

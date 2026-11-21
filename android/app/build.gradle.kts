@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 34
-        versionName = "0.24.0" // 任务栏组件：TASKBAR_*(0x27–0x2A)+caps bit9，PC 任务栏镜像图标 dock（快照+动作+图标拉取）
+        versionCode = 35
+        versionName = "0.25.0" // 任务栏组件显示配置：图标大小 24–64dp+网格换行+同应用多窗口堆叠（纯安卓端，协议/PC 零改动）
     }
 
     signingConfigs {

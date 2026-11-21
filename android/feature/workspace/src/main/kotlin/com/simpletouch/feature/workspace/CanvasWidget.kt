@@ -97,15 +97,18 @@ data class Joystick(
 ) : CanvasWidget
 
 /**
- * 任务栏组件（0.24.0 语义）：镜像 PC 系统任务栏（运行中窗口+固定未运行项）为图标 dock——
- * 点按图标=仿真任务栏单击（未在前台→激活/还原、已在前台→最小化，固定未运行项=启动）、
- * 长按=关闭确认弹层。内容为运行态实时数据（[TaskbarPort] 推送，TaskbarSync 全量快照），
- * 组件本身零配置；**每方案至多一个**（dedupKey 全方案唯一，同文本哨兵机制）。
+ * 任务栏组件（0.24.0 语义；0.25.0 增显示配置）：镜像 PC 系统任务栏（运行中窗口+固定未运行项）
+ * 为图标 dock——点按图标=仿真任务栏单击（未在前台→激活/还原、已在前台→最小化，固定未运行项=
+ * 启动）、长按=关闭确认弹层；格子大小 [TaskbarConfig.iconSizeDp] 可配、高度容纳第二行时换行
+ * 为网格布局、同应用多窗口按 [TaskbarConfig.stack] 堆叠（合并一格+窗口列表弹层）。内容为运行态
+ * 实时数据（[TaskbarPort] 推送，TaskbarSync 全量快照）；**每方案至多一个**（dedupKey 全方案
+ * 唯一，同文本哨兵机制）。
  */
 data class Taskbar(
     override val id: Long,
     override val rect: LayoutRect,
     override val shape: String = ButtonShape.PILL,
+    val config: TaskbarConfig = TaskbarConfig.DEFAULT,
 ) : CanvasWidget
 
 // ---------- 能力域查询（唯一事实来源：新增子类时本文件两处 when 编译器强制同步） ----------

@@ -98,6 +98,13 @@ fun LayoutScheme.withJoystickConfig(id: Long, joystick: JoystickConfig): LayoutS
     }
 )
 
+/** 更新任务栏组件配置（0.25.0：图标大小/堆叠开关；仅对 Taskbar 生效，经 [TaskbarConfig.normalized] 钳制）。 */
+fun LayoutScheme.withTaskbarConfig(id: Long, taskbar: TaskbarConfig): LayoutScheme = copy(
+    widgets = widgets.map {
+        if (it.id == id && it is Taskbar) it.copy(config = taskbar.normalized()) else it
+    }
+)
+
 /**
  * 设置组件触发反馈（音效/震动通道统一入口，0.18.0 收敛替代 withWidgetSound/withWidgetVibration
  * 与三张域表双写）：对支持反馈的组件（Action/Knob/Wheel——[CanvasWidget.feedbackOrNull] 域）

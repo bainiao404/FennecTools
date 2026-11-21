@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -77,6 +78,10 @@ const val JOYSTICK_PICK_GAMEPAD_CHIP_PREFIX = "workspace_joystick_pick_gp_"
 /** 摇杆输出模式 chip testTag（0.23.0 轴模式）。 */
 const val JOYSTICK_OUTPUT_KEYS_CHIP_TAG = "workspace_joystick_output_keys_chip"
 const val JOYSTICK_OUTPUT_AXIS_CHIP_TAG = "workspace_joystick_output_axis_chip"
+
+/** 任务栏配置区 testTag（0.25.0：图标大小滑杆+堆叠开关）。 */
+const val TASKBAR_ICON_SIZE_SLIDER_TAG = "workspace_taskbar_icon_size_slider"
+const val TASKBAR_STACK_SWITCH_TAG = "workspace_taskbar_stack_switch"
 
 /** 内切面板状态机：主面板 ↔ 选键/图标/音效/震动（同弹层内容切换，不叠二级弹窗）。 */
 private sealed interface PropertyPane {
@@ -553,7 +558,7 @@ private fun JoystickSection(
 
 // ---------- 主面板共用件 ----------
 
-/** 任务栏分区（0.24.0）：零配置组件——仅形状切换 + 语义说明（无绑定/反馈域）。 */
+/** 任务栏分区（0.24.0 形状；0.25.0 增图标大小滑杆+堆叠开关——实时回写草稿）。 */
 @Composable
 private fun TaskbarSection(
     taskbar: Taskbar,
@@ -561,8 +566,41 @@ private fun TaskbarSection(
     onDraftChange: (LayoutScheme) -> Unit,
 ) {
     ShapeChipsRow(shape = taskbar.shape, onSelect = { onDraftChange(scheme.withShape(taskbar.id, it)) })
+    val config = taskbar.config
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("图标大小", style = MaterialTheme.typography.labelMedium)
+        QuantizedSlider(
+            value = config.iconSizeDp.toFloat(),
+            onValueChange = {
+                onDraftChange(scheme.withTaskbarConfig(taskbar.id, config.copy(iconSizeDp = it.toInt())))
+            },
+            range = TaskbarConfig.ICON_SIZE_MIN_DP.toFloat()..TaskbarConfig.ICON_SIZE_MAX_DP.toFloat(),
+            step = 2f,
+            modifier = Modifier.weight(1f).testTag(TASKBAR_ICON_SIZE_SLIDER_TAG),
+        )
+        Text("${config.iconSizeDp}dp", style = MaterialTheme.typography.labelMedium)
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text("堆叠同应用窗口", style = MaterialTheme.typography.bodyMedium)
+        Switch(
+            checked = config.stack,
+            onCheckedChange = {
+                onDraftChange(scheme.withTaskbarConfig(taskbar.id, config.copy(stack = it)))
+            },
+            modifier = Modifier.testTag(TASKBAR_STACK_SWITCH_TAG),
+        )
+    }
     Text(
-        "镜像 PC 系统任务栏（运行中窗口+固定未运行项）：点按图标=激活/最小化切换（固定项=启动）、长按=关闭确认；内容由 PC 端实时推送，每方案至多一个",
+        "镜像 PC 系统任务栏（运行中窗口+固定未运行项）：点按图标=激活/最小化切换（固定项=启动）、" +
+            "长按=关闭确认；组件高度容纳多行时图标换行为网格，堆叠开启时同应用多窗口合并一格、" +
+            "点按/长按弹窗口列表",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

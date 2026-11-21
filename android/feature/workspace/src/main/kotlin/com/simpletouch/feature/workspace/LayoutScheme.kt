@@ -145,6 +145,30 @@ data class JoystickConfig(
     }
 }
 
+/**
+ * 任务栏组件配置（0.25.0，原零配置组件新增显示配置）：[iconSizeDp]=图标格子边长
+ * （24–64dp，列/行数由组件宽高与此值换算——组件高度容纳第二行时自动换行为网格布局）；
+ * [stack]=同应用多窗口堆叠开关（开启时 iconId 相同的窗口合并为一格+计数角标，点按/
+ * 长按弹出组内窗口列表；关闭时每窗口独立一格=0.24.0 平铺行为）。
+ */
+data class TaskbarConfig(
+    val iconSizeDp: Int = DEFAULT_ICON_SIZE_DP,
+    val stack: Boolean = DEFAULT_STACK,
+) {
+    /** iconSize 钳制到合法域（settings.json 解析与编辑输入统一走此兜底）。 */
+    fun normalized(): TaskbarConfig = copy(iconSizeDp = iconSizeDp.coerceIn(ICON_SIZE_MIN_DP, ICON_SIZE_MAX_DP))
+
+    companion object {
+        const val ICON_SIZE_MIN_DP = 24
+        const val ICON_SIZE_MAX_DP = 64
+        const val DEFAULT_ICON_SIZE_DP = 40
+        const val DEFAULT_STACK = true
+
+        /** 出厂默认配置：40dp 格子+堆叠开启。 */
+        val DEFAULT = TaskbarConfig()
+    }
+}
+
 /** 画布矩形（比例坐标）。 */
 data class LayoutRect(val x: Float, val y: Float, val w: Float, val h: Float)
 
