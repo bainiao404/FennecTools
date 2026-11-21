@@ -61,11 +61,13 @@ private const val PREVIEW_WIDGET_ID = -1L
  * （已放置/PC 不支持灰显）+ 新建自定义入口；「功能组件」区=文本/旋钮/滚轮/摇杆迷你预览卡
  * （与画布渲染同源，见 [WidgetPreview]）。组件构造统一走 [WidgetFactory]；创建时序
  * （先放置后配置：智能落位+自动选中+手势组件自动弹属性面板）由 WorkspaceScreen 接线。
- * 组件数达 [WorkspaceGeometry.MAX_WIDGETS_PER_SCHEME] 时全区禁用（防 normalize 静默截断）。
+ * 组件数达 [WorkspaceGeometry.MAX_WIDGETS_PER_PAGE] 时全区禁用（防 normalize 静默截断）。
  */
 @Composable
 internal fun AddWidgetPicker(
     scheme: LayoutScheme,
+    /** 当前编辑页下标（0.27.0 多页：已放置判断/落位/构造恒作用该页）。 */
+    pageIndex: Int,
     caps: Capabilities,
     customHotkeys: List<CustomHotkey>,
     onAdd: (CanvasWidget) -> Unit,
@@ -76,12 +78,13 @@ internal fun AddWidgetPicker(
     onCreateCustom: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    // 已放置判断键（预置/自定义按绑定值、文本组件全方案唯一、手势组件按 id）
-    val placedKeys = remember(scheme) {
-        scheme.widgets.map { it.dedupKey }.toSet()
+    // 已放置判断键（0.27.0 按当前页：预置/自定义按绑定值、文本组件每页唯一、手势组件按 id）
+    val currentPage = scheme.pages[pageIndex.coerceIn(0, scheme.pages.size - 1)]
+    val placedKeys = remember(currentPage) {
+        currentPage.widgets.map { it.dedupKey }.toSet()
     }
-    val atLimit = scheme.widgets.size >= WorkspaceGeometry.MAX_WIDGETS_PER_SCHEME
-    val textPlaced = remember(scheme) { scheme.widgets.any { it is Action && it.trigger == null } }
+    val atLimit = currentPage.widgets.size >= WorkspaceGeometry.MAX_WIDGETS_PER_PAGE
+    val textPlaced = remember(currentPage) { currentPage.widgets.any { it is Action && it.trigger == null } }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -105,7 +108,7 @@ internal fun AddWidgetPicker(
                     placedKeys = placedKeys,
                     caps = caps,
                     atLimit = atLimit,
-                    onPick = { presetId -> onAdd(WidgetFactory.action(scheme, HotkeyBinding.Preset(presetId))) },
+                    onPick = { presetId -> onAdd(WidgetFactory.action(scheme, pageIndex, HotkeyBinding.Preset(presetId))) },
                 )
                 if (!caps.customKeys) {
                     Text(
@@ -118,7 +121,7 @@ internal fun AddWidgetPicker(
                         customHotkeys = customHotkeys,
                         placedKeys = placedKeys,
                         atLimit = atLimit,
-                        onPick = { customId -> onAdd(WidgetFactory.action(scheme, HotkeyBinding.Custom(customId))) },
+                        onPick = { customId -> onAdd(WidgetFactory.action(scheme, pageIndex, HotkeyBinding.Custom(customId))) },
                         onCreateCustom = onCreateCustom,
                     )
                 }
@@ -135,7 +138,7 @@ internal fun AddWidgetPicker(
                     GamepadChipGrid(
                         placedKeys = placedKeys,
                         atLimit = atLimit,
-                        onPick = { buttonId -> onAdd(WidgetFactory.action(scheme, HotkeyBinding.Gamepad(buttonId))) },
+                        onPick = { buttonId -> onAdd(WidgetFactory.action(scheme, pageIndex, HotkeyBinding.Gamepad(buttonId))) },
                     )
                 }
 
@@ -169,7 +172,7 @@ internal fun AddWidgetPicker(
                         desc = "TEXT 直注",
                         status = textStatus,
                         enabled = textStatus == null,
-                        onClick = { onAdd(WidgetFactory.textWidget(scheme)) },
+                        onClick = { onAdd(WidgetFactory.textWidget(scheme, pageIndex)) },
                         modifier = Modifier.weight(1f),
                     ) {
                         ButtonPreviewVisual(
@@ -226,7 +229,7 @@ internal fun AddWidgetPicker(
                         JoystickPreviewVisual(modifier = Modifier.size(WIDGET_PREVIEW_SIZE))
                     }
                 }
-                // 任务栏（0.24.0）：每方案至多一个（dedupKey 哨兵）+ caps bit9 门控
+                // 任务栏（0.24.0）：每页至多一个（dedupKey 哨兵）+ caps bit9 门控
                 val taskbarPlaced = (CanvasWidget.TYPE_TASKBAR to 0L) in placedKeys
                 val taskbarStatus = when {
                     atLimit -> "已达上限"

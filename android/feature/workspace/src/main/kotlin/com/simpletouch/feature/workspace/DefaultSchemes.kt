@@ -20,8 +20,7 @@ object DefaultSchemes {
         id = DEFAULT_SCHEME_ID,
         name = "默认",
         orientation = SchemeOrientation.LANDSCAPE,
-        touchpad = LayoutRect(x = 0f, y = 0.55f, w = 1f, h = 0.45f),
-        widgets = emptyList(),
+        pages = listOf(CanvasPage(touchpad = LayoutRect(x = 0f, y = 0.55f, w = 1f, h = 0.45f))),
     )
 
     /**
@@ -46,8 +45,7 @@ object DefaultSchemes {
             id = CLASSIC_SCHEME_ID,
             name = "经典",
             orientation = SchemeOrientation.LANDSCAPE,
-            touchpad = LayoutRect(x = 0f, y = 0f, w = 0.5f, h = 1f),
-            widgets = widgets,
+            pages = listOf(CanvasPage(touchpad = LayoutRect(x = 0f, y = 0f, w = 0.5f, h = 1f), widgets = widgets)),
         )
     }
 
@@ -64,8 +62,7 @@ object DefaultSchemes {
             id = id,
             name = name,
             orientation = orientation,
-            touchpad = LayoutRect(x = 0f, y = touchpadY, w = 1f, h = touchpadH),
-            widgets = emptyList(),
+            pages = listOf(CanvasPage(touchpad = LayoutRect(x = 0f, y = touchpadY, w = 1f, h = touchpadH))),
         )
     }
 }

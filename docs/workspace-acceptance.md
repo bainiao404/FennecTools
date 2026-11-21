@@ -383,3 +383,33 @@ androidTest 运行自身会卸载被测 App（AGP connectedAndroidTest 常规行
 
 - **combinedClickable 合并语义边界内 testTag 仅 unmerged 树可见**：可点击祖先（combinedClickable/clickable）是合并边界，子节点 testTag 在 merged 树被吞——断言须 `onNodeWithTag(tag, useUnmergedTree = true)`（0.24.0 的格子 testTag 挂在可点击节点自身故未踩到，0.25.0 角标挂在子节点首轮即红）
 - **connectedAndroidTest 结束后被测 App 可能被整体卸载**（本轮 app 模块跑完 com.simpletouch.app 消失、run-as 报 unknown package）——androidTest 后 E2E 前先 `dumpsys package` 确认版本存在，必要时 `install -r` 重装+重推 settings
+
+## 0.27.0 附录：画布多页——方案内可切换选项卡（类安卓桌面翻页，纯安卓端）
+
+> 分支 `feature/canvas-pages`。设计方案经用户审核批准（三决策：**触摸板每页独立**[页=完整迷你画布，游戏页可满屏组件不放触摸板]、**页点+空白区横滑翻页**[底部页点圆点点按直达+画布空白区横向拖动跟手翻页，命中测试排除触摸板/组件矩形，二者手势零冲突]、**settings v4 不 bump+双格式+双写兼容**[读旧文件自动单页；写单页与 0.26.x 格式逐字段一致；写多页附 pages[] 并镜像第 1 页到旧字段，旧版 App 仍可用第 1 页]）。次级决策：页数上限 4、组件上限 27 改语义为每页、去重域从方案改页（文本/任务栏每页至多一个、预置键同页去重跨页可复用）、组件 id 全方案唯一（跨页取 max）、新页=复制当前页触摸板+空组件、切页清空选中、当前页不持久化（重启回第 1 页）、编辑态长按页点删页（二次确认）。**协议/蓝牙/PC/manifest 零变更。**
+
+### A. 改动内容
+
+- **模型**：新 `CanvasPage(touchpad, widgets)`（页=完整迷你画布）+ `LayoutScheme.pages: List<CanvasPage>`（≥1）——替代旧 touchpad/widgets 平铺字段
+- **WorkspaceGeometry**：`MAX_PAGES=4`、`MAX_WIDGETS_PER_SCHEME`→`MAX_WIDGETS_PER_PAGE`（27/页）、`newWidgetId(scheme)` 跨页取 max、`normalizeScheme`=名称截断+逐页 `normalizePage`（钳制/页内 dedupKey 去重/截断）、页数截断+空页兜底
+- **SchemeOps 分层**：组件操作本体下沉 `CanvasPage` 扩展（触摸板+组件恰为页级二元结构，机械搬家）；`LayoutScheme` 层同名包装首参 `pageIndex`（编辑态恒作用当前页）+ `withPageAdded(at)`（复制该页触摸板）/`withPageRemoved(index)`（仅剩 1 页拒绝）/`indexOfWidget`；`findWidget` 保持方案级跨页
+- **WidgetFactory**：全部工厂方法加 `pageIndex`（落位 occupied=该页组件+触摸板、existingCount=该页数、id 跨页分配）
+- **WidgetJson 双格式（v4 不 bump）**：单页写出=0.26.x 格式逐字段一致（无 pages 键，存量文件零扰动）；多页=写 `pages:[{touchpad,widgets}...]`+旧字段镜像 pages[0]（旧版 App 忽略未知键仍渲染第 1 页）；解析有 pages 逐页解析（畸形页跳过、全失效回退旧字段）、无 pages 键按旧格式单页
+- **新 CanvasPager.kt**：`CanvasPagerState`（连续页位 position=pageIndex+offset 两状态合成）+ `canvasPageDragGesture`（背景 pointerInput：down 已被消费/命中排除矩形即让位；否则跟踪横向拖动实时 dragTo、消费事件、松手按 0.35 页宽阈值吸附/回弹）——渲染侧 floor/ceil 相邻页 graphicsLayer translationX 跟手，position 仅在层 lambda 内逐帧读取+页对 derivedStateOf（拖动帧零重组）
+- **新 PageIndicator.kt**：画布底部居中悬浮 pill（surfaceVariant 底衬+主题色圆点）：运行态仅多页显示（存量单页零变化）；编辑态恒显+行尾「＋」加页；长按圆点=删页请求（AlertDialog 二次确认 `workspace_page_delete_confirm`）；testTag `workspace_page_dot_{i}`/`workspace_page_add`/`workspace_page_indicator`
+- **WorkspaceScreen**：页状态 `remember(scheme.id)`+页数钳制+切页清选中；画布内容抽 `CanvasPageContent`（触摸板槽位/提示文字或编辑覆盖层/组件循环/缩放手柄全部以页为源，提示文字在页点悬于其上时 bottom padding 6→26dp 避让）；多页渲染 floor/ceil 相邻页+`key(i)`；`onDraft` 草稿变换统一以最新草稿为基准（pointerInput 陈旧闭包只捕获 rememberUpdatedState 的 State 实例，#51 清单过审）
+- **AddWidgetPicker/WidgetPropertySheet/WidgetSheetHost**：atLimit 与「已放置」灰显按当前页 dedupKey 集；属性面板/弹层 op 调用补 pageIndex（机械替换）
+- **MainActivity：零改动**（顶栏/朝向锁定/BackHandler/触摸板槽位注入不受影响）；DefaultSchemes 三构造单页包装
+
+### B. 验证
+
+- JVM：**workspace 全绿**（SchemeOpsTest 50 例[43 存量迁页级+7 新例：pageIndex 路由/越界兜底/跨页查找/加页复制触摸板/页上限/删页守卫]+WorkspaceGeometryTest 32 例[28 存量+4 新例：跨页预置键各自保留/每页各自截断/页数截断与空页兜底/跨页 newWidgetId]）
+- 真机 androidTest（Pad 5 Pro）：**162/162 全绿**（workspace **122**=111 存量 fixtures 迁 pages 后全过 + 11 新例：单页不显页点/多页页点+点按切页+跨页组件隔离/切页后触发当前页绑定/空白区横滑翻页/触摸板区横滑不翻页/编辑加页复制触摸板/长按页点删页二次确认/切页清空选中/页 serde 三例[单页逐字段一致/多页 pages+镜像往返/旧格式解析+畸形页回退]；app 37+touchpad 3）
+- 真机 E2E（Pad 5 Pro + Win10 21H2，设备无自定义 settings 无需备份恢复）：run-as 注入双页 settings（首字符验 `{`，#40 路径）→ 连接后横屏锁定+**双页渲染实证**（页点 pill 2 圆点[第 1 个 primary 高亮]+音量+ 组件+提示文字避让上抬）→ **页点点按切页**（音量− 组件出现+第 2 圆点高亮）→ **页 2 点按→PC `HOTKEY presetId=2 → 音量− (vk=0xB0)` 精确** → **空白区横滑翻页**（向左滑被末页钳制实证+向右滑翻回第 1 页[dot1 高亮]）→ **触摸板区横滑不翻页**（dot 状态不变+吞吐 4 move/s 指针正常）→ **页 1 点按→`HOTKEY presetId=1 → 音量+ (vk=0xAF)`** → **编辑态加页**（页点行尾「＋」→3 页、新页触摸板复制 page0）→ **保存落盘校验**（settings.json pages=3+旧字段镜像 page0+page1 空组件）→ **force-stop 重启恢复**（3 页点渲染+回第 1 页=当前页不持久化设计行为）→ 残留清理（settings 删除回出厂）
+- 人工复核遗留：翻页动画手感（240ms 标准减速曲线）、页点与触摸板底部叠放观感/误触率（页点悬于触摸板内，点按消费自身不影响指针，但视觉叠放需真机确认）、MIUI 边缘手势对空白区横滑的影响（本轮从中部起滑无碍，近缘起滑由系统拦截）、双摇杆跨页按住释放（依赖 JoystickWidget finally 语义，未真机专项验证）、页点 pill 亮色主题下观感
+
+### C. 新经验（并入 任务继承.md §5 #59）
+
+- ①**awaitEachGesture 受限作用域的「收尾动画」形态**（#5 复发）：手势块内松手后的吸附/回弹动画（animate/Animatable 等任意 suspend）同样不能调——**收尾一律 `scope.launch { state.settle() }` 移到组合作用域**（rememberCoroutineScope 于 composed{} 内取）；手势块内只做非挂起的实时状态更新（dragTo）
+- ②**自定义翻页容器的零重组拖动渲染模式**：连续页位拆成 `pageIndex(mutableIntStateOf)+offset(mutableFloatStateOf)` 合成 position——渲染侧页对（floor/ceil）用 `derivedStateOf`（重组仅页对切换时发生），逐帧位移只在 `graphicsLayer { translationX=(i-position)*canvasW }` 层 lambda 内读（层属性阶段求值）——27 组件画布拖动帧零重组
+- ③**Read 显示截图坐标 ≠ PNG 实际坐标（#50 强化）**：显示图按宽缩放（Pad 2560→2000 ×1.28），**读像素取色/注入点一律用 PNG 实际尺寸坐标**——本轮把显示坐标当 PNG 坐标读页点颜色两度读错（读到触摸板黑底）；换算链：显示坐标 ×1.28 → PNG 坐标 → adb 注入与 PIL 取色全用 PNG 系

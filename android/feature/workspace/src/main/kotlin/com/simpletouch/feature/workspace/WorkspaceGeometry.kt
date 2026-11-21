@@ -26,8 +26,11 @@ object WorkspaceGeometry {
     /** 新建点按组件默认尺寸（画布比例）。 */
     val DEFAULT_WIDGET_RECT = LayoutRect(x = 0.45f, y = 0.1f, w = 0.1f, h = 0.14f)
 
-    /** 每方案组件数上限（预置+自定义+文本+手势组件的自然上限）。 */
-    const val MAX_WIDGETS_PER_SCHEME = 27
+    /** 每页组件数上限（0.27.0 语义改为每页；预置+自定义+文本+手势组件的自然上限）。 */
+    const val MAX_WIDGETS_PER_PAGE = 27
+
+    /** 每方案页数上限（0.27.0 多页画布）。 */
+    const val MAX_PAGES = 4
 
     /** 方案总数上限。 */
     const val MAX_SCHEMES = 20
@@ -38,8 +41,9 @@ object WorkspaceGeometry {
     /** 触摸板组件在编辑器选择状态中的哨兵 id（组件 id 恒为正，不会冲突）。 */
     const val TOUCHPAD_WIDGET_ID = 0L
 
-    /** 生成方案内未使用的新组件 id（现有最大 id + 1）。 */
-    fun newWidgetId(widgets: List<CanvasWidget>): Long = (widgets.maxOfOrNull { it.id } ?: 0L) + 1
+    /** 生成方案内未使用的新组件 id（0.27.0 起跨全部页取最大 id + 1，保证组件 id 全方案唯一）。 */
+    fun newWidgetId(scheme: LayoutScheme): Long =
+        (scheme.pages.maxOfOrNull { page -> page.widgets.maxOfOrNull { it.id } ?: 0L } ?: 0L) + 1
 
     /** 智能落位候选扫描步进（画布比例）。 */
     private const val DROP_SCAN_STEP = 0.04f
@@ -116,17 +120,27 @@ object WorkspaceGeometry {
     fun clampTouchpad(rect: LayoutRect): LayoutRect = clampRect(rect, TOUCHPAD_MIN_W, TOUCHPAD_MIN_H)
 
     /**
-     * 方案规整：名称截断、触摸板/全部组件钳制、同方案去重（[CanvasWidget.dedupKey]：
-     * 预置/自定义按绑定值、文本组件全方案唯一、手势组件按自身 id 永不塌缩）、组件数截断。
+     * 页规整（0.27.0）：触摸板钳制、组件钳制、页内去重（[CanvasWidget.dedupKey]：
+     * 预置/自定义按绑定值、文本组件每页唯一、手势组件按自身 id 永不塌缩）、组件数截断。
+     * 去重与上限均以页为域——同键组件可分布在不同页。
+     */
+    fun normalizePage(page: CanvasPage): CanvasPage = page.copy(
+        touchpad = clampTouchpad(page.touchpad),
+        widgets = page.widgets
+            .distinctBy { it.dedupKey }
+            .take(MAX_WIDGETS_PER_PAGE)
+            .map { clampWidget(it) },
+    )
+
+    /**
+     * 方案规整：名称截断 + 全部页规整（[normalizePage]）。
      * settings.json 加载与编辑态保存统一走此入口。
      */
     fun normalizeScheme(scheme: LayoutScheme): LayoutScheme = scheme.copy(
         name = scheme.name.trim().take(MAX_NAME_LENGTH).ifEmpty { "未命名" },
-        touchpad = clampTouchpad(scheme.touchpad),
-        widgets = scheme.widgets
-            .distinctBy { it.dedupKey }
-            .take(MAX_WIDGETS_PER_SCHEME)
-            .map { clampWidget(it) },
+        // 防御：pages 恒 ≥1（解析/编辑路径均有守卫，此处兜底空列表=单页出厂触摸板）
+        pages = scheme.pages.take(MAX_PAGES).map { normalizePage(it) }
+            .ifEmpty { listOf(normalizePage(CanvasPage(LayoutRect(0f, 0.55f, 1f, 0.45f)))) },
     )
 
     /** 过滤孤儿组件：自定义键引用在 [customHotkeys] 中无定义的 Action（其余组件恒保留）。 */

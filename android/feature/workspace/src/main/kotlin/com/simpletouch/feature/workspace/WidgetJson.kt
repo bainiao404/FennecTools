@@ -38,14 +38,38 @@ object WorkspaceJson {
         return parsed
     }
 
+    /**
+     * 写出方案（0.27.0 页结构双格式）：
+     * - 单页方案=与 0.26.x 格式逐字段一致（touchpad+widgets，无 pages 键）——存量文件零扰动
+     * - 多页方案=写 pages:[{touchpad,widgets}...] 并把第 1 页镜像到旧 touchpad/widgets 字段
+     *   （旧版 App 读新文件仍可用第 1 页，沿 0.22.0 双格式先例）
+     */
     fun writeScheme(scheme: LayoutScheme): JSONObject = JSONObject().apply {
         put("id", scheme.id)
         put("name", scheme.name)
         put("orientation", scheme.orientation.name.lowercase())
-        put("touchpad", writeRect(scheme.touchpad))
-        put("widgets", JSONArray().apply { scheme.widgets.forEach { put(writeWidget(it)) } })
+        if (scheme.pages.size == 1) {
+            writePageInto(this, scheme.pages.first())
+        } else {
+            val pages = JSONArray().apply { scheme.pages.forEach { put(writePage(it)) } }
+            put("pages", pages)
+            // 旧字段镜像第 1 页：旧版 App 忽略未知 pages 键、按 touchpad/widgets 渲染第 1 页
+            writePageInto(this, scheme.pages.first())
+        }
     }
 
+    /** 页对象 → 写入目标 JSONObject 的 touchpad/widgets 字段（单页直写与多页镜像共用）。 */
+    private fun writePageInto(target: JSONObject, page: CanvasPage) {
+        target.put("touchpad", writeRect(page.touchpad))
+        target.put("widgets", JSONArray().apply { page.widgets.forEach { put(writeWidget(it)) } })
+    }
+
+    fun writePage(page: CanvasPage): JSONObject = JSONObject().apply { writePageInto(this, page) }
+
+    /**
+     * 解析方案（0.27.0 双格式）：有 pages 数组 → 逐页解析（畸形页跳过、全部失效回退旧字段）；
+     * 无 pages 键（0.26.x 及更早）→ 旧 touchpad+widgets 包成单页。version 仍 4 不 bump。
+     */
     fun parseScheme(obj: JSONObject): LayoutScheme? {
         val id = obj.optLong("id", 0L)
         if (id == 0L) return null
@@ -55,6 +79,23 @@ object WorkspaceJson {
             else -> return null
         }
         val name = obj.optString("name", "").trim().ifEmpty { "未命名" }
+        val pages = mutableListOf<CanvasPage>()
+        obj.optJSONArray("pages")?.let { arr ->
+            for (j in 0 until arr.length()) {
+                val p = arr.optJSONObject(j) ?: continue
+                parsePage(p)?.let { pages.add(it) }
+            }
+        }
+        if (pages.isEmpty()) {
+            // 旧格式（或 pages 全失效）：touchpad+widgets 单页（旧根对象与页对象同构，复用 parsePage）
+            parsePage(obj)?.let { pages.add(it) }
+        }
+        if (pages.isEmpty()) return null
+        return WorkspaceGeometry.normalizeScheme(LayoutScheme(id, name, orientation, pages))
+    }
+
+    /** 解析单页对象（{touchpad,widgets}；触摸板矩形缺失=整页无效）。 */
+    fun parsePage(obj: JSONObject): CanvasPage? {
         val touchpad = parseRect(obj.optJSONObject("touchpad")) ?: return null
         val widgets = mutableListOf<CanvasWidget>()
         obj.optJSONArray("widgets")?.let { arr ->
@@ -63,7 +104,7 @@ object WorkspaceJson {
                 parseWidget(w)?.let { widgets.add(it) }
             }
         }
-        return WorkspaceGeometry.normalizeScheme(LayoutScheme(id, name, orientation, touchpad, widgets))
+        return CanvasPage(touchpad, widgets)
     }
 
     // ---------- 组件（多态） ----------
