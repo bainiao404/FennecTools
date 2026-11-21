@@ -53,11 +53,18 @@ private fun CanvasWidget.withRect(rect: LayoutRect): CanvasWidget = when (this) 
     is Knob -> copy(rect = rect)
     is Wheel -> copy(rect = rect)
     is Joystick -> copy(rect = rect)
+    is Taskbar -> copy(rect = rect)
 }
 
-/** 切换组件形状（仅点按语义组件；手势组件视觉自带形状、触摸板无形状概念）。 */
+/** 切换组件形状（点按语义组件与任务栏条；手势组件视觉自带形状、触摸板无形状概念）。 */
 fun LayoutScheme.withShape(id: Long, shape: String): LayoutScheme = copy(
-    widgets = widgets.map { if (it.id == id && it is Action) it.copy(shape = shape) else it }
+    widgets = widgets.map {
+        when {
+            it.id == id && it is Action -> it.copy(shape = shape)
+            it.id == id && it is Taskbar -> it.copy(shape = shape)
+            else -> it
+        }
+    }
 )
 
 /**
@@ -104,6 +111,7 @@ fun LayoutScheme.withFeedback(id: Long, transform: (TriggerFeedback) -> TriggerF
                 is Knob -> it.copy(feedback = transform(it.feedback).normalized())
                 is Wheel -> it.copy(feedback = transform(it.feedback).normalized())
                 is Joystick -> it
+                is Taskbar -> it
             }
         } else {
             it
@@ -148,4 +156,5 @@ fun widgetTag(widget: CanvasWidget): String = when (widget) {
     is Knob -> "workspace_btn_${CanvasWidget.TYPE_KNOB}_${widget.id}"
     is Wheel -> "workspace_btn_${CanvasWidget.TYPE_WHEEL}_${widget.id}"
     is Joystick -> "workspace_btn_${CanvasWidget.TYPE_JOYSTICK}_${widget.id}"
+    is Taskbar -> "workspace_btn_${CanvasWidget.TYPE_TASKBAR}_${widget.id}"
 }

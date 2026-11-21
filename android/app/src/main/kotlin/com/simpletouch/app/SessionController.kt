@@ -38,8 +38,17 @@ class SessionController(context: Context) {
     /** PC → 手机方向推送的最新剪贴板内容（CLIPBOARD_SET 按帧累积到 FIN）。 */
     val latestPcClipboard = mutableStateOf<String?>(null)
 
+    /**
+     * PC 任务栏快照（0.24.0，TaskbarSync **全量快照语义**整体替换；断线清空=组件渲染「未连接」）。
+     * 图标 PNG 经 [onTaskbarIcon] 回调交付 TaskbarIconStore（分帧累积到 FIN）。
+     */
+    val taskbarItems = mutableStateOf<List<StMessage.TaskbarApp>>(emptyList())
+
     /** 状态文本变更回调（ConnectionService 刷新通知用；在状态赋值线程触发）。 */
     var onStatusChanged: ((String) -> Unit)? = null
+
+    /** 任务栏图标到货回调（0.24.0，app 装配层接 TaskbarIconStore.onIconReceived）。 */
+    var onTaskbarIcon: ((iconId: String, png: ByteArray) -> Unit)? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
@@ -59,6 +68,9 @@ class SessionController(context: Context) {
 
     /** CLIPBOARD_SET 分帧累积缓冲（仅读循环线程访问，FIN 时整体解码）。 */
     private val clipboardBuffer = java.io.ByteArrayOutputStream()
+
+    /** TASKBAR_ICON 分帧累积缓冲（0.24.0：按 iconId 分组防多图标交错；仅读循环线程访问）。 */
+    private val taskbarIconBuffers = HashMap<String, java.io.ByteArrayOutputStream>()
 
     private fun log(message: String) = mainHandler.post {
         logs.add("${timeFormat.format(Date())}  $message")
@@ -159,6 +171,27 @@ class SessionController(context: Context) {
                     is StMessage.FileOffer, is StMessage.FileAccept, is StMessage.FileData,
                     is StMessage.FileCancel, is StMessage.FileResult,
                     -> fileTransfers.handleFrame(message)
+                    is StMessage.TaskbarSync -> {
+                        // 全量快照语义：整体替换（0.24.0）；PC 端 diff 变化才发，本侧无脑替换
+                        mainHandler.post {
+                            taskbarItems.value = message.items
+                            log("TASKBAR_SYNC count=${message.items.size}")
+                        }
+                    }
+                    is StMessage.TaskbarIcon -> {
+                        // 图标分帧累积到 FIN（同 CLIPBOARD_SET 模式；按 iconId 分组防交错）
+                        val buffer = taskbarIconBuffers.getOrPut(message.iconId) { java.io.ByteArrayOutputStream() }
+                        buffer.write(message.data)
+                        if (message.fin) {
+                            taskbarIconBuffers.remove(message.iconId)
+                            val png = buffer.toByteArray()
+                            mainHandler.post {
+                                log("TASKBAR_ICON id=${message.iconId.take(8)}… bytes=${png.size}")
+                                onTaskbarIcon?.invoke(message.iconId, png)
+                            }
+                        }
+                    }
+                    is StMessage.TaskbarAction, is StMessage.TaskbarIconRequest -> Unit // 仅手机→PC 方向
                     is StMessage.Bye -> log("PC 优雅断开 (reason=${message.reason})")
                     is StMessage.Unknown -> Unit // 兼容规则：未知类型丢弃
                     else -> Unit
@@ -169,12 +202,14 @@ class SessionController(context: Context) {
                 log("连接断开: ${error?.message ?: "对端正常关闭"}")
                 // 半包残留清理，防止跨会话污染
                 clipboardBuffer.reset()
+                taskbarIconBuffers.clear()
                 // 0.8.0：文件互传状态重置 + 半成品丢弃（协议 §4 清理规则）
                 fileTransfers.abort("连接断开")
                 mainHandler.post {
                     channel.value?.close()
                     channel.value = null
                     KeyboardChannelHolder.channel = null
+                    taskbarItems.value = emptyList() // 快照随会话失效（0.24.0）
                 }
                 // M4：serverSocket 常驻继续监听，等 PC 退避重连；仅用户主动停止时才算结束
                 if (!listening.value) return  // stop() 已设置最终状态

@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 33
-        versionName = "0.23.0" // 摇杆组件轴映射：GAMEPAD_AXIS(0x26)+caps bit8，虚拟手柄左摇杆模拟量（发送侧 16ms 限频）
+        versionCode = 34
+        versionName = "0.24.0" // 任务栏组件：TASKBAR_*(0x27–0x2A)+caps bit9，PC 任务栏镜像图标 dock（快照+动作+图标拉取）
     }
 
     signingConfigs {

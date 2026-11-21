@@ -26,10 +26,11 @@ public sealed record PeerInfo(string Name, int Version, int Caps);
 /// </summary>
 public sealed class AgentHost : IAsyncDisposable
 {
-    /// <summary>基础握手 caps（--ping/--send 模式与事件循环共用，无手柄位）。</summary>
+    /// <summary>基础握手 caps（--ping/--send 模式与事件循环共用，无手柄位；0.24.0 起含 TASKBAR 静态位）。</summary>
     public const int BaseHandshakeCaps = ProtocolConsts.CapsBits.TextInject | ProtocolConsts.CapsBits.Clipboard
                                        | ProtocolConsts.CapsBits.Macros | ProtocolConsts.CapsBits.Consumer
-                                       | ProtocolConsts.CapsBits.CustomKeys | ProtocolConsts.CapsBits.File;
+                                       | ProtocolConsts.CapsBits.CustomKeys | ProtocolConsts.CapsBits.File
+                                       | ProtocolConsts.CapsBits.Taskbar;
 
     /// <summary>
     /// 本机握手 caps：基础位 + GAMEPAD/GAMEPAD_BTN/GAMEPAD_AXIS 位（0.21.0/0.22.0/0.23.0）
@@ -52,6 +53,9 @@ public sealed class AgentHost : IAsyncDisposable
 
     private readonly WindowsInputInjector _injector = new();
     private readonly WindowsClipboard _clipboard = new();
+
+    /// <summary>0.24.0 任务栏镜像服务（跨会话复用；快照/目标表随会话清空重发）。</summary>
+    private readonly WindowsTaskbarService _taskbar = new();
     private readonly CancellationTokenSource _stopCts = new();
     private readonly string _settingsPath;
 
@@ -130,6 +134,16 @@ public sealed class AgentHost : IAsyncDisposable
                     await session.SendAsync(new ClipboardSetMessage(i == frames.Count - 1, frames[i]), CancellationToken.None);
             });
         };
+
+        // 0.24.0 任务栏镜像：轮询线程启动 + 快照 diff 变化推送（会话快照 guard 同剪贴板防回推）
+        _taskbar.Start();
+        _taskbar.SnapshotChanged += snapshot =>
+        {
+            var session = _currentSession;
+            if (session is null) return;
+            Log.Info($"TASKBAR_SYNC count={snapshot.Count}");
+            _ = session.SendAsync(new TaskbarSyncMessage(snapshot), CancellationToken.None);
+        };
     }
 
     /// <summary>持久重连循环：断开/失败按退避重试，握手成功归零；Stop 或取消后返回。</summary>
@@ -163,6 +177,8 @@ public sealed class AgentHost : IAsyncDisposable
                     PeerChanged?.Invoke(Peer);
                     SetState(AgentState.Connected, $"已连接: {Peer.Name}");
                     _currentSession = session;
+                    // 0.24.0 任务栏：会话建立即清 diff 基线 → 下轮轮询强制全量重发（断线期间变化不丢）
+                    _taskbar.OnSessionStarted();
                     await RunSessionAsync(session, token);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -187,6 +203,8 @@ public sealed class AgentHost : IAsyncDisposable
                     // 0.8.0：断线重置文件互传状态并清理半成品（协议 §4 FILE_* 清理规则）
                     _currentFileTransfer?.Abort("连接断开");
                     _currentFileTransfer = null;
+                    // 0.24.0：任务栏快照基线与 id 目标表清空（重连强制重发，陈旧 hwnd 不可动作）
+                    _taskbar.OnSessionEnded();
                 }
             }
         }
@@ -384,6 +402,26 @@ public sealed class AgentHost : IAsyncDisposable
                 case FileOfferMessage or FileAcceptMessage or FileDataMessage or FileCancelMessage or FileResultMessage:
                     fileTransfer.HandleFrame(m);
                     break;
+                case TaskbarActionMessage ta:
+                    // 任务栏动作（0.24.0）：瞬时语义（激活/最小化/关闭/启动）内联执行不入线程池；
+                    // id 合法性与目标类型由 service 校验（陈旧 id 忽略记日志）
+                    Log.Info($"TASKBAR_ACTION id=0x{ta.Id:X} action={ta.Action switch { 1 => "ACTIVATE", 2 => "CLOSE", 3 => "LAUNCH", _ => ta.Action.ToString() }}");
+                    _taskbar.HandleAction(ta.Id, ta.Action);
+                    break;
+                case TaskbarIconRequestMessage tr:
+                    // 图标拉取（0.24.0 拉取模式）：内联应答保证同一图标的分帧不与其他图标交错；
+                    // GetIconPng 内部有内存缓存（失败缓存空数组防每秒重复提取），分帧按 4079B/帧
+                    var png = _taskbar.GetIconPng(tr.IconId);
+                    if (png is { Length: > 0 })
+                    {
+                        Log.Info($"TASKBAR_ICON req={tr.IconId[..8]}… bytes={png.Length}");
+                        SendTaskbarIcon(session, tr.IconId, png);
+                    }
+                    else
+                    {
+                        Log.Warn($"TASKBAR_ICON req={tr.IconId[..8]}… 提取失败，手机端渲染占位");
+                    }
+                    break;
                 case ByeMessage:
                     exitTcs.TrySetResult();
                     break;
@@ -405,6 +443,18 @@ public sealed class AgentHost : IAsyncDisposable
         Peer = null;
         PeerChanged?.Invoke(null);
         try { await session.SendAsync(new ByeMessage(ProtocolConsts.ByeReason.Normal), CancellationToken.None); } catch { /* 传输已断开 */ }
+    }
+
+    /// <summary>TASKBAR_ICON 分帧发送（0.24.0）：[iconId 16B][flags][data ≤4079B]，末帧 FIN；顺序发送不交错。</summary>
+    private static void SendTaskbarIcon(ProtocolSession session, string iconId, byte[] png)
+    {
+        const int chunk = ProtocolConsts.Taskbar.MaxChunkDataBytes;
+        for (var offset = 0; offset < png.Length; offset += chunk)
+        {
+            var data = png.AsSpan(offset, Math.Min(chunk, png.Length - offset)).ToArray();
+            var fin = offset + chunk >= png.Length;
+            _ = session.SendAsync(new TaskbarIconMessage(iconId, fin, data), CancellationToken.None);
+        }
     }
 
     private void SetState(AgentState state, string statusText)
@@ -429,6 +479,7 @@ public sealed class AgentHost : IAsyncDisposable
     {
         _stopCts.Cancel();
         _clipboard.Dispose();
+        _taskbar.Dispose();
         _stopCts.Dispose();
         await Task.CompletedTask;
     }

@@ -1,6 +1,6 @@
 # SimpleTouch 通信协议规范
 
-> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 修订 v1.4（0.22.0）：新增 GAMEPAD_BTN(0x25) 与 caps bit7 GAMEPAD_BTN（按住式手柄键），向后兼容 ｜ 修订 v1.5（0.23.0）：新增 GAMEPAD_AXIS(0x26) 与 caps bit8 GAMEPAD_AXIS（虚拟手柄摇杆轴），向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
+> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 修订 v1.4（0.22.0）：新增 GAMEPAD_BTN(0x25) 与 caps bit7 GAMEPAD_BTN（按住式手柄键），向后兼容 ｜ 修订 v1.5（0.23.0）：新增 GAMEPAD_AXIS(0x26) 与 caps bit8 GAMEPAD_AXIS（虚拟手柄摇杆轴），向后兼容 ｜ 修订 v1.6（0.24.0）：新增 TASKBAR_* 任务栏镜像家族(0x27–0x2A) 与 caps bit9 TASKBAR，向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
 > 本文件是协议的**唯一权威来源**。任何变更必须先改本文件与 `test-vectors.json`，再动双端实现（三同步原则）。
 > 双端编解码单测必须加载同一份 `docs/protocol/test-vectors.json`。
 
@@ -46,6 +46,10 @@
 | 0x24 | GAMEPAD_TAP | 手机→PC | 1 | 手柄按键单次点按（v1.3/0.21.0，PC 端 ViGEm 虚拟手柄注入） |
 | 0x25 | GAMEPAD_BTN | 手机→PC | 2 | 手柄按键按住式按下/抬起（v1.4/0.22.0，PC 端 ViGEm 虚拟手柄注入） |
 | 0x26 | GAMEPAD_AXIS | 手机→PC | 4 | 虚拟手柄左摇杆轴连续量（v1.5/0.23.0，状态帧可合并限频） |
+| 0x27 | TASKBAR_SYNC | PC→手机 | 可变（≤4096） | 任务栏应用快照（v1.6/0.24.0，全量快照语义，见 §4） |
+| 0x28 | TASKBAR_ACTION | 手机→PC | 9 | 任务栏动作：激活/最小化切换、关闭、启动固定项（v1.6/0.24.0） |
+| 0x29 | TASKBAR_ICON_REQ | 手机→PC | 16 | 请求应用图标（v1.6/0.24.0，拉取模式） |
+| 0x2A | TASKBAR_ICON | PC→手机 | ≥17 | 应用图标数据（PNG，可分帧；v1.6/0.24.0） |
 | 0x30 | CLIPBOARD_SET | 双向 | ≥1 | 剪贴板同步（可分帧） |
 | 0x31 | FILE_OFFER | 发起→接收 | 可变（≤297） | 文件互传元数据通告（v1.2/0.8.0，见 §4） |
 | 0x32 | FILE_ACCEPT | 接收→发起 | 2 | 文件互传应答（同意/拒绝/忙） |
@@ -80,6 +84,7 @@
 | 6 | GAMEPAD (0x40) | 支持手柄注入（GAMEPAD_TAP，v1.3/0.21.0 起；仅当 PC 端虚拟手柄就绪时置位） |
 | 7 | GAMEPAD_BTN (0x80) | 支持按住式手柄键（GAMEPAD_BTN，v1.4/0.22.0 起；与 bit6 同条件，仅当 PC 端虚拟手柄就绪时置位） |
 | 8 | GAMEPAD_AXIS (0x100) | 支持虚拟手柄摇杆轴（GAMEPAD_AXIS，v1.5/0.23.0 起；与 bit6 同条件，仅当 PC 端虚拟手柄就绪时置位） |
+| 9 | TASKBAR (0x200) | 支持任务栏镜像（TASKBAR_* 家族 0x27–0x2A，v1.6/0.24.0 起；静态位——shell 枚举无外部依赖，PC 端无条件置位） |
 
 ### MOUSE_MOVE (0x10)：`dx:i16, dy:i16`（已含加速度的最终增量）
 
@@ -214,7 +219,7 @@ button 枚举表（协议 v1.3，0.21.0 定稿）：
 ```
 
 - x/y：虚拟手柄**左摇杆**轴值（XInput sThumbLX/sThumbLY 同语义），-32768..32767、0=居中，
-  **上推 y 为正**（屏幕坐标 y 向下，发送端已取负）；右摇杆不在此帧范围（0x27–0xFF 预留）
+  **上推 y 为正**（屏幕坐标 y 向下，发送端已取负）；右摇杆不在此帧范围（0x2B–0x2F 预留）
 - 语义：**状态帧**（非增量/非边沿）——每帧携带轴的完整当前状态，可安全合并/丢弃旧值；
   手机端经发送侧 16ms 合并限频（≤62.5 帧/s，仅保留最新值、与上次已发值相同则跳过），
   多个摇杆组件并发安全；抬手/回中发送 (0,0)
@@ -222,6 +227,46 @@ button 枚举表（协议 v1.3，0.21.0 定稿）：
   跟踪最后轴值供断线复位归零（防推杆卡死，同 GAMEPAD_BTN 按下集合的兜底语义）
 - 门控：PC HELLO.caps bit8（GAMEPAD_AXIS）——与 bit6 同条件（ViGEmBus 就绪才置位）；
   手机端轴模式入口按 bit8 灰显
+- 兼容：旧 PC 按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；主版本仍为 1
+
+### TASKBAR_* (0x27–0x2A)：任务栏镜像（v1.6/0.24.0 新增）
+
+PC 端把**当前任务栏**（运行中窗口 + 固定未运行项）映射为快照推送到手机，手机任务栏组件渲染图标 dock 并回发动作。**PC 是唯一快照发送方**（轮询 diff 变化才发），图标按**拉取模式**传输。
+
+| type | 名称 | 方向 | payload |
+| ---- | ---- | ---- | ---- |
+| 0x27 | TASKBAR_SYNC | PC→手机 | `[count:u8][item × count]` |
+| 0x28 | TASKBAR_ACTION | 手机→PC | `[id:u64][action:u8]` |
+| 0x29 | TASKBAR_ICON_REQ | 手机→PC | `[iconId:16B]` |
+| 0x2A | TASKBAR_ICON | PC→手机 | `[iconId:16B][flags:u8][data:≤4079B]` |
+
+item 结构：
+
+```text
+┌────────┬─────────┬────────────┬───────────┬────────────────┐
+│ id :u64│ state:u8│ iconId:16B │ titleLen:u8│ title:UTF-8   │
+└────────┴─────────┴────────────┴───────────┴────────────────┘
+```
+
+- count：条目数，**0..32**；>32 为协议错误，接收方按异常处理断连（与 HOTKEY_KEYS count 校验同风格）
+- id：**双语义**——运行窗口项 = 窗口句柄 HWND（u64，PC 端会话内校验有效性）；固定未运行项 =
+  PC 端为 .lnk 路径生成的稳定 id（MD5 前 8 字节）。手机不解释 id，原样回发 TASKBAR_ACTION
+- state：`0`=normal，`1`=minimized，`2`=foreground，`3`=pinned-not-running；其余值为协议错误
+- iconId：应用图标标识 = MD5(小写规范化 exe 路径或 AUMID) 16 字节——跨会话稳定，
+  手机端以 32 位小写 hex 为磁盘缓存键（命中即免重传）
+- titleLen：窗口/固定项标题 UTF-8 字节数，≤60（发送端按码点边界截断）；接收方仅用于展示与无障碍
+- TASKBAR_SYNC 为**全量快照**语义：接收方以收到帧整体替换当前列表；PC 端轮询 diff（任一条目
+  增删/状态变化）才发送，会话建立时发送一次全量
+- TASKBAR_ACTION action：`1`=ACTIVATE（仿真任务栏单击：未在前台→激活/还原，已在前台→最小化），
+  `2`=CLOSE（PostMessage WM_CLOSE 语义，由应用自身的保存提示兜底），`3`=LAUNCH（启动固定项）；
+  其余值为协议错误。PC 端校验 id ∈ 当前快照集合（窗口 id 集合 ∪ 固定项 id 集合），未知 id
+  忽略并记日志（防陈旧 id 误操作）
+- TASKBAR_ICON 分帧：flags bit0 = FIN（同 TEXT/CLIPBOARD_SET 风格），data 为 PNG 字节，
+  接收方按 iconId 分组累积至 FIN 后落盘解码；PC 端仅响应 TASKBAR_ICON_REQ（拉取模式，
+  手机缓存命中不发 REQ），同一图标的分帧顺序发送不与其他图标交错
+- 单帧 data 上限 = 4096 − 16(iconId) − 1(flags) = 4079B；64×64 PNG 通常 1–3 帧
+- 门控：HELLO.caps bit9（TASKBAR）——**静态位**，PC 端无条件置位（shell 枚举无外部依赖）；
+  手机端组件入口按 bit9 灰显降级（text 组件先例）
 - 兼容：旧 PC 按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；主版本仍为 1
 
 ### FILE_* (0x31–0x35)：文件互传（v1.2/0.8.0 新增，双向）
@@ -289,4 +334,4 @@ button 枚举表（协议 v1.3，0.21.0 定稿）：
 
 - hex 为**完整帧**（含帧头）的十六进制串
 - 双端单测要求：① 解码字段断言正确；② 以相同 seq 重新编码后与向量逐字节一致
-- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、CLIPBOARD_SET（中文）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、PING/PONG、BYE
+- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、PING/PONG、BYE

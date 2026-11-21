@@ -277,4 +277,110 @@ public class FrameCodecTests
         Assert.Equal(23170, axisNe.X);
         Assert.Equal(23170, axisNe.Y);
     }
+
+    // ---------- TASKBAR_*（0.24.0，协议 v1.6） ----------
+
+    private static TaskbarItemInfo Item(long id, byte state, string iconId, string title) =>
+        new(id, state, iconId, title);
+
+    [Fact]
+    public void TaskbarSync_往返一致_与向量字段断言()
+    {
+        var icon = "0123456789abcdef0123456789abcdef";
+        var items = new List<TaskbarItemInfo>
+        {
+            Item(0x00010204, ProtocolConsts.Taskbar.ItemState.Foreground, icon, "Notepad"),
+            Item(0x00010205, ProtocolConsts.Taskbar.ItemState.Minimized, icon, "Explorer"),
+        };
+        var encoded = FrameCodec.Encode(new TaskbarSyncMessage(items), 0x2A);
+        var frame = FrameCodec.Decode(encoded);
+        var sync = Assert.IsType<TaskbarSyncMessage>(frame.Message);
+        Assert.Equal(2, sync.Items.Count);
+        Assert.Equal(0x00010204, sync.Items[0].Id);
+        Assert.Equal(ProtocolConsts.Taskbar.ItemState.Foreground, sync.Items[0].State);
+        Assert.Equal(icon, sync.Items[0].IconId);
+        Assert.Equal("Notepad", sync.Items[0].Title);
+        Assert.Equal("Explorer", sync.Items[1].Title);
+        Assert.Equal(encoded, FrameCodec.Encode(sync, frame.Seq));
+        // 与共享向量逐字节一致（Android/PC 同源）
+        Assert.Equal(
+            Convert.FromHexString("4400272a020402010000000000020123456789abcdef0123456789abcdef074e6f74657061640502010000000000010123456789abcdef0123456789abcdef084578706c6f726572"),
+            encoded);
+    }
+
+    [Fact]
+    public void TaskbarSync_空快照与上限32往返()
+    {
+        var empty = FrameCodec.Encode(new TaskbarSyncMessage([]), 1);
+        Assert.Equal([0x00], empty.AsSpan(4).ToArray());
+        var icon = "ab".Repeat(16);
+        var full = Enumerable.Range(0, ProtocolConsts.Taskbar.MaxItems)
+            .Select(i => Item(i, ProtocolConsts.Taskbar.ItemState.Normal, icon, "T")).ToList();
+        var frame = FrameCodec.Decode(FrameCodec.Encode(new TaskbarSyncMessage(full), 1));
+        Assert.Equal(ProtocolConsts.Taskbar.MaxItems, Assert.IsType<TaskbarSyncMessage>(frame.Message).Items.Count);
+    }
+
+    [Fact]
+    public void TaskbarSync_count越界_state越界_编码解码抛()
+    {
+        var icon = "ab".Repeat(16);
+        var tooMany = Enumerable.Range(0, ProtocolConsts.Taskbar.MaxItems + 1)
+            .Select(i => Item(i, 0, icon, "T")).ToList();
+        Assert.Throws<InvalidOperationException>(() => FrameCodec.Encode(new TaskbarSyncMessage(tooMany), 1));
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("210027ff" + new string('0', 66))));
+        // state=4 越界（编码侧校验先抛；解码侧同类越界为 InvalidDataException）
+        Assert.Throws<InvalidOperationException>(() =>
+            FrameCodec.Encode(new TaskbarSyncMessage([Item(1, 4, icon, "T")]), 1));
+    }
+
+    [Fact]
+    public void TaskbarAction_往返一致_与向量字段断言()
+    {
+        var activate = FrameCodec.Encode(new TaskbarActionMessage(0x00010204, ProtocolConsts.Taskbar.Action.Activate), 0x2C);
+        Assert.Equal(Convert.FromHexString("0900282c040201000000000001"), activate);
+        var frame = FrameCodec.Decode(activate);
+        var msg = Assert.IsType<TaskbarActionMessage>(frame.Message);
+        Assert.Equal(0x00010204, msg.Id);
+        Assert.Equal(ProtocolConsts.Taskbar.Action.Activate, msg.Action);
+        Assert.Equal(activate, FrameCodec.Encode(msg, frame.Seq));
+        // close/launch 值域与向量
+        var launch = FrameCodec.Decode(FrameCodec.Encode(new TaskbarActionMessage(0x1122334455667788, ProtocolConsts.Taskbar.Action.Launch), 1));
+        Assert.Equal(ProtocolConsts.Taskbar.Action.Launch, Assert.IsType<TaskbarActionMessage>(launch.Message).Action);
+        Assert.Throws<InvalidOperationException>(() => FrameCodec.Encode(new TaskbarActionMessage(1, 0), 1));
+        Assert.Throws<InvalidOperationException>(() => FrameCodec.Encode(new TaskbarActionMessage(1, 4), 1));
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("0900282f040201000000000004")));
+    }
+
+    [Fact]
+    public void TaskbarIcon_往返一致_REQ与分帧FIN() {
+        var icon = "0123456789abcdef0123456789abcdef";
+        var req = FrameCodec.Encode(new TaskbarIconRequestMessage(icon), 0x2F);
+        Assert.Equal(Convert.FromHexString("1000292f" + icon), req);
+        var reqFrame = FrameCodec.Decode(req);
+        Assert.Equal(icon, Assert.IsType<TaskbarIconRequestMessage>(reqFrame.Message).IconId);
+
+        var data = Convert.FromHexString("89504E470D0A1A0A");
+        var single = FrameCodec.Decode(FrameCodec.Encode(new TaskbarIconMessage(icon, Fin: true, data), 1));
+        var iconMsg = Assert.IsType<TaskbarIconMessage>(single.Message);
+        Assert.True(iconMsg.Fin);
+        Assert.Equal(data, iconMsg.Data);
+        // 分帧非 FIN
+        var chunk = FrameCodec.Decode(FrameCodec.Encode(new TaskbarIconMessage(icon, Fin: false, data), 1));
+        Assert.False(Assert.IsType<TaskbarIconMessage>(chunk.Message).Fin);
+        // 超上限编码抛
+        Assert.Throws<InvalidOperationException>(() =>
+            FrameCodec.Encode(new TaskbarIconMessage(icon, true, new byte[ProtocolConsts.Taskbar.MaxChunkDataBytes + 1]), 1));
+    }
+
+    [Fact]
+    public void TaskbarIcon_req向量逐字节一致()
+    {
+        var encoded = FrameCodec.Encode(new TaskbarIconRequestMessage("0123456789abcdef0123456789abcdef"), 0x2F);
+        Assert.Equal(Convert.FromHexString("1000292f0123456789abcdef0123456789abcdef"), encoded);
+    }
+}
+
+file static class StringRepeat
+{
+    public static string Repeat(this string s, int count) => string.Concat(Enumerable.Repeat(s, count));
 }

@@ -71,12 +71,13 @@ fun WorkspaceScreen(
     customHotkeys: List<CustomHotkey>,
     touchpad: @Composable (Modifier) -> Unit,
     // 装配端口（0.18.0）：workspace 定义、app 实现（见 [WorkspacePorts]）——草稿编辑/
-    // 自定义键/音效/图标/震动五域收拢，替代旧 18 个散装 lambda（30 参→12 参）
+    // 自定义键/音效/图标/震动/任务栏六域收拢，替代旧 18 个散装 lambda（30 参→12 参）
     editor: SchemeEditorPort,
     customKeys: CustomKeyPort,
     sound: SoundPort,
     icon: IconPort,
     vibe: VibePort,
+    taskbar: TaskbarPort,
     // 触发反馈（0.18.0 统一）：触发发送成功后回调组件反馈（音效+震动两通道一并；
     // 总开关判断由 app 装配点在此回调内完成）
     onTriggerFeedback: (TriggerFeedback) -> Unit = { _ -> },
@@ -202,6 +203,7 @@ fun WorkspaceScreen(
                     onTriggerFeedback = onTriggerFeedback,
                     onEditText = { showTextInput = true },
                     onEditCustom = customKeys::edit,
+                    taskbar = taskbar,
                 )
             }
 
@@ -277,6 +279,7 @@ fun WorkspaceScreen(
             onAddKnob = { addCreated(WidgetFactory.knob(latestScheme)) },
             onAddWheel = { addCreated(WidgetFactory.wheel(latestScheme)) },
             onAddJoystick = { addCreated(WidgetFactory.joystick(latestScheme)) },
+            onAddTaskbar = { addCreated(WidgetFactory.taskbar(latestScheme)) },
             onCreateCustom = {
                 showAddPicker = false
                 customKeys.create()
@@ -370,6 +373,7 @@ private fun CanvasWidgetNode(
     onTriggerFeedback: (TriggerFeedback) -> Unit,
     onEditText: () -> Unit,
     onEditCustom: (CustomHotkey) -> Unit,
+    taskbar: TaskbarPort,
 ) {
     val selected = selectedId == widget.id
     val enabled = WidgetCapabilities.isEnabled(widget, caps, customHotkeys)
@@ -460,6 +464,20 @@ private fun CanvasWidgetNode(
             onGamepadAxis = { x, y ->
                 TriggerSender.sendGamepadAxis(channel, x, y, caps)
             },
+        )
+        is Taskbar -> TaskbarWidget(
+            widget = widget,
+            canvasW = canvasW,
+            canvasH = canvasH,
+            editing = editing,
+            selected = selected,
+            enabled = enabled,
+            items = taskbar.items,
+            supported = taskbar.supported,
+            resolveIcon = taskbar::resolveIcon,
+            onSelect = onSelect,
+            onDrag = onDrag,
+            onAction = taskbar::sendAction,
         )
     }
 }

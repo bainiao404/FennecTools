@@ -45,6 +45,7 @@ const val PICKER_TEXT_ROW_TAG = "workspace_picker_text_row"
 const val PICKER_KNOB_ROW_TAG = "workspace_picker_knob_row"
 const val PICKER_WHEEL_ROW_TAG = "workspace_picker_wheel_row"
 const val PICKER_JOYSTICK_ROW_TAG = "workspace_picker_joystick_row"
+const val PICKER_TASKBAR_ROW_TAG = "workspace_picker_taskbar_row"
 
 /** 添加组件 picker 弹层 testTag（androidTest 定位）。 */
 const val WIDGET_ADD_PICKER_TAG = "workspace_add_picker"
@@ -71,6 +72,7 @@ internal fun AddWidgetPicker(
     onAddKnob: () -> Unit,
     onAddWheel: () -> Unit,
     onAddJoystick: () -> Unit,
+    onAddTaskbar: () -> Unit,
     onCreateCustom: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -222,6 +224,31 @@ internal fun AddWidgetPicker(
                         modifier = Modifier.weight(1f),
                     ) {
                         JoystickPreviewVisual(modifier = Modifier.size(WIDGET_PREVIEW_SIZE))
+                    }
+                }
+                // 任务栏（0.24.0）：每方案至多一个（dedupKey 哨兵）+ caps bit9 门控
+                val taskbarPlaced = (CanvasWidget.TYPE_TASKBAR to 0L) in placedKeys
+                val taskbarStatus = when {
+                    atLimit -> "已达上限"
+                    taskbarPlaced -> "已放置"
+                    !caps.taskbar -> "PC 不支持"
+                    else -> null
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PreviewCard(
+                        tag = PICKER_TASKBAR_ROW_TAG,
+                        name = "任务栏",
+                        desc = "PC 任务栏镜像",
+                        status = taskbarStatus,
+                        enabled = taskbarStatus == null,
+                        onClick = onAddTaskbar,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        TaskbarPreviewVisual(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(30.dp),
+                        )
                     }
                 }
             }

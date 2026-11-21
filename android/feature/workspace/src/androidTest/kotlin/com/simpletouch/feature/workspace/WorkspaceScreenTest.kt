@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
@@ -122,6 +123,11 @@ class WorkspaceScreenTest {
         patterns: List<ResourceItem> = emptyList(),
         globalVibeIntensity: Float = 1f,
         savedVibes: CopyOnWriteArrayList<Pair<String, List<VibeSegment>>>? = null,
+        // 任务栏（0.24.0）：快照/支持态/动作记录/图标解析
+        taskbarItems: List<TaskbarItem> = emptyList(),
+        taskbarSupported: Boolean = false,
+        taskbarActions: CopyOnWriteArrayList<Pair<Long, Int>>? = null,
+        resolveTaskbarIcon: ((String) -> ImageBitmap?)? = null,
     ) {
         composeRule.setContent {
             MaterialTheme {
@@ -183,6 +189,14 @@ class WorkspaceScreenTest {
                             override fun saveCustom(name: String, segments: List<VibeSegment>): String? {
                                 savedVibes?.add(name to segments)
                                 return "file:$name"
+                            }
+                        },
+                        taskbar = object : TaskbarPort {
+                            override val items get() = taskbarItems
+                            override val supported get() = taskbarSupported
+                            override fun resolveIcon(iconId: String) = resolveTaskbarIcon?.invoke(iconId)
+                            override fun sendAction(id: Long, action: Int) {
+                                taskbarActions?.add(id to action)
                             }
                         },
                     )
@@ -1824,5 +1838,164 @@ class WorkspaceScreenTest {
             last.findWidget(1L)!!.rect.w,
             1e-3f,
         )
+    }
+
+    // ---------- 任务栏组件（0.24.0 TASKBAR_* 双端） ----------
+
+    /** 任务栏组件 fixture（默认方案尾部追加，避开触摸板区域）。 */
+    private fun taskbarWidget(id: Long = 20L, x: Float = 0.3f, y: Float = 0.35f) =
+        Taskbar(id = id, rect = LayoutRect(x, y, 0.4f, 0.12f))
+
+    private fun taskbarScheme(t: Taskbar) = scheme().copy(widgets = scheme().widgets + t)
+
+    /** 任务栏 testTag 镜像（widgetTag 运行时生成同值）。 */
+    private fun taskbarTag(id: Long) = "workspace_btn_taskbar_$id"
+
+    /** 快照 fixture：前台记事本 + 最小化浏览器 + 固定未运行画图。 */
+    private fun taskbarItems() = listOf(
+        TaskbarItem(0x10204L, ProtocolConsts.Taskbar.ItemState.FOREGROUND, "61".repeat(16), "记事本"),
+        TaskbarItem(0x10205L, ProtocolConsts.Taskbar.ItemState.MINIMIZED, "62".repeat(16), "浏览器"),
+        TaskbarItem(0x1122334455667788L, ProtocolConsts.Taskbar.ItemState.PINNED_NOT_RUNNING, "63".repeat(16), "画图"),
+    )
+
+    @Test
+    fun settings_任务栏serde往返与畸形拒绝() {
+        val widget = Taskbar(id = 7L, rect = LayoutRect(0.2f, 0.3f, 0.5f, 0.12f), shape = ButtonShape.RECT)
+        assertEquals(widget, WorkspaceJson.parseWidget(WorkspaceJson.writeWidget(widget)))
+        // 未知 type 静默跳过（旧 APK 读新 settings 的兼容语义，0.11.0 先例）
+        assertNull(
+            WorkspaceJson.parseWidget(
+                JSONObject("""{"type":"future_thing","id":9,"rect":{"x":0.1,"y":0.1,"w":0.1,"h":0.1}}""")
+            ),
+        )
+        // 缺 id / 缺 rect 拒绝
+        assertNull(WorkspaceJson.parseWidget(JSONObject("""{"type":"taskbar","id":9}""")))
+    }
+
+    @Test
+    fun taskbar_每方案至多一个_dedupKey哨兵归并() {
+        val s = taskbarScheme(taskbarWidget(20L))
+            .copy(widgets = taskbarScheme(taskbarWidget(20L)).widgets + taskbarWidget(21L, x = 0.1f))
+        val normalized = WorkspaceGeometry.normalizeScheme(s)
+        assertEquals("两个任务栏组件按 dedupKey 归并为一个", 1, normalized.widgets.filterIsInstance<Taskbar>().size)
+    }
+
+    @Test
+    fun runMode_任务栏渲染快照_点按发送ACTIVATE() {
+        val channel = RecordingChannel()
+        val actions = CopyOnWriteArrayList<Pair<Long, Int>>()
+        setContent(
+            channel, CAPS_FULL.copy(taskbar = true),
+            scheme = taskbarScheme(taskbarWidget()),
+            taskbarItems = taskbarItems(), taskbarSupported = true, taskbarActions = actions,
+        )
+        composeRule.onNodeWithTag(TASKBAR_ITEM_TAG_PREFIX + "0").assertExists().performClick()
+        assertEquals(
+            listOf(0x10204L to ProtocolConsts.Taskbar.Action.ACTIVATE),
+            actions.toList(),
+        )
+    }
+
+    @Test
+    fun runMode_任务栏点按固定未运行项发送LAUNCH() {
+        val channel = RecordingChannel()
+        val actions = CopyOnWriteArrayList<Pair<Long, Int>>()
+        setContent(
+            channel, CAPS_FULL.copy(taskbar = true),
+            scheme = taskbarScheme(taskbarWidget()),
+            taskbarItems = taskbarItems(), taskbarSupported = true, taskbarActions = actions,
+        )
+        composeRule.onNodeWithTag(TASKBAR_ITEM_TAG_PREFIX + "2").performClick()
+        assertEquals(
+            listOf(0x1122334455667788L to ProtocolConsts.Taskbar.Action.LAUNCH),
+            actions.toList(),
+        )
+    }
+
+    @Test
+    fun runMode_任务栏长按弹关闭确认_确认后发送CLOSE() {
+        val channel = RecordingChannel()
+        val actions = CopyOnWriteArrayList<Pair<Long, Int>>()
+        setContent(
+            channel, CAPS_FULL.copy(taskbar = true),
+            scheme = taskbarScheme(taskbarWidget()),
+            taskbarItems = taskbarItems(), taskbarSupported = true, taskbarActions = actions,
+        )
+        composeRule.onNodeWithTag(TASKBAR_ITEM_TAG_PREFIX + "0").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        // 确认弹层显示窗口标题（0.24.0 用户决策：先弹确认再关闭）
+        composeRule.onNodeWithText("确定关闭「记事本」吗？").assertExists()
+        composeRule.onNodeWithTag(TASKBAR_CLOSE_CONFIRM_TAG).performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf(0x10204L to ProtocolConsts.Taskbar.Action.CLOSE),
+            actions.toList(),
+        )
+    }
+
+    @Test
+    fun runMode_任务栏长按取消不发送() {
+        val channel = RecordingChannel()
+        val actions = CopyOnWriteArrayList<Pair<Long, Int>>()
+        setContent(
+            channel, CAPS_FULL.copy(taskbar = true),
+            scheme = taskbarScheme(taskbarWidget()),
+            taskbarItems = taskbarItems(), taskbarSupported = true, taskbarActions = actions,
+        )
+        composeRule.onNodeWithTag(TASKBAR_ITEM_TAG_PREFIX + "0").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("取消").performClick()
+        composeRule.waitForIdle()
+        assertEquals("取消关闭不应发送动作", emptyList<Pair<Long, Int>>(), actions.toList())
+    }
+
+    @Test
+    fun runMode_caps缺失任务栏灰显提示不发事件() {
+        val channel = RecordingChannel()
+        val actions = CopyOnWriteArrayList<Pair<Long, Int>>()
+        setContent(
+            channel, CAPS_FULL, // taskbar=false（PC 未置 bit9）
+            scheme = taskbarScheme(taskbarWidget()),
+            taskbarItems = taskbarItems(), taskbarSupported = false, taskbarActions = actions,
+        )
+        composeRule.onNodeWithTag(taskbarTag(20L)).assertExists()
+        composeRule.onNodeWithText("PC 不支持").assertExists()
+        composeRule.onNodeWithTag(TASKBAR_ITEM_TAG_PREFIX + "0").assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_断线未连接提示() {
+        // supported=false（断线）但 caps.taskbar=true：组件灰显「未连接」
+        setContent(
+            RecordingChannel(), CAPS_FULL.copy(taskbar = true),
+            scheme = taskbarScheme(taskbarWidget()),
+            taskbarItems = emptyList(), taskbarSupported = false,
+        )
+        composeRule.onNodeWithText("未连接").assertExists()
+    }
+
+    @Test
+    fun editMode_picker放置任务栏_自动弹属性面板且二次放置灰显() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_FULL.copy(taskbar = true), editing = true, drafts = drafts)
+        composeRule.onNodeWithText("＋ 添加组件").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PICKER_TASKBAR_ROW_TAG).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("放置应产生草稿更新")
+        val taskbar = last.widgets.filterIsInstance<Taskbar>().firstOrNull() ?: error("草稿应包含任务栏组件")
+        assertTrue("新组件 id 恒为正", taskbar.id > 0L)
+        // 再开 picker：已放置 → 任务栏行灰显（dedupKey 哨兵）
+        composeRule.onNodeWithText("＋ 添加组件").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PICKER_TASKBAR_ROW_TAG).performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test
+    fun editMode_picker任务栏行_caps不支持灰显() {
+        setContent(RecordingChannel(), CAPS_FULL, editing = true) // taskbar=false
+        composeRule.onNodeWithText("＋ 添加组件").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PICKER_TASKBAR_ROW_TAG).performScrollTo().assertIsNotEnabled()
     }
 }

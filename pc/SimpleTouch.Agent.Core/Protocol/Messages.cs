@@ -40,6 +40,26 @@ public sealed record FileDataMessage(byte TransferId, byte[] Data) : ProtocolMes
 public sealed record FileCancelMessage(byte TransferId, byte Reason) : ProtocolMessage;
 public sealed record FileResultMessage(byte TransferId, byte Result) : ProtocolMessage;
 
+/// <summary>
+/// 任务栏镜像消息族（协议 v1.6/0.24.0，docs/protocol.md §4 TASKBAR_*）。
+/// PC→手机快照 + 手机→PC 动作 + 图标拉取（PC 是唯一快照/图标发送方）。
+/// </summary>
+
+/// <summary>任务栏条目：id 双语义（运行窗口=HWND u64；固定未运行项=PC 端 .lnk 稳定 id），手机原样回发。</summary>
+public sealed record TaskbarItemInfo(long Id, byte State, string IconId, string Title);
+
+/// <summary>任务栏快照（0x27，PC→手机）：**全量快照语义**——接收方整体替换当前列表。</summary>
+public sealed record TaskbarSyncMessage(IReadOnlyList<TaskbarItemInfo> Items) : ProtocolMessage;
+
+/// <summary>任务栏动作（0x28，手机→PC）：action 用 ProtocolConsts.Taskbar.Action（1=ACTIVATE 2=CLOSE 3=LAUNCH）。</summary>
+public sealed record TaskbarActionMessage(long Id, byte Action) : ProtocolMessage;
+
+/// <summary>图标请求（0x29，手机→PC）：PC 端回 TASKBAR_ICON 分帧 PNG；iconId 32 位小写 hex。</summary>
+public sealed record TaskbarIconRequestMessage(string IconId) : ProtocolMessage;
+
+/// <summary>图标数据（0x2A，PC→手机）：flags bit0=FIN（同 TEXT 风格），按 iconId 分组累积至 FIN。</summary>
+public sealed record TaskbarIconMessage(string IconId, bool Fin, byte[] Data) : ProtocolMessage;
+
 public sealed record PingMessage(long Timestamp) : ProtocolMessage;
 public sealed record PongMessage(long Timestamp) : ProtocolMessage;
 public sealed record ByeMessage(byte Reason) : ProtocolMessage;

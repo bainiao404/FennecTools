@@ -53,6 +53,35 @@ sealed class StMessage {
     data class FileCancel(val tid: Int, val reason: Int) : StMessage()
     data class FileResult(val tid: Int, val result: Int) : StMessage()
 
+    /**
+     * 任务栏镜像消息族（协议 v1.6/0.24.0，docs/protocol.md §4 TASKBAR_*）。
+     * PC→手机快照 + 手机→PC 动作 + 图标拉取（PC 是唯一快照/图标发送方）。
+     */
+
+    /** 任务栏条目：[id] 双语义（运行窗口=HWND u64；固定未运行项=PC 端 .lnk 稳定 id），手机原样回发。 */
+    data class TaskbarApp(
+        val id: Long,
+        val state: Int, // ProtocolConsts.Taskbar.ItemState
+        val iconId: String, // 32 位小写 hex（16 字节 MD5）
+        val title: String,
+    )
+
+    /** 任务栏快照（0x27，PC→手机）：**全量快照语义**——接收方整体替换当前列表。 */
+    data class TaskbarSync(val items: List<TaskbarApp>) : StMessage()
+
+    /** 任务栏动作（0x28，手机→PC）：action 用 ProtocolConsts.Taskbar.Action（1=ACTIVATE 2=CLOSE 3=LAUNCH）。 */
+    data class TaskbarAction(val id: Long, val action: Int) : StMessage()
+
+    /** 图标请求（0x29，手机→PC）：PC 端回 TASKBAR_ICON 分帧 PNG；iconId 32 位小写 hex。 */
+    data class TaskbarIconRequest(val iconId: String) : StMessage()
+
+    /** 图标数据（0x2A，PC→手机）：flags bit0=FIN（同 TEXT 风格），按 iconId 分组累积至 FIN。 */
+    data class TaskbarIcon(val iconId: String, val fin: Boolean, val data: ByteArray) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is TaskbarIcon && other.iconId == iconId && other.fin == fin && other.data.contentEquals(data)
+        override fun hashCode(): Int = iconId.hashCode() * 31 + fin.hashCode() * 31 + data.contentHashCode()
+    }
+
     data class Ping(val timestamp: Long) : StMessage()
     data class Pong(val timestamp: Long) : StMessage()
     data class Bye(val reason: Int) : StMessage()

@@ -110,6 +110,7 @@ private fun widgetTitle(widget: CanvasWidget): String = when (widget) {
     is Knob -> "旋钮属性"
     is Wheel -> "滚轮属性"
     is Joystick -> "摇杆属性"
+    is Taskbar -> "任务栏属性"
 }
 
 @Composable
@@ -181,6 +182,11 @@ internal fun WidgetPropertySheet(
                         caps = caps,
                         onConfigChange = { onDraftChange(scheme.withJoystickConfig(widget.id, it)) },
                         onEditSlot = { pane = PropertyPane.JoystickPick(it) },
+                    )
+                    is Taskbar -> TaskbarSection(
+                        taskbar = widget,
+                        scheme = scheme,
+                        onDraftChange = onDraftChange,
                     )
                 }
                 Row(
@@ -546,6 +552,21 @@ private fun JoystickSection(
 }
 
 // ---------- 主面板共用件 ----------
+
+/** 任务栏分区（0.24.0）：零配置组件——仅形状切换 + 语义说明（无绑定/反馈域）。 */
+@Composable
+private fun TaskbarSection(
+    taskbar: Taskbar,
+    scheme: LayoutScheme,
+    onDraftChange: (LayoutScheme) -> Unit,
+) {
+    ShapeChipsRow(shape = taskbar.shape, onSelect = { onDraftChange(scheme.withShape(taskbar.id, it)) })
+    Text(
+        "镜像 PC 系统任务栏（运行中窗口+固定未运行项）：点按图标=激活/最小化切换（固定项=启动）、长按=关闭确认；内容由 PC 端实时推送，每方案至多一个",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
 
 /** 属性行（主面板通用入口行）：左属性名 + 右当前值（灰显）+「›」可编辑指示。 */
 @Composable

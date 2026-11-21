@@ -1,6 +1,7 @@
 package com.simpletouch.app
 
 import android.app.Application
+import com.simpletouch.protocol.InputEvent
 
 /**
  * 进程级托管：MainActivity 与 SimpleTouchIme（IME 服务）同进程，共用一个 SessionController。
@@ -24,6 +25,10 @@ class SimpleTouchApp : Application() {
     lateinit var vibrationPlayer: VibrationPlayer
         private set
 
+    /** 任务栏图标仓库（0.24.0）：进程级单例，PC 图标 PNG 磁盘缓存（跨会话稳定）。 */
+    lateinit var taskbarIcons: TaskbarIconStore
+        private set
+
     override fun onCreate() {
         super.onCreate()
         session = SessionController(this)
@@ -31,5 +36,13 @@ class SimpleTouchApp : Application() {
         soundPlayer = SoundEffectPlayer(this)
         iconStore = IconStore(this)
         vibrationPlayer = VibrationPlayer(this)
+        taskbarIcons = TaskbarIconStore(this) { iconId ->
+            // miss → 拉取（caps 门控防旧 PC 收未知帧；REQ 走通道队列非阻塞）
+            if (session.peerCaps.value.taskbar) {
+                session.channel.value?.send(InputEvent.TaskbarIconRequest(iconId))
+            }
+        }
+        // 图标到货接线：SessionController 分帧累积到 FIN 后交付仓库落盘解码
+        session.onTaskbarIcon = { iconId, png -> taskbarIcons.onIconReceived(iconId, png) }
     }
 }

@@ -118,6 +118,8 @@ object WorkspaceJson {
                     },
                 )
             }
+            // 任务栏（0.24.0）：零配置组件，type/id/shape/rect 由公共部分写出
+            is Taskbar -> Unit
         }
     }
 
@@ -154,6 +156,11 @@ object WorkspaceJson {
                 rect = rect,
                 shape = shape,
                 config = parseJoystickConfig(obj.optJSONObject("config")),
+            )
+            CanvasWidget.TYPE_TASKBAR -> Taskbar(
+                id = id,
+                rect = rect,
+                shape = shape,
             )
             else -> null
         }

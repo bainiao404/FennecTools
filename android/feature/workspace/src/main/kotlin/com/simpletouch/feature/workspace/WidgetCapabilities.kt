@@ -34,6 +34,8 @@ object WidgetCapabilities {
                         widget.config.center,
                     ).any { it?.isSupported(caps) == true }
                 }
+            // 任务栏（0.24.0）：caps bit9 门控（PC 端 shell 枚举能力，静态位）
+            is Taskbar -> caps.taskbar
         }
 
     /** 组件画布标签（运行态渲染与灰显文案）：预置/自定义查绑定标签、文本=「文本」、手势组件=类型名。 */
@@ -42,6 +44,7 @@ object WidgetCapabilities {
         is Knob -> "旋钮"
         is Wheel -> "滚轮"
         is Joystick -> "摇杆"
+        is Taskbar -> "任务栏"
     }
 
     /** 方向绑定可触发（预置查 consumer/macros、自定义查 customKeys；null=未绑定不可触发）。 */

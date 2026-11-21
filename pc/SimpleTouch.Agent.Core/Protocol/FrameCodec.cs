@@ -19,6 +19,10 @@ public static class FrameCodec
         GamepadTapMessage => ProtocolConsts.MsgType.GamepadTap,
         GamepadBtnMessage => ProtocolConsts.MsgType.GamepadBtn,
         GamepadAxisMessage => ProtocolConsts.MsgType.GamepadAxis,
+        TaskbarSyncMessage => ProtocolConsts.MsgType.TaskbarSync,
+        TaskbarActionMessage => ProtocolConsts.MsgType.TaskbarAction,
+        TaskbarIconRequestMessage => ProtocolConsts.MsgType.TaskbarIconReq,
+        TaskbarIconMessage => ProtocolConsts.MsgType.TaskbarIcon,
         ClipboardSetMessage => ProtocolConsts.MsgType.ClipboardSet,
         FileOfferMessage => ProtocolConsts.MsgType.FileOffer,
         FileAcceptMessage => ProtocolConsts.MsgType.FileAccept,
@@ -78,6 +82,10 @@ public static class FrameCodec
         GamepadTapMessage g => EncodeGamepadTap(g),
         GamepadBtnMessage g => EncodeGamepadBtn(g),
         GamepadAxisMessage a => Bytes16(a.X, a.Y),
+        TaskbarSyncMessage s => EncodeTaskbarSync(s),
+        TaskbarActionMessage a => EncodeTaskbarAction(a),
+        TaskbarIconRequestMessage r => HexTo16(r.IconId, "TASKBAR_ICON_REQ iconId"),
+        TaskbarIconMessage i => EncodeTaskbarIcon(i),
         ClipboardSetMessage c => EncodeFragment(c.Fin, c.Data),
         FileOfferMessage o => EncodeFileOffer(o),
         FileAcceptMessage a => [a.TransferId, a.Result],
@@ -109,6 +117,12 @@ public static class FrameCodec
         ProtocolConsts.MsgType.GamepadAxis => RequireLen(p, 4, new GamepadAxisMessage(
             BinaryPrimitives.ReadInt16LittleEndian(p),
             BinaryPrimitives.ReadInt16LittleEndian(p.AsSpan(2)))),
+        ProtocolConsts.MsgType.TaskbarSync => DecodeTaskbarSync(p),
+        ProtocolConsts.MsgType.TaskbarAction => DecodeTaskbarAction(p),
+        ProtocolConsts.MsgType.TaskbarIconReq => RequireLen(
+            p, ProtocolConsts.Taskbar.IconIdBytes,
+            new TaskbarIconRequestMessage(BytesToHex(p))),
+        ProtocolConsts.MsgType.TaskbarIcon => DecodeTaskbarIcon(p),
         ProtocolConsts.MsgType.ClipboardSet => DecodeFragment(p, static (fin, data) => new ClipboardSetMessage(fin, data)),
         ProtocolConsts.MsgType.FileOffer => DecodeFileOffer(p),
         ProtocolConsts.MsgType.FileAccept => RequireLen(p, 2, new FileAcceptMessage(p[0], p[1])),
@@ -303,4 +317,145 @@ public static class FrameCodec
         d.Data.CopyTo(payload, 1);
         return payload;
     }
+
+    /// <summary>
+    /// TASKBAR_SYNC 编码：[count][item×(id:u64][state][iconId:16B][titleLen][title UTF-8]]
+    /// （协议 v1.6/0.24.0）。条目数/iconId/标题/state 越界均为编码异常。
+    /// </summary>
+    private static byte[] EncodeTaskbarSync(TaskbarSyncMessage s)
+    {
+        int count = s.Items.Count;
+        if (count > ProtocolConsts.Taskbar.MaxItems)
+            throw new InvalidOperationException($"TASKBAR_SYNC 条目数 {count} 越界（≤{ProtocolConsts.Taskbar.MaxItems}）");
+        using var ms = new MemoryStream();
+        ms.WriteByte((byte)count);
+        var idBytes = new byte[8];
+        foreach (var item in s.Items)
+        {
+            var title = System.Text.Encoding.UTF8.GetBytes(item.Title);
+            if (title.Length > ProtocolConsts.Taskbar.TitleMaxBytes)
+                throw new InvalidOperationException($"TASKBAR_SYNC 标题 {title.Length} 字节超上限 {ProtocolConsts.Taskbar.TitleMaxBytes}");
+            if (!ProtocolConsts.Taskbar.ItemState.IsValid(item.State))
+                throw new InvalidOperationException($"TASKBAR_SYNC state {item.State} 越界（0..3）");
+            var icon = HexTo16(item.IconId, "TASKBAR_SYNC iconId");
+            BinaryPrimitives.WriteUInt64LittleEndian(idBytes, (ulong)item.Id);
+            ms.Write(idBytes);
+            ms.WriteByte(item.State);
+            ms.Write(icon);
+            ms.WriteByte((byte)title.Length);
+            ms.Write(title);
+        }
+        return ms.ToArray();
+    }
+
+    private static TaskbarSyncMessage DecodeTaskbarSync(byte[] p)
+    {
+        if (p.Length < 1) throw new InvalidDataException("TASKBAR_SYNC 载荷缺少 count");
+        int count = p[0];
+        if (count > ProtocolConsts.Taskbar.MaxItems)
+            throw new InvalidDataException($"TASKBAR_SYNC 条目数 {count} 越界（≤{ProtocolConsts.Taskbar.MaxItems}）");
+        var items = new TaskbarItemInfo[count];
+        const int fixedLen = 8 + 1 + ProtocolConsts.Taskbar.IconIdBytes + 1;
+        int i = 1;
+        for (int n = 0; n < count; n++)
+        {
+            if (p.Length - i < fixedLen) throw new InvalidDataException($"TASKBAR_SYNC 条目 {n} 截断");
+            long id = (long)BinaryPrimitives.ReadUInt64LittleEndian(p.AsSpan(i));
+            i += 8;
+            byte state = p[i];
+            i += 1;
+            if (!ProtocolConsts.Taskbar.ItemState.IsValid(state))
+                throw new InvalidDataException($"TASKBAR_SYNC state {state} 越界（0..3）");
+            var iconId = BytesToHex(p, i, ProtocolConsts.Taskbar.IconIdBytes);
+            i += ProtocolConsts.Taskbar.IconIdBytes;
+            int titleLen = p[i];
+            i += 1;
+            if (p.Length - i < titleLen) throw new InvalidDataException($"TASKBAR_SYNC 条目 {n} 标题截断");
+            var title = System.Text.Encoding.UTF8.GetString(p, i, titleLen);
+            i += titleLen;
+            items[n] = new TaskbarItemInfo(id, state, iconId, title);
+        }
+        if (i != p.Length)
+            throw new InvalidDataException($"TASKBAR_SYNC 载荷尾部多余 {p.Length - i} 字节");
+        return new TaskbarSyncMessage(items);
+    }
+
+    /// <summary>TASKBAR_ACTION 编码：[id:u64 LE][action:u8]，action 值域 1..3 越界即编码异常。</summary>
+    private static byte[] EncodeTaskbarAction(TaskbarActionMessage a)
+    {
+        if (!ProtocolConsts.Taskbar.Action.IsValid(a.Action))
+            throw new InvalidOperationException($"TASKBAR_ACTION action {a.Action} 越界（1..3）");
+        var payload = new byte[9];
+        BinaryPrimitives.WriteUInt64LittleEndian(payload, (ulong)a.Id);
+        payload[8] = a.Action;
+        return payload;
+    }
+
+    private static TaskbarActionMessage DecodeTaskbarAction(byte[] p)
+    {
+        RequireLen(p, 9, new TaskbarActionMessage(0, 0));
+        byte action = p[8];
+        if (!ProtocolConsts.Taskbar.Action.IsValid(action))
+            throw new InvalidDataException($"TASKBAR_ACTION action {action} 越界（1..3）");
+        return new TaskbarActionMessage((long)BinaryPrimitives.ReadUInt64LittleEndian(p), action);
+    }
+
+    /// <summary>TASKBAR_ICON 编码：[iconId:16B][flags][data ≤4079B]（flags bit0=FIN）。</summary>
+    private static byte[] EncodeTaskbarIcon(TaskbarIconMessage i)
+    {
+        if (i.Data.Length > ProtocolConsts.Taskbar.MaxChunkDataBytes)
+            throw new InvalidOperationException($"TASKBAR_ICON 数据块 {i.Data.Length} 字节超上限 {ProtocolConsts.Taskbar.MaxChunkDataBytes}");
+        var payload = new byte[ProtocolConsts.Taskbar.IconIdBytes + 1 + i.Data.Length];
+        HexTo16(i.IconId, "TASKBAR_ICON iconId").CopyTo(payload, 0);
+        payload[ProtocolConsts.Taskbar.IconIdBytes] = i.Fin ? (byte)0x01 : (byte)0x00;
+        i.Data.CopyTo(payload, ProtocolConsts.Taskbar.IconIdBytes + 1);
+        return payload;
+    }
+
+    private static TaskbarIconMessage DecodeTaskbarIcon(byte[] p)
+    {
+        if (p.Length < ProtocolConsts.Taskbar.IconIdBytes + 1)
+            throw new InvalidDataException("TASKBAR_ICON 载荷过短");
+        var iconId = BytesToHex(p, 0, ProtocolConsts.Taskbar.IconIdBytes);
+        bool fin = (p[ProtocolConsts.Taskbar.IconIdBytes] & 0x01) != 0;
+        return new TaskbarIconMessage(iconId, fin, p.AsSpan(ProtocolConsts.Taskbar.IconIdBytes + 1).ToArray());
+    }
+
+    // ---------- iconId 16B ↔ 32 位小写 hex（双端缓存键统一小写） ----------
+
+    private const string HexChars = "0123456789abcdef";
+
+    private static string BytesToHex(byte[] bytes, int offset, int count)
+    {
+        var sb = new System.Text.StringBuilder(count * 2);
+        for (int i = 0; i < count; i++)
+        {
+            byte b = bytes[offset + i];
+            sb.Append(HexChars[(b >> 4) & 0x0F]);
+            sb.Append(HexChars[b & 0x0F]);
+        }
+        return sb.ToString();
+    }
+
+    private static string BytesToHex(byte[] bytes) => BytesToHex(bytes, 0, bytes.Length);
+
+    private static byte[] HexTo16(string hex, string what)
+    {
+        if (hex.Length != ProtocolConsts.Taskbar.IconIdBytes * 2)
+            throw new InvalidOperationException($"{what} 必须是 {ProtocolConsts.Taskbar.IconIdBytes * 2} 位 hex，实际 {hex.Length} 位");
+        var outBytes = new byte[ProtocolConsts.Taskbar.IconIdBytes];
+        for (int i = 0; i < outBytes.Length; i++)
+        {
+            outBytes[i] = (byte)((HexValue(hex[i * 2], what) << 4) | HexValue(hex[i * 2 + 1], what));
+        }
+        return outBytes;
+    }
+
+    private static int HexValue(char c, string what) => c switch
+    {
+        >= '0' and <= '9' => c - '0',
+        >= 'a' and <= 'f' => c - 'a' + 10,
+        >= 'A' and <= 'F' => c - 'A' + 10,
+        _ => throw new InvalidOperationException($"{what} 含非法 hex 字符 '{c}'"),
+    };
 }

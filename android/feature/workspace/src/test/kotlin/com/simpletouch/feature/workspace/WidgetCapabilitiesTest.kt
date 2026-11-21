@@ -82,6 +82,16 @@ class WidgetCapabilitiesTest {
         assertFalse(WidgetCapabilities.isEnabled(noneBound, caps, emptyList()))
     }
 
+    @Test
+    fun `任务栏组件查 taskbar 位_零配置组件`() {
+        val taskbar = Taskbar(id = 1, rect = rect)
+        assertTrue(WidgetCapabilities.isEnabled(taskbar, caps.copy(taskbar = true), emptyList()))
+        assertFalse(WidgetCapabilities.isEnabled(taskbar, caps, emptyList()))
+        assertEquals("任务栏", WidgetCapabilities.label(taskbar, keys))
+        // 零配置组件无反馈域（0.24.0）
+        assertTrue(taskbar.feedbackOrNull == null)
+    }
+
     // ---------- label ----------
 
     @Test

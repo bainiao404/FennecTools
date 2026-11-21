@@ -1,6 +1,6 @@
 package com.simpletouch.protocol
 
-/** 协议常量，与 docs/protocol.md v1（修订至 v1.5）对应。 */
+/** 协议常量，与 docs/protocol.md v1（修订至 v1.6）对应。 */
 object ProtocolConsts {
     const val PROTOCOL_VERSION = 1
     const val MAX_PAYLOAD = 4096
@@ -22,6 +22,10 @@ object ProtocolConsts {
         const val GAMEPAD_TAP = 0x24
         const val GAMEPAD_BTN = 0x25
         const val GAMEPAD_AXIS = 0x26
+        const val TASKBAR_SYNC = 0x27
+        const val TASKBAR_ACTION = 0x28
+        const val TASKBAR_ICON_REQ = 0x29
+        const val TASKBAR_ICON = 0x2A
         const val CLIPBOARD_SET = 0x30
         const val FILE_OFFER = 0x31
         const val FILE_ACCEPT = 0x32
@@ -69,6 +73,7 @@ object ProtocolConsts {
         const val GAMEPAD = 0x40
         const val GAMEPAD_BTN = 0x80
         const val GAMEPAD_AXIS = 0x100
+        const val TASKBAR = 0x200
     }
 
     /** FILE_* (0x31–0x35) 文件互传常量（协议 v1.2/0.8.0）。 */
@@ -106,6 +111,43 @@ object ProtocolConsts {
     /** HOTKEY_KEYS (0x23) 键序步数上限（协议 v1.1；0 或 >MAX_STEPS 为协议错误）。 */
     object HotkeyKeys {
         const val MAX_STEPS = 8
+    }
+
+    /**
+     * TASKBAR_* (0x27–0x2A) 任务栏镜像常量（协议 v1.6/0.24.0，docs/protocol.md §4）。
+     * iconId = MD5(小写规范化 exe 路径或 AUMID) 16 字节，双端以 32 位小写 hex 作缓存键。
+     */
+    object Taskbar {
+        /** 快照条目数上限（SYNC count >MAX_ITEMS 为协议错误）。 */
+        const val MAX_ITEMS = 32
+
+        /** iconId 字节数（16B=MD5）。 */
+        const val ICON_ID_BYTES = 16
+
+        /** 标题 UTF-8 字节数上限（发送端按码点边界截断）。 */
+        const val TITLE_MAX_BYTES = 60
+
+        /** 单帧图标数据上限（payload 4096 − iconId 16B − flags 1B）。 */
+        const val MAX_CHUNK_DATA_BYTES = MAX_PAYLOAD - ICON_ID_BYTES - 1
+
+        object ItemState {
+            const val NORMAL = 0
+            const val MINIMIZED = 1
+            const val FOREGROUND = 2
+            const val PINNED_NOT_RUNNING = 3
+        }
+
+        object Action {
+            const val ACTIVATE = 1
+            const val CLOSE = 2
+            const val LAUNCH = 3
+
+            /** 值域校验（越界即协议错误）。 */
+            fun isValid(action: Int): Boolean = action in ACTIVATE..LAUNCH
+        }
+
+        /** 条目状态值域校验。 */
+        fun isValidState(state: Int): Boolean = state in ItemState.NORMAL..ItemState.PINNED_NOT_RUNNING
     }
 
     /**
