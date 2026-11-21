@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 35
-        versionName = "0.25.0" // 任务栏组件显示配置：图标大小 24–64dp+网格换行+同应用多窗口堆叠（纯安卓端，协议/PC 零改动）
+        versionCode = 36
+        versionName = "0.26.0" // 手机作为 PC 声卡：音频镜像输出（协议 v1.7 AUDIO_*，双端）
     }
 
     signingConfigs {
@@ -75,10 +75,13 @@ dependencies {
     implementation(project(":feature:keyboard"))
     implementation(project(":feature:files"))
     implementation(project(":feature:workspace"))
+    implementation(project(":feature:audio"))
 
     // SoundEffectPlayerTest（0.15.0）：真 SoundPool 导入/删除/列表 instrumented 用例
-    // （implementation 依赖不进 androidTest classpath，workspace 的 SoundItem 需显式声明）
+    // （implementation 依赖不进 androidTest classpath，workspace 的 SoundItem 需显式声明；
+    //   0.26.0 AudioStreamControllerTest 同理需要 feature:audio 的 AudioUiState/AudioStreamMath）
     androidTestImplementation(project(":feature:workspace"))
+    androidTestImplementation(project(":feature:audio"))
     androidTestImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")

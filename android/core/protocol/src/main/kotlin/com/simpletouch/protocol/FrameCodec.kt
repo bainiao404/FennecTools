@@ -29,6 +29,11 @@ object FrameCodec {
         is StMessage.FileData -> ProtocolConsts.MsgType.FILE_DATA
         is StMessage.FileCancel -> ProtocolConsts.MsgType.FILE_CANCEL
         is StMessage.FileResult -> ProtocolConsts.MsgType.FILE_RESULT
+        is StMessage.AudioReq -> ProtocolConsts.MsgType.AUDIO_REQ
+        is StMessage.AudioCfg -> ProtocolConsts.MsgType.AUDIO_CFG
+        is StMessage.AudioData -> ProtocolConsts.MsgType.AUDIO_DATA
+        is StMessage.AudioStat -> ProtocolConsts.MsgType.AUDIO_STAT
+        is StMessage.AudioStop -> ProtocolConsts.MsgType.AUDIO_STOP
         is StMessage.Ping -> ProtocolConsts.MsgType.PING
         is StMessage.Pong -> ProtocolConsts.MsgType.PONG
         is StMessage.Bye -> ProtocolConsts.MsgType.BYE
@@ -128,6 +133,15 @@ object FrameCodec {
         is StMessage.FileData -> encodeFileData(m)
         is StMessage.FileCancel -> byteArrayOf(m.tid.toByte(), m.reason.toByte())
         is StMessage.FileResult -> byteArrayOf(m.tid.toByte(), m.result.toByte())
+        is StMessage.AudioReq -> byteArrayOf(if (m.on) 0x01 else 0x00)
+        is StMessage.AudioCfg -> encodeAudioCfg(m)
+        is StMessage.AudioData -> encodeAudioData(m)
+        is StMessage.AudioStat -> ByteBuffer.allocate(6).order(ByteOrder.LITTLE_ENDIAN)
+            .putShort(m.bufferedMs.toShort())
+            .putShort(m.underrunCount.toShort())
+            .putShort(m.droppedFrames.toShort())
+            .array()
+        is StMessage.AudioStop -> byteArrayOf(m.reason.toByte())
         is StMessage.Ping -> long8(m.timestamp)
         is StMessage.Pong -> long8(m.timestamp)
         is StMessage.Bye -> byteArrayOf(m.reason.toByte())
@@ -254,6 +268,34 @@ object FrameCodec {
             requireLen(p, 2)
             StMessage.FileResult(p[0].toInt() and 0xFF, p[1].toInt() and 0xFF)
         }
+        ProtocolConsts.MsgType.AUDIO_REQ -> {
+            requireLen(p, 1)
+            when (p[0].toInt() and 0xFF) {
+                0 -> StMessage.AudioReq(on = false)
+                1 -> StMessage.AudioReq(on = true)
+                else -> throw ProtocolException("AUDIO_REQ on 值非法（仅 0/1）")
+            }
+        }
+        ProtocolConsts.MsgType.AUDIO_CFG -> decodeAudioCfg(p)
+        ProtocolConsts.MsgType.AUDIO_DATA -> {
+            requireMin(p, 2) // flags + 至少 1 字节音频数据
+            val flags = p[0].toInt() and 0xFF
+            if (flags != 0) throw ProtocolException("AUDIO_DATA flags 保留位非 0")
+            StMessage.AudioData(p.copyOfRange(1, p.size))
+        }
+        ProtocolConsts.MsgType.AUDIO_STAT -> {
+            requireLen(p, 6)
+            val bb = ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN)
+            StMessage.AudioStat(
+                bufferedMs = bb.short.toInt() and 0xFFFF,
+                underrunCount = bb.short.toInt() and 0xFFFF,
+                droppedFrames = bb.short.toInt() and 0xFFFF,
+            )
+        }
+        ProtocolConsts.MsgType.AUDIO_STOP -> {
+            requireLen(p, 1)
+            StMessage.AudioStop(p[0].toInt() and 0xFF)
+        }
         ProtocolConsts.MsgType.PING -> {
             requireLen(p, 8)
             StMessage.Ping(ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN).long)
@@ -317,6 +359,62 @@ object FrameCodec {
         }
         val payload = ByteArray(1 + m.data.size)
         payload[0] = m.tid.toByte()
+        m.data.copyInto(payload, 1)
+        return payload
+    }
+
+    /**
+     * AUDIO_CFG 编码：[codec][sampleRate:u32 LE][channels][bitrateKbps:u16 LE][ascLen][asc]（协议 v1.7/0.26.0）。
+     * codec 未收录 / ascLen 越界 / 采样率非正 / 声道越界均为编码错误。
+     */
+    private fun encodeAudioCfg(m: StMessage.AudioCfg): ByteArray {
+        check(m.codec == ProtocolConsts.Audio.CODEC_AAC_LC) {
+            "AUDIO_CFG codec ${m.codec} 未收录（当前仅 AAC-LC=1）"
+        }
+        check(m.asc.size in 1..ProtocolConsts.Audio.MAX_ASC_BYTES) {
+            "AUDIO_CFG asc ${m.asc.size} 字节越界（1..${ProtocolConsts.Audio.MAX_ASC_BYTES}）"
+        }
+        check(m.sampleRate > 0) { "AUDIO_CFG sampleRate 必须为正" }
+        check(m.channels in 1..2) { "AUDIO_CFG channels ${m.channels} 越界（1..2）" }
+        return ByteBuffer.allocate(9 + m.asc.size).order(ByteOrder.LITTLE_ENDIAN)
+            .put(m.codec.toByte())
+            .putInt(m.sampleRate)
+            .put(m.channels.toByte())
+            .putShort(m.bitrateKbps.toShort())
+            .put(m.asc.size.toByte())
+            .put(m.asc)
+            .array()
+    }
+
+    private fun decodeAudioCfg(p: ByteArray): StMessage {
+        requireMin(p, 10) // codec + sampleRate + channels + bitrateKbps + ascLen + asc≥1B
+        val codec = p[0].toInt() and 0xFF
+        if (codec != ProtocolConsts.Audio.CODEC_AAC_LC) {
+            throw ProtocolException("AUDIO_CFG codec $codec 未收录（当前仅 AAC-LC=1）")
+        }
+        val ascLen = p[8].toInt() and 0xFF
+        if (ascLen !in 1..ProtocolConsts.Audio.MAX_ASC_BYTES) {
+            throw ProtocolException("AUDIO_CFG ascLen $ascLen 越界（1..${ProtocolConsts.Audio.MAX_ASC_BYTES}）")
+        }
+        requireLen(p, 9 + ascLen)
+        val channels = p[5].toInt() and 0xFF
+        if (channels !in 1..2) throw ProtocolException("AUDIO_CFG channels $channels 越界（1..2）")
+        return StMessage.AudioCfg(
+            codec = codec,
+            sampleRate = ByteBuffer.wrap(p, 1, 4).order(ByteOrder.LITTLE_ENDIAN).int,
+            channels = channels,
+            bitrateKbps = ByteBuffer.wrap(p, 6, 2).order(ByteOrder.LITTLE_ENDIAN).short.toInt() and 0xFFFF,
+            asc = p.copyOfRange(9, 9 + ascLen),
+        )
+    }
+
+    /** AUDIO_DATA 编码：[flags=0][data ≤4095B]；空数据帧无意义（连续流靠发送节奏维持）。 */
+    private fun encodeAudioData(m: StMessage.AudioData): ByteArray {
+        check(m.data.size in 1..ProtocolConsts.Audio.MAX_DATA_BYTES) {
+            "AUDIO_DATA 数据 ${m.data.size} 字节越界（1..${ProtocolConsts.Audio.MAX_DATA_BYTES}）"
+        }
+        val payload = ByteArray(1 + m.data.size)
+        payload[0] = 0x00 // flags 保留位恒 0
         m.data.copyInto(payload, 1)
         return payload
     }

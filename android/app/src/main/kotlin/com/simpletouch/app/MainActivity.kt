@@ -79,6 +79,7 @@ import com.simpletouch.feature.workspace.VibePort
 import com.simpletouch.feature.workspace.VibeSegment
 import com.simpletouch.feature.workspace.SchemeManagementSheet
 import com.simpletouch.feature.files.FileTransferScreen
+import com.simpletouch.feature.audio.AudioStreamScreen
 import com.simpletouch.feature.keyboard.TextInjectScreen
 import com.simpletouch.feature.touchpad.TouchpadGestureArea
 import com.simpletouch.feature.workspace.DefaultSchemes
@@ -122,6 +123,8 @@ class MainActivity : ComponentActivity() {
         // MIUI documentsui 不响应 adb 注入点按，实测 0.8.0 踩坑，同 auto_touchpad 先例）
         val autoTouchpad = intent?.getBooleanExtra("auto_touchpad", false) == true
         val autoSend = intent?.getStringExtra("auto_send")
+        // 0.26.0 音频自动化入口：-e auto_audio on|off → 连接建立后自动开/关音频镜像（同 auto_send 先例）
+        val autoAudio = intent?.getStringExtra("auto_audio")
         setContent {
             MaterialTheme {
                 // 必须 remember：否则每次重组都会重置页面状态，点击导航永远失效
@@ -146,7 +149,20 @@ class MainActivity : ComponentActivity() {
 
                 // 0.9.0 全局抽屉导航：需连接的子页在通道断开时，抽屉选中态回落到连接页
                 val effectivePage =
-                    if ((page == "touchpad" || page == "text" || page == "files") && channel == null) "connection" else page
+                    if ((page == "touchpad" || page == "text" || page == "files" || page == "audio") && channel == null) "connection" else page
+
+                // 0.26.0 音频自动化入口执行体：轮询等链路建立（≤30s）后自动开/关
+                if (autoAudio != null) {
+                    LaunchedEffect(Unit) {
+                        val on = autoAudio == "on"
+                        var waited = 0
+                        while (session.channel.value == null && waited < 30_000) {
+                            kotlinx.coroutines.delay(500)
+                            waited += 500
+                        }
+                        session.audio.request(on)
+                    }
+                }
                 // 0.10.0 方案绑定朝向：触摸板页锁定到激活方案朝向，离页恢复自由旋转
                 // （依赖 manifest configChanges，旋转不重建 Activity、组合状态存活）
                 LaunchedEffect(effectivePage, settingsStore.schemeLibrary.activeScheme.orientation) {
@@ -384,6 +400,13 @@ class MainActivity : ComponentActivity() {
                                         onSendFile = { session.fileTransfers.sendFile(it) },
                                         onCancelTransfer = { session.fileTransfers.cancelTransfer() },
                                     )
+                                page == "audio" && channel != null ->
+                                    AudioStreamScreen(
+                                        caps = session.peerCaps.value,
+                                        connected = true,
+                                        ui = session.audio.ui.value,
+                                        onToggle = { session.audio.request(it) },
+                                    )
                                 page == "settings" ->
                                     SettingsScreen(store = settingsStore)
                                 else -> ConnectionScreen(
@@ -616,6 +639,7 @@ private fun AppDrawerContent(selectedPage: String, channelReady: Boolean, onSele
             AppDrawerItem("触摸板", "touchpad", selectedPage, onSelect, enabled = channelReady)
             AppDrawerItem("文本", "text", selectedPage, onSelect, enabled = channelReady)
             AppDrawerItem("文件互传", "files", selectedPage, onSelect, enabled = channelReady)
+            AppDrawerItem("音频输出", "audio", selectedPage, onSelect, enabled = channelReady)
             AppDrawerItem("设置", "settings", selectedPage, onSelect, enabled = true)
             Spacer(modifier = Modifier.weight(1f))
             Text(
@@ -653,6 +677,7 @@ private fun pageTitle(page: String): String = when (page) {
     "touchpad" -> "触摸板"
     "text" -> "文本"
     "files" -> "文件互传"
+    "audio" -> "音频输出"
     "settings" -> "设置"
     else -> "连接"
 }

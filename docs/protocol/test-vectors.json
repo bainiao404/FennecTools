@@ -195,6 +195,41 @@
       "name": "taskbar_icon_chunk_fin",
       "desc": "TASKBAR_ICON 分帧第 2 帧 flags=FIN data=IEND 尾 8B（同一 iconId，累积至 FIN 结束）",
       "hex": "19002a320123456789abcdef0123456789abcdef0149454e44ae426082"
+    },
+    {
+      "name": "audio_req_on",
+      "desc": "AUDIO_REQ on=1 请求开启音频镜像",
+      "hex": "0100363301"
+    },
+    {
+      "name": "audio_req_off",
+      "desc": "AUDIO_REQ on=0 请求关闭音频镜像",
+      "hex": "0100363400"
+    },
+    {
+      "name": "audio_cfg_44k_stereo",
+      "desc": "AUDIO_CFG codec=1 AAC-LC sampleRate=44100 channels=2 bitrateKbps=128 ascLen=2 asc=AAC-LC/44.1k/立体声",
+      "hex": "0b0037350144ac0000028000021210"
+    },
+    {
+      "name": "audio_data_frame",
+      "desc": "AUDIO_DATA flags=0 data=8B AAC 帧占位",
+      "hex": "09003836000a1b2c3d4e5f6071"
+    },
+    {
+      "name": "audio_stat_report",
+      "desc": "AUDIO_STAT bufferedMs=105 underrunCount=0 droppedFrames=0",
+      "hex": "06003937690000000000"
+    },
+    {
+      "name": "audio_stop_normal",
+      "desc": "AUDIO_STOP reason=1 正常停止",
+      "hex": "01003a3801"
+    },
+    {
+      "name": "audio_stop_suspended",
+      "desc": "AUDIO_STOP reason=3 挂起（文件互传带宽互斥）",
+      "hex": "01003a3903"
     }
   ]
 }

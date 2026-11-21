@@ -60,6 +60,30 @@ public sealed record TaskbarIconRequestMessage(string IconId) : ProtocolMessage;
 /// <summary>图标数据（0x2A，PC→手机）：flags bit0=FIN（同 TEXT 风格），按 iconId 分组累积至 FIN。</summary>
 public sealed record TaskbarIconMessage(string IconId, bool Fin, byte[] Data) : ProtocolMessage;
 
+/// <summary>
+/// 音频镜像消息族（协议 v1.7/0.26.0，docs/protocol.md §4 AUDIO_*）。
+/// PC→手机 AAC 连续流 + 手机→PC 启停请求与状态回报（PC 是唯一数据发送方，手机以 REQ 控制启停）。
+/// </summary>
+
+/// <summary>音频镜像启停请求（0x36，手机→PC）：On=1 开启 / 0 关闭。</summary>
+public sealed record AudioReqMessage(bool On) : ProtocolMessage;
+
+/// <summary>
+/// 音频流参数通告（0x37，PC→手机）：PC 收到 AUDIO_REQ(1) 后先发本帧再持续 AUDIO_DATA。
+/// Codec 用 ProtocolConsts.Audio.CodecAacLc；Asc 为 AudioSpecificConfig（≤5B，手机作 MediaCodec csd-0）；
+/// BitrateKbps 仅用于展示。
+/// </summary>
+public sealed record AudioCfgMessage(byte Codec, int SampleRate, byte Channels, ushort BitrateKbps, byte[] Asc) : ProtocolMessage;
+
+/// <summary>AAC 音频帧（0x38，PC→手机）：连续流（flags 保留恒 0，无 FIN 语义），一帧=1024 样本。</summary>
+public sealed record AudioDataMessage(byte[] Data) : ProtocolMessage;
+
+/// <summary>播放缓冲状态回报（0x39，手机→PC）：每秒一次，仅诊断（PC 端记日志不参与流控）。</summary>
+public sealed record AudioStatMessage(int BufferedMs, int UnderrunCount, int DroppedFrames) : ProtocolMessage;
+
+/// <summary>音频流结束（0x3A，PC→手机）：Reason 用 ProtocolConsts.Audio.StopReason（1=正常 2=失败 3=挂起）。</summary>
+public sealed record AudioStopMessage(byte Reason) : ProtocolMessage;
+
 public sealed record PingMessage(long Timestamp) : ProtocolMessage;
 public sealed record PongMessage(long Timestamp) : ProtocolMessage;
 public sealed record ByeMessage(byte Reason) : ProtocolMessage;

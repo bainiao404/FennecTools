@@ -29,6 +29,11 @@ public static class FrameCodec
         FileDataMessage => ProtocolConsts.MsgType.FileData,
         FileCancelMessage => ProtocolConsts.MsgType.FileCancel,
         FileResultMessage => ProtocolConsts.MsgType.FileResult,
+        AudioReqMessage => ProtocolConsts.MsgType.AudioReq,
+        AudioCfgMessage => ProtocolConsts.MsgType.AudioCfg,
+        AudioDataMessage => ProtocolConsts.MsgType.AudioData,
+        AudioStatMessage => ProtocolConsts.MsgType.AudioStat,
+        AudioStopMessage => ProtocolConsts.MsgType.AudioStop,
         PingMessage => ProtocolConsts.MsgType.Ping,
         PongMessage => ProtocolConsts.MsgType.Pong,
         ByeMessage => ProtocolConsts.MsgType.Bye,
@@ -92,6 +97,11 @@ public static class FrameCodec
         FileDataMessage d => EncodeFileData(d),
         FileCancelMessage c => [c.TransferId, c.Reason],
         FileResultMessage r => [r.TransferId, r.Result],
+        AudioReqMessage a => [(byte)(a.On ? 0x01 : 0x00)],
+        AudioCfgMessage c => EncodeAudioCfg(c),
+        AudioDataMessage d => EncodeAudioData(d),
+        AudioStatMessage s => EncodeAudioStat(s),
+        AudioStopMessage s => [s.Reason],
         PingMessage p => BitConverter.GetBytes(p.Timestamp),
         PongMessage p => BitConverter.GetBytes(p.Timestamp),
         ByeMessage b => [b.Reason],
@@ -131,6 +141,14 @@ public static class FrameCodec
             : new FileDataMessage(p[0], p.AsSpan(1).ToArray()),
         ProtocolConsts.MsgType.FileCancel => RequireLen(p, 2, new FileCancelMessage(p[0], p[1])),
         ProtocolConsts.MsgType.FileResult => RequireLen(p, 2, new FileResultMessage(p[0], p[1])),
+        ProtocolConsts.MsgType.AudioReq => DecodeAudioReq(p),
+        ProtocolConsts.MsgType.AudioCfg => DecodeAudioCfg(p),
+        ProtocolConsts.MsgType.AudioData => DecodeAudioData(p),
+        ProtocolConsts.MsgType.AudioStat => RequireLen(p, 6, new AudioStatMessage(
+            BinaryPrimitives.ReadUInt16LittleEndian(p),
+            BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(2)),
+            BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(4)))),
+        ProtocolConsts.MsgType.AudioStop => RequireLen(p, 1, new AudioStopMessage(p[0])),
         ProtocolConsts.MsgType.Ping => RequireLen(p, 8, new PingMessage(BinaryPrimitives.ReadInt64LittleEndian(p))),
         ProtocolConsts.MsgType.Pong => RequireLen(p, 8, new PongMessage(BinaryPrimitives.ReadInt64LittleEndian(p))),
         ProtocolConsts.MsgType.Bye => RequireLen(p, 1, new ByeMessage(p[0])),
@@ -315,6 +333,91 @@ public static class FrameCodec
         var payload = new byte[1 + d.Data.Length];
         payload[0] = d.TransferId;
         d.Data.CopyTo(payload, 1);
+        return payload;
+    }
+
+    /// <summary>
+    /// AUDIO_CFG 编码：[codec][sampleRate:u32 LE][channels][bitrateKbps:u16 LE][ascLen][asc]（协议 v1.7/0.26.0）。
+    /// codec 未收录 / ascLen 越界 / 采样率非正 / 声道越界均为编码异常。
+    /// </summary>
+    private static byte[] EncodeAudioCfg(AudioCfgMessage c)
+    {
+        if (c.Codec != ProtocolConsts.Audio.CodecAacLc)
+            throw new InvalidOperationException($"AUDIO_CFG codec {c.Codec} 未收录（当前仅 AAC-LC=1）");
+        if (c.Asc.Length == 0 || c.Asc.Length > ProtocolConsts.Audio.MaxAscBytes)
+            throw new InvalidOperationException($"AUDIO_CFG asc {c.Asc.Length} 字节越界（1..{ProtocolConsts.Audio.MaxAscBytes}）");
+        if (c.SampleRate <= 0) throw new InvalidOperationException("AUDIO_CFG sampleRate 必须为正");
+        if (c.Channels is < 1 or > 2)
+            throw new InvalidOperationException($"AUDIO_CFG channels {c.Channels} 越界（1..2）");
+        var payload = new byte[9 + c.Asc.Length];
+        payload[0] = c.Codec;
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(1), (uint)c.SampleRate);
+        payload[5] = c.Channels;
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(6), c.BitrateKbps);
+        payload[8] = (byte)c.Asc.Length;
+        c.Asc.CopyTo(payload, 9);
+        return payload;
+    }
+
+    private static AudioCfgMessage DecodeAudioCfg(byte[] p)
+    {
+        if (p.Length < 10) throw new InvalidDataException("AUDIO_CFG 载荷过短（codec+sampleRate+channels+bitrateKbps+ascLen+asc≥1B）");
+        byte codec = p[0];
+        if (codec != ProtocolConsts.Audio.CodecAacLc)
+            throw new InvalidDataException($"AUDIO_CFG codec {codec} 未收录（当前仅 AAC-LC=1）");
+        int ascLen = p[8];
+        if (ascLen < 1 || ascLen > ProtocolConsts.Audio.MaxAscBytes)
+            throw new InvalidDataException($"AUDIO_CFG ascLen {ascLen} 越界（1..{ProtocolConsts.Audio.MaxAscBytes}）");
+        if (p.Length != 9 + ascLen)
+            throw new InvalidDataException($"AUDIO_CFG 载荷长度 {p.Length} ≠ 期望 {9 + ascLen}");
+        byte channels = p[5];
+        if (channels is < 1 or > 2)
+            throw new InvalidDataException($"AUDIO_CFG channels {channels} 越界（1..2）");
+        var asc = new byte[ascLen];
+        Buffer.BlockCopy(p, 9, asc, 0, ascLen);
+        return new AudioCfgMessage(
+            codec,
+            (int)BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(1)),
+            channels,
+            BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(6)),
+            asc);
+    }
+
+    /// <summary>AUDIO_DATA 编码：[flags=0][data ≤4095B]；空数据帧无意义（连续流靠发送节奏维持）。</summary>
+    private static byte[] EncodeAudioData(AudioDataMessage d)
+    {
+        if (d.Data.Length == 0 || d.Data.Length > ProtocolConsts.Audio.MaxDataBytes)
+            throw new InvalidOperationException($"AUDIO_DATA 数据 {d.Data.Length} 字节越界（1..{ProtocolConsts.Audio.MaxDataBytes}）");
+        var payload = new byte[1 + d.Data.Length];
+        payload[0] = 0x00; // flags 保留位恒 0
+        d.Data.CopyTo(payload, 1);
+        return payload;
+    }
+
+    private static ProtocolMessage DecodeAudioData(byte[] p)
+    {
+        if (p.Length < 2) throw new InvalidDataException("AUDIO_DATA 载荷过短（flags+数据≥1B）");
+        if (p[0] != 0x00) throw new InvalidDataException($"AUDIO_DATA flags 保留位非 0: 0x{p[0]:X2}");
+        return new AudioDataMessage(p.AsSpan(1).ToArray());
+    }
+
+    private static ProtocolMessage DecodeAudioReq(byte[] p)
+    {
+        if (p.Length != 1) throw new InvalidDataException($"载荷长度 {p.Length} ≠ 期望 1");
+        return p[0] switch
+        {
+            0x00 => new AudioReqMessage(On: false),
+            0x01 => new AudioReqMessage(On: true),
+            _ => throw new InvalidDataException($"AUDIO_REQ on 值非法: 0x{p[0]:X2}（仅 0/1）"),
+        };
+    }
+
+    private static byte[] EncodeAudioStat(AudioStatMessage s)
+    {
+        var payload = new byte[6];
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0), (ushort)s.BufferedMs);
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(2), (ushort)s.UnderrunCount);
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(4), (ushort)s.DroppedFrames);
         return payload;
     }
 

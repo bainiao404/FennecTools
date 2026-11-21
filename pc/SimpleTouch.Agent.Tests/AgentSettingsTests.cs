@@ -88,4 +88,35 @@ public class AgentSettingsTests
         }
         finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
     }
+
+    /// <summary>旧版 settings.json（无 audioBitrateKbps 字段，0.26.0 前）：容忍缺失，回退默认 128。</summary>
+    [Fact]
+    public void 旧版配置_缺失audioBitrateKbps_回退默认128()
+    {
+        var path = TempPath();
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, "{\n  \"moveScale\": 1.0\n}");
+
+            var settings = AgentSettings.LoadOrCreate(path);
+            Assert.Equal(128, settings.AudioBitrateKbps);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
+    }
+
+    /// <summary>audioBitrateKbps Save→Load 往返（0.26.0 音频镜像）。</summary>
+    [Fact]
+    public void 保存后加载_audioBitrateKbps_往返一致()
+    {
+        var path = TempPath();
+        try
+        {
+            var settings = new AgentSettings { MoveScale = 1f, AudioBitrateKbps = 192 };
+            settings.Save(path);
+            var loaded = AgentSettings.LoadOrCreate(path);
+            Assert.Equal(192, loaded.AudioBitrateKbps);
+        }
+        finally { Directory.Delete(Path.GetDirectoryName(path)!, true); }
+    }
 }

@@ -1,6 +1,6 @@
 package com.simpletouch.protocol
 
-/** 协议常量，与 docs/protocol.md v1（修订至 v1.6）对应。 */
+/** 协议常量，与 docs/protocol.md v1（修订至 v1.7）对应。 */
 object ProtocolConsts {
     const val PROTOCOL_VERSION = 1
     const val MAX_PAYLOAD = 4096
@@ -32,6 +32,11 @@ object ProtocolConsts {
         const val FILE_DATA = 0x33
         const val FILE_CANCEL = 0x34
         const val FILE_RESULT = 0x35
+        const val AUDIO_REQ = 0x36
+        const val AUDIO_CFG = 0x37
+        const val AUDIO_DATA = 0x38
+        const val AUDIO_STAT = 0x39
+        const val AUDIO_STOP = 0x3A
         const val PING = 0x40
         const val PONG = 0x41
         const val BYE = 0x50
@@ -74,6 +79,7 @@ object ProtocolConsts {
         const val GAMEPAD_BTN = 0x80
         const val GAMEPAD_AXIS = 0x100
         const val TASKBAR = 0x200
+        const val AUDIO = 0x400
     }
 
     /** FILE_* (0x31–0x35) 文件互传常量（协议 v1.2/0.8.0）。 */
@@ -111,6 +117,27 @@ object ProtocolConsts {
     /** HOTKEY_KEYS (0x23) 键序步数上限（协议 v1.1；0 或 >MAX_STEPS 为协议错误）。 */
     object HotkeyKeys {
         const val MAX_STEPS = 8
+    }
+
+    /**
+     * AUDIO_* (0x36–0x3A) 音频镜像常量（协议 v1.7/0.26.0，docs/protocol.md §4）。
+     * PC 端 WASAPI loopback 采集→AAC-LC 编码→推送；手机端 MediaCodec 解码→AudioTrack 播放。
+     */
+    object Audio {
+        /** 编码器枚举：AAC-LC（当前唯一；0 与未收录值为协议错误）。 */
+        const val CODEC_AAC_LC = 1
+
+        /** 单帧音频数据上限（payload 4096 − flags 1B）。 */
+        const val MAX_DATA_BYTES = MAX_PAYLOAD - 1
+
+        /** ASC（AudioSpecificConfig）字节数上限（AAC-LC 立体声典型 2B）。 */
+        const val MAX_ASC_BYTES = 5
+
+        object StopReason {
+            const val NORMAL = 1
+            const val FAILED = 2
+            const val SUSPENDED = 3
+        }
     }
 
     /**

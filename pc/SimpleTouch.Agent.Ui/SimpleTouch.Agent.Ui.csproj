@@ -9,7 +9,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RootNamespace>SimpleTouch.Agent.Ui</RootNamespace>
     <!-- M4.5 起双端版本号一致（Android versionName 同步） -->
-    <Version>0.24.0</Version>
+    <Version>0.26.0</Version>
     <!-- CET 闪退规避（方案文档 §6 兼容性基线）：出厂必须保留，发布检查清单核验 -->
     <CETCompat>false</CETCompat>
     <!-- WPF 主框架 + WinForms NotifyIcon（托盘图标），零外部 NuGet 包 -->

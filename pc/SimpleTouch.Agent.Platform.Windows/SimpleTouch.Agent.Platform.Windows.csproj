@@ -14,6 +14,9 @@
     <ProjectReference Include="..\SimpleTouch.Agent.Core\SimpleTouch.Agent.Core.csproj" />
     <!-- ViGEm 虚拟手柄客户端（0.21.0）：ViGEmBus 驱动缺失时运行期降级（GamepadAvailable=false），不阻断其余注入 -->
     <PackageReference Include="Nefarius.ViGEm.Client" Version="1.21.256" />
+    <!-- 0.26.0 音频镜像：internal 互操作类对测试工程开放（AudioStreamServiceTests 真跑 MF 编码） -->
+    <InternalsVisibleTo Include="SimpleTouch.Agent.Tests" />
+    <InternalsVisibleTo Include="mf_probe" />
   </ItemGroup>
 
 </Project>
