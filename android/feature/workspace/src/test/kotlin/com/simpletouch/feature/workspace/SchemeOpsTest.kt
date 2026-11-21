@@ -1,6 +1,7 @@
 package com.simpletouch.feature.workspace
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -422,6 +423,43 @@ class SchemeOpsTest {
         assertEquals("workspace_btn_knob_9", widgetTag(Knob(id = 9L, rect = LayoutRect(0f, 0f, 0.1f, 0.1f))))
         assertEquals("workspace_btn_wheel_11", widgetTag(Wheel(id = 11L, rect = LayoutRect(0f, 0f, 0.1f, 0.1f))))
         assertEquals("workspace_btn_joystick_12", widgetTag(Joystick(id = 12L, rect = LayoutRect(0f, 0f, 0.1f, 0.1f))))
+    }
+
+    // ---------- withTaskbarConfig（0.25.0） ----------
+
+    private fun taskbarScheme() = LayoutScheme(
+        id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+        touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
+        widgets = listOf(
+            presetAction(1L),
+            Taskbar(id = 2L, rect = LayoutRect(0.14f, 0.8f, 0.72f, 0.12f)),
+        ),
+    )
+
+    @Test
+    fun `withTaskbarConfig 更新图标大小与堆叠开关且不影响其他组件`() {
+        val updated = taskbarScheme().withTaskbarConfig(
+            2L,
+            TaskbarConfig(iconSizeDp = 56, stack = false),
+        )
+        val taskbar = updated.findWidget(2L) as Taskbar
+        assertEquals(56, taskbar.config.iconSizeDp)
+        assertFalse(taskbar.config.stack)
+        assertEquals(0.2f, updated.findWidget(1L)!!.rect.x, 1e-4f)
+    }
+
+    @Test
+    fun `withTaskbarConfig 图标大小钳制到合法域`() {
+        val updated = taskbarScheme().withTaskbarConfig(2L, TaskbarConfig(iconSizeDp = 200))
+        assertEquals(TaskbarConfig.ICON_SIZE_MAX_DP, (updated.findWidget(2L) as Taskbar).config.iconSizeDp)
+        val under = taskbarScheme().withTaskbarConfig(2L, TaskbarConfig(iconSizeDp = 1))
+        assertEquals(TaskbarConfig.ICON_SIZE_MIN_DP, (under.findWidget(2L) as Taskbar).config.iconSizeDp)
+    }
+
+    @Test
+    fun `withTaskbarConfig 对非任务栏 id 无操作`() {
+        val unchanged = taskbarScheme().withTaskbarConfig(1L, TaskbarConfig(iconSizeDp = 64, stack = false))
+        assertTrue(unchanged.findWidget(1L) is Action)
     }
 }
 

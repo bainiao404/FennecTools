@@ -4,6 +4,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -12,8 +13,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -35,28 +37,41 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.simpletouch.protocol.ProtocolConsts
 
-/** 任务栏图标格子 testTag 前缀（androidTest 定位，完整 tag=前缀+快照下标）。 */
+/** 任务栏图标格子 testTag 前缀（androidTest 定位，完整 tag=前缀+组下标）。 */
 const val TASKBAR_ITEM_TAG_PREFIX = "workspace_taskbar_item_"
 
 /** 任务栏关闭确认弹层 testTag（androidTest 定位）。 */
 const val TASKBAR_CLOSE_CONFIRM_TAG = "workspace_taskbar_close_confirm"
 
+/** 任务栏堆叠计数角标 testTag 前缀（0.25.0，完整 tag=前缀+组下标）。 */
+const val TASKBAR_BADGE_TAG_PREFIX = "workspace_taskbar_badge_"
+
+/** 任务栏堆叠窗口列表弹层 testTag（0.25.0）。 */
+const val TASKBAR_WINDOW_LIST_TAG = "workspace_taskbar_window_list"
+
+/** 任务栏窗口列表行 testTag 前缀（0.25.0，完整 tag=前缀+组员下标）。 */
+const val TASKBAR_WINDOW_ROW_PREFIX = "workspace_taskbar_window_row_"
+
 /**
- * 任务栏画布组件（0.24.0）：镜像 PC 系统任务栏为图标 dock——内容为 [TaskbarPort] 推送的
- * TaskbarSync 全量快照，组件自身零配置（每方案至多一个，dedupKey 哨兵）。
+ * 任务栏画布组件（0.24.0；0.25.0 网格/堆叠）：镜像 PC 系统任务栏为图标 dock——内容为
+ * [TaskbarPort] 推送的 TaskbarSync 全量快照，显示配置 [TaskbarConfig]（图标大小/堆叠开关）。
  *
- * - 运行态：图标格子自适应（28–56dp 钳制，超可视宽度横向滚动）；**仿真任务栏单击**=
- *   ACTIVATE（未在前台→激活/还原、已在前台→PC 端最小化），固定未运行项=LAUNCH；
- *   **长按=关闭确认弹层**（0.24.0 用户决策：先弹确认再发 CLOSE，仅窗口项）
+ * - 运行态：格子=配置值（24–64dp）；列数=floor(可视宽/格)、行数=floor(可视高/行高)，
+ *   **仅容纳 1 行→单行+横向滚动（0.24.0 行为）、≥2 行→行主序网格+溢出纵向滚动**；
+ *   **仿真任务栏单击**=ACTIVATE（未在前台→激活/还原、已在前台→PC 端最小化），固定未运行
+ *   项=LAUNCH；**长按=关闭确认弹层**（0.24.0 用户决策，仅窗口项）
+ * - **堆叠**（0.25.0，开关默认开）：iconId 相同的条目合并一格+右上角计数角标；点按堆叠
+ *   组=组内窗口列表（点行=激活）、长按=同弹层增加逐窗口「关闭」（仍走关闭二次确认）；
+ *   指示条按组聚合（任一前台=实色/全最小化=图标变暗/否则淡色）
  * - 视觉：前台=底部指示条（primary 实色）、后台=指示条淡色、最小化=图标 alpha 0.5、
  *   固定未运行=无指示条；图标解析 miss → 占位圆+标题首字（app 层按需 REQ 拉取后重组）
  * - 空态提示：!caps.taskbar=「PC 不支持」（text 先例）、断线=「未连接」、空快照=「任务栏为空」
@@ -80,6 +95,9 @@ internal fun TaskbarWidget(
 ) {
     // 关闭确认目标（null=无弹层；0.24.0 用户决策——长按先确认，PC 端 WM_CLOSE 由应用保存提示兜底）
     var closeTarget by remember(widget.id) { mutableStateOf<TaskbarItem?>(null) }
+    // 堆叠组窗口列表弹层目标（0.25.0；withClose=true=长按语义，行内提供关闭按钮）
+    var listTarget by remember(widget.id) { mutableStateOf<TaskbarGroup?>(null) }
+    var listWithClose by remember(widget.id) { mutableStateOf(false) }
 
     Box(modifier = Modifier.canvasNode(widget, canvasW, canvasH, editing, enabled, onSelect, onDrag)) {
         when {
@@ -89,12 +107,40 @@ internal fun TaskbarWidget(
             items.isEmpty() -> TaskbarHint("任务栏为空")
             else -> TaskbarDock(
                 items = items,
+                config = widget.config,
                 shape = widget.shape,
                 resolveIcon = resolveIcon,
                 onAction = onAction,
                 onCloseRequest = { closeTarget = it },
+                onStackRequest = { group, withClose ->
+                    listTarget = group
+                    listWithClose = withClose
+                },
             )
         }
+    }
+
+    listTarget?.let { group ->
+        TaskbarWindowListDialog(
+            group = group,
+            withClose = listWithClose,
+            onDismiss = { listTarget = null },
+            onActivate = { member ->
+                listTarget = null
+                onAction(
+                    member.id,
+                    if (member.state == ProtocolConsts.Taskbar.ItemState.PINNED_NOT_RUNNING) {
+                        ProtocolConsts.Taskbar.Action.LAUNCH
+                    } else {
+                        ProtocolConsts.Taskbar.Action.ACTIVATE
+                    },
+                )
+            },
+            onCloseRequest = { member ->
+                listTarget = null
+                closeTarget = member
+            },
+        )
     }
 
     closeTarget?.let { target ->
@@ -123,76 +169,119 @@ internal fun TaskbarWidget(
     }
 }
 
-/** 运行态图标 dock：格子自适应宽度（28–56dp），超可视宽度横向滚动。 */
+/**
+ * 运行态图标 dock（0.25.0 网格布局）：格子=配置值钳制 24–64dp；行数=floor(可视高/行高)——
+ * 1 行=单行横向滚动（0.24.0 行为），≥2 行=行主序网格（列数=floor(可视宽/格)），条目超出
+ * 网格容量纵向滚动。分组按 [groupTaskbarItems]（stack=false 时每条目独立组）。
+ */
 @Composable
 private fun TaskbarDock(
     items: List<TaskbarItem>,
+    config: TaskbarConfig,
     shape: String,
     resolveIcon: (String) -> ImageBitmap?,
     onAction: (Long, Int) -> Unit,
     onCloseRequest: (TaskbarItem) -> Unit,
+    onStackRequest: (TaskbarGroup, Boolean) -> Unit,
 ) {
+    val groups = remember(items, config.stack) { groupTaskbarItems(items, config.stack) }
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .clip(taskbarShape(shape))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
     ) {
-        val inner = maxWidth - HORIZONTAL_PADDING * 2
-        val cell = (if (items.isEmpty()) CELL_MAX else inner / items.size)
-            .coerceIn(CELL_MIN, CELL_MAX)
-            .coerceAtMost(maxHeight - VERTICAL_PADDING * 2)
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = HORIZONTAL_PADDING, vertical = VERTICAL_PADDING),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items.forEachIndexed { index, item ->
-                TaskbarItemCell(
-                    item = item,
-                    index = index,
-                    cell = cell,
-                    resolveIcon = resolveIcon,
-                    onAction = onAction,
-                    onCloseRequest = onCloseRequest,
-                )
+        val cell = config.iconSizeDp.dp
+        val rowHeight = cell + CELL_EXTRA
+        // 容纳数公式：n = floor((可用区 + 间隙) / (单元 + 间隙))（至少 1）
+        val cols = ((maxWidth - HORIZONTAL_PADDING * 2 + GRID_GAP) / (cell + GRID_GAP))
+            .toInt().coerceAtLeast(1)
+        val rows = ((maxHeight - VERTICAL_PADDING * 2 + GRID_GAP) / (rowHeight + GRID_GAP))
+            .toInt().coerceAtLeast(1)
+
+        if (rows == 1) {
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = HORIZONTAL_PADDING, vertical = VERTICAL_PADDING),
+                horizontalArrangement = Arrangement.spacedBy(GRID_GAP),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                groups.forEachIndexed { index, group ->
+                    TaskbarGroupCell(group, index, cell, resolveIcon, onAction, onCloseRequest, onStackRequest)
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = HORIZONTAL_PADDING, vertical = VERTICAL_PADDING),
+                verticalArrangement = Arrangement.spacedBy(GRID_GAP),
+            ) {
+                groups.chunked(cols).forEach { rowGroups ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(GRID_GAP)) {
+                        rowGroups.forEach { group ->
+                            // 网格模式行内下标仍取组全序下标，testTag 与单行模式一致
+                            TaskbarGroupCell(
+                                group = group,
+                                index = groups.indexOfFirst { it === group },
+                                cell = cell,
+                                resolveIcon = resolveIcon,
+                                onAction = onAction,
+                                onCloseRequest = onCloseRequest,
+                                onStackRequest = onStackRequest,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-/** 单个图标格子：点按=ACTIVATE/LAUNCH、长按=请求关闭确认（仅窗口项）。 */
+/**
+ * 单个图标格子（组视图）：单成员组与 0.24.0 条目行为一致（点按=ACTIVATE/LAUNCH、长按=
+ * 关闭确认）；堆叠组点按/长按=窗口列表弹层（长按带逐窗口关闭），图标右上角计数角标、
+ * 指示条按组聚合状态渲染。
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TaskbarItemCell(
-    item: TaskbarItem,
+private fun TaskbarGroupCell(
+    group: TaskbarGroup,
     index: Int,
     cell: Dp,
     resolveIcon: (String) -> ImageBitmap?,
     onAction: (Long, Int) -> Unit,
     onCloseRequest: (TaskbarItem) -> Unit,
+    onStackRequest: (TaskbarGroup, Boolean) -> Unit,
 ) {
-    val isWindow = item.state != ProtocolConsts.Taskbar.ItemState.PINNED_NOT_RUNNING
+    val isWindow = group.hasWindow
     val iconArea = cell - 6.dp
-    val icon = resolveIcon(item.iconId)
+    val bitmap = resolveIcon(group.iconId)
+    val dimmed = group.aggregateState == ProtocolConsts.Taskbar.ItemState.MINIMIZED
     Column(
         modifier = Modifier
             .width(cell)
             .testTag(TASKBAR_ITEM_TAG_PREFIX + index)
             .combinedClickable(
                 onClick = {
-                    onAction(
-                        item.id,
-                        if (isWindow) ProtocolConsts.Taskbar.Action.ACTIVATE else ProtocolConsts.Taskbar.Action.LAUNCH,
-                    )
+                    if (group.stacked) {
+                        onStackRequest(group, false)
+                    } else {
+                        val member = group.members[0]
+                        onAction(
+                            member.id,
+                            if (isWindow) ProtocolConsts.Taskbar.Action.ACTIVATE else ProtocolConsts.Taskbar.Action.LAUNCH,
+                        )
+                    }
                 },
-                onLongClick = if (isWindow) {
-                    { onCloseRequest(item) }
-                } else {
-                    null
+                onLongClick = {
+                    when {
+                        group.stacked -> onStackRequest(group, true)
+                        isWindow -> onCloseRequest(group.members[0])
+                    }
                 },
             )
             .padding(vertical = 3.dp),
@@ -202,15 +291,15 @@ private fun TaskbarItemCell(
             modifier = Modifier.size(iconArea),
             contentAlignment = Alignment.Center,
         ) {
-            val bitmap = icon
             if (bitmap != null) {
                 Image(
                     bitmap = bitmap,
-                    contentDescription = item.title,
+                    contentDescription = group.members[0].title +
+                        (if (group.stacked) " 等 ${group.members.size} 个窗口" else ""),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(if (item.state == ProtocolConsts.Taskbar.ItemState.MINIMIZED) 0.5f else 1f),
+                        .alpha(if (dimmed) 0.5f else 1f),
                 )
             } else {
                 // 占位：圆底+标题首字（app 层 REQ 到货后重组替换）
@@ -222,17 +311,41 @@ private fun TaskbarItemCell(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        item.title.trim().take(1).ifEmpty { "?" },
+                        group.members[0].title.trim().take(1).ifEmpty { "?" },
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                     )
                 }
             }
+            // 堆叠计数角标（0.25.0）：右上角圆徽=组内窗口数
+            if (group.stacked) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .testTag(TASKBAR_BADGE_TAG_PREFIX + index),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.primary),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            group.members.size.toString(),
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
-        // 任务栏指示条：前台=实色、后台=淡色、最小化=更淡；固定未运行项无指示条
+        // 任务栏指示条（组聚合）：前台=实色、后台=淡色、最小化=更淡；纯固定项组无指示条
         if (isWindow) {
-            val indicatorColor = when (item.state) {
+            val indicatorColor = when (group.aggregateState) {
                 ProtocolConsts.Taskbar.ItemState.FOREGROUND -> MaterialTheme.colorScheme.primary
                 ProtocolConsts.Taskbar.ItemState.MINIMIZED -> MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
                 else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
@@ -249,6 +362,74 @@ private fun TaskbarItemCell(
             Spacer(modifier = Modifier.height(5.dp))
         }
     }
+}
+
+/**
+ * 堆叠组窗口列表弹层（0.25.0）：行=组内窗口（PC z 序）title+状态；点行=激活（固定项=LAUNCH，
+ * [onDismiss] 后发动作）；[withClose]=长按语义，行尾「关闭」按钮转 [onCloseRequest]（仍走
+ * 0.24.0 关闭二次确认）。
+ */
+@Composable
+private fun TaskbarWindowListDialog(
+    group: TaskbarGroup,
+    withClose: Boolean,
+    onDismiss: () -> Unit,
+    onActivate: (TaskbarItem) -> Unit,
+    onCloseRequest: (TaskbarItem) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("窗口列表（${group.members.size}）") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                group.members.forEachIndexed { index, member ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onActivate(member) }
+                            .testTag(TASKBAR_WINDOW_ROW_PREFIX + index)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                member.title.ifEmpty { "未命名窗口" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                memberStateLabel(member.state),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (withClose &&
+                            member.state != ProtocolConsts.Taskbar.ItemState.PINNED_NOT_RUNNING
+                        ) {
+                            TextButton(onClick = { onCloseRequest(member) }) { Text("关闭") }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+        modifier = Modifier.testTag(TASKBAR_WINDOW_LIST_TAG),
+    )
+}
+
+/** 窗口列表行状态标签（0.25.0）。 */
+private fun memberStateLabel(state: Int) = when (state) {
+    ProtocolConsts.Taskbar.ItemState.FOREGROUND -> "前台"
+    ProtocolConsts.Taskbar.ItemState.MINIMIZED -> "最小化"
+    ProtocolConsts.Taskbar.ItemState.PINNED_NOT_RUNNING -> "固定项（未运行）"
+    else -> "后台"
 }
 
 /** 编辑态占位（纯边框+标签，不读实时数据——0.20.x 触摸板编辑态先例）。 */
@@ -301,6 +482,8 @@ private fun taskbarShape(shape: String) =
 private val HORIZONTAL_PADDING = 6.dp
 private val VERTICAL_PADDING = 4.dp
 
-/** 图标格子宽度钳制（小于下限转横向滚动，大于上限不再放大）。 */
-private val CELL_MIN = 28.dp
-private val CELL_MAX = 56.dp
+/** 格子列间隙（0.24.0 spacedBy(4dp) 延续，网格行列同值）。 */
+private val GRID_GAP = 4.dp
+
+/** 单格内容纵向额外高度：上下 padding 3dp×2 + 指示条 3dp + 指示条上间隙 2dp（纯固定项同值）。 */
+private val CELL_EXTRA = 5.dp

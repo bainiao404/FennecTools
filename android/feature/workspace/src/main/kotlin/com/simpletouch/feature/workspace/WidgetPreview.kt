@@ -20,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /**
  * 「添加组件」picker 预览卡迷你视觉（0.19.0）：与画布真实组件**同源渲染**——
@@ -118,7 +119,7 @@ internal fun JoystickPreviewVisual(modifier: Modifier = Modifier) {
     )
 }
 
-/** 任务栏预览（0.24.0：图标 dock 条示意——4 占位圆+指示条，与画布 [TaskbarWidget] 运行态同风格）。 */
+/** 任务栏预览（0.24.0：图标 dock 条示意——4 占位圆+指示条；0.25.0 首格示意堆叠计数角标）。 */
 @Composable
 internal fun TaskbarPreviewVisual(modifier: Modifier = Modifier) {
     val baseColor = MaterialTheme.colorScheme.onSurfaceVariant
@@ -136,12 +137,32 @@ internal fun TaskbarPreviewVisual(modifier: Modifier = Modifier) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(16.dp)
-                        .clip(CircleShape)
-                        .background(baseColor.copy(alpha = 0.5f)),
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .background(baseColor.copy(alpha = 0.5f)),
+                    )
+                    if (index == 1) {
+                        // 堆叠示意：第二格右上角计数角标
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primary),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                "2",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 6.sp),
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .size(width = 12.dp, height = 2.dp)

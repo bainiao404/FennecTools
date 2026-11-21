@@ -12,10 +12,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
@@ -1843,8 +1845,12 @@ class WorkspaceScreenTest {
     // ---------- 任务栏组件（0.24.0 TASKBAR_* 双端） ----------
 
     /** 任务栏组件 fixture（默认方案尾部追加，避开触摸板区域）。 */
-    private fun taskbarWidget(id: Long = 20L, x: Float = 0.3f, y: Float = 0.35f) =
-        Taskbar(id = id, rect = LayoutRect(x, y, 0.4f, 0.12f))
+    private fun taskbarWidget(
+        id: Long = 20L,
+        x: Float = 0.3f,
+        y: Float = 0.35f,
+        config: TaskbarConfig = TaskbarConfig.DEFAULT,
+    ) = Taskbar(id = id, rect = LayoutRect(x, y, 0.4f, 0.12f), config = config)
 
     private fun taskbarScheme(t: Taskbar) = scheme().copy(widgets = scheme().widgets + t)
 
@@ -1997,5 +2003,163 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithText("＋ 添加组件").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(PICKER_TASKBAR_ROW_TAG).performScrollTo().assertIsNotEnabled()
+    }
+
+    // ---------- 任务栏 0.25.0：图标大小/网格换行/同应用堆叠 ----------
+
+    private val iconA = "a".repeat(32)
+    private val iconB = "b".repeat(32)
+    private val iconC = "c".repeat(32)
+
+    /** 堆叠 fixture：A 应用三窗口（同 iconId，PC z 序）+ B 应用一窗口 + 固定未运行项 C。 */
+    private fun stackedItems() = listOf(
+        TaskbarItem(0x201L, ProtocolConsts.Taskbar.ItemState.FOREGROUND, iconA, "A 窗口一"),
+        TaskbarItem(0x202L, ProtocolConsts.Taskbar.ItemState.NORMAL, iconB, "B 窗口"),
+        TaskbarItem(0x203L, ProtocolConsts.Taskbar.ItemState.MINIMIZED, iconA, "A 窗口二"),
+        TaskbarItem(0x204L, ProtocolConsts.Taskbar.ItemState.MINIMIZED, iconA, "A 窗口三"),
+        TaskbarItem(0x205L, ProtocolConsts.Taskbar.ItemState.PINNED_NOT_RUNNING, iconC, "C 固定项"),
+    )
+
+    /** 网格 fixture：12 个互不相同 iconId 的后台窗口（每条目独立组）。 */
+    private fun gridItems() = (0 until 12).map { i ->
+        TaskbarItem(0x300L + i, ProtocolConsts.Taskbar.ItemState.NORMAL, String.format("%032x", i), "窗 $i")
+    }
+
+    @Test
+    fun runMode_堆叠同应用窗口合并一格计数角标() {
+        setContent(
+            RecordingChannel(), CAPS_FULL.copy(taskbar = true),
+            scheme = taskbarScheme(taskbarWidget()),
+            taskbarItems = stackedItems(), taskbarSupported = true,
+        )
+        // 5 条目归并为 3 组（A 堆叠+计数角标）；平铺第 4 格不存在
+        composeRule.onNodeWithTag(TASKBAR_ITEM_TAG_PREFIX + "2").assertExists()
+        composeRule.onNodeWithTag(TASKBAR_ITEM_TAG_PREFIX + "3").assertDoesNotExist()
+        // 角标在 combinedClickable 合并语义边界内，testTag 仅 unmerged 树可见
+        composeRule.onNodeWithTag(TASKBAR_BADGE_TAG_PREFIX + "0", useUnmergedTree = true).assertExists()
+        composeRule.onNodeWithTag(TASKBAR_BADGE_TAG_PREFIX + "1", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_堆叠开关关闭保持平铺() {
+        val flat = taskbarWidget(config = TaskbarConfig(stack = false))
+        setContent(
+            RecordingChannel(), CAPS_FULL.copy(taskbar = true),
+            scheme = taskbarScheme(flat),
+            taskbarItems = stackedItems(), taskbarSupported = true,
+        )
+        (0 until 5).forEach { i ->
+            composeRule.onNodeWithTag(TASKBAR_ITEM_TAG_PREFIX + i.toString()).assertExists()
+        }
+        composeRule.onNodeWithTag(TASKBAR_BADGE_TAG_PREFIX + "0", useUnmergedTree = true).assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_点按堆叠组弹窗口列表_点行激活() {
+        val actions = CopyOnWriteArrayList<Pair<Long, Int>>()
+        setContent(
+            RecordingChannel(), CAPS_FULL.copy(taskbar = true),
+            scheme = taskbarScheme(taskbarWidget()),
+            taskbarItems = stackedItems(), taskbarSupported = true, taskbarActions = actions,
+        )
+        composeRule.onNodeWithTag(TASKBAR_ITEM_TAG_PREFIX + "0").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(TASKBAR_WINDOW_LIST_TAG).assertExists()
+        composeRule.onNodeWithTag(TASKBAR_WINDOW_ROW_PREFIX + "1").assertExists()
+        // 组点按本身不发动作（0.25.0 用户决策：点击=弹列表，点行=激活）
+        assertEquals("堆叠组点按不应直接发动作", emptyList<Pair<Long, Int>>(), actions.toList())
+        composeRule.onNodeWithTag(TASKBAR_WINDOW_ROW_PREFIX + "1").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(0x203L to ProtocolConsts.Taskbar.Action.ACTIVATE), actions.toList())
+        composeRule.onNodeWithTag(TASKBAR_WINDOW_LIST_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_长按堆叠组弹列表_逐窗口关闭走二次确认() {
+        val actions = CopyOnWriteArrayList<Pair<Long, Int>>()
+        setContent(
+            RecordingChannel(), CAPS_FULL.copy(taskbar = true),
+            scheme = taskbarScheme(taskbarWidget()),
+            taskbarItems = stackedItems(), taskbarSupported = true, taskbarActions = actions,
+        )
+        composeRule.onNodeWithTag(TASKBAR_ITEM_TAG_PREFIX + "0").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(TASKBAR_WINDOW_LIST_TAG).assertExists()
+        // 长按语义：行尾「关闭」按钮（首行=A 窗口一）→ 二次确认 → CLOSE（0.24.0 决策延续）
+        composeRule.onAllNodesWithText("关闭").onFirst().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("确定关闭「A 窗口一」吗？").assertExists()
+        composeRule.onNodeWithTag(TASKBAR_CLOSE_CONFIRM_TAG).performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(0x201L to ProtocolConsts.Taskbar.Action.CLOSE), actions.toList())
+    }
+
+    @Test
+    fun runMode_高度容纳多行时网格换行() {
+        // 窄高组件+24dp 小格：任意屏宽下 12 条目必换行（网格模式 y 才会出现跨行差）
+        val tall = Taskbar(
+            id = 20L,
+            rect = LayoutRect(0.02f, 0.02f, 0.2f, 0.42f),
+            config = TaskbarConfig(iconSizeDp = 24),
+        )
+        setContent(
+            RecordingChannel(), CAPS_FULL.copy(taskbar = true),
+            scheme = taskbarScheme(tall),
+            taskbarItems = gridItems(), taskbarSupported = true,
+        )
+        val nodes = (0 until 12).map { i ->
+            composeRule.onNodeWithTag(TASKBAR_ITEM_TAG_PREFIX + i.toString()).fetchSemanticsNode()
+        }
+        val ys = nodes.map { it.positionInRoot.y }
+        val xs = nodes.map { it.positionInRoot.x }
+        // 格子自身像素宽=配置 iconSize（跨设备密度无关的行距阈值来源）
+        val cellPx = nodes[0].size.width.toFloat()
+        assertTrue("条目应换行成 ≥2 行（网格模式）", ys.max() - ys.min() > cellPx)
+        // 行主序：首行条目 x 严格递增（从左到右）
+        val firstRowXs = xs.filterIndexed { i, _ -> ys[i] == ys[0] }
+        assertTrue("行内条目应从左到右", firstRowXs.zipWithNext().all { (a, b) -> b > a })
+    }
+
+    @Test
+    fun editMode_任务栏属性面板_图标大小滑杆与堆叠开关回写() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(
+            RecordingChannel(), CAPS_FULL.copy(taskbar = true), editing = true,
+            drafts = drafts, scheme = taskbarScheme(taskbarWidget()),
+        )
+        composeRule.onNodeWithTag(taskbarTag(20L)).performClick()
+        composeRule.onNodeWithText("属性").performClick()
+        composeRule.waitForIdle()
+        // 图标大小拉满 → 64dp（SetProgress a11y 链路，旋钮灵敏度同法）
+        composeRule.onNodeWithTag(TASKBAR_ICON_SIZE_SLIDER_TAG)
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(TaskbarConfig.ICON_SIZE_MAX_DP.toFloat()) }
+        composeRule.waitForIdle()
+        // 堆叠开关关闭
+        composeRule.onNodeWithTag(TASKBAR_STACK_SWITCH_TAG).performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("属性面板改动应产生草稿更新")
+        val config = (last.findWidget(20L) as Taskbar).config
+        assertEquals(TaskbarConfig.ICON_SIZE_MAX_DP, config.iconSizeDp)
+        assertFalse(config.stack)
+    }
+
+    @Test
+    fun settings_任务栏config往返与可加性默认值() {
+        val widget = Taskbar(
+            id = 7L, rect = LayoutRect(0.2f, 0.3f, 0.5f, 0.12f),
+            config = TaskbarConfig(iconSizeDp = 56, stack = false),
+        )
+        assertEquals(widget, WorkspaceJson.parseWidget(WorkspaceJson.writeWidget(widget)))
+        // 旧格式（0.24.0，无 config 键）=出厂默认（0.25.0 可加性，settings v4 不 bump）
+        val old = WorkspaceJson.parseWidget(
+            JSONObject("""{"type":"taskbar","id":9,"rect":{"x":0.1,"y":0.1,"w":0.5,"h":0.12}}"""),
+        ) as Taskbar
+        assertEquals(TaskbarConfig.DEFAULT, old.config)
+        // 越界值钳制（iconSize 非法域内收、stack 布尔直读）
+        val over = WorkspaceJson.parseWidget(
+            JSONObject("""{"type":"taskbar","id":9,"rect":{"x":0.1,"y":0.1,"w":0.5,"h":0.12},"config":{"iconSize":999,"stack":false}}"""),
+        ) as Taskbar
+        assertEquals(TaskbarConfig.ICON_SIZE_MAX_DP, over.config.iconSizeDp)
+        assertFalse(over.config.stack)
     }
 }

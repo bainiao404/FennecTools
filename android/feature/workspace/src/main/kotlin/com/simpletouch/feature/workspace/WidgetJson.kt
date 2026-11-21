@@ -118,8 +118,16 @@ object WorkspaceJson {
                     },
                 )
             }
-            // 任务栏（0.24.0）：零配置组件，type/id/shape/rect 由公共部分写出
-            is Taskbar -> Unit
+            // 任务栏（0.24.0；0.25.0 追加 config=可加性，缺失=出厂默认，v4 不 bump）
+            is Taskbar -> {
+                put(
+                    "config",
+                    JSONObject().apply {
+                        put("iconSize", widget.config.iconSizeDp)
+                        put("stack", widget.config.stack)
+                    },
+                )
+            }
         }
     }
 
@@ -161,6 +169,7 @@ object WorkspaceJson {
                 id = id,
                 rect = rect,
                 shape = shape,
+                config = parseTaskbarConfig(obj.optJSONObject("config")),
             )
             else -> null
         }
@@ -270,6 +279,15 @@ object WorkspaceJson {
     /** 解析摇杆配置：块缺失回退出厂默认（预绑 WASD），deadZone 钳制、绑定无效置空（该向无操作不丢组件）。
      *  槽位双格式（0.22.0）：旧版 int（usage，0=未绑定）兼容读取、升级不重置，新版为绑定对象；
      *  output（0.23.0 可加性）缺失/非法回退按键模式。 */
+    /** 任务栏配置解析（0.25.0 可加性：config 缺失/畸形=出厂默认，iconSize 越界钳制）。 */
+    private fun parseTaskbarConfig(obj: JSONObject?): TaskbarConfig {
+        if (obj == null) return TaskbarConfig.DEFAULT
+        return TaskbarConfig(
+            iconSizeDp = obj.optInt("iconSize", TaskbarConfig.DEFAULT_ICON_SIZE_DP),
+            stack = obj.optBoolean("stack", TaskbarConfig.DEFAULT_STACK),
+        ).normalized()
+    }
+
     private fun parseJoystickConfig(obj: JSONObject?): JoystickConfig {
         if (obj == null) return JoystickConfig.DEFAULT
         return JoystickConfig(
