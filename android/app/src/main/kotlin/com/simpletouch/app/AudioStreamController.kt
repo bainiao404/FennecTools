@@ -31,8 +31,11 @@ import java.util.concurrent.atomic.AtomicInteger
  * - AudioTrack 用 WRITE_NON_BLOCKING 分片写入（阻塞写会在预滚未 play 时死锁循环），
  *   欠载=待播帧数耗尽的上升沿计数；UI 状态一律经 mainHandler 更新。
  *
- * 播放：MediaCodec 同步模式（AAC-LC，csd-0=ASC）→ AudioTrack（USAGE_MEDIA 媒体音量流）；
- * 预滚 4 帧（约 93ms）后 play；每秒回发 AUDIO_STAT（缓冲/欠载/丢弃，仅诊断）。
+ * 播放：MediaCodec 同步模式（AAC-LC，csd-0=ASC）→ AudioTrack（USAGE_MEDIA 媒体音量流，
+ * 低延迟模式+小缓冲优先——容量≠延迟，稳态延迟由液位决定）；
+ * 预滚 3 帧（约 64ms）后 play；**延迟治理（0.26.1）**：入料液位闸门（待播超液位目标 3 帧
+ * ≈64ms 暂停喂解码器，超限帧滞留队列）+ 积压裁剪（总积压超上限 5 帧≈107ms 丢队列最旧，
+ * 钉住上限防液位漂移）；每秒回发 AUDIO_STAT（缓冲/欠载/丢弃，仅诊断）。
  * 音频焦点：开流 AUDIOFOCUS_GAIN；被永久抢占时自动发 REQ off 停止（不自恢复）。
  * 会话级开关不持久化；断线 [onDisconnected] 全量复位。
  */
@@ -77,6 +80,7 @@ class AudioStreamController(
     private var pendingWriteOffset = 0
     private var quietLoops = 0
     private var inUnderrun = false
+    private var lastTrimLogAt = 0L // 仅音频线程访问（裁剪日志限频）
 
     private fun setUi(update: (AudioUiState) -> AudioUiState) {
         mainHandler.post { ui.value = update(ui.value) }
@@ -191,6 +195,7 @@ class AudioStreamController(
             pendingWrite = null
             quietLoops = 0
             inUnderrun = false
+            lastTrimLogAt = 0
             trackSampleRate = 0
             trackChannels = 0
             true
@@ -232,7 +237,22 @@ class AudioStreamController(
             while (pipelineRunning) {
                 val activeCodec = codec ?: break
 
-                // 0) pendingWrite 续写（WRITE_NON_BLOCKING 部分写恢复：缓冲满时保持暂存，释放后续写；
+                // 0) 延迟治理·积压裁剪（0.26.1，预滚完成后生效）：总积压（track 待播+队列）超上限
+                //    丢队列最旧整帧，液位钉在目标附近防随机游走漂移；丢弃的正是「迟到的过去」。
+                if (prerollDone) {
+                    val trim = AudioStreamMath.backlogTrimCount(pendingFrames(), deque.size)
+                    if (trim > 0) {
+                        repeat(trim) { deque.pollFirst() }
+                        dropped.addAndGet(trim)
+                        val now = SystemClock.elapsedRealtime()
+                        if (now - lastTrimLogAt >= 1_000) { // 限频 1s：坏链路下逐帧裁剪会刷屏
+                            lastTrimLogAt = now
+                            log("积压裁剪：累计丢 ${dropped.get()} 帧（总积压超 ${AudioStreamMath.TRIM_TARGET_FRAMES} 帧上限）")
+                        }
+                    }
+                }
+
+                // 0') pendingWrite 续写（WRITE_NON_BLOCKING 部分写恢复：缓冲满时保持暂存，释放后续写；
                 //    无此路径部分写一旦发生管线即永久卡死——E2E 实测 drop 47/s 恒增抓出）
                 val pw = pendingWrite
                 val tResume = track
@@ -253,8 +273,12 @@ class AudioStreamController(
                     }
                 }
 
-                // 1) 队列 → 解码器输入（解码器忙则放回队首，保帧序；有未写完数据时暂停入队=背压）
-                if (pendingWrite == null && deque.isNotEmpty()) {
+                // 1) 队列 → 解码器输入（解码器忙则放回队首，保帧序；有未写完数据时暂停入队=背压；
+                //    液位闸门：预滚完成后待播超液位目标暂停入料，超限帧滞留队列交给 0) 裁剪——
+                //    液位困死 track 的路径不存在；预滚积累期豁免（否则预滚永远凑不满死锁））
+                if (pendingWrite == null && deque.isNotEmpty() &&
+                    (!prerollDone || pendingFrames() <= AudioStreamMath.LEVEL_TARGET_FRAMES * AudioStreamMath.SAMPLES_PER_FRAME)
+                ) {
                     val data = deque.pollFirst()
                     if (data != null) {
                         val inIdx = activeCodec.dequeueInputBuffer(0)
@@ -343,16 +367,36 @@ class AudioStreamController(
         }
     }
 
-    /** 首次输出/格式变化时按**解码器输出格式**（权威）建 AudioTrack。 */
+    /**
+     * 首次输出/格式变化时按**解码器输出格式**（权威）建 AudioTrack。
+     * 0.26.1 延迟优化：先请求小缓冲（预滚 3 帧≈64ms）+ PERFORMANCE_MODE_LOW_LATENCY 争 fast-track
+     * （低延迟模式仅在小缓冲下被系统接受）；系统拒绝/钳制时回退 minBuf 大容量——**容量≠延迟**
+     * （延迟模型见 AudioStreamMath KDoc）：稳态液位由入料闸门+积压裁剪钉住，容量只是抖动余量。
+     */
     private fun ensureTrack(cfgSampleRate: Int, cfgChannels: Int, outputFormat: MediaFormat) {
         val sr = outputFormat.getInteger(MediaFormat.KEY_SAMPLE_RATE)
         val ch = outputFormat.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
         if (track != null && sr == trackSampleRate && ch == trackChannels) return
         track?.release()
         val channelMask = if (ch == 1) AudioFormat.CHANNEL_OUT_MONO else AudioFormat.CHANNEL_OUT_STEREO
-        val minBuf = AudioTrack.getMinBufferSize(sr, channelMask, AudioFormat.ENCODING_PCM_16BIT)
         val prerollBytes = AudioStreamMath.prerollSamples() * 2 * ch
-        track = AudioTrack.Builder()
+        var t = buildTrack(sr, channelMask, prerollBytes)
+        if (t == null || t.state != AudioTrack.STATE_INITIALIZED) {
+            t?.release()
+            val minBuf = AudioTrack.getMinBufferSize(sr, channelMask, AudioFormat.ENCODING_PCM_16BIT)
+            t = buildTrack(sr, channelMask, maxOf(minBuf, prerollBytes))
+            checkNotNull(t) { "AudioTrack 创建失败（minBuf=$minBuf）" }
+        }
+        track = t
+        trackSampleRate = sr
+        trackChannels = ch
+        log("AudioTrack 就绪：${sr}Hz ${ch}ch capacity=${t.bufferCapacityInFrames}帧（请求 $prerollBytes 字节；" +
+            "配置 ${cfgSampleRate}Hz/${cfgChannels}ch）")
+    }
+
+    /** AudioTrack 构建单次尝试（Builder 失败抛异常→null，交调用方回退）。 */
+    private fun buildTrack(sampleRate: Int, channelMask: Int, bufferBytes: Int): AudioTrack? = try {
+        AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
@@ -361,19 +405,18 @@ class AudioStreamController(
             )
             .setAudioFormat(
                 AudioFormat.Builder()
-                    .setSampleRate(sr)
+                    .setSampleRate(sampleRate)
                     .setChannelMask(channelMask)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                     .build(),
             )
-            // 缓冲=minBuf（OS 下限）与预滚需求取大——稳态缓冲≈该值即端到端延迟主体；
-            // minBuf*2 实测 351ms 超延迟目标（E2E），171ms 版 ≈300ms 落在 200–350ms 目标内
-            .setBufferSizeInBytes(maxOf(minBuf, prerollBytes))
+            .setBufferSizeInBytes(bufferBytes)
             .setTransferMode(AudioTrack.MODE_STREAM)
+            .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
-        trackSampleRate = sr
-        trackChannels = ch
-        log("AudioTrack 就绪：${sr}Hz ${ch}ch（输出格式；配置 ${cfgSampleRate}Hz/${cfgChannels}ch）")
+    } catch (e: Exception) {
+        log("AudioTrack 创建失败（buffer=$bufferBytes）：${e.message}")
+        null
     }
 
     /** AudioTrack 待播帧数（已写入 - 已播出）；track 未就绪按 0。 */

@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 36
-        versionName = "0.26.0" // 手机作为 PC 声卡：音频镜像输出（协议 v1.7 AUDIO_*，双端）
+        versionCode = 37
+        versionName = "0.26.1" // 音频镜像延迟优化：85ms 液位闸门+积压裁剪+低延迟播放路径（纯安卓端）
     }
 
     signingConfigs {

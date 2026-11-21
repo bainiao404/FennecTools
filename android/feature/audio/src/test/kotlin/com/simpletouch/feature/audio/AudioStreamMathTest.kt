@@ -4,12 +4,38 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** AudioStreamMath 纯计算（0.26.0）：预滚/缓冲估算/帧时长的边界行为。 */
+/** AudioStreamMath 纯计算（0.26.0/0.26.1）：预滚/缓冲估算/帧时长/积压裁剪的边界行为。 */
 class AudioStreamMathTest {
 
     @Test
-    fun `预滚样本数恒为4帧×1024`() {
-        assertEquals(4 * 1024, AudioStreamMath.prerollSamples())
+    fun `预滚样本数恒为3帧×1024`() {
+        assertEquals(3 * 1024, AudioStreamMath.prerollSamples())
+    }
+
+    @Test
+    fun `积压裁剪_稳态不触发`() {
+        // 稳态：液位 3 帧（闸门）+ 队列瞬时 2 帧 = 目标 5 帧 → 不裁
+        assertEquals(0, AudioStreamMath.backlogTrimCount(pendingTrackSamples = 3072, queueFrames = 2))
+        // 队列空恒不裁（液位由入料闸门钉住）
+        assertEquals(0, AudioStreamMath.backlogTrimCount(pendingTrackSamples = 10_000, queueFrames = 0))
+    }
+
+    @Test
+    fun `积压裁剪_突发超限丢最旧整帧_最多丢空队列`() {
+        // 突发 10 帧：总积压 3072+10240-5120=8192 → 丢 8 帧（≤队列 10）
+        assertEquals(8, AudioStreamMath.backlogTrimCount(pendingTrackSamples = 3072, queueFrames = 10))
+        // 队列 4 帧：3072+4096-5120=2048 → 丢 2 帧（钳到队列 4）
+        assertEquals(2, AudioStreamMath.backlogTrimCount(pendingTrackSamples = 3072, queueFrames = 4))
+        // 恰好不超：3072+2048-5120=0 → 0
+        assertEquals(0, AudioStreamMath.backlogTrimCount(pendingTrackSamples = 3072, queueFrames = 2))
+    }
+
+    @Test
+    fun `积压裁剪_负待播按实值计_目标帧数可调`() {
+        // head 领先的负液位按实值参与（不 coerce）：目标 4 帧 → -100+5120-4096=924 → 丢 1 帧
+        assertEquals(1, AudioStreamMath.backlogTrimCount(pendingTrackSamples = -100, queueFrames = 5, targetFrames = 4))
+        // 自定义目标 2 帧：2048+1024-2048=1024 → 丢 1
+        assertEquals(1, AudioStreamMath.backlogTrimCount(pendingTrackSamples = 2048, queueFrames = 1, targetFrames = 2))
     }
 
     @Test
