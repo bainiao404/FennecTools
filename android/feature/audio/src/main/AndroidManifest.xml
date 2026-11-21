@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 0.26.0 音频镜像 UI：无新组件/权限；播放管线（MediaCodec+AudioTrack+音频焦点）在 :app 层 -->
+</manifest>

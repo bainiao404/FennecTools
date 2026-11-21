@@ -62,6 +62,18 @@
                             TickFrequency="0.1" IsSnapToTickEnabled="True" Margin="0,4" />
                     <TextBlock Text="提示：Windows 指针加速会再叠加（综合 ≈2.2×），感觉过快就调低；改动即时生效并落盘 settings.json"
                                FontSize="12" Foreground="#777777" TextWrapping="Wrap" />
+
+                    <!-- 0.26.0 音频镜像输出（手机当 PC 声卡：手机端「音频输出」页开启） -->
+                    <TextBlock Margin="0,12,0,0">
+                        <Run Text="音频镜像输出  " /><Run Text="{Binding AudioStatusText, Mode=OneWay}" FontWeight="SemiBold" />
+                    </TextBlock>
+                    <StackPanel Orientation="Horizontal" Margin="0,4">
+                        <TextBlock Text="码率  " VerticalAlignment="Center" />
+                        <ComboBox ItemsSource="{Binding AudioBitrateChoices}" SelectedItem="{Binding AudioBitrateKbps}"
+                                  Width="80" VerticalAlignment="Center" />
+                        <TextBlock Text="kbps · AAC-LC 立体声（镜像模式：手机同步播放 PC 当前声音，PC 扬声器照常出声；延迟约 200–350ms；文件互传期间自动暂停）"
+                                   VerticalAlignment="Center" FontSize="12" Foreground="#777777" TextWrapping="Wrap" />
+                    </StackPanel>
                 </StackPanel>
 
                 <DataGrid Grid.Row="1" ItemsSource="{Binding Hotkeys}" AutoGenerateColumns="False"

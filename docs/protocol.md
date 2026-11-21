@@ -1,6 +1,6 @@
 # SimpleTouch 通信协议规范
 
-> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 修订 v1.4（0.22.0）：新增 GAMEPAD_BTN(0x25) 与 caps bit7 GAMEPAD_BTN（按住式手柄键），向后兼容 ｜ 修订 v1.5（0.23.0）：新增 GAMEPAD_AXIS(0x26) 与 caps bit8 GAMEPAD_AXIS（虚拟手柄摇杆轴），向后兼容 ｜ 修订 v1.6（0.24.0）：新增 TASKBAR_* 任务栏镜像家族(0x27–0x2A) 与 caps bit9 TASKBAR，向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
+> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 修订 v1.4（0.22.0）：新增 GAMEPAD_BTN(0x25) 与 caps bit7 GAMEPAD_BTN（按住式手柄键），向后兼容 ｜ 修订 v1.5（0.23.0）：新增 GAMEPAD_AXIS(0x26) 与 caps bit8 GAMEPAD_AXIS（虚拟手柄摇杆轴），向后兼容 ｜ 修订 v1.6（0.24.0）：新增 TASKBAR_* 任务栏镜像家族(0x27–0x2A) 与 caps bit9 TASKBAR，向后兼容 ｜ 修订 v1.7（0.26.0）：新增 AUDIO_* 音频镜像家族(0x36–0x3A) 与 caps bit10 AUDIO，向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
 > 本文件是协议的**唯一权威来源**。任何变更必须先改本文件与 `test-vectors.json`，再动双端实现（三同步原则）。
 > 双端编解码单测必须加载同一份 `docs/protocol/test-vectors.json`。
 
@@ -56,6 +56,11 @@
 | 0x33 | FILE_DATA | 发起→接收 | 1..4096 | 文件数据块（数据 ≤4095B） |
 | 0x34 | FILE_CANCEL | 双向 | 2 | 取消进行中的传输 |
 | 0x35 | FILE_RESULT | 接收→发起 | 2 | 传输结果（校验/写入） |
+| 0x36 | AUDIO_REQ | 手机→PC | 1 | 音频镜像启停请求（v1.7/0.26.0，PC 端 WASAPI loopback 采集→AAC 推流） |
+| 0x37 | AUDIO_CFG | PC→手机 | ≥11 | 音频流参数通告（codec/采样率/声道/码率/ASC，见 §4） |
+| 0x38 | AUDIO_DATA | PC→手机 | 1..4095 | AAC 音频帧（数据 ≤4095B，一帧=1024 样本） |
+| 0x39 | AUDIO_STAT | 手机→PC | 6 | 播放缓冲状态回报（每秒一次，诊断用） |
+| 0x3A | AUDIO_STOP | PC→手机 | 1 | 音频流结束（正常/失败/挂起） |
 | 0x40 | PING | 双向 | 8 | RTT 测量 |
 | 0x41 | PONG | 双向 | 8 | 原样回显 PING 的 payload |
 | 0x50 | BYE | 双向 | 1 | 优雅断开 |
@@ -85,6 +90,7 @@
 | 7 | GAMEPAD_BTN (0x80) | 支持按住式手柄键（GAMEPAD_BTN，v1.4/0.22.0 起；与 bit6 同条件，仅当 PC 端虚拟手柄就绪时置位） |
 | 8 | GAMEPAD_AXIS (0x100) | 支持虚拟手柄摇杆轴（GAMEPAD_AXIS，v1.5/0.23.0 起；与 bit6 同条件，仅当 PC 端虚拟手柄就绪时置位） |
 | 9 | TASKBAR (0x200) | 支持任务栏镜像（TASKBAR_* 家族 0x27–0x2A，v1.6/0.24.0 起；静态位——shell 枚举无外部依赖，PC 端无条件置位） |
+| 10 | AUDIO (0x400) | 支持音频镜像（AUDIO_* 家族 0x36–0x3A，v1.7/0.26.0 起；动态位——仅当 PC 端 MF AAC 编码器可用时置位） |
 
 ### MOUSE_MOVE (0x10)：`dx:i16, dy:i16`（已含加速度的最终增量）
 
@@ -303,6 +309,41 @@ item 结构：
 - 门控：HELLO.caps bit5（FILE）；两端各自按**对端** caps 门控发送入口
 - 兼容：旧端按「未知 type 丢弃」忽略（见 §6）
 
+### AUDIO_* (0x36–0x3A)：音频镜像（v1.7/0.26.0 新增）
+
+PC 端把**默认渲染端点的播放混音**（WASAPI loopback，镜像模式：本机扬声器照常出声）实时编码为 AAC-LC 流推送到手机播放。**PC 是唯一数据发送方**，手机以 AUDIO_REQ 控制启停。
+
+| type | 名称 | 方向 | payload |
+| ---- | ---- | ---- | ---- |
+| 0x36 | AUDIO_REQ | 手机→PC | `[on:u8]` |
+| 0x37 | AUDIO_CFG | PC→手机 | `[codec:u8][sampleRate:u32 LE][channels:u8][bitrateKbps:u16 LE][ascLen:u8][asc:ascLen B]` |
+| 0x38 | AUDIO_DATA | PC→手机 | `[flags:u8][data:≤4094B]` |
+| 0x39 | AUDIO_STAT | 手机→PC | `[bufferedMs:u16 LE][underrunCount:u16 LE][droppedFrames:u16 LE]` |
+| 0x3A | AUDIO_STOP | PC→手机 | `[reason:u8]` |
+
+- AUDIO_REQ on：`1`=请求开启，`0`=请求关闭。PC 端校验对端 caps.audio 后执行；收到 on=1 后先回
+  AUDIO_CFG（流参数通告）再持续 AUDIO_DATA；无法启动（无 MF 编码器/无音频端点/采集失败）回
+  AUDIO_STOP(reason=2)。on=0 后 PC 停止发送（不再回帧）
+- codec 枚举：`1`=AAC-LC（当前唯一；0 与未收录值按协议错误处理）
+- sampleRate/channels：编码采样率（44100/48000 等混音格式率）与声道数（1=单声道 2=立体声）
+- bitrateKbps：编码码率（kbit/s，双端仅用于展示；实际帧长由 AAC 流自身决定）
+- asc：AudioSpecificConfig 字节序列（AAC-LC 立体声 44.1k 典型 2B），手机端作 MediaCodec 解码器
+  csd-0 配置；ascLen 1..5，越界（0 或 >5）为协议错误
+- AUDIO_DATA flags：保留位恒 0（连续流无 FIN 语义）；data 为**完整 AAC 帧**（一帧=1024 样本，
+  44.1kHz≈23.2ms，128kbps≈372B）；单帧上限 = 4096 − 1(flags) = 4095B；连续流依赖 RFCOMM 可靠有序性，
+  无序号/无重传语义
+- AUDIO_STAT：手机端每秒回报一次播放缓冲状态（仅诊断，PC 端记日志不参与流控）；bufferedMs=当前
+  缓冲毫秒数，underrunCount=欠载累计次数，droppedFrames=队列溢出丢弃累计帧数
+- AUDIO_STOP reason：`1`=正常停止（PC 端主动停），`2`=启动失败/采集异常，`3`=挂起（文件互传
+  带宽互斥，PC 端暂停推送；互传结束后 PC 重发 AUDIO_CFG+DATA 恢复，手机状态机自动承接）
+- 语义约束：AUDIO_DATA **不经**输入事件通道——PC 端走 `SendAsync`（与 FILE_DATA 同背压语义），
+  手机端在 BT 读线程直收直喂有界队列（满则丢弃计数，绝不无界堆积）；音频帧与输入事件经同一
+  RFCOMM 会话复用，发送侧串行化
+- 门控：HELLO.caps bit10（AUDIO）——**动态位**，仅当 PC 端 MF AAC 编码器可用时置位
+  （Windows N 版无 Media Foundation → 无此位，手机端页面降级说明，同 bit6 ViGEm 模式）；
+  手机端播放能力恒支持（MediaCodec AAC 全设备标配），两端 HELLO 均声明此位
+- 兼容：旧 PC 按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；主版本仍为 1
+
 ### PING (0x40) / PONG (0x41)：`ts:u64`（发送方毫秒时间戳）。PONG 必须逐字节回显 payload
 
 ### BYE (0x50)：`reason:u8`：`0`=正常，`1`=应用退出，`2`=会话被替换，`3`=版本不兼容，`4`=协议错误
@@ -334,4 +375,4 @@ item 结构：
 
 - hex 为**完整帧**（含帧头）的十六进制串
 - 双端单测要求：① 解码字段断言正确；② 以相同 seq 重新编码后与向量逐字节一致
-- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、PING/PONG、BYE
+- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、PING/PONG、BYE

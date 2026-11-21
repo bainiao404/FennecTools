@@ -3,6 +3,7 @@ using SimpleTouch.Core.Config;
 using SimpleTouch.Core.FileTransfer;
 using SimpleTouch.Core.Protocol;
 using SimpleTouch.Platform.Windows;
+using SimpleTouch.Platform.Windows.Audio;
 
 namespace SimpleTouch.Host;
 
@@ -34,13 +35,15 @@ public sealed class AgentHost : IAsyncDisposable
 
     /// <summary>
     /// 本机握手 caps：基础位 + GAMEPAD/GAMEPAD_BTN/GAMEPAD_AXIS 位（0.21.0/0.22.0/0.23.0）
-    /// ——仅当 ViGEmBus 驱动就绪时置位（动态能力，未装驱动的 PC 握手无此位、手机端手柄入口灰显降级）。
+    /// ——仅当 ViGEmBus 驱动就绪时置位（动态能力，未装驱动的 PC 握手无此位、手机端手柄入口灰显降级）；
+    /// + AUDIO 位（0.26.0）——仅当 MF AAC 编码器可用时置位（Windows N 版缺 Media Foundation → 无此位）。
     /// </summary>
     public int HandshakeCaps => BaseHandshakeCaps
                               | (_injector.GamepadAvailable
                                   ? ProtocolConsts.CapsBits.Gamepad | ProtocolConsts.CapsBits.GamepadBtn
                                   | ProtocolConsts.CapsBits.GamepadAxis
-                                  : 0);
+                                  : 0)
+                              | (AudioStreamService.IsAvailable ? ProtocolConsts.CapsBits.Audio : 0);
 
     /// <summary>点按 down/up 目标按住时长（M1 验收报告建议 40–60ms）；设 55 补偿 Thread.Sleep ~15ms 定时器粒度。</summary>
     private const int TapGapMs = 55;
@@ -56,6 +59,10 @@ public sealed class AgentHost : IAsyncDisposable
 
     /// <summary>0.24.0 任务栏镜像服务（跨会话复用；快照/目标表随会话清空重发）。</summary>
     private readonly WindowsTaskbarService _taskbar = new();
+
+    /// <summary>0.26.0 音频镜像服务（跨会话复用；流送循环随会话启停，文件互传带宽互斥）。</summary>
+    private readonly AudioStreamService _audio = new();
+
     private readonly CancellationTokenSource _stopCts = new();
     private readonly string _settingsPath;
 
@@ -95,6 +102,10 @@ public sealed class AgentHost : IAsyncDisposable
         Log.Info(_injector.GamepadAvailable
             ? "手柄注入: ViGEmBus 就绪（握手将含 GAMEPAD 位）"
             : "手柄注入: 不可用（未安装 ViGEmBus 驱动，手柄按键降级灰显）");
+        _audio.SetBitrate(Settings.AudioBitrateKbps);
+        Log.Info(AudioStreamService.IsAvailable
+            ? $"音频镜像: MF AAC 编码器就绪（握手将含 AUDIO 位，码率 {_audio.BitrateKbps}kbps）"
+            : "音频镜像: 不可用（Windows 缺 Media Foundation，N 版需装 Media Feature Pack；手机端灰显降级）");
 
         // 0.8.0 文件互传：清理上次进程退出残留的半成品（优雅断线已清理，此处兜底进程被杀场景）
         try
@@ -179,6 +190,8 @@ public sealed class AgentHost : IAsyncDisposable
                     _currentSession = session;
                     // 0.24.0 任务栏：会话建立即清 diff 基线 → 下轮轮询强制全量重发（断线期间变化不丢）
                     _taskbar.OnSessionStarted();
+                    // 0.26.0 音频：会话建立（断线自动停流，重连后手机重新发 REQ 开启——会话级开关不持久）
+                    _audio.OnSessionStarted(session);
                     await RunSessionAsync(session, token);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -205,6 +218,8 @@ public sealed class AgentHost : IAsyncDisposable
                     _currentFileTransfer = null;
                     // 0.24.0：任务栏快照基线与 id 目标表清空（重连强制重发，陈旧 hwnd 不可动作）
                     _taskbar.OnSessionEnded();
+                    // 0.26.0：音频流停止（不发 STOP 帧——链路已断；重连后由手机重新 REQ）
+                    _audio.OnSessionEnded();
                 }
             }
         }
@@ -257,6 +272,19 @@ public sealed class AgentHost : IAsyncDisposable
         Log.Info($"文件保存目录已调整: {dir}");
     }
 
+    /// <summary>调整音频镜像编码码率并落盘（UI 设置页入口；对下一次启动的流生效）。</summary>
+    public void SetAudioBitrate(int kbps)
+    {
+        if (kbps == Settings.AudioBitrateKbps) return;
+        Settings.AudioBitrateKbps = Math.Clamp(kbps, 96, 256);
+        Settings.Save(_settingsPath);
+        _audio.SetBitrate(Settings.AudioBitrateKbps);
+        Log.Info($"音频码率调整为 {Settings.AudioBitrateKbps}kbps 并落盘（对下一次流启动生效）");
+    }
+
+    /// <summary>音频镜像服务状态（UI 设置页展示：IsStreaming/LastFrameRate/BitrateKbps）。</summary>
+    public AudioStreamService Audio => _audio;
+
     /// <summary>生效的文件保存目录（settings 留空时回退 下载\SimpleTouch）。</summary>
     public string ResolveFileSaveDir() =>
         string.IsNullOrWhiteSpace(Settings.FileSaveDir)
@@ -282,7 +310,12 @@ public sealed class AgentHost : IAsyncDisposable
 
         // 0.8.0 文件互传：每会话一个状态机（同上跨会话隔离原则）；保存目录走 Settings 实时解析
         var fileTransfer = new FileTransferManager(session, ResolveFileSaveDir);
-        fileTransfer.TransferUpdated += p => TransferUpdated?.Invoke(p);
+        fileTransfer.TransferUpdated += p =>
+        {
+            TransferUpdated?.Invoke(p);
+            // 0.26.0 带宽互斥：互传进行中（等待应答/传输中）音频自动挂起，结束自动恢复（STOP SUSPENDED + 重发 CFG）
+            _audio.OnFileTransferBusy(p.State is FileTransferState.WaitingAccept or FileTransferState.Active);
+        };
         _currentFileTransfer = fileTransfer;
 
         var exitTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -402,6 +435,15 @@ public sealed class AgentHost : IAsyncDisposable
                 case FileOfferMessage or FileAcceptMessage or FileDataMessage or FileCancelMessage or FileResultMessage:
                     fileTransfer.HandleFrame(m);
                     break;
+                case AudioReqMessage ar:
+                    // 音频镜像启停（0.26.0）：校验对端 caps 后由服务启停（CFG/DATA/STOP 由服务发送）
+                    Log.Info($"AUDIO_REQ on={ar.On}");
+                    _audio.HandleRequest(ar.On);
+                    break;
+                case AudioStatMessage stat:
+                    // 播放缓冲状态回报（0.26.0）：仅诊断，每秒一次
+                    Log.Info($"AUDIO_STAT buffered={stat.BufferedMs}ms underrun={stat.UnderrunCount} drop={stat.DroppedFrames}");
+                    break;
                 case TaskbarActionMessage ta:
                     // 任务栏动作（0.24.0）：瞬时语义（激活/最小化/关闭/启动）内联执行不入线程池；
                     // id 合法性与目标类型由 service 校验（陈旧 id 忽略记日志）
@@ -435,7 +477,9 @@ public sealed class AgentHost : IAsyncDisposable
                 try { await Task.Delay(5000, ct); } catch (OperationCanceledException) { break; }
                 var n = Interlocked.Exchange(ref moveCount, 0);
                 var ax = Interlocked.Exchange(ref axisCount, 0);
-                Log.Info($"吞吐: {n / 5.0:F0} move/s, 轴 {ax / 5.0:F0} 帧/s");
+                var audioRate = _audio.LastFrameRate;
+                Log.Info($"吞吐: {n / 5.0:F0} move/s, 轴 {ax / 5.0:F0} 帧/s" +
+                         (audioRate > 0 ? $", 音频 {audioRate} 帧/s" : ""));
             }
         });
         await exitTcs.Task.WaitAsync(ct);
@@ -480,6 +524,7 @@ public sealed class AgentHost : IAsyncDisposable
         _stopCts.Cancel();
         _clipboard.Dispose();
         _taskbar.Dispose();
+        _audio.Dispose();
         _stopCts.Dispose();
         await Task.CompletedTask;
     }

@@ -7,6 +7,7 @@ namespace SimpleTouch.Core.Config;
 /// MoveScale：MOVE 增量在注入前再乘的系数——用于补偿 Windows 指针加速造成的综合放大（M1 实测 ≈2.2×）。
 /// DeviceName：上次成功使用的目标设备名（UI/CLI 启动时的默认值）。
 /// FileSaveDir：文件互传接收目录（留空 = 下载\SimpleTouch，由 AgentHost.ResolveFileSaveDir 解析）。
+/// AudioBitrateKbps：音频镜像编码码率（0.26.0，96/128/192/256，默认 128）。
 /// </summary>
 public sealed class AgentSettings
 {
@@ -16,12 +17,14 @@ public sealed class AgentSettings
 
     public string FileSaveDir { get; set; } = "";
 
+    public int AudioBitrateKbps { get; set; } = 128;
+
     public static AgentSettings LoadOrCreate(string path)
     {
         if (!File.Exists(path))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, "{\n  \"moveScale\": 1.0,\n  \"deviceName\": \"\",\n  \"fileSaveDir\": \"\"\n}");
+            File.WriteAllText(path, "{\n  \"moveScale\": 1.0,\n  \"deviceName\": \"\",\n  \"fileSaveDir\": \"\",\n  \"audioBitrateKbps\": 128\n}");
         }
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         var settings = new AgentSettings
@@ -35,6 +38,9 @@ public sealed class AgentSettings
             FileSaveDir = doc.RootElement.TryGetProperty("fileSaveDir", out var saveDir)
                 ? saveDir.GetString() ?? ""
                 : "",
+            AudioBitrateKbps = doc.RootElement.TryGetProperty("audioBitrateKbps", out var bitrate)
+                ? bitrate.GetInt32()
+                : 128,
         };
         return settings;
     }
@@ -47,7 +53,8 @@ public sealed class AgentSettings
             "{",
             $"  \"moveScale\": {MoveScale.ToString("0.0##", System.Globalization.CultureInfo.InvariantCulture)},",
             $"  \"deviceName\": \"{DeviceName.Replace("\\", "\\\\").Replace("\"", "\\\"")}\",",
-            $"  \"fileSaveDir\": \"{FileSaveDir.Replace("\\", "\\\\").Replace("\"", "\\\"")}\"",
+            $"  \"fileSaveDir\": \"{FileSaveDir.Replace("\\", "\\\\").Replace("\"", "\\\"")}\",",
+            $"  \"audioBitrateKbps\": {AudioBitrateKbps}",
             "}"));
     }
 }

@@ -1,6 +1,6 @@
 namespace SimpleTouch.Core.Protocol;
 
-/// <summary>协议常量，与 docs/protocol.md v1（修订至 v1.6）对应。</summary>
+/// <summary>协议常量，与 docs/protocol.md v1（修订至 v1.7）对应。</summary>
 public static class ProtocolConsts
 {
     public const int ProtocolVersion = 1;
@@ -34,6 +34,11 @@ public static class ProtocolConsts
         public const byte FileData = 0x33;
         public const byte FileCancel = 0x34;
         public const byte FileResult = 0x35;
+        public const byte AudioReq = 0x36;
+        public const byte AudioCfg = 0x37;
+        public const byte AudioData = 0x38;
+        public const byte AudioStat = 0x39;
+        public const byte AudioStop = 0x3A;
         public const byte Ping = 0x40;
         public const byte Pong = 0x41;
         public const byte Bye = 0x50;
@@ -81,6 +86,7 @@ public static class ProtocolConsts
         public const int GamepadBtn = 0x80;
         public const int GamepadAxis = 0x100;
         public const int Taskbar = 0x200;
+        public const int Audio = 0x400;
     }
 
     /// <summary>FILE_* (0x31–0x35) 文件互传常量（协议 v1.2/0.8.0）。</summary>
@@ -119,6 +125,29 @@ public static class ProtocolConsts
 
     /// <summary>HOTKEY_KEYS (0x23) 键序步数上限（协议 v1.1；0 或超限为协议错误）。</summary>
     public const int MaxHotkeyKeysSteps = 8;
+
+    /// <summary>
+    /// AUDIO_* (0x36–0x3A) 音频镜像常量（协议 v1.7/0.26.0，docs/protocol.md §4）。
+    /// PC 端 WASAPI loopback 采集→AAC-LC 编码→推送；手机端 MediaCodec 解码→AudioTrack 播放。
+    /// </summary>
+    public static class Audio
+    {
+        /// <summary>编码器枚举：AAC-LC（当前唯一；0 与未收录值为协议错误）。</summary>
+        public const byte CodecAacLc = 1;
+
+        /// <summary>单帧音频数据上限（payload 4096 − flags 1B）。</summary>
+        public const int MaxDataBytes = MaxPayloadSize - 1;
+
+        /// <summary>ASC（AudioSpecificConfig）字节数上限（AAC-LC 立体声典型 2B）。</summary>
+        public const int MaxAscBytes = 5;
+
+        public static class StopReason
+        {
+            public const byte Normal = 1;
+            public const byte Failed = 2;
+            public const byte Suspended = 3;
+        }
+    }
 
     /// <summary>
     /// TASKBAR_* (0x27–0x2A) 任务栏镜像常量（协议 v1.6/0.24.0，docs/protocol.md §4）。

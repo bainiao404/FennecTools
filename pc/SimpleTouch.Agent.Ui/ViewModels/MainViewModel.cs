@@ -16,6 +16,7 @@ using SimpleTouch.Core.FileTransfer;
 using SimpleTouch.Core.Protocol;
 using SimpleTouch.Host;
 using SimpleTouch.Platform.Windows;
+using SimpleTouch.Platform.Windows.Audio;
 
 namespace SimpleTouch.Agent.Ui.ViewModels;
 
@@ -138,6 +139,46 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>互传历史（终态追加，最新在前；UI 进程内保留最近 100 条，跨重连保留）。</summary>
     public ObservableCollection<FileHistoryRow> FileHistory { get; } = new();
 
+    // 音频镜像（0.26.0 设置页区块）
+    private int _audioBitrateKbps = 128;
+    public int AudioBitrateKbps
+    {
+        get => _audioBitrateKbps;
+        set
+        {
+            var clamped = Math.Clamp(value, 96, 256);
+            if (!Set(ref _audioBitrateKbps, clamped)) return;
+            if (_host is not null) _host.SetAudioBitrate(clamped);
+            else { _localSettings.AudioBitrateKbps = clamped; _localSettings.Save(_settingsPath); }
+        }
+    }
+    public int[] AudioBitrateChoices { get; } = { 96, 128, 192, 256 };
+
+    private string _audioStatusText = "—";
+    public string AudioStatusText { get => _audioStatusText; private set => Set(ref _audioStatusText, value); }
+
+    /// <summary>音频状态行刷新（1s 定时器；host 流送状态/帧率无事件出口，轮询最简）。</summary>
+    private void RefreshAudioStatus()
+    {
+        var host = _host;
+        if (host is null)
+        {
+            AudioStatusText = "未启动";
+        }
+        else if (!AudioStreamService.IsAvailable)
+        {
+            AudioStatusText = "不可用（Windows 缺 Media Foundation，N 版需装 Media Feature Pack）";
+        }
+        else if (host.Audio.IsStreaming)
+        {
+            AudioStatusText = $"流送中 · {host.Audio.LastFrameRate} 帧/s · {host.Audio.BitrateKbps}kbps";
+        }
+        else
+        {
+            AudioStatusText = $"可用 · {host.Audio.BitrateKbps}kbps（手机端「音频输出」页开启）";
+        }
+    }
+
     // 日志页
     public ObservableCollection<string> LogLines { get; } = new();
 
@@ -177,9 +218,16 @@ public sealed class MainViewModel : ObservableObject
 
         _selectedDevice = _localSettings.DeviceName;
         _fileSaveDir = string.IsNullOrWhiteSpace(_localSettings.FileSaveDir) ? DefaultSaveDir : _localSettings.FileSaveDir;
+        _audioBitrateKbps = Math.Clamp(_localSettings.AudioBitrateKbps, 96, 256);
         ReloadHotkeys();
         _ = RefreshDevicesAsync();
         AppendLog("SimpleTouch Agent UI 已就绪（托盘常驻，关闭窗口不退出）");
+
+        // 音频状态行 1s 轮询刷新（0.26.0；AudioStreamService.IsAvailable 探测首个访问略耗 ~ms，定时器内无感）
+        var audioTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        audioTimer.Tick += (_, _) => RefreshAudioStatus();
+        audioTimer.Start();
+        RefreshAudioStatus();
     }
 
     // ===== 连接管理 =====

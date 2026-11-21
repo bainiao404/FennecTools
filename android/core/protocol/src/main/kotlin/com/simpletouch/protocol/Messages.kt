@@ -82,6 +82,46 @@ sealed class StMessage {
         override fun hashCode(): Int = iconId.hashCode() * 31 + fin.hashCode() * 31 + data.contentHashCode()
     }
 
+    /**
+     * 音频镜像消息族（协议 v1.7/0.26.0，docs/protocol.md §4 AUDIO_*）。
+     * PC→手机 AAC 连续流 + 手机→PC 启停请求与状态回报（PC 是唯一数据发送方，手机以 REQ 控制启停）。
+     */
+
+    /** 音频镜像启停请求（0x36，手机→PC）：on=1 开启 / 0 关闭。 */
+    data class AudioReq(val on: Boolean) : StMessage()
+
+    /**
+     * 音频流参数通告（0x37，PC→手机）：PC 收到 AUDIO_REQ(1) 后先发本帧再持续 AUDIO_DATA。
+     * [codec] 用 [ProtocolConsts.Audio]（1=AAC-LC）；[asc] 为 AudioSpecificConfig（≤5B，
+     * 作 MediaCodec 解码器 csd-0）；[bitrateKbps] 仅用于展示。
+     */
+    data class AudioCfg(
+        val codec: Int,
+        val sampleRate: Int,
+        val channels: Int,
+        val bitrateKbps: Int,
+        val asc: ByteArray,
+    ) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is AudioCfg && other.codec == codec && other.sampleRate == sampleRate &&
+                other.channels == channels && other.bitrateKbps == bitrateKbps && other.asc.contentEquals(asc)
+        override fun hashCode(): Int =
+            codec * 31 + sampleRate * 31 + channels * 31 + bitrateKbps * 31 + asc.contentHashCode()
+    }
+
+    /** AAC 音频帧（0x38，PC→手机）：连续流（flags 保留恒 0，无 FIN 语义），一帧=1024 样本。 */
+    data class AudioData(val data: ByteArray) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is AudioData && other.data.contentEquals(data)
+        override fun hashCode(): Int = data.contentHashCode()
+    }
+
+    /** 播放缓冲状态回报（0x39，手机→PC）：每秒一次，仅诊断（PC 端记日志不参与流控）。 */
+    data class AudioStat(val bufferedMs: Int, val underrunCount: Int, val droppedFrames: Int) : StMessage()
+
+    /** 音频流结束（0x3A，PC→手机）：reason 用 ProtocolConsts.Audio.StopReason（1=正常 2=失败 3=挂起）。 */
+    data class AudioStop(val reason: Int) : StMessage()
+
     data class Ping(val timestamp: Long) : StMessage()
     data class Pong(val timestamp: Long) : StMessage()
     data class Bye(val reason: Int) : StMessage()

@@ -1,0 +1,85 @@
+# 0.26.0 双端：手机作为 PC 声卡（音频镜像输出）验收
+
+> 日期：2026-11-21/22 ｜ 分支：`feature/audio-stream` ｜ 协议 v1.6 → **v1.7**（additive）
+> 方案四决策经用户审核批准：①镜像模式（PC 扬声器照常出声，零驱动依赖）②仅 PC→手机单向输出
+> ③手机端入口=侧边栏独立「音频输出」页 ④默认码率 128kbps（96/128/192/256 可调）
+
+## 1. 功能与改动范围
+
+**PC→手机音频镜像**：PC 端 WASAPI loopback 采集默认渲染端点混音 → Media Foundation AAC-LC
+编码（MF 内置编码器，零第三方依赖；N 版 Windows 无 MF → caps 不置 AUDIO 位，手机端灰显降级）
+→ RFCOMM 实时推流 → 手机端 MediaCodec 解码 + AudioTrack 播放（手机=无线扬声器/耳机）。
+延迟目标 200–350ms（无线音箱语义，游戏 lip-sync 不适用）。
+
+| 层 | 文件 |
+| ---- | ---- |
+| 文档 | `docs/protocol.md`（v1.7 修订头+§3 总表+§4 AUDIO_* 小节）、`docs/protocol/test-vectors.json`（+7 audio 向量） |
+| 安卓协议 | `core/protocol`：ProtocolConsts（MsgType 0x36–0x3A + CapsBits.AUDIO + object Audio）、Messages（5 data class）、Capabilities(+audio)、FrameCodec（5 类编解码） |
+| 安卓业务 | `app/AudioStreamController.kt`（新，播放管线：有界队列 16→MediaCodec 同步→AudioTrack 非阻塞分片+pendingWrite 续写+预滚 4 帧+欠载上升沿+1s STAT+音频焦点）、SessionController（audio 装配/audioSend 直调阻塞写/onFrame 委托/断线复位/HELLO caps=FILE\|AUDIO）、MainActivity（抽屉「音频输出」/路由/effectivePage/`-e auto_audio on\|off` 自动化入口） |
+| 安卓 UI | `feature/audio` 新模块：AudioStreamScreen（状态卡+开关+CFG 参数/帧率/缓冲/计数统计+镜像说明）+AudioStreamUi |
+| PC 协议 | Agent.Core：ProtocolConsts/Messages/FrameCodec 同步 v1.7 |
+| PC 平台 | `Agent.Platform.Windows/Audio/`：**AudioInterop.cs**（全部 COM 声明，见 §4 经验）、**WasapiLoopbackCapture.cs**（轮询驱动 loopback，float32/int16/extensible 混音格式→int16）、**AacEncoder.cs**（MFTEnumEx→CLSID 属性→CoCreateInstance 激活，输出先于输入设型，ASC 确定性推导，输入/输出样本常驻复用）、**AudioStreamService.cs**（启停状态机/文件互传互斥/实时节拍发送/1s 帧率统计/IsAvailable 静态探测） |
+| PC 宿主 | AgentHost（caps 动态位=IsAvailable 才置 AUDIO；AUDIO_REQ 校验 PeerCaps 后启停；AUDIO_STAT 日志；TransferUpdated→互斥；断线兜底停流；SetAudioBitrate 落盘）、AgentSettings（audioBitrateKbps 默认 128）、MainViewModel（AudioStatusText 1s 刷新+码率 ComboBox）、MainWindow.xaml（设置页「音频镜像输出」区块） |
+| 测试 | PC `AudioStreamServiceTests`+`AudioStreamServiceMutexTests`（RecordingTransport 捕帧）、安卓 JVM `AudioStreamMathTest`、真机 `AudioStreamControllerTest`（6 例） |
+
+## 2. 自动化测试结果
+
+| 套件 | 结果 |
+| ---- | ---- |
+| PC 全量单测 | **125/125 绿**（111 旧 + 7 audio 协议向量/字段 + ASC 推导 4 + MF vtable 探针 + 可用性探测 + **真编码 1s 正弦 46 帧** + 互斥全链路 1） |
+| 协议三同步 | test-vectors.json +7 audio 向量（req on/off、cfg、data、stat、stop×2），双端向量测试绿 |
+| 安卓 JVM | 223（Android 模块）+ 24（core:protocol 含 audio 向量）= **247 全绿** |
+| 安卓 androidTest | **154/154 绿**（app 40[+6 AudioStreamControllerTest：AAC 往返真跑/STOP 三态映射/队列溢出丢弃/非法 CFG 确定性负例]+workspace 111+touchpad 3） |
+
+## 3. 真机 E2E（Xiaomi Pad 5 Pro + 本机 Win10 21H2）
+
+| 验证项 | 结果 |
+| ---- | ---- |
+| 握手 caps | 手机 `caps=0x420`（FILE\|AUDIO）实证；PC 端日志「音频镜像: MF AAC 编码器就绪（握手将含 AUDIO 位，码率 128kbps）」——**动态位**（构造期 MFT 探测成功才置位） |
+| auto_audio 自动入口 | `am start -e auto_audio on` → 连接后自动 `AUDIO_REQ on=True` 到达（同 auto_send 先例；⚠️ 30s 轮询窗口，见 §4-3） |
+| CFG 参数 | PC `AUDIO 流启动: 48000Hz 2ch 128kbps asc=2B (帧 1024 样本≈21.3ms)`；手机日志同参数；音频页 UI 精确回显「AAC-LC · 48000Hz · 2 声道 · 128kbps」 |
+| DATA 帧率 | **46–47 帧/s**（48000/1024=46.875 精确吻合，PC 吞吐行 + 手机 UI 帧率双证） |
+| STAT 回报 | 1s 节拍稳定到达（buffered 85–234ms 稳态波动、underrun 仅启动期少量后恒稳、drop=0） |
+| 手机播放 UI | 状态卡 ACTIVE：帧率 48/s · 缓冲 234ms · 已收 3100 帧 · 欠载 4 · 丢弃 0（截图 `tools/audio_page_e2e.png`） |
+| 触摸板并发回归 | 音频流送中触摸板滑动 **11 move/s**（≥7 达标）同时音频 46 帧/s 持续——链路并发零干扰 |
+| 真实音频内容 | PC 循环播放 440+660Hz 双音 wav（SoundPlayer），STAT 帧率/缓冲无异常（听感=人工复核项） |
+| 杀 App → PC 停流 | force-stop → PC 干净进入重连循环（无异常/无泄漏），App 重启后 ~1.6s 自动重连成功（「断线重连成功」日志） |
+| 断线回落 | 手机断线回落连接页（effectivePage 白名单），PC 侧自动重连后音频保持关闭（会话级开关不持久化，设计行为） |
+
+**人工复核遗留**：①真实听感/延迟感受（440+660Hz 双音源已备 `tools/e2e_audio_tone.wav`）②PC 调系统音量→手机听感同步（镜像语义：loopback 采集于音量后级）③平板接蓝牙耳机时的路由（USAGE_MEDIA 媒体流）④真机同会话文件互传互斥的 UI 表现（SUSPENDED→自动恢复文案；PC 侧逻辑已单测覆盖，真机路径需 WPF UI 手动发送触发）。
+
+## 4. 本轮踩坑（→ 任务继承.md §5 #56/#57）
+
+1. **★CLR ComImport 接口继承不做 vtable 布局（#56，本轮最硬坑）**：.NET 的 ComImport
+   vtable=**隐式 IUnknown（3 槽）+接口自身声明的方法**，接口继承完全不参与槽位计算；继承自
+   基接口的方法经 QI 出的基接口指针派发（槽位按基接口算，正确）。后果：派生接口（IMFSample/
+   IMFActivate）的**自有方法**全部落在原生对象属性区（AddBuffer 落到 GetString 系槽位 → 恒
+   MF_E_ATTRIBUTENOTFOUND；IMFActivate.ActivateObject 同因恒败——0.24.0 时代无解之谜就此破案）。
+   修复=派生接口**平铺声明**（基方法作占位，且**不可**显式声明 IUnknown 占位——那会被当自有方法
+   再后移 3 槽）。诊断利器=裸 vtable 委托逐槽调用（`tools/mf_probe`，崩溃点即真槽位）。
+2. **★ComImport 接口方法的数组参数默认 SAFEARRAY 编组（#54① 同族）**：`MftOutputDataBuffer[]`
+   不加 `[MarshalAs(LPArray)]` → SAFEARRAY 套自定义结构体需 typelib → 运行时
+   0x80131165「Typelib export: Type library is not registered」。
+3. **★WAVEFORMATEX 结构体对齐（#57）**：18 字节结构体在默认自然对齐下 sizeof 被填充到 20
+   （4 对齐），WAVEFORMATEXTENSIBLE 后续字段整体 +4 → SubFormat 读到堆垃圾（E2E 抓出
+   「混音格式不支持」）。mmreg.h 实际 pack(2)——**Windows 原生结构体 P/Invoke 一律核对
+   头文件 packing**。
+4. **手机播放管线 pendingWrite 无续写路径（#57）**：WRITE_NON_BLOCKING 部分写一旦发生，
+   pendingWrite 被赋值后无人重试 → 管线永久卡死（drop 以帧率恒增、buffered 冻结——E2E STAT
+   日志抓出）。修复=循环顶部续写分支+writtenFrames 只计实际写入字节。
+5. **AudioTrack 缓冲取 minBuf\*2 过大**：本机实测 351ms 恒满=延迟超目标；改
+   `max(minBuf, prerollBytes)`（本机 171ms，端到端 ≈300ms 落在目标内）。
+6. **auto_audio 30s 轮询窗口**：启动参数自动化入口轮询等链路 ≤30s——启动 Agent 前若被
+   文件锁/构建耗时卡过久，窗口过期 REQ 发不出去（链路不可用静默）。重启 App 即复现重触发。
+7. **WPF OpenFileDialog 在隔离桌面不可自动化**：UIA Invoke 可点按钮，但 explorer 对话框的
+   文件名区/打开按钮在隔离桌面 UIA 树中不完整（底部栏未构建）——文件互传互斥的真机触发
+   只能人工（PC 侧逻辑以 RecordingTransport 单测全链路覆盖替代）。
+
+## 5. 真机 androidTest 全量
+
+**154/154 全绿**（BUILD SUCCESSFUL 3m27s）：app 40（+6 音频例）+ workspace 111 + touchpad 3。期间修复一处测试假设（零 ASC 在本机 MediaCodec configure 不拒——改 sampleRate=0 确定性负例）并补一处控制器健壮性（播放循环异常 setUi FAILED，防死管线假活）。
+
+## 6. 版本与合入
+
+双端 0.26.0（安卓 versionCode 36，versionName 同步）；分支 `feature/audio-stream` → main 合入 tag `0.26.0-done`；
+`任务继承.md` 同步更新（§1/§4/§5/§6/§7/§9）。

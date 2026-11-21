@@ -63,6 +63,14 @@ class SessionController(context: Context) {
         send = { msg -> fileSend(msg) },
     )
 
+    /** 0.26.0 音频镜像控制器（同背压路径；接收在 BT 读线程，播放管线自托管单线程）。 */
+    val audio = AudioStreamController(
+        context.applicationContext,
+        mainHandler,
+        log = { msg -> log(msg) },
+        send = { msg -> audioSend(msg) },
+    )
+
     /** 监听重试计数（连接成功归零；驱动 2s×n 封顶 15s 的重听退避）。 */
     private var listenRetryAttempt = 0
 
@@ -91,6 +99,18 @@ class SessionController(context: Context) {
             true
         } catch (e: Exception) {
             log("FILE 消息发送失败: ${e.message}")
+            false
+        }
+    }
+
+    /** 音频镜像发送出口（AUDIO_REQ/STAT；同 fileSend 直调阻塞写语义）。 */
+    private fun audioSend(message: StMessage): Boolean {
+        val s = server ?: return false
+        return try {
+            s.send(message)
+            true
+        } catch (e: Exception) {
+            log("AUDIO 消息发送失败: ${e.message}")
             false
         }
     }
@@ -171,6 +191,9 @@ class SessionController(context: Context) {
                     is StMessage.FileOffer, is StMessage.FileAccept, is StMessage.FileData,
                     is StMessage.FileCancel, is StMessage.FileResult,
                     -> fileTransfers.handleFrame(message)
+                    is StMessage.AudioCfg, is StMessage.AudioData, is StMessage.AudioStop ->
+                        audio.handleFrame(message)
+                    is StMessage.AudioReq, is StMessage.AudioStat -> Unit // 仅手机→PC 方向
                     is StMessage.TaskbarSync -> {
                         // 全量快照语义：整体替换（0.24.0）；PC 端 diff 变化才发，本侧无脑替换
                         mainHandler.post {
@@ -205,6 +228,8 @@ class SessionController(context: Context) {
                 taskbarIconBuffers.clear()
                 // 0.8.0：文件互传状态重置 + 半成品丢弃（协议 §4 清理规则）
                 fileTransfers.abort("连接断开")
+                // 0.26.0：音频镜像复位回落 IDLE
+                audio.onDisconnected()
                 mainHandler.post {
                     channel.value?.close()
                     channel.value = null
@@ -244,11 +269,18 @@ class SessionController(context: Context) {
         }, delayMs)
     }
 
-    /** 协议 §5：双方各自立即发 HELLO。caps=FILE(0x20)：手机端 0.8.0 起具备文件互传能力。 */
+    /**
+     * 协议 §5：双方各自立即发 HELLO。caps=FILE|AUDIO：手机端 0.8.0 起具备文件互传能力、
+     * 0.26.0 起具备音频镜像播放能力（MediaCodec AAC 全设备标配）。
+     */
     private fun sendHello() {
         try {
             server?.send(
-                StMessage.Hello(ProtocolConsts.PROTOCOL_VERSION, caps = ProtocolConsts.CapsBits.FILE, name = Build.MODEL ?: "Android"),
+                StMessage.Hello(
+                    ProtocolConsts.PROTOCOL_VERSION,
+                    caps = ProtocolConsts.CapsBits.FILE or ProtocolConsts.CapsBits.AUDIO,
+                    name = Build.MODEL ?: "Android",
+                ),
             )
         } catch (e: Exception) {
             log("发送 HELLO 失败: ${e.message}")
