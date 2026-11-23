@@ -154,6 +154,52 @@ public sealed class MainViewModel : ObservableObject
     }
     public int[] AudioBitrateChoices { get; } = { 96, 128, 192, 256 };
 
+    // ---- 0.28.0 驱动模式（设置页） ----
+
+    /// <summary>自动识别选项在下拉中的显示名（值为 null → 关键词识别）。</summary>
+    public const string AutoDetectLabel = "（自动识别虚拟声卡）";
+
+    private bool _audioDriverMode;
+    /// <summary>驱动模式开关（false=镜像）。切换前首次会弹风险确认。</summary>
+    public bool AudioDriverMode
+    {
+        get => _audioDriverMode;
+        set
+        {
+            if (!Set(ref _audioDriverMode, value)) return;
+            Raise(nameof(AudioModeLabel));
+            ApplyAudioDriverMode(value);
+        }
+    }
+
+    public string AudioModeLabel => _audioDriverMode ? "驱动模式" : "镜像模式";
+
+    /// <summary>虚拟声卡下拉项（首项=自动识别）。</summary>
+    public ObservableCollection<AudioEndpointOption> AudioVirtualDeviceOptions { get; } = new();
+
+    private AudioEndpointOption? _audioVirtualDevice;
+    public AudioEndpointOption? AudioVirtualDevice
+    {
+        get => _audioVirtualDevice;
+        set
+        {
+            if (!Set(ref _audioVirtualDevice, value)) return;
+            var id = value?.Id;
+            if (_host is not null && !_host.SetAudioDriverDeviceId(id))
+            {
+                MessageBox.Show("该音频端点已不存在，保持原设置。", "SimpleTouch", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            else if (_host is null)
+            {
+                _localSettings.AudioDriverDeviceId = id ?? "";
+                _localSettings.Save(_settingsPath);
+            }
+        }
+    }
+
+    private string _audioDriverStatusText = "—";
+    public string AudioDriverStatusText { get => _audioDriverStatusText; private set => Set(ref _audioDriverStatusText, value); }
+
     private string _audioStatusText = "—";
     public string AudioStatusText { get => _audioStatusText; private set => Set(ref _audioStatusText, value); }
 
@@ -164,20 +210,136 @@ public sealed class MainViewModel : ObservableObject
         if (host is null)
         {
             AudioStatusText = "未启动";
+            AudioDriverStatusText = "—";
+            return;
         }
-        else if (!AudioStreamService.IsAvailable)
+        if (!AudioStreamService.IsAvailable)
         {
             AudioStatusText = "不可用（Windows 缺 Media Foundation，N 版需装 Media Feature Pack）";
+            AudioDriverStatusText = "不可用";
+            return;
         }
-        else if (host.Audio.IsStreaming)
+
+        var rate = host.Audio.LastFrameRate;
+        if (_audioDriverMode)
         {
-            AudioStatusText = $"流送中 · {host.Audio.LastFrameRate} 帧/s · {host.Audio.BitrateKbps}kbps";
+            var streaming = host.Audio.IsStreaming;
+            var applied = host.Audio.Router.AppliedVirtualEndpoint?.DisplayName;
+            AudioStatusText = streaming
+                ? $"驱动模式流送中 · {(applied ?? "虚拟声卡")} · {rate} 帧/s · {host.Audio.BitrateKbps}kbps"
+                : $"驱动模式 · {host.Audio.BitrateKbps}kbps（手机端「音频输出」页开启）";
         }
         else
         {
-            AudioStatusText = $"可用 · {host.Audio.BitrateKbps}kbps（手机端「音频输出」页开启）";
+            AudioStatusText = host.Audio.IsStreaming
+                ? $"镜像流送中 · {rate} 帧/s · {host.Audio.BitrateKbps}kbps"
+                : $"镜像模式 · {host.Audio.BitrateKbps}kbps（手机端「音频输出」页开启）";
         }
+
+        var (ok, reason) = host.ProbeAudioDriverMode();
+        AudioDriverStatusText = ok
+            ? $"可用：{reason}"
+            : $"不可用：{reason}";
     }
+
+    /// <summary>刷新虚拟声卡下拉（含自动识别项；保留当前选择）。</summary>
+    private void ReloadAudioVirtualDevices()
+    {
+        var endpoints = _host is not null ? _host.ListAudioEndpoints() : AudioEndpointManager.ListRenderEndpoints();
+        _dispatcher.BeginInvoke(() =>
+        {
+            var currentId = _audioVirtualDevice?.Id;
+            AudioVirtualDeviceOptions.Clear();
+            AudioVirtualDeviceOptions.Add(new AudioEndpointOption(null, AutoDetectLabel));
+            foreach (var e in endpoints.Where(e => e.SuspectedVirtual).Concat(endpoints.Where(e => !e.SuspectedVirtual)))
+                AudioVirtualDeviceOptions.Add(new AudioEndpointOption(e.Id, e.DisplayName + (e.SuspectedVirtual ? " · 虚拟" : "")));
+            // 保留原选择：优先按 id，其次设置里的持久值，最后自动识别
+            var wantedId = currentId ?? _localSettings.AudioDriverDeviceId;
+            _audioVirtualDevice = AudioVirtualDeviceOptions.FirstOrDefault(o => o.Id == wantedId) ?? AudioVirtualDeviceOptions[0];
+            Raise(nameof(AudioVirtualDevice));
+        });
+    }
+
+    /// <summary>驱动模式切换（含首次风险确认；失败回滚 UI 开关）。</summary>
+    private void ApplyAudioDriverMode(bool enable)
+    {
+        var host = _host;
+        if (!enable)
+        {
+            if (host is not null)
+            {
+                try { host.SetAudioOutputMode(AudioOutputMode.Mirror); }
+                catch (Exception ex) { Log.Error($"切换镜像模式失败: {ex.Message}"); }
+            }
+            else
+            {
+                _localSettings.AudioOutputMode = "mirror";
+                _localSettings.Save(_settingsPath);
+            }
+            RefreshAudioStatus();
+            return;
+        }
+
+        if (!_localSettings.AudioDriverConfirmed)
+        {
+            var answer = MessageBox.Show(
+                "驱动模式会把 Windows 的默认播放设备切换到虚拟声卡（如 VB-CABLE），\n" +
+                "本机扬声器将不再出声，系统全部声音只经手机播放。\n\n" +
+                "• 停止音频 / 断开连接 / 退出 Agent 时会自动还原默认播放设备\n" +
+                "• 音频延迟仍由蓝牙链路决定（约 200–350ms），驱动模式不降低延迟\n\n" +
+                "确定启用吗？",
+                "启用驱动模式", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+            if (answer != MessageBoxResult.OK)
+            {
+                _audioDriverMode = false;
+                Raise(nameof(AudioDriverMode));
+                Raise(nameof(AudioModeLabel));
+                return;
+            }
+        }
+
+        try
+        {
+            if (host is not null)
+            {
+                host.SetAudioOutputMode(AudioOutputMode.Driver);
+                host.MarkAudioDriverConfirmed();
+            }
+            else
+            {
+                _localSettings.AudioOutputMode = "driver";
+                _localSettings.Save(_settingsPath);
+            }
+        }
+        catch (AudioRouteException ex)
+        {
+            MessageBox.Show($"无法启用驱动模式：\n{ex.Message}\n\n已保持镜像模式。", "SimpleTouch",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            _audioDriverMode = false;
+            Raise(nameof(AudioDriverMode));
+            Raise(nameof(AudioModeLabel));
+        }
+        RefreshAudioStatus();
+    }
+
+    /// <summary>立即还原系统默认输出（异常自救）。</summary>
+    private void RestoreAudioRoute()
+    {
+        try
+        {
+            var ok = _host?.RestoreAudioRoute() ?? false;
+            MessageBox.Show(ok ? "已还原系统默认播放设备。" : "当前未接管系统默认输出（无需还原）。",
+                "SimpleTouch", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"还原失败：{ex.Message}", "SimpleTouch", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        RefreshAudioStatus();
+    }
+
+    /// <summary>虚拟声卡下拉项（null id = 自动识别）。</summary>
+    public sealed record AudioEndpointOption(string? Id, string DisplayName);
 
     // 日志页
     public ObservableCollection<string> LogLines { get; } = new();
@@ -192,6 +354,10 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand SendFileCommand { get; }
     public RelayCommand CancelTransferCommand { get; }
     public RelayCommand BrowseSaveDirCommand { get; }
+    /// <summary>0.28.0 驱动模式：立即还原系统默认输出（异常自救）。</summary>
+    public RelayCommand RestoreAudioRouteCommand { get; }
+    /// <summary>0.28.0 驱动模式：刷新虚拟声卡下拉。</summary>
+    public RelayCommand RefreshAudioDevicesCommand { get; }
 
     private readonly AgentSettings _localSettings;
     private readonly string _settingsPath;
@@ -215,13 +381,20 @@ public sealed class MainViewModel : ObservableObject
         SendFileCommand = new RelayCommand(SendFile, () => _state == AgentState.Connected && PeerSupportsFile && !FileIsBusy);
         CancelTransferCommand = new RelayCommand(CancelTransfer, () => FileIsBusy);
         BrowseSaveDirCommand = new RelayCommand(BrowseSaveDir);
+        RestoreAudioRouteCommand = new RelayCommand(RestoreAudioRoute);
+        RefreshAudioDevicesCommand = new RelayCommand(ReloadAudioVirtualDevices);
 
         _selectedDevice = _localSettings.DeviceName;
         _fileSaveDir = string.IsNullOrWhiteSpace(_localSettings.FileSaveDir) ? DefaultSaveDir : _localSettings.FileSaveDir;
         _audioBitrateKbps = Math.Clamp(_localSettings.AudioBitrateKbps, 96, 256);
+        // 0.28.0：恢复上次选择的输出模式与虚拟设备（不触发切换——只回显设置；真正 Apply 在连接后）
+        _audioDriverMode = string.Equals(_localSettings.AudioOutputMode, "driver", StringComparison.OrdinalIgnoreCase);
         ReloadHotkeys();
         _ = RefreshDevicesAsync();
+        ReloadAudioVirtualDevices();
         AppendLog("SimpleTouch Agent UI 已就绪（托盘常驻，关闭窗口不退出）");
+        if (_audioDriverMode)
+            AppendLog("音频输出模式: 驱动（连接后手机开启音频时接管系统默认输出；停止/断开自动还原）");
 
         // 音频状态行 1s 轮询刷新（0.26.0；AudioStreamService.IsAvailable 探测首个访问略耗 ~ms，定时器内无感）
         var audioTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };

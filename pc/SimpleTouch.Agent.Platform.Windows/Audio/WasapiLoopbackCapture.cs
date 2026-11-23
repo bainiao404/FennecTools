@@ -3,7 +3,9 @@ using System.Runtime.InteropServices;
 namespace SimpleTouch.Platform.Windows.Audio;
 
 /// <summary>
-/// WASAPI loopback 采集（默认渲染端点共享模式混音，镜像模式零驱动依赖）。
+/// WASAPI loopback 采集（共享模式混音）。
+/// 默认端点（endpointId=null）= 镜像模式：采集系统默认渲染端点，本机扬声器照常出声；
+/// 指定端点（驱动模式）= 采集被接管的虚拟声卡（0.28.0；Phase 0 探针实证虚拟端点 loopback 有数据）。
 /// 轮询驱动（loopback 事件驱动在部分 Windows 版本不触发信号——按 §5 已知坑选轮询），
 /// DrainInto 由流送循环按实时节拍调用，把可用包转成 int16 PCM 推入环形缓冲。
 /// 支持 float32 / int16 / extensible 混音格式（典型=float32 extensible）。
@@ -23,11 +25,21 @@ internal sealed class WasapiLoopbackCapture : IDisposable
     private readonly bool _sourceIsFloat;
     private bool _started;
 
-    public WasapiLoopbackCapture()
+    /// <param name="endpointId">null = 系统默认渲染端点（镜像模式）；非 null = 指定端点（驱动模式）。</param>
+    public WasapiLoopbackCapture(string? endpointId = null)
     {
         AudioInterop.CoInitializeExQuiet();
         _enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComClass();
-        _enumerator.GetDefaultAudioEndpoint(AudioInterop.EDataRender, AudioInterop.RoleConsole, out _device);
+        if (string.IsNullOrWhiteSpace(endpointId))
+        {
+            _enumerator.GetDefaultAudioEndpoint(AudioInterop.EDataRender, AudioInterop.RoleConsole, out _device);
+        }
+        else
+        {
+            _enumerator.GetDevice(endpointId, out _device);
+            if (_device is null)
+                throw new InvalidOperationException($"指定的音频端点不存在: {endpointId}");
+        }
 
         var iidAudioClient = typeof(IAudioClient).GUID;
         _device.Activate(ref iidAudioClient, 0x17 /* CLSCTX_ALL */, IntPtr.Zero, out var clientPtr);

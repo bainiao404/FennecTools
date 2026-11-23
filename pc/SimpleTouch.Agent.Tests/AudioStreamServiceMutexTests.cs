@@ -42,7 +42,7 @@ public partial class AudioStreamServiceTests
         {
             var t = new RecordingTransport();
             var session = new ProtocolSession(t);
-            using var svc = new AudioStreamService();
+            using var svc = new AudioStreamService(Path.Combine(Path.GetTempPath(), $"st-audio-route-{Guid.NewGuid():N}.json"));
             svc.OnSessionStarted(session);
 
             svc.HandleRequest(on: true);

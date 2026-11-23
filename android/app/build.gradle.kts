@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 38
-        versionName = "0.27.0" // 画布多页：方案内 1-4 页横向翻页（页点+空白区横滑），settings v4 页结构双格式（纯安卓端）
+        versionCode = 39
+        versionName = "0.28.0" // 音频驱动模式：PC 接管系统默认输出到虚拟声卡（纯 PC 端逻辑 + 手机端说明文案，协议零变更）
     }
 
     signingConfigs {

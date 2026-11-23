@@ -5,6 +5,7 @@ using SimpleTouch.Core.FileTransfer;
 using SimpleTouch.Core.Protocol;
 using SimpleTouch.Host;
 using SimpleTouch.Platform.Windows;
+using SimpleTouch.Platform.Windows.Audio;
 
 if (!OperatingSystem.IsWindows())
 {
@@ -48,6 +49,62 @@ if (argsList.Contains("--diag"))
     var diagDevice = argsList.FirstOrDefault(a => !a.StartsWith('-')) ?? "Xiaomi Pad 5 Pro";
     await DeviceDiagnostics.DumpAsync(diagDevice, ProtocolConsts.RfcommServiceUuid, cts.Token);
     return 0;
+}
+
+// 0.28.0 驱动模式：--audio-route <list|default|set|restore>（E2E 断言 + 故障自救；无需连接手机）
+if (argsList.Contains("--audio-route"))
+{
+    var idx = argsList.IndexOf("--audio-route");
+    var sub = idx + 1 < argsList.Count && !argsList[idx + 1].StartsWith("--") ? argsList[idx + 1] : "list";
+    var arg = idx + 2 < argsList.Count ? argsList[idx + 2] : null;
+    switch (sub)
+    {
+        case "list":
+        {
+            var endpoints = AudioEndpointManager.ListRenderEndpoints();
+            Console.WriteLine($"渲染端点 {endpoints.Count} 个（* = 当前默认）：");
+            foreach (var e in endpoints)
+                Console.WriteLine($"  {(e.IsDefault ? "*" : " ")} [{(e.SuspectedVirtual ? "虚拟" : "普通")}] {e.DisplayName}\n      id={e.Id}");
+            return 0;
+        }
+        case "default":
+        {
+            var id = AudioEndpointManager.GetDefaultRenderId();
+            if (id is null) { Console.Error.WriteLine("读取默认渲染端点失败"); return 1; }
+            var info = AudioEndpointManager.FindById(id);
+            Console.WriteLine($"默认渲染端点: {id}");
+            Console.WriteLine($"  名称: {info?.DisplayName ?? "(已移除)"}  虚拟: {info?.SuspectedVirtual}");
+            return 0;
+        }
+        case "set":
+        {
+            if (string.IsNullOrWhiteSpace(arg))
+            {
+                Console.Error.WriteLine("--audio-route set 需要端点 id 或名称片段");
+                return 2;
+            }
+            var match = AudioEndpointManager.ListRenderEndpoints()
+                .FirstOrDefault(e => string.Equals(e.Id, arg, StringComparison.OrdinalIgnoreCase)
+                                     || e.DisplayName.Contains(arg, StringComparison.OrdinalIgnoreCase)
+                                     || e.FriendlyName.Contains(arg, StringComparison.OrdinalIgnoreCase));
+            if (match is null) { Console.Error.WriteLine($"未匹配到端点: {arg}"); return 1; }
+            Console.WriteLine($"切换默认输出 → {match.DisplayName} ({match.Id})");
+            return AudioEndpointManager.TrySetDefaultRender(match.Id) ? 0 : 1;
+        }
+        case "restore":
+        {
+            var statePath = Path.Combine(AppContext.BaseDirectory, "config", "audio-route-state.json");
+            var router = new AudioOutputRouter(statePath);
+            var ok = router.RecoverStaleRoute();
+            var id = AudioEndpointManager.GetDefaultRenderId();
+            Console.WriteLine($"已按状态文件还原: {ok}");
+            Console.WriteLine($"默认渲染端点: {id}（{AudioEndpointManager.FindById(id)?.DisplayName ?? "(已移除)"}）");
+            return ok ? 0 : 1;
+        }
+        default:
+            Console.Error.WriteLine("--audio-route 子命令: list | default | set <id|名称> | restore");
+            return 2;
+    }
 }
 
 // 设备名优先级：命令行参数 > settings.json 记忆值 > 出厂默认
