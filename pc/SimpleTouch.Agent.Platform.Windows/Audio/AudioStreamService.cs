@@ -39,7 +39,9 @@ public sealed class AudioStreamService : IDisposable
     private ProtocolSession? _session;
     private CancellationTokenSource? _streamCts;
     private readonly object _gate = new();
-    private bool _fileBusy; // 文件互传进行中（REQ on 静默拒绝，等互传结束自动恢复）
+    private bool _fileBusy; // 大块传输进行中（文件互传 / 0.30.0 剪贴板图片）：REQ on 静默拒绝，等结束自动恢复
+    /// <summary>大块传输结束后是否需要开流：① 传输开始时正在流送（被挂起）② 传输期间收到 REQ on。</summary>
+    private bool _resumeAfterBusy;
 
     /// <summary>0.28.0 路由编排（镜像=默认端点采集；驱动=接管默认输出到虚拟声卡）。</summary>
     private readonly AudioOutputRouter _router;
@@ -101,6 +103,7 @@ public sealed class AudioStreamService : IDisposable
             StopStream(restoreRoute: true);
             _session = null;
             _fileBusy = false;
+            _resumeAfterBusy = false;
             LastFrameRate = 0;
         }
     }
@@ -114,7 +117,10 @@ public sealed class AudioStreamService : IDisposable
             {
                 if (_fileBusy)
                 {
-                    Log.Info("AUDIO_REQ on=1 但文件互传进行中，挂起至互传结束");
+                    // 大块传输（文件互传/剪贴板图片）期间暂不能开流：记下「手机想要音频」，
+                    // 传输结束后自动开流（否则手机的 REQ 会被静默吞掉，用户需再点一次）
+                    _resumeAfterBusy = true;
+                    Log.Info("AUDIO_REQ on=1 但大块传输进行中，挂起至传输结束");
                     SendStop(AudioConsts.StopReasonSuspended);
                     return;
                 }
@@ -130,6 +136,7 @@ public sealed class AudioStreamService : IDisposable
             else
             {
                 // 手机主动关：不需要 STOP 回执（手机状态机已在关闭路径）；驱动模式需还原默认输出
+                _resumeAfterBusy = false; // 明确关闭 → 传输结束后也不自动开流
                 StopStream(restoreRoute: true);
                 Log.Info("AUDIO_REQ on=0 → 已停止音频流");
             }
@@ -137,7 +144,14 @@ public sealed class AudioStreamService : IDisposable
     }
 
     /// <summary>文件互传带宽互斥（AgentHost 挂 TransferUpdated）：busy=true 挂起，false 自动恢复。</summary>
-    public void OnFileTransferBusy(bool busy)
+    public void OnFileTransferBusy(bool busy) => SetBulkBusy(busy, "文件互传");
+
+    /// <summary>
+    /// 0.30.0：剪贴板图片传输带宽互斥（同文件互传机制——停流 + AUDIO_STOP(SUSPENDED)，结束后自动恢复）。
+    /// </summary>
+    public void OnClipboardBusy(bool busy) => SetBulkBusy(busy, "剪贴板图片");
+
+    private void SetBulkBusy(bool busy, string what)
     {
         lock (_gate)
         {
@@ -145,15 +159,26 @@ public sealed class AudioStreamService : IDisposable
             _fileBusy = busy;
             if (busy && _streamCts is not null)
             {
-                // 互传挂起**不**还原默认输出：只是暂时停流，恢复后继续驱动路由
+                // 挂起**不**还原默认输出：只是暂时停流，恢复后继续驱动路由
                 StopStream(restoreRoute: false);
-                Log.Info("文件互传开始 → 音频流挂起（AUDIO_STOP SUSPENDED）");
+                _resumeAfterBusy = true; // 传输结束后恢复（手机没关闭音频）
+                Log.Info($"{what}开始 → 音频流挂起（AUDIO_STOP SUSPENDED）");
                 SendStop(AudioConsts.StopReasonSuspended);
             }
-            else if (!busy && _session is not null && _streamCts is null)
+            else if (busy)
             {
-                Log.Info("文件互传结束 → 自动恢复音频流");
+                // 本就没在流送：什么都不做。_resumeAfterBusy 由 REQ on 路径按需置位——
+                // 不能在此无条件置位，否则传输结束后会凭空给手机开流（0.30.0 实测踩坑）
+            }
+            else if (_resumeAfterBusy && _session is not null && _streamCts is null)
+            {
+                _resumeAfterBusy = false;
+                Log.Info($"{what}结束 → 自动恢复音频流");
                 StartStream(_session);
+            }
+            else
+            {
+                _resumeAfterBusy = false;
             }
         }
     }

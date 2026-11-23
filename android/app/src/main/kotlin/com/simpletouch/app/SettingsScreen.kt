@@ -126,5 +126,25 @@ fun SettingsScreen(store: SettingsStore) {
             valueRange = 0f..1f,
             steps = 19, // 5% 步进
         )
+
+        // 剪贴板同步总开关（0.30.0）：关=丢弃 PC 推送（图片回 ACK 4），历史不再增长
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text("PC 剪贴板同步", style = MaterialTheme.typography.bodyMedium)
+                Text(
+                    if (store.clipboardEnabled) "开：PC 复制的文本/图片自动同步到「剪贴板」页"
+                    else "关：忽略 PC 推送（不占链路、不写历史）",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            Switch(
+                checked = store.clipboardEnabled,
+                onCheckedChange = { store.updateClipboardEnabled(it) },
+            )
+        }
     }
 }

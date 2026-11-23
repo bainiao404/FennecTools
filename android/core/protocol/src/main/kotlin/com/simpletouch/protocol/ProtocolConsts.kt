@@ -1,6 +1,6 @@
 package com.simpletouch.protocol
 
-/** 协议常量，与 docs/protocol.md v1（修订至 v1.7）对应。 */
+/** 协议常量，与 docs/protocol.md v1（修订至 v1.8）对应。 */
 object ProtocolConsts {
     const val PROTOCOL_VERSION = 1
     const val MAX_PAYLOAD = 4096
@@ -37,6 +37,8 @@ object ProtocolConsts {
         const val AUDIO_DATA = 0x38
         const val AUDIO_STAT = 0x39
         const val AUDIO_STOP = 0x3A
+        const val CLIPBOARD_IMAGE = 0x3B
+        const val CLIPBOARD_IMAGE_ACK = 0x3C
         const val PING = 0x40
         const val PONG = 0x41
         const val BYE = 0x50
@@ -80,6 +82,28 @@ object ProtocolConsts {
         const val GAMEPAD_AXIS = 0x100
         const val TASKBAR = 0x200
         const val AUDIO = 0x400
+        const val CLIPBOARD_IMAGE = 0x800
+    }
+
+    /**
+     * CLIPBOARD_IMAGE (0x3B) / CLIPBOARD_IMAGE_ACK (0x3C) 剪贴板图片同步常量
+     * （协议 v1.8/0.30.0，docs/protocol.md §4）：PNG 单张上限 4 MiB，单帧数据 4087B。
+     */
+    object ClipboardImage {
+        /** PNG 完整字节数上限（total 越界即接收方丢弃该 id 回 ACK 2）。 */
+        const val MAX_TOTAL_BYTES = 4 * 1024 * 1024
+
+        /** 单帧 data 上限（payload 4096 − id 4B − total 4B − flags 1B）。 */
+        const val MAX_CHUNK_DATA_BYTES = MAX_PAYLOAD - 4 - 4 - 1
+
+        /** ACK 结果码（PC 端映射为推送记录状态）。 */
+        object Result {
+            const val OK = 0
+            const val DECODE_FAILED = 1
+            const val DROPPED = 2
+            const val SUPERSEDED = 3
+            const val DISABLED = 4
+        }
     }
 
     /** FILE_* (0x31–0x35) 文件互传常量（协议 v1.2/0.8.0）。 */

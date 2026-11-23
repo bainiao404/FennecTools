@@ -35,8 +35,9 @@ class SessionController(context: Context) {
     /** PC 端能力（HELLO.caps）——快捷键面板按此门控；未握手时全 false=按钮禁用。 */
     val peerCaps = mutableStateOf(Capabilities(textInject = false, clipboard = false, macros = false, consumer = false))
 
-    /** PC → 手机方向推送的最新剪贴板内容（CLIPBOARD_SET 按帧累积到 FIN）。 */
-    val latestPcClipboard = mutableStateOf<String?>(null)
+    /** PC → 手机方向推送的最新剪贴板内容（0.30.0 起由 [clipboard] 控制器维护；「文本」页仍读这里）。 */
+    val latestPcClipboard: String?
+        get() = clipboard.latestPcClipboard.value
 
     /**
      * PC 任务栏快照（0.24.0，TaskbarSync **全量快照语义**整体替换；断线清空=组件渲染「未连接」）。
@@ -71,11 +72,16 @@ class SessionController(context: Context) {
         send = { msg -> audioSend(msg) },
     )
 
+    /** 0.30.0 剪贴板同步控制器（文本+图片；ACK 直走 RfcommServer 阻塞写）。 */
+    val clipboard = ClipboardController(
+        context.applicationContext,
+        mainHandler,
+        log = { msg -> log(msg) },
+        send = { msg -> clipboardSend(msg) },
+    )
+
     /** 监听重试计数（连接成功归零；驱动 2s×n 封顶 15s 的重听退避）。 */
     private var listenRetryAttempt = 0
-
-    /** CLIPBOARD_SET 分帧累积缓冲（仅读循环线程访问，FIN 时整体解码）。 */
-    private val clipboardBuffer = java.io.ByteArrayOutputStream()
 
     /** TASKBAR_ICON 分帧累积缓冲（0.24.0：按 iconId 分组防多图标交错；仅读循环线程访问）。 */
     private val taskbarIconBuffers = HashMap<String, java.io.ByteArrayOutputStream>()
@@ -111,6 +117,18 @@ class SessionController(context: Context) {
             true
         } catch (e: Exception) {
             log("AUDIO 消息发送失败: ${e.message}")
+            false
+        }
+    }
+
+    /** 剪贴板发送出口（0.30.0：CLIPBOARD_IMAGE_ACK；同 fileSend 直调阻塞写语义）。 */
+    private fun clipboardSend(message: StMessage): Boolean {
+        val s = server ?: return false
+        return try {
+            s.send(message)
+            true
+        } catch (e: Exception) {
+            log("CLIPBOARD 消息发送失败: ${e.message}")
             false
         }
     }
@@ -176,18 +194,7 @@ class SessionController(context: Context) {
                         }
                         log("PING seq=$seq → 已回 PONG")
                     }
-                    is StMessage.ClipboardSet -> {
-                        // PC → 手机剪贴板同步：按帧累积到 FIN 再解码（protocol.md §4）
-                        clipboardBuffer.write(message.data)
-                        if (message.fin) {
-                            val text = clipboardBuffer.toString("UTF-8")
-                            clipboardBuffer.reset()
-                            mainHandler.post {
-                                latestPcClipboard.value = text
-                                log("PC 剪贴板同步 (${text.length} 字符)")
-                            }
-                        }
-                    }
+                    is StMessage.ClipboardSet, is StMessage.ClipboardImage -> clipboard.handleFrame(message)
                     is StMessage.FileOffer, is StMessage.FileAccept, is StMessage.FileData,
                     is StMessage.FileCancel, is StMessage.FileResult,
                     -> fileTransfers.handleFrame(message)
@@ -215,6 +222,7 @@ class SessionController(context: Context) {
                         }
                     }
                     is StMessage.TaskbarAction, is StMessage.TaskbarIconRequest -> Unit // 仅手机→PC 方向
+                    is StMessage.ClipboardImageAck -> Unit // 仅手机→PC 方向（本侧发送）
                     is StMessage.Bye -> log("PC 优雅断开 (reason=${message.reason})")
                     is StMessage.Unknown -> Unit // 兼容规则：未知类型丢弃
                     else -> Unit
@@ -224,8 +232,9 @@ class SessionController(context: Context) {
             override fun onDisconnected(error: Exception?) {
                 log("连接断开: ${error?.message ?: "对端正常关闭"}")
                 // 半包残留清理，防止跨会话污染
-                clipboardBuffer.reset()
                 taskbarIconBuffers.clear()
+                // 0.30.0：剪贴板文本/图片半包清理
+                clipboard.onDisconnected()
                 // 0.8.0：文件互传状态重置 + 半成品丢弃（协议 §4 清理规则）
                 fileTransfers.abort("连接断开")
                 // 0.26.0：音频镜像复位回落 IDLE
@@ -270,15 +279,17 @@ class SessionController(context: Context) {
     }
 
     /**
-     * 协议 §5：双方各自立即发 HELLO。caps=FILE|AUDIO：手机端 0.8.0 起具备文件互传能力、
-     * 0.26.0 起具备音频镜像播放能力（MediaCodec AAC 全设备标配）。
+     * 协议 §5：双方各自立即发 HELLO。caps=FILE|AUDIO|CLIPBOARD_IMAGE：手机端 0.8.0 起具备文件互传能力、
+     * 0.26.0 起具备音频镜像播放能力（MediaCodec AAC 全设备标配）、
+     * 0.30.0 起具备剪贴板图片接收能力（BitmapFactory 全设备标配）——PC 端据此决定是否推图。
      */
     private fun sendHello() {
         try {
             server?.send(
                 StMessage.Hello(
                     ProtocolConsts.PROTOCOL_VERSION,
-                    caps = ProtocolConsts.CapsBits.FILE or ProtocolConsts.CapsBits.AUDIO,
+                    caps = ProtocolConsts.CapsBits.FILE or ProtocolConsts.CapsBits.AUDIO or
+                        ProtocolConsts.CapsBits.CLIPBOARD_IMAGE,
                     name = Build.MODEL ?: "Android",
                 ),
             )

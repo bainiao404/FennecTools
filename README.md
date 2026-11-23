@@ -1,14 +1,14 @@
 # SimpleTouch —— 手机 → PC 蓝牙外设
 
-把 Android 手机/平板变成 PC 的蓝牙输入外设：**触摸板、快捷键面板、文字输入（自研 IME）、剪贴板双向同步**。
+把 Android 手机/平板变成 PC 的蓝牙输入外设：**触摸板、快捷键面板、文字输入（自研 IME）、剪贴板同步**。
 
 - 触摸板：单指移动/点按=左键、长按=拖拽锁定、双指点按=右键、双指滑动=滚轮、三指点按=中键
 - 快捷键：11 个预置键（媒体/翻页/F5/Esc/Win+D），按 PC 端能力自动门控
 - 文字输入：自研输入法「直通 KEY / 直注 TEXT」双模式 + 触摸条；直注模式支持任意 Unicode（中文无需 PC 端切换输入法）
-- 剪贴板：手机 ⇄ PC 双向同步
+- 剪贴板：**PC → 手机 同步（文本 + 图片）**——PC 复制后手机「剪贴板」页出现历史（点文本=复制到手机剪贴板、点图片=存相册）；手机 → PC 走「文本」页手动按钮
 - 连接：RFCOMM（Android 为服务端），断线双端自动退避重连，Android 前台服务保活
 
-当前状态：**M0–M4 完成，M4.5（PC WPF 托盘 UI）完成**（版本 0.5.0）。路线图与验收数据见 `docs/`。
+当前状态：**M0–M4.5 与 0.6.0–0.30.0 全部完成**（版本 0.30.0）。路线图与验收数据见 `docs/`。
 
 ## 架构
 
@@ -18,15 +18,15 @@ Android (Kotlin, Gradle 多模块)              Windows (C#/.NET 10)
 ├─ core/bluetooth   RFCOMM 服务端(常驻多会话)  ├─ SimpleTouch.Agent.Platform.Windows WinRT RFCOMM/SendInput/Win32剪贴板
 ├─ feature/*        触摸板/快捷键/IME(Compose) ├─ SimpleTouch.Agent.Host            AgentHost 内核(重连循环+事件处理)
 └─ app              会话控制器/前台服务         ├─ SimpleTouch.Agent                 控制台宿主(CLI: --ping/--diag/--repair)
-                    └──── RFCOMM 自定义 SPP   ├─ SimpleTouch.Agent.Ui              WPF 托盘 UI(连接/设置/日志/后续功能)
-                        UUID，协议见          └─ SimpleTouch.Agent.Tests           33 个单测(双端同源向量)
+                    └──── RFCOMM 自定义 SPP   ├─ SimpleTouch.Agent.Ui              WPF 托盘 UI(左侧页面栏+右侧显示区，六页)
+                        UUID，协议见          └─ SimpleTouch.Agent.Tests           186 个单测(双端同源向量)
                         docs/protocol.md ────┘
 ```
 
 PC 端两种宿主形态共用同一 AgentHost 内核：**UI 版**（托盘常驻+图形界面，日常使用推荐）与**控制台版**（CLI/自动化/联调）。
 
-- **协议**：`[len:u16][type:u8][seq:u8][payload≤4K]` 小端；HELLO 握手 → 事件流；未知类型丢弃（版本兼容）。唯一权威来源：[docs/protocol.md](docs/protocol.md)，双端同源测试向量 16 条。
-- **版本号**：双端保持一致（当前 0.5.0）；HELLO 协议版本 = 1（协议未变更）。
+- **协议**：`[len:u16][type:u8][seq:u8][payload≤4K]` 小端；HELLO 握手 → 事件流；未知类型丢弃（版本兼容）。唯一权威来源：[docs/protocol.md](docs/protocol.md)，双端同源测试向量 46 条。
+- **版本号**：双端保持一致（当前 0.30.0）；HELLO 协议版本 = 1（修订至 v1.8，均为 additive）。
 - **兼容性**：PC 端发布内置 `CETCompat=false`（Win10 21H2 + 现代 CPU 上 .NET 10 默认 apphost 会启动即闪退，见 docs/troubleshooting/cet-compat.md）。
 
 ## 使用（双端）
@@ -57,10 +57,10 @@ PC 端两种宿主形态共用同一 AgentHost 内核：**UI 版**（托盘常�
 | 端 | 命令 |
 | ---- | ---- |
 | PC 构建 | `cd pc && dotnet build SimpleTouch.slnx` |
-| PC 单测 | `dotnet test SimpleTouch.Agent.Tests/SimpleTouch.Agent.Tests.csproj`（30 个） |
+| PC 单测 | `dotnet test SimpleTouch.Agent.Tests/SimpleTouch.Agent.Tests.csproj`（186 个） |
 | PC 发布(控制台) | `dotnet publish SimpleTouch.Agent -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false`（Trimmed 与 WinRT 投影冲突，禁用） |
 | PC 发布(UI) | `dotnet publish SimpleTouch.Agent.Ui -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishTrimmed=false`（产物为 exe + WPF 原生 DLL 数个，需整目录分发） |
-| PC UI 使用 | 启动 `SimpleTouch.Agent.Ui.exe`：托盘常驻，连接/设置/日志/后续功能四页；关闭窗口不退出，托盘「退出」才结束 |
+| PC UI 使用 | 启动 `SimpleTouch.Agent.Ui.exe`：托盘常驻；左侧页面栏（连接/设置/文件/剪贴板/日志/后续功能，可折叠为纯图标）切换右侧显示区；关闭窗口不退出，托盘「退出」才结束 |
 | Android 构建 | `cd android && ./gradlew assembleDebug`（需 JDK 17） |
 | Android 单测 | `./gradlew :core:protocol:test --rerun` |
 | Android 发布 | `./gradlew assembleRelease`（需 `android/keystore/keystore.properties` + keystore，本地生成不入库；缺失回退 debug 签名） |
@@ -73,6 +73,7 @@ PC 端两种宿主形态共用同一 AgentHost 内核：**UI 版**（托盘常�
 - [docs/protocol.md](docs/protocol.md) —— 协议规范（帧格式/消息表/分帧规则/HOTKEY 枚举）
 - [docs/pairing-guide.md](docs/pairing-guide.md) —— 配对与首连指南
 - [docs/m0-acceptance.md … m4-acceptance.md](docs/) —— 各里程碑验收数据与踩坑记录
+- [docs/clipboard-acceptance.md](docs/clipboard-acceptance.md) —— 0.30.0 剪贴板同步验收（协议 v1.8 / E2E / 已知限制）
 
 ## 已知限制
 

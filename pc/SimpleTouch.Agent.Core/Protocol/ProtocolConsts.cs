@@ -1,6 +1,6 @@
 namespace SimpleTouch.Core.Protocol;
 
-/// <summary>协议常量，与 docs/protocol.md v1（修订至 v1.7）对应。</summary>
+/// <summary>协议常量，与 docs/protocol.md v1（修订至 v1.8）对应。</summary>
 public static class ProtocolConsts
 {
     public const int ProtocolVersion = 1;
@@ -39,6 +39,8 @@ public static class ProtocolConsts
         public const byte AudioData = 0x38;
         public const byte AudioStat = 0x39;
         public const byte AudioStop = 0x3A;
+        public const byte ClipboardImage = 0x3B;
+        public const byte ClipboardImageAck = 0x3C;
         public const byte Ping = 0x40;
         public const byte Pong = 0x41;
         public const byte Bye = 0x50;
@@ -87,6 +89,31 @@ public static class ProtocolConsts
         public const int GamepadAxis = 0x100;
         public const int Taskbar = 0x200;
         public const int Audio = 0x400;
+        public const int ClipboardImage = 0x800;
+    }
+
+    /// <summary>
+    /// CLIPBOARD_IMAGE (0x3B) / CLIPBOARD_IMAGE_ACK (0x3C) 剪贴板图片同步常量
+    /// （协议 v1.8/0.30.0，docs/protocol.md §4）：PNG 单张上限 4 MiB，单帧数据 4087B。
+    /// </summary>
+    public static class ClipboardImage
+    {
+        /// <summary>PNG 完整字节数上限（total 越界即接收方丢弃该 id 回 ACK 2）。</summary>
+        public const int MaxTotalBytes = 4 * 1024 * 1024;
+
+        /// <summary>单帧 data 上限（payload 4096 − id 4B − total 4B − flags 1B）。</summary>
+        public const int MaxChunkDataBytes = MaxPayloadSize - 4 - 4 - 1;
+
+        public static class Result
+        {
+            public const byte Ok = 0;
+            public const byte DecodeFailed = 1;
+            public const byte Dropped = 2;
+            public const byte Superseded = 3;
+            public const byte Disabled = 4;
+
+            public static bool IsValid(int result) => result is >= Ok and <= Disabled;
+        }
     }
 
     /// <summary>FILE_* (0x31–0x35) 文件互传常量（协议 v1.2/0.8.0）。</summary>

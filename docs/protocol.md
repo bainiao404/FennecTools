@@ -1,6 +1,6 @@
 # SimpleTouch 通信协议规范
 
-> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 修订 v1.4（0.22.0）：新增 GAMEPAD_BTN(0x25) 与 caps bit7 GAMEPAD_BTN（按住式手柄键），向后兼容 ｜ 修订 v1.5（0.23.0）：新增 GAMEPAD_AXIS(0x26) 与 caps bit8 GAMEPAD_AXIS（虚拟手柄摇杆轴），向后兼容 ｜ 修订 v1.6（0.24.0）：新增 TASKBAR_* 任务栏镜像家族(0x27–0x2A) 与 caps bit9 TASKBAR，向后兼容 ｜ 修订 v1.7（0.26.0）：新增 AUDIO_* 音频镜像家族(0x36–0x3A) 与 caps bit10 AUDIO，向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
+> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 修订 v1.4（0.22.0）：新增 GAMEPAD_BTN(0x25) 与 caps bit7 GAMEPAD_BTN（按住式手柄键），向后兼容 ｜ 修订 v1.5（0.23.0）：新增 GAMEPAD_AXIS(0x26) 与 caps bit8 GAMEPAD_AXIS（虚拟手柄摇杆轴），向后兼容 ｜ 修订 v1.6（0.24.0）：新增 TASKBAR_* 任务栏镜像家族(0x27–0x2A) 与 caps bit9 TASKBAR，向后兼容 ｜ 修订 v1.7（0.26.0）：新增 AUDIO_* 音频镜像家族(0x36–0x3A) 与 caps bit10 AUDIO，向后兼容 ｜ 修订 v1.8（0.30.0）：新增 CLIPBOARD_IMAGE(0x3B)/CLIPBOARD_IMAGE_ACK(0x3C) 剪贴板图片同步与 caps bit11 CLIPBOARD_IMAGE，向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
 > 本文件是协议的**唯一权威来源**。任何变更必须先改本文件与 `test-vectors.json`，再动双端实现（三同步原则）。
 > 双端编解码单测必须加载同一份 `docs/protocol/test-vectors.json`。
 
@@ -61,6 +61,8 @@
 | 0x38 | AUDIO_DATA | PC→手机 | 1..4095 | AAC 音频帧（数据 ≤4095B，一帧=1024 样本） |
 | 0x39 | AUDIO_STAT | 手机→PC | 6 | 播放缓冲状态回报（每秒一次，诊断用） |
 | 0x3A | AUDIO_STOP | PC→手机 | 1 | 音频流结束（正常/失败/挂起） |
+| 0x3B | CLIPBOARD_IMAGE | PC→手机 | ≥10 | 剪贴板图片（PNG，可分帧；v1.8/0.30.0，见 §4） |
+| 0x3C | CLIPBOARD_IMAGE_ACK | 手机→PC | 5 | 图片同步结果回报（v1.8/0.30.0） |
 | 0x40 | PING | 双向 | 8 | RTT 测量 |
 | 0x41 | PONG | 双向 | 8 | 原样回显 PING 的 payload |
 | 0x50 | BYE | 双向 | 1 | 优雅断开 |
@@ -91,6 +93,7 @@
 | 8 | GAMEPAD_AXIS (0x100) | 支持虚拟手柄摇杆轴（GAMEPAD_AXIS，v1.5/0.23.0 起；与 bit6 同条件，仅当 PC 端虚拟手柄就绪时置位） |
 | 9 | TASKBAR (0x200) | 支持任务栏镜像（TASKBAR_* 家族 0x27–0x2A，v1.6/0.24.0 起；静态位——shell 枚举无外部依赖，PC 端无条件置位） |
 | 10 | AUDIO (0x400) | 支持音频镜像（AUDIO_* 家族 0x36–0x3A，v1.7/0.26.0 起；动态位——仅当 PC 端 MF AAC 编码器可用时置位） |
+| 11 | CLIPBOARD_IMAGE (0x800) | 支持剪贴板图片同步（CLIPBOARD_IMAGE 0x3B / ACK 0x3C，v1.8/0.30.0 起；静态位——Windows DIB 读取与 GDI+ PNG 编码无外部依赖，PC 端无条件置位） |
 
 ### MOUSE_MOVE (0x10)：`dx:i16, dy:i16`（已含加速度的最终增量）
 
@@ -118,6 +121,7 @@
 - flags bit0 = FIN（最后分帧标记）。单帧发送时 flags=0x01
 - 超过 4095 字节的内容按 UTF-8 码点边界分帧；接收方按序拼接至 FIN
 - TEXT 的 data 必须是完整 UTF-8 码点序列，不跨帧拆码点
+- CLIPBOARD_SET 为**双向**（PC→手机 推送；手机→PC 写入 PC 剪贴板），语义与 TEXT 分帧规则完全一致
 
 ### HOTKEY (0x22)：`presetId:u16`（M2 细化枚举见下表；映射表存于 PC 端 JSON 配置）
 
@@ -347,6 +351,34 @@ PC 端把**默认渲染端点的播放混音**（WASAPI loopback，镜像模式�
   手机端播放能力恒支持（MediaCodec AAC 全设备标配），两端 HELLO 均声明此位
 - 兼容：旧 PC 按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；主版本仍为 1
 
+### CLIPBOARD_IMAGE (0x3B) / CLIPBOARD_IMAGE_ACK (0x3C)：剪贴板图片同步（v1.8/0.30.0 新增）
+
+PC 端检测到剪贴板里是**图片**（无可用文本时）即把其编码为 PNG 推送到手机；手机端按 id 累积、解码校验后
+存入本地剪贴板历史并回 ACK。**PC 是唯一图片发送方**（手机→PC 方向仍只有文本 CLIPBOARD_SET）。
+
+| type | 名称 | 方向 | payload |
+| ---- | ---- | ---- | ---- |
+| 0x3B | CLIPBOARD_IMAGE | PC→手机 | `[id:u32 LE][total:u32 LE][flags:u8][data:≤4087B]` |
+| 0x3C | CLIPBOARD_IMAGE_ACK | 手机→PC | `[id:u32 LE][result:u8]` |
+
+- id：PC 端**会话内**自增（从 1 起，回绕跳过 0）；接收方按 id 分组累积
+- total：本次 PNG 的**完整字节数**，1..4194304（4 MiB）；**越界即协议错误**，接收方按帧长度校验同风格
+  丢弃该 id（回 ACK 2）不断连。每帧重复携带，接收方据此显示进度并在分配前做硬上限校验
+- flags：bit0 = FIN（最后分帧标记），单帧发送时 `flags=0x01`；其余位保留恒 0
+- data：PNG 原始字节；单帧 data 上限 = 4096 − 4(id) − 4(total) − 1(flags) = **4087B**
+- 分帧：帧顺序发送，**同一 id 的分帧不与其他 id 交错**；接收方收到**新 id** 而旧 id 尚未 FIN 时，
+  直接丢弃旧 id 的半成品（**latest-wins**，剪贴板语义天然只关心最新内容），不回 ACK
+- ACK result：`0`=已入库，`1`=图片解码失败（非 PNG/损坏），`2`=超限或累计字节 ≠ total 丢弃，
+  `3`=被新图取代，`4`=本端已关闭图片同步（手机设置开关关闭）无法接收
+- 语义约束：CLIPBOARD_IMAGE **不经**输入事件通道——PC 端走 `SendAsync`（与 FILE_DATA/AUDIO_DATA 同背压
+  语义），与文本 CLIPBOARD_SET、鼠标键盘事件经同一 RFCOMM 会话复用，**发送侧剪贴板帧统一串行化**
+  （同一队列单消费者，避免两组分帧在链路上交错）
+- 带宽互斥：单张图片推送期间 PC 端暂停音频镜像（`AUDIO_STOP(reason=3)` 挂起），推送结束后自动
+  重发 AUDIO_CFG+DATA 恢复——与文件互传同机制
+- 门控：HELLO.caps bit11（CLIPBOARD_IMAGE）——**静态位**，PC 端无条件置位；手机端未声明此位时
+  PC 端**不推图片**（文本仍照推，旧 APK 行为零变化）
+- 兼容：旧 PC（无此位）→ 手机不会收到图片帧；旧手机（无此位）→ PC 端跳过图片推送；未知 type 丢弃规则兜底
+
 ### PING (0x40) / PONG (0x41)：`ts:u64`（发送方毫秒时间戳）。PONG 必须逐字节回显 payload
 
 ### BYE (0x50)：`reason:u8`：`0`=正常，`1`=应用退出，`2`=会话被替换，`3`=版本不兼容，`4`=协议错误
@@ -378,4 +410,4 @@ PC 端把**默认渲染端点的播放混音**（WASAPI loopback，镜像模式�
 
 - hex 为**完整帧**（含帧头）的十六进制串
 - 双端单测要求：① 解码字段断言正确；② 以相同 seq 重新编码后与向量逐字节一致
-- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、PING/PONG、BYE
+- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、CLIPBOARD_IMAGE×4（单帧 FIN / 两帧非 FIN+FIN / ACK 已入库）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、PING/PONG、BYE

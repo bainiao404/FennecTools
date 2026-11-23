@@ -10,6 +10,7 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.widget.Toast
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
@@ -80,6 +81,7 @@ import com.simpletouch.feature.workspace.VibeSegment
 import com.simpletouch.feature.workspace.SchemeManagementSheet
 import com.simpletouch.feature.files.FileTransferScreen
 import com.simpletouch.feature.audio.AudioStreamScreen
+import com.simpletouch.feature.clipboard.ClipboardScreen
 import com.simpletouch.feature.keyboard.TextInjectScreen
 import com.simpletouch.feature.touchpad.TouchpadGestureArea
 import com.simpletouch.feature.workspace.DefaultSchemes
@@ -108,6 +110,23 @@ class MainActivity : ComponentActivity() {
     // API 33+ 通知运行时权限：仅影响通知可见性，拒绝不阻塞监听流程（Pad 5 Pro = API 30 不需要）
     private val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    /**
+     * 0.30.0 存图权限（仅 API 28 需要 WRITE_EXTERNAL_STORAGE；API 29+ 走 MediaStore 免权限）。
+     * 授予后重放待保存条目；拒绝则提示。
+     */
+    private var pendingClipboardImage: com.simpletouch.feature.clipboard.ClipboardItem? = null
+    private val storagePermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val item = pendingClipboardImage
+            pendingClipboardImage = null
+            if (item == null) return@registerForActivityResult
+            if (granted) {
+                session.clipboard.saveImageToGallery(item) { ok, detail -> toastOnMain(ok, detail) }
+            } else {
+                toastOnMain(false, "未授予存储权限，无法保存到相册")
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -148,6 +167,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // 0.9.0 全局抽屉导航：需连接的子页在通道断开时，抽屉选中态回落到连接页
+                // 0.30.0 说明：剪贴板页**不在**回落列表——历史是本地持久化数据，断线后仍应可查看/复制/存相册
                 val effectivePage =
                     if ((page == "touchpad" || page == "text" || page == "files" || page == "audio") && channel == null) "connection" else page
 
@@ -389,7 +409,7 @@ class MainActivity : ComponentActivity() {
                                     TextInjectScreen(
                                         channel = channel,
                                         caps = session.peerCaps.value,
-                                        pcClipboard = session.latestPcClipboard.value,
+                                        pcClipboard = session.latestPcClipboard,
                                         onCopyPcToPhone = { copyToPhoneClipboard(it) },
                                     )
                                 page == "files" && channel != null ->
@@ -407,6 +427,22 @@ class MainActivity : ComponentActivity() {
                                         ui = session.audio.ui.value,
                                         onToggle = { session.audio.request(it) },
                                     )
+                                page == "clipboard" -> {
+                                    // 0.30.0 剪贴板页：**不要求连接**——历史本地持久化，断线仍可查看/复制/存相册。
+                                    // 对端能力取自 peerCaps（未连接时全 false → 页面显示降级说明）。
+                                    val caps = session.peerCaps.value
+                                    val controller = session.clipboard
+                                    ClipboardScreen(
+                                        ui = controller.uiState().copy(
+                                            peerTextSupported = caps.clipboard,
+                                            peerImageSupported = caps.clipboardImage,
+                                        ),
+                                        onCopyText = { controller.copyTextToClipboard(it) },
+                                        onSaveImage = { item -> requestSaveClipboardImage(controller, item) },
+                                        onDelete = { controller.delete(it.id) },
+                                        onClearAll = { controller.clearAll() },
+                                    )
+                                }
                                 page == "settings" ->
                                     SettingsScreen(store = settingsStore)
                                 else -> ConnectionScreen(
@@ -465,6 +501,32 @@ class MainActivity : ComponentActivity() {
     private fun copyToPhoneClipboard(text: String) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("SimpleTouch", text))
+    }
+
+    /**
+     * 0.30.0：点图片条目 → 保存到相册。
+     * API 29+ 走 MediaStore（免权限直接存）；API 28 需 WRITE_EXTERNAL_STORAGE（运行时申请后重放）。
+     */
+    private fun requestSaveClipboardImage(
+        controller: ClipboardController,
+        item: com.simpletouch.feature.clipboard.ClipboardItem,
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q ||
+            ActivityCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) ==
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            controller.saveImageToGallery(item) { ok, detail -> toastOnMain(ok, detail) }
+        } else {
+            pendingClipboardImage = item
+            storagePermissionLauncher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+        }
+    }
+
+    /** 主线程 Toast（保存图片结果反馈；异常吞掉不影响流程）。 */
+    private fun toastOnMain(ok: Boolean, detail: String) {
+        runOnUiThread {
+            Toast.makeText(this, if (ok) detail else detail, Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun startListening() {
@@ -640,6 +702,8 @@ private fun AppDrawerContent(selectedPage: String, channelReady: Boolean, onSele
             AppDrawerItem("文本", "text", selectedPage, onSelect, enabled = channelReady)
             AppDrawerItem("文件互传", "files", selectedPage, onSelect, enabled = channelReady)
             AppDrawerItem("音频输出", "audio", selectedPage, onSelect, enabled = channelReady)
+            // 0.30.0 剪贴板：历史本地持久化，断线也可查看 → 不受 channelReady 限制
+            AppDrawerItem("剪贴板", "clipboard", selectedPage, onSelect, enabled = true)
             AppDrawerItem("设置", "settings", selectedPage, onSelect, enabled = true)
             Spacer(modifier = Modifier.weight(1f))
             Text(
@@ -678,6 +742,7 @@ private fun pageTitle(page: String): String = when (page) {
     "text" -> "文本"
     "files" -> "文件互传"
     "audio" -> "音频输出"
+    "clipboard" -> "剪贴板"
     "settings" -> "设置"
     else -> "连接"
 }

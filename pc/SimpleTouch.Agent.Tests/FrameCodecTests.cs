@@ -378,6 +378,85 @@ public class FrameCodecTests
         var encoded = FrameCodec.Encode(new TaskbarIconRequestMessage("0123456789abcdef0123456789abcdef"), 0x2F);
         Assert.Equal(Convert.FromHexString("1000292f0123456789abcdef0123456789abcdef"), encoded);
     }
+
+    // ---------- CLIPBOARD_IMAGE（0.30.0，协议 v1.8） ----------
+
+    [Fact]
+    public void ClipboardImage_向量逐字节一致_单帧与分帧ACK()
+    {
+        var magic = Convert.FromHexString("89504E470D0A1A0A");
+        var single = FrameCodec.Encode(new ClipboardImageMessage(1u, 8, true, magic), 0x3A);
+        Assert.Equal(Convert.FromHexString("11003B3A01000000080000000189504E470D0A1A0A"), single);
+
+        var head = Convert.FromHexString("0000000D49484452");
+        var first = FrameCodec.Encode(new ClipboardImageMessage(2u, 16, false, head), 0x3B);
+        Assert.Equal(Convert.FromHexString("11003B3B0200000010000000000000000D49484452"), first);
+
+        var tail = Convert.FromHexString("49454E44AE426082");
+        var fin = FrameCodec.Encode(new ClipboardImageMessage(2u, 16, true, tail), 0x3C);
+        Assert.Equal(Convert.FromHexString("11003B3C02000000100000000149454E44AE426082"), fin);
+
+        var ack = FrameCodec.Encode(new ClipboardImageAckMessage(1u, ProtocolConsts.ClipboardImage.Result.Ok), 0x3D);
+        Assert.Equal(Convert.FromHexString("05003C3D0100000000"), ack);
+    }
+
+    [Fact]
+    public void ClipboardImage_往返一致_含边界值()
+    {
+        var cases = new[]
+        {
+            new ClipboardImageMessage(1u, 8, true, Convert.FromHexString("89504E470D0A1A0A")),
+            new ClipboardImageMessage(2u, 16, false, Convert.FromHexString("0000000D49484452")),
+            new ClipboardImageMessage(uint.MaxValue, ProtocolConsts.ClipboardImage.MaxTotalBytes, true, [0x01]),
+        };
+        foreach (var msg in cases)
+        {
+            var encoded = FrameCodec.Encode(msg, 0x3A);
+            var frame = FrameCodec.Decode(encoded);
+            var decoded = Assert.IsType<ClipboardImageMessage>(frame.Message);
+            Assert.Equal(msg.Id, decoded.Id);
+            Assert.Equal(msg.Total, decoded.Total);
+            Assert.Equal(msg.Fin, decoded.Fin);
+            Assert.Equal(msg.Data, decoded.Data);
+            Assert.Equal(encoded, FrameCodec.Encode(decoded, frame.Seq));
+        }
+        foreach (var result in new byte[] { 0, 1, 2, 3, 4 })
+        {
+            var encoded = FrameCodec.Encode(new ClipboardImageAckMessage(7u, result), 1);
+            var decoded = Assert.IsType<ClipboardImageAckMessage>(FrameCodec.Decode(encoded).Message);
+            Assert.Equal(7u, decoded.Id);
+            Assert.Equal(result, decoded.Result);
+        }
+    }
+
+    [Fact]
+    public void ClipboardImage_total越界与数据块超限_编码解码均抛()
+    {
+        // total=0 / >4MiB 编码抛
+        Assert.Throws<InvalidOperationException>(() =>
+            FrameCodec.Encode(new ClipboardImageMessage(1u, 0, true, [0x01]), 1));
+        Assert.Throws<InvalidOperationException>(() =>
+            FrameCodec.Encode(new ClipboardImageMessage(1u, ProtocolConsts.ClipboardImage.MaxTotalBytes + 1, true, [0x01]), 1));
+        // 单帧数据超 4087B 编码抛
+        Assert.Throws<InvalidOperationException>(() =>
+            FrameCodec.Encode(new ClipboardImageMessage(1u, 8, true, new byte[ProtocolConsts.ClipboardImage.MaxChunkDataBytes + 1]), 1));
+        // 解码 total=0
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("09003B00060000000000000001")));
+        // 解码 total=0x00400001 > 4MiB
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("09003B00060000000100400001")));
+        // ACK result 越界（5）
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("05003C100100000005")));
+        Assert.Throws<InvalidOperationException>(() => FrameCodec.Encode(new ClipboardImageAckMessage(1u, 5), 1));
+    }
+
+    [Fact]
+    public void CapsBit11_掩码往返()
+    {
+        Assert.Equal(0x800, ProtocolConsts.CapsBits.ClipboardImage);
+        // bit11 与既有位正交：0x7FF 不含，0x800 / 0xFFFF 含
+        Assert.Equal(0, ProtocolConsts.CapsBits.ClipboardImage & 0x7FF);
+        Assert.Equal(0x800, ProtocolConsts.CapsBits.ClipboardImage & 0xFFFF);
+    }
 }
 
 file static class StringRepeat

@@ -34,6 +34,8 @@ public static class FrameCodec
         AudioDataMessage => ProtocolConsts.MsgType.AudioData,
         AudioStatMessage => ProtocolConsts.MsgType.AudioStat,
         AudioStopMessage => ProtocolConsts.MsgType.AudioStop,
+        ClipboardImageMessage => ProtocolConsts.MsgType.ClipboardImage,
+        ClipboardImageAckMessage => ProtocolConsts.MsgType.ClipboardImageAck,
         PingMessage => ProtocolConsts.MsgType.Ping,
         PongMessage => ProtocolConsts.MsgType.Pong,
         ByeMessage => ProtocolConsts.MsgType.Bye,
@@ -102,6 +104,8 @@ public static class FrameCodec
         AudioDataMessage d => EncodeAudioData(d),
         AudioStatMessage s => EncodeAudioStat(s),
         AudioStopMessage s => [s.Reason],
+        ClipboardImageMessage i => EncodeClipboardImage(i),
+        ClipboardImageAckMessage a => EncodeClipboardImageAck(a),
         PingMessage p => BitConverter.GetBytes(p.Timestamp),
         PongMessage p => BitConverter.GetBytes(p.Timestamp),
         ByeMessage b => [b.Reason],
@@ -149,6 +153,8 @@ public static class FrameCodec
             BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(2)),
             BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(4)))),
         ProtocolConsts.MsgType.AudioStop => RequireLen(p, 1, new AudioStopMessage(p[0])),
+        ProtocolConsts.MsgType.ClipboardImage => DecodeClipboardImage(p),
+        ProtocolConsts.MsgType.ClipboardImageAck => DecodeClipboardImageAck(p),
         ProtocolConsts.MsgType.Ping => RequireLen(p, 8, new PingMessage(BinaryPrimitives.ReadInt64LittleEndian(p))),
         ProtocolConsts.MsgType.Pong => RequireLen(p, 8, new PongMessage(BinaryPrimitives.ReadInt64LittleEndian(p))),
         ProtocolConsts.MsgType.Bye => RequireLen(p, 1, new ByeMessage(p[0])),
@@ -288,6 +294,60 @@ public static class FrameCodec
             0x01 => new GamepadBtnMessage(button, Down: true),
             _ => throw new InvalidDataException($"GAMEPAD_BTN down 值非法: 0x{p[1]:X2}（仅 0/1）"),
         };
+    }
+
+    /// <summary>
+    /// CLIPBOARD_IMAGE 编码：[id:u32 LE][total:u32 LE][flags][data ≤4087B]（协议 v1.8/0.30.0）。
+    /// total 越界 / 数据块超上限均为编码异常（与 TASKBAR_ICON 同风格）。
+    /// </summary>
+    private static byte[] EncodeClipboardImage(ClipboardImageMessage i)
+    {
+        if (i.Total < 1 || i.Total > ProtocolConsts.ClipboardImage.MaxTotalBytes)
+            throw new InvalidOperationException(
+                $"CLIPBOARD_IMAGE total {i.Total} 越界（1..{ProtocolConsts.ClipboardImage.MaxTotalBytes}）");
+        if (i.Data.Length > ProtocolConsts.ClipboardImage.MaxChunkDataBytes)
+            throw new InvalidOperationException(
+                $"CLIPBOARD_IMAGE 数据块 {i.Data.Length} 字节超上限 {ProtocolConsts.ClipboardImage.MaxChunkDataBytes}");
+        var payload = new byte[9 + i.Data.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(payload, i.Id);
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(4), (uint)i.Total);
+        payload[8] = i.Fin ? (byte)0x01 : (byte)0x00;
+        i.Data.CopyTo(payload, 9);
+        return payload;
+    }
+
+    private static ClipboardImageMessage DecodeClipboardImage(byte[] p)
+    {
+        if (p.Length < 9) throw new InvalidDataException($"CLIPBOARD_IMAGE 载荷长度 {p.Length} < 最低 9");
+        uint id = BinaryPrimitives.ReadUInt32LittleEndian(p);
+        uint total = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(4));
+        if (total < 1 || total > ProtocolConsts.ClipboardImage.MaxTotalBytes)
+            throw new InvalidDataException(
+                $"CLIPBOARD_IMAGE total {total} 越界（1..{ProtocolConsts.ClipboardImage.MaxTotalBytes}）");
+        var data = p.AsSpan(9).ToArray();
+        if (data.Length > ProtocolConsts.ClipboardImage.MaxChunkDataBytes)
+            throw new InvalidDataException(
+                $"CLIPBOARD_IMAGE 数据块 {data.Length} 字节超上限 {ProtocolConsts.ClipboardImage.MaxChunkDataBytes}");
+        return new ClipboardImageMessage(id, (int)total, (p[8] & 0x01) != 0, data);
+    }
+
+    private static byte[] EncodeClipboardImageAck(ClipboardImageAckMessage a)
+    {
+        if (!ProtocolConsts.ClipboardImage.Result.IsValid(a.Result))
+            throw new InvalidOperationException($"CLIPBOARD_IMAGE_ACK result {a.Result} 越界（0..4）");
+        var payload = new byte[5];
+        BinaryPrimitives.WriteUInt32LittleEndian(payload, a.Id);
+        payload[4] = a.Result;
+        return payload;
+    }
+
+    private static ClipboardImageAckMessage DecodeClipboardImageAck(byte[] p)
+    {
+        if (p.Length != 5) throw new InvalidDataException($"载荷长度 {p.Length} ≠ 期望 5");
+        byte result = p[4];
+        if (!ProtocolConsts.ClipboardImage.Result.IsValid(result))
+            throw new InvalidDataException($"CLIPBOARD_IMAGE_ACK result {result} 越界（0..4）");
+        return new ClipboardImageAckMessage(BinaryPrimitives.ReadUInt32LittleEndian(p), result);
     }
 
     /// <summary>FILE_OFFER 编码：[tid][nameLen][name UTF-8][size:u64 LE][sha256:32B]（协议 v1.2/0.8.0）。</summary>

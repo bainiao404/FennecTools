@@ -33,6 +33,8 @@ class SimpleTouchApp : Application() {
         super.onCreate()
         session = SessionController(this)
         settingsStore = SettingsStore(this)
+        // 0.30.0：剪贴板总开关由设置注入（关=丢弃 PC 推送，图片回 ACK 4）
+        session.clipboard.enabledProvider = { settingsStore.clipboardEnabled }
         soundPlayer = SoundEffectPlayer(this)
         iconStore = IconStore(this)
         vibrationPlayer = VibrationPlayer(this)

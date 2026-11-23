@@ -52,6 +52,10 @@ class SettingsStore(context: Context) {
     var vibrationIntensity by mutableStateOf(1f)
         private set
 
+    /** 剪贴板同步总开关（0.30.0，默认开）：关=丢弃 PC 推送（图片回 ACK 4），历史不再增长。 */
+    var clipboardEnabled by mutableStateOf(true)
+        private set
+
     /**
      * 方案库（workspace SchemeLibrary 状态机）：schemes/activeSchemeId/draftScheme
      * 与全部生命周期操作；persist 经 [SchemeLibrary] 的 onPersist 回调接线。
@@ -84,6 +88,8 @@ class SettingsStore(context: Context) {
                     soundVolume = json.optDouble(KEY_SOUND_VOLUME, 1.0).toFloat().coerceIn(0f, 1f)
                     vibrationEnabled = json.optBoolean(KEY_VIBRATION_ENABLED, true)
                     vibrationIntensity = json.optDouble(KEY_VIBRATION_INTENSITY, 1.0).toFloat().coerceIn(0f, 1f)
+                    // 0.30.0：剪贴板同步开关（缺失→默认开，v4 可加性兼容，不 bump 版本）
+                    clipboardEnabled = json.optBoolean(KEY_CLIPBOARD_ENABLED, true)
                     // 方案/组件（v4）：serde 全权委托 workspace WorkspaceJson（畸形方案跳过+钳制）
                     parsedSchemes = WorkspaceJson.parseSchemes(json.optJSONArray(KEY_SCHEMES))
                         .ifEmpty { DefaultSchemes.createDefaults() }
@@ -107,6 +113,7 @@ class SettingsStore(context: Context) {
         soundVolume = 1f
         vibrationEnabled = true
         vibrationIntensity = 1f
+        clipboardEnabled = true
         config = TouchpadConfig()
     }
 
@@ -145,6 +152,12 @@ class SettingsStore(context: Context) {
     /** 更新触发震动总开关：立即生效（Compose 状态），异步落盘。 */
     fun updateVibrationEnabled(enabled: Boolean) {
         vibrationEnabled = enabled
+        persist()
+    }
+
+    /** 剪贴板同步开关（0.30.0）：立即生效，异步落盘。 */
+    fun updateClipboardEnabled(enabled: Boolean) {
+        clipboardEnabled = enabled
         persist()
     }
 
@@ -224,6 +237,8 @@ class SettingsStore(context: Context) {
                         put(KEY_SOUND_VOLUME, soundVolume.toDouble())
                         put(KEY_VIBRATION_ENABLED, vibrationEnabled)
                         put(KEY_VIBRATION_INTENSITY, vibrationIntensity.toDouble())
+                        // 0.30.0：剪贴板同步开关（v4 可加性，不 bump 版本）
+                        put(KEY_CLIPBOARD_ENABLED, clipboardEnabled)
                         put(KEY_ACTIVE_SCHEME_ID, activeId)
                         // 方案/组件（v4）：serde 全权委托 workspace WorkspaceJson
                         put(KEY_SCHEMES, WorkspaceJson.writeSchemes(schemeSnapshot))
@@ -266,6 +281,7 @@ class SettingsStore(context: Context) {
         const val KEY_SOUND_VOLUME = "soundVolume"
         const val KEY_VIBRATION_ENABLED = "vibrationEnabled"
         const val KEY_VIBRATION_INTENSITY = "vibrationIntensity"
+        const val KEY_CLIPBOARD_ENABLED = "clipboardEnabled"
         const val KEY_SCHEMES = "schemes"
         const val MIN_SENSITIVITY = 0.5f
         const val MAX_SENSITIVITY = 3f

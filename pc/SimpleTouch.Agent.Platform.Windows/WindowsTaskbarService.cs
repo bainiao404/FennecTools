@@ -56,10 +56,7 @@ public sealed class WindowsTaskbarService : IDisposable
     private List<PinnedInfo> _pinsCache = [];
     private long _pinsLastRefreshTicks;
 
-    /// <summary>GDI+ 进程初始化令牌（惰性，PNG 编码用）。</summary>
-    private static readonly object GdiplusInitGate = new();
-    private static bool _gdiplusStarted;
-    private static nuint _gdiplusToken;
+    /// <summary>GDI+ 进程初始化令牌（0.30.0 起移交共享 Imaging.GdiPng，此处已无状态）。</summary>
 
     /// <summary>快照条目目标（窗口 / 固定项）。</summary>
     private sealed record TaskbarTarget(IntPtr? Window, string? LaunchPath, string Identity);
@@ -578,21 +575,9 @@ public sealed class WindowsTaskbarService : IDisposable
                 {
                     ReleaseDC(IntPtr.Zero, hdc);
                 }
-                if (GdipCreateBitmapFromScan0(width, height, width * 4, PixelFormat32bppPargb, pixels, out var image) != 0)
-                {
-                    error = "FromScan0 失败";
-                    return null;
-                }
-                try
-                {
-                    var png = EncodePng(image);
-                    if (png is null) error = "PNG 编码失败";
-                    return png;
-                }
-                finally
-                {
-                    GdipDisposeImage(image);
-                }
+                var png = Imaging.GdiPng.EncodePngFromPargb(width, height, pixels);
+                if (png is null) error = "PNG 编码失败";
+                return png;
             }
             finally
             {
@@ -606,48 +591,11 @@ public sealed class WindowsTaskbarService : IDisposable
         }
     }
 
-    /// <summary>GDI+ P/Invoke 编码 PNG（CreateStreamOnHGlobal 内存流）。</summary>
-    private static byte[]? EncodePng(IntPtr image)
-    {
-        var hr = CreateStreamOnHGlobal(IntPtr.Zero, true, out IStream? stream);
-        if (hr != 0 || stream is null) return null;
-        try
-        {
-            var clsidPng = new Guid(0x557CF406, 0x1A04, 0x11D3, 0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E);
-            if (GdipSaveImageToStream(image, stream, ref clsidPng, IntPtr.Zero) != 0) return null;
-            hr = GetHGlobalFromStream(stream, out var hGlobal);
-            if (hr != 0) return null;
-            var size = (int)GlobalSize(hGlobal);
-            var ptr = GlobalLock(hGlobal);
-            if (ptr == IntPtr.Zero) return null;
-            try
-            {
-                var bytes = new byte[size];
-                Marshal.Copy(ptr, bytes, 0, size);
-                return bytes;
-            }
-            finally
-            {
-                GlobalUnlock(hGlobal);
-            }
-        }
-        finally
-        {
-            // deleteOnRelease=true：释放 IStream 连带释放 HGLOBAL
-            Marshal.ReleaseComObject(stream);
-        }
-    }
+    /// <summary>GDI+ P/Invoke 编码 PNG（0.30.0 起委托共享 <see cref="Imaging.GdiPng"/>，避免双份实现漂移）。</summary>
+    private static byte[]? EncodePng(IntPtr image) => Imaging.GdiPng.EncodePng(image);
 
-    private static void EnsureGdiplus()
-    {
-        lock (GdiplusInitGate)
-        {
-            if (_gdiplusStarted) return;
-            var input = new GdiplusStartupInput { GdiplusVersion = 1 };
-            GdiplusStartup(ref _gdiplusToken, ref input, IntPtr.Zero);
-            _gdiplusStarted = true;
-        }
-    }
+    /// <summary>GDI+ 进程初始化（0.30.0 起统一由 <see cref="Imaging.GdiPng.EnsureStarted"/> 托管，永不 Shutdown）。</summary>
+    private static void EnsureGdiplus() => Imaging.GdiPng.EnsureStarted();
 
     // ---------- Win32/COM P/Invoke（纯 Win32 风格，同 WindowsClipboard/WindowsInputInjector） ----------
 
@@ -845,10 +793,7 @@ public sealed class WindowsTaskbarService : IDisposable
         void GetValue(ref PropertyKey key, out PropVariant value);
     }
 
-    // ---- GDI+（PNG 编码；仅 P/Invoke，不引 System.Drawing 包） ----
-
-    /// <summary>GDI+ 像素格式：32bpp 预乘 alpha（IShellItemImageFactory.GetImage 的 HBITMAP 语义）。</summary>
-    private const int PixelFormat32bppPargb = 0x000E200B;
+    // ---- GDI 位图读取（PNG 编码本身见 Imaging/GdiPng） ----
 
     [StructLayout(LayoutKind.Sequential)]
     private struct BitmapInfoHeader
@@ -885,23 +830,6 @@ public sealed class WindowsTaskbarService : IDisposable
         public IntPtr BmBits;
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct GdiplusStartupInput
-    {
-        public uint GdiplusVersion;
-        public IntPtr DebugEventCallback;
-        public bool SuppressBackgroundThread;
-        public bool SuppressExternalCodecs;
-    }
-
-    [DllImport("gdiplus.dll")]
-    private static extern int GdiplusStartup(ref nuint token, ref GdiplusStartupInput input, IntPtr output);
-    [DllImport("gdiplus.dll")]
-    private static extern int GdipCreateBitmapFromScan0(int width, int height, int stride, int pixelFormat, byte[] scan0, out IntPtr image);
-    [DllImport("gdiplus.dll")]
-    private static extern int GdipSaveImageToStream(IntPtr image, IStream stream, ref Guid clsidEncoder, IntPtr encoderParams);
-    [DllImport("gdiplus.dll")]
-    private static extern int GdipDisposeImage(IntPtr image);
     [DllImport("gdi32.dll")]
     private static extern int GetObject(IntPtr handle, int count, out BitmapInfoNative buffer);
     [DllImport("gdi32.dll")]
@@ -910,26 +838,12 @@ public sealed class WindowsTaskbarService : IDisposable
     private static extern IntPtr GetDC(IntPtr hWnd);
     [DllImport("user32.dll")]
     private static extern int ReleaseDC(IntPtr hWnd, IntPtr hdc);
-    [DllImport("ole32.dll")]
-    private static extern int CreateStreamOnHGlobal(IntPtr hGlobal, bool deleteOnRelease, [MarshalAs(UnmanagedType.Interface)] out IStream? stream);
-    [DllImport("ole32.dll")]
-    private static extern int GetHGlobalFromStream(IStream stream, out IntPtr hGlobal);
     [DllImport("gdi32.dll")]
     private static extern bool DeleteObject(IntPtr hObject);
 
     public void Dispose()
     {
         _running = false;
-        lock (GdiplusInitGate)
-        {
-            if (_gdiplusStarted)
-            {
-                GdiplusShutdown(_gdiplusToken);
-                _gdiplusStarted = false;
-            }
-        }
+        // GDI+ 初始化/关闭已移交共享 Imaging.GdiPng（进程级单例，本类不再持有 token）
     }
-
-    [DllImport("gdiplus.dll")]
-    private static extern void GdiplusShutdown(nuint token);
 }

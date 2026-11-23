@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 0.30.0 剪贴板同步 UI：无新组件/权限；写系统剪贴板与图库由 :app 层完成 -->
+</manifest>

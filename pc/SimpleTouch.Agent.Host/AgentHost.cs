@@ -1,4 +1,5 @@
 using SimpleTouch.Core;
+using SimpleTouch.Core.Clipboard;
 using SimpleTouch.Core.Config;
 using SimpleTouch.Core.FileTransfer;
 using SimpleTouch.Core.Protocol;
@@ -27,11 +28,13 @@ public sealed record PeerInfo(string Name, int Version, int Caps);
 /// </summary>
 public sealed class AgentHost : IAsyncDisposable
 {
-    /// <summary>基础握手 caps（--ping/--send 模式与事件循环共用，无手柄位；0.24.0 起含 TASKBAR 静态位）。</summary>
+    /// <summary>基础握手 caps（--ping/--send 模式与事件循环共用，无手柄位；0.24.0 起含 TASKBAR 静态位；
+    /// 0.30.0 起含 CLIPBOARD_IMAGE 静态位）。</summary>
     public const int BaseHandshakeCaps = ProtocolConsts.CapsBits.TextInject | ProtocolConsts.CapsBits.Clipboard
                                        | ProtocolConsts.CapsBits.Macros | ProtocolConsts.CapsBits.Consumer
                                        | ProtocolConsts.CapsBits.CustomKeys | ProtocolConsts.CapsBits.File
-                                       | ProtocolConsts.CapsBits.Taskbar;
+                                       | ProtocolConsts.CapsBits.Taskbar
+                                       | ProtocolConsts.CapsBits.ClipboardImage;
 
     /// <summary>
     /// 本机握手 caps：基础位 + GAMEPAD/GAMEPAD_BTN/GAMEPAD_AXIS 位（0.21.0/0.22.0/0.23.0）
@@ -57,6 +60,9 @@ public sealed class AgentHost : IAsyncDisposable
     private readonly WindowsInputInjector _injector = new();
     private readonly WindowsClipboard _clipboard = new();
 
+    /// <summary>0.30.0 剪贴板推送服务（串行队列：文本+图片同源发出，避免分帧交错）。</summary>
+    private readonly ClipboardSyncService _clipboardSync;
+
     /// <summary>0.24.0 任务栏镜像服务（跨会话复用；快照/目标表随会话清空重发）。</summary>
     private readonly WindowsTaskbarService _taskbar = new();
 
@@ -72,7 +78,6 @@ public sealed class AgentHost : IAsyncDisposable
 
     /// <summary>volatile：热键映射可经 <see cref="ReloadHotkeys"/> 热替换。</summary>
     private volatile Dictionary<ushort, HotkeyPresetDef> _hotkeys;
-    private string? _lastClipboardFromPhone;
     private ProtocolSession? _currentSession;
 
     /// <summary>volatile：当前会话的文件互传状态机（随会话重建，防跨会话污染）。</summary>
@@ -93,6 +98,15 @@ public sealed class AgentHost : IAsyncDisposable
     public event Action<PeerInfo?>? PeerChanged;
     /// <summary>文件互传进度/终态（接收方向在接收线程触发，UI 需自行切线程）。</summary>
     public event Action<FileTransferProgress>? TransferUpdated;
+
+    /// <summary>剪贴板推送记录新增/状态变化（0.30.0，UI 剪贴板页绑定；线程由触发方决定）。</summary>
+    public event Action<ClipboardPushRecord>? ClipboardRecordChanged;
+
+    /// <summary>0.30.0 剪贴板推送服务（UI 剪贴板页读 Records/开关）。</summary>
+    public ClipboardSyncService ClipboardSync => _clipboardSync;
+
+    /// <summary>剪贴板监听方式："event"/"poll"/"off"（UI 展示）。</summary>
+    public string ClipboardMonitorMode => _clipboard.MonitorMode;
 
     public AgentHost(string deviceName, string? configDir = null)
     {
@@ -142,26 +156,28 @@ public sealed class AgentHost : IAsyncDisposable
             Log.Warn($"半成品清理失败: {ex.Message}");
         }
 
-        // M3 剪贴板：轮询监听 + 双向同步（防回环：手机刚推来的内容不回推）。
-        // 推送目标用 currentSession 间接引用——断线期间 PC 剪贴板变更静默跳过，重连后恢复推送
-        _clipboard.StartMonitoring();
-        _clipboard.TextChanged += text =>
+        // 0.30.0 剪贴板：事件驱动监听（WM_CLIPBOARDUPDATE，失败降级 250ms 轮询）+ 文本/图片统一串行推送。
+        // 服务在构造期创建（跨会话复用）；断线期间入队项被丢弃，重连后由 OnSessionStarted 补推当前内容。
+        _clipboardSync = new ClipboardSyncService(
+            readClipboard: _clipboard.ReadContent,
+            send: (message, ct) =>
+            {
+                var session = _currentSession ?? throw new InvalidOperationException("会话已断开");
+                return session.SendAsync(message, ct);
+            },
+            busyNotify: busy => _audio.OnClipboardBusy(busy))
         {
-            var session = _currentSession;
-            if (session is null) return;
-            if (text == _lastClipboardFromPhone)
-            {
-                Log.Info("剪贴板变更与手机端推送内容相同，跳过回推（防回环）");
-                return;
-            }
-            Log.Info($"PC 剪贴板变更 → 推送 CLIPBOARD_SET ({text.Length} 字符)");
-            var frames = TextFrameSplitter.Split(text);
-            _ = Task.Run(async () =>
-            {
-                for (var i = 0; i < frames.Count; i++)
-                    await session.SendAsync(new ClipboardSetMessage(i == frames.Count - 1, frames[i]), CancellationToken.None);
-            });
+            TextEnabled = Settings.ClipboardTextEnabled,
+            ImageEnabled = Settings.ClipboardImageEnabled,
+            PushOnConnect = Settings.ClipboardPushOnConnect,
+            ImageMaxKb = Settings.ClipboardImageMaxKb,
         };
+        _clipboardSync.RecordChanged += record => ClipboardRecordChanged?.Invoke(record);
+        _clipboard.StartMonitoring();
+        _clipboard.ContentChanged += snapshot => _clipboardSync.OnClipboardChanged(snapshot);
+        Log.Info($"剪贴板同步: 文本{(Settings.ClipboardTextEnabled ? "开" : "关")} / "
+               + $"图片{(Settings.ClipboardImageEnabled ? $"开（≤{Settings.ClipboardImageMaxKb}KB）" : "关")} / "
+               + $"连接补推{(Settings.ClipboardPushOnConnect ? "开" : "关")}");
 
         // 0.24.0 任务栏镜像：轮询线程启动 + 快照 diff 变化推送（会话快照 guard 同剪贴板防回推）
         _taskbar.Start();
@@ -207,6 +223,8 @@ public sealed class AgentHost : IAsyncDisposable
                     _currentSession = session;
                     // 0.24.0 任务栏：会话建立即清 diff 基线 → 下轮轮询强制全量重发（断线期间变化不丢）
                     _taskbar.OnSessionStarted();
+                    // 0.30.0 剪贴板：记录对端 caps，并按设置补推当前 PC 剪贴板（0.29.x 及以前无此行为）
+                    _clipboardSync.OnSessionStarted(session.PeerCaps);
                     // 0.26.0 音频：会话建立（断线自动停流，重连后手机重新发 REQ 开启——会话级开关不持久）
                     _audio.OnSessionStarted(session);
                     await RunSessionAsync(session, token);
@@ -237,6 +255,8 @@ public sealed class AgentHost : IAsyncDisposable
                     _taskbar.OnSessionEnded();
                     // 0.26.0：音频流停止（不发 STOP 帧——链路已断；重连后由手机重新 REQ）
                     _audio.OnSessionEnded();
+                    // 0.30.0：剪贴板待发队列清空，未完成图片推送记为失败
+                    _clipboardSync.OnSessionEnded();
                 }
             }
         }
@@ -277,6 +297,14 @@ public sealed class AgentHost : IAsyncDisposable
     {
         if (string.IsNullOrWhiteSpace(deviceName) || deviceName == Settings.DeviceName) return;
         Settings.DeviceName = deviceName;
+        Settings.Save(_settingsPath);
+    }
+
+    /// <summary>0.29.0：记住页面栏折叠状态并落盘（会话中须经 host 的 Settings 实例写，避免双写打架）。</summary>
+    public void SetNavCollapsed(bool collapsed)
+    {
+        if (collapsed == Settings.NavCollapsed) return;
+        Settings.NavCollapsed = collapsed;
         Settings.Save(_settingsPath);
     }
 
@@ -475,10 +503,14 @@ public sealed class AgentHost : IAsyncDisposable
                     {
                         var clipText = System.Text.Encoding.UTF8.GetString(pendingClipboard.ToArray());
                         pendingClipboard.Clear();
-                        _lastClipboardFromPhone = clipText;
+                        // 防回环：服务内加锁记录（修掉 0.29.x 的裸字段跨线程读写）
+                        _clipboardSync.NotePhonePushedText(clipText);
                         Log.Info($"CLIPBOARD_SET ← 手机 ({clipText.Length} 字符) → 写入 PC 剪贴板");
                         _ = Task.Run(() => _clipboard.SetText(clipText));
                     }
+                    break;
+                case ClipboardImageAckMessage ack:
+                    _clipboardSync.OnImageAck(ack.Id, ack.Result);
                     break;
                 case HotkeyMessage h:
                     var hotkeys = _hotkeys;
@@ -615,9 +647,54 @@ public sealed class AgentHost : IAsyncDisposable
     {
         _stopCts.Cancel();
         _clipboard.Dispose();
+        await _clipboardSync.DisposeAsync();
         _taskbar.Dispose();
         _audio.Dispose();
         _stopCts.Dispose();
-        await Task.CompletedTask;
     }
+
+    // ---------- 0.30.0 剪贴板设置（UI 剪贴板页入口） ----------
+
+    /// <summary>文本同步开关并落盘（会话中即时生效）。</summary>
+    public void SetClipboardTextEnabled(bool enabled)
+    {
+        Settings.ClipboardTextEnabled = enabled;
+        _clipboardSync.TextEnabled = enabled;
+        Settings.Save(_settingsPath);
+        Log.Info($"剪贴板文本同步{(enabled ? "已开启" : "已关闭")}并落盘");
+    }
+
+    /// <summary>图片同步开关并落盘（对端无 caps.CLIPBOARD_IMAGE 时仍不会推送）。</summary>
+    public void SetClipboardImageEnabled(bool enabled)
+    {
+        Settings.ClipboardImageEnabled = enabled;
+        _clipboardSync.ImageEnabled = enabled;
+        Settings.Save(_settingsPath);
+        Log.Info($"剪贴板图片同步{(enabled ? "已开启" : "已关闭")}并落盘");
+    }
+
+    /// <summary>连接时补推当前剪贴板开关并落盘。</summary>
+    public void SetClipboardPushOnConnect(bool enabled)
+    {
+        Settings.ClipboardPushOnConnect = enabled;
+        _clipboardSync.PushOnConnect = enabled;
+        Settings.Save(_settingsPath);
+        Log.Info($"剪贴板连接补推{(enabled ? "已开启" : "已关闭")}并落盘");
+    }
+
+    /// <summary>图片推送字节上限（KB，钳制 512..4096）并落盘。</summary>
+    public void SetClipboardImageMaxKb(int kb)
+    {
+        var clamped = Math.Clamp(kb, 512, 4096);
+        Settings.ClipboardImageMaxKb = clamped;
+        _clipboardSync.ImageMaxKb = clamped;
+        Settings.Save(_settingsPath);
+        Log.Info($"剪贴板图片上限调整为 {clamped}KB 并落盘");
+    }
+
+    /// <summary>立即推送当前 PC 剪贴板（UI 剪贴板页按钮）；返回 false 表示剪贴板无内容或未连接。</summary>
+    public bool PushClipboardNow() => _clipboardSync.PushNow();
+
+    /// <summary>读取当前 PC 剪贴板快照（UI 状态行摘要用；只读，不启动监听）。</summary>
+    public ClipboardSnapshot ReadClipboardSnapshot() => _clipboard.ReadContent();
 }

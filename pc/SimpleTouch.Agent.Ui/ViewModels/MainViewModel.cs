@@ -11,6 +11,7 @@ using MessageBox = System.Windows.MessageBox;
 using MessageBoxResult = System.Windows.MessageBoxResult;
 using OpenFileDialog = Microsoft.Win32.OpenFileDialog;
 using SimpleTouch.Core;
+using SimpleTouch.Core.Clipboard;
 using SimpleTouch.Core.Config;
 using SimpleTouch.Core.FileTransfer;
 using SimpleTouch.Core.Protocol;
@@ -68,6 +69,9 @@ public sealed record HotkeyRow(string IdHex, string Name, string Vk, string Mods
 /// <summary>文件页互传历史行（0.8.0）。</summary>
 public sealed record FileHistoryRow(string Time, string Direction, string FileName, string Size, string Result);
 
+/// <summary>剪贴板推送记录行（0.30.0 PC 剪贴板页；按 Seq 原位更新同一行状态）。</summary>
+public sealed record ClipboardPushRow(long Seq, string Time, string Kind, string Size, string State, string Detail);
+
 /// <summary>
 /// 主窗口 VM：连接/设置/日志三页数据 + AgentHost 生命周期。
 /// AgentHost 事件在 socket/线程池线程触发，统一经 Dispatcher 切回 UI。
@@ -96,6 +100,34 @@ public sealed class MainViewModel : ObservableObject
     public string CapsText { get => _capsText; private set => Set(ref _capsText, value); }
     public string StartHint => string.IsNullOrWhiteSpace(SelectedDevice) ? "请先选择设备" : SelectedDevice;
     public bool IsBusy => _state is AgentState.Connecting or AgentState.Connected or AgentState.Reconnecting;
+
+    /// <summary>0.29.0 标题栏状态点语义（样式按 connected/connecting/reconnecting/idle 上色）。</summary>
+    public string StatusKind => _state switch
+    {
+        AgentState.Connected => "connected",
+        AgentState.Connecting => "connecting",
+        AgentState.Reconnecting => "reconnecting",
+        _ => "idle",
+    };
+
+    // ---- 0.29.0 页面栏（左侧导航，200dp ↔ 64dp） ----
+
+    private bool _isNavCollapsed;
+    /// <summary>页面栏折叠状态；改动即时落盘（与会话中的 host 共用同一 settings.json）。</summary>
+    public bool IsNavCollapsed
+    {
+        get => _isNavCollapsed;
+        set
+        {
+            if (!Set(ref _isNavCollapsed, value)) return;
+            Raise(nameof(NavWidth));
+            if (_host is not null) _host.SetNavCollapsed(value);
+            else { _localSettings.NavCollapsed = value; _localSettings.Save(_settingsPath); }
+        }
+    }
+
+    /// <summary>页面栏宽度（dp）。折叠 64 / 展开 200；模板直接绑定 Border.Width，免转换器。</summary>
+    public double NavWidth => _isNavCollapsed ? 64 : 200;
 
     // 设置页
     private double _moveScale = 1.0;
@@ -138,6 +170,86 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>互传历史（终态追加，最新在前；UI 进程内保留最近 100 条，跨重连保留）。</summary>
     public ObservableCollection<FileHistoryRow> FileHistory { get; } = new();
+
+    // ===== 0.30.0 剪贴板页 =====
+
+    /// <summary>推送记录（最新在前；同一推送状态变化时原位更新，最多 50 条）。</summary>
+    public ObservableCollection<ClipboardPushRow> ClipboardPushes { get; } = new();
+
+    private bool _clipboardTextEnabled = true;
+    /// <summary>文本同步开关（改动即时生效并落盘）。</summary>
+    public bool ClipboardTextEnabled
+    {
+        get => _clipboardTextEnabled;
+        set
+        {
+            if (!Set(ref _clipboardTextEnabled, value)) return;
+            if (_host is not null) _host.SetClipboardTextEnabled(value);
+            else { _localSettings.ClipboardTextEnabled = value; _localSettings.Save(_settingsPath); }
+            Raise(nameof(ClipboardSwitchesText));
+        }
+    }
+
+    private bool _clipboardImageEnabled = true;
+    /// <summary>图片同步开关（对端无 CLIPBOARD_IMAGE caps 时仍不会推送）。</summary>
+    public bool ClipboardImageEnabled
+    {
+        get => _clipboardImageEnabled;
+        set
+        {
+            if (!Set(ref _clipboardImageEnabled, value)) return;
+            if (_host is not null) _host.SetClipboardImageEnabled(value);
+            else { _localSettings.ClipboardImageEnabled = value; _localSettings.Save(_settingsPath); }
+            Raise(nameof(ClipboardSwitchesText));
+        }
+    }
+
+    private bool _clipboardPushOnConnect = true;
+    /// <summary>连接建立后补推当前 PC 剪贴板。</summary>
+    public bool ClipboardPushOnConnect
+    {
+        get => _clipboardPushOnConnect;
+        set
+        {
+            if (!Set(ref _clipboardPushOnConnect, value)) return;
+            if (_host is not null) _host.SetClipboardPushOnConnect(value);
+            else { _localSettings.ClipboardPushOnConnect = value; _localSettings.Save(_settingsPath); }
+            Raise(nameof(ClipboardSwitchesText));
+        }
+    }
+
+    private int _clipboardImageMaxKb = 2048;
+    /// <summary>图片推送字节上限（KB）。</summary>
+    public int ClipboardImageMaxKb
+    {
+        get => _clipboardImageMaxKb;
+        set
+        {
+            var clamped = Math.Clamp(value, 512, 4096);
+            if (!Set(ref _clipboardImageMaxKb, clamped)) return;
+            if (_host is not null) _host.SetClipboardImageMaxKb(clamped);
+            else { _localSettings.ClipboardImageMaxKb = clamped; _localSettings.Save(_settingsPath); }
+            Raise(nameof(ClipboardSwitchesText));
+        }
+    }
+    public int[] ClipboardImageMaxChoices { get; } = { 512, 1024, 2048, 4096 };
+
+    /// <summary>开关摘要（页面顶部状态行）。</summary>
+    public string ClipboardSwitchesText =>
+        $"文本{(ClipboardTextEnabled ? "开" : "关")} · 图片{(ClipboardImageEnabled ? $"开（≤{ClipboardImageMaxKb}KB）" : "关")} · "
+        + $"连接补推{(ClipboardPushOnConnect ? "开" : "关")}";
+
+    private string _clipboardMonitorText = "监听未启动";
+    /// <summary>监听方式 + 对端能力（1s 定时刷新，host 无事件出口）。</summary>
+    public string ClipboardMonitorText { get => _clipboardMonitorText; private set => Set(ref _clipboardMonitorText, value); }
+
+    private string _clipboardCurrentText = "—";
+    /// <summary>当前 PC 剪贴板内容摘要（1s 刷新：文本字符数 / 图片尺寸与大小 / 无内容）。</summary>
+    public string ClipboardCurrentText { get => _clipboardCurrentText; private set => Set(ref _clipboardCurrentText, value); }
+
+    private string _clipboardPeerText = "—";
+    /// <summary>对端剪贴板能力行（握手后更新）。</summary>
+    public string ClipboardPeerText { get => _clipboardPeerText; private set => Set(ref _clipboardPeerText, value); }
 
     // 音频镜像（0.26.0 设置页区块）
     private int _audioBitrateKbps = 128;
@@ -358,6 +470,11 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand RestoreAudioRouteCommand { get; }
     /// <summary>0.28.0 驱动模式：刷新虚拟声卡下拉。</summary>
     public RelayCommand RefreshAudioDevicesCommand { get; }
+    /// <summary>0.29.0：切换页面栏折叠/展开。</summary>
+    public RelayCommand ToggleNavCommand { get; }
+
+    /// <summary>0.30.0：立即推送当前 PC 剪贴板到手机。</summary>
+    public RelayCommand PushClipboardNowCommand { get; }
 
     private readonly AgentSettings _localSettings;
     private readonly string _settingsPath;
@@ -368,6 +485,7 @@ public sealed class MainViewModel : ObservableObject
         _settingsPath = Path.Combine(ConfigDir, "settings.json");
         _localSettings = AgentSettings.LoadOrCreate(_settingsPath);
         _moveScale = _localSettings.MoveScale;
+        _isNavCollapsed = _localSettings.NavCollapsed;
 
         Log.Emitted += line => _ = _dispatcher.BeginInvoke(() => AppendLog(line));
 
@@ -383,10 +501,17 @@ public sealed class MainViewModel : ObservableObject
         BrowseSaveDirCommand = new RelayCommand(BrowseSaveDir);
         RestoreAudioRouteCommand = new RelayCommand(RestoreAudioRoute);
         RefreshAudioDevicesCommand = new RelayCommand(ReloadAudioVirtualDevices);
+        ToggleNavCommand = new RelayCommand(() => IsNavCollapsed = !IsNavCollapsed);
+        PushClipboardNowCommand = new RelayCommand(PushClipboardNow, () => _state == AgentState.Connected);
 
         _selectedDevice = _localSettings.DeviceName;
         _fileSaveDir = string.IsNullOrWhiteSpace(_localSettings.FileSaveDir) ? DefaultSaveDir : _localSettings.FileSaveDir;
         _audioBitrateKbps = Math.Clamp(_localSettings.AudioBitrateKbps, 96, 256);
+        // 0.30.0 剪贴板开关回显（真正生效在 host 构造/Attach 时）
+        _clipboardTextEnabled = _localSettings.ClipboardTextEnabled;
+        _clipboardImageEnabled = _localSettings.ClipboardImageEnabled;
+        _clipboardPushOnConnect = _localSettings.ClipboardPushOnConnect;
+        _clipboardImageMaxKb = Math.Clamp(_localSettings.ClipboardImageMaxKb, 512, 4096);
         // 0.28.0：恢复上次选择的输出模式与虚拟设备（不触发切换——只回显设置；真正 Apply 在连接后）
         _audioDriverMode = string.Equals(_localSettings.AudioOutputMode, "driver", StringComparison.OrdinalIgnoreCase);
         ReloadHotkeys();
@@ -401,6 +526,12 @@ public sealed class MainViewModel : ObservableObject
         audioTimer.Tick += (_, _) => RefreshAudioStatus();
         audioTimer.Start();
         RefreshAudioStatus();
+
+        // 0.30.0 剪贴板状态行 1s 刷新（监听方式/当前内容摘要；host 无事件出口）
+        var clipboardTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        clipboardTimer.Tick += (_, _) => RefreshClipboardStatus();
+        clipboardTimer.Start();
+        RefreshClipboardStatus();
     }
 
     // ===== 连接管理 =====
@@ -438,6 +569,13 @@ public sealed class MainViewModel : ObservableObject
         host.StateChanged += (state, text) => _ = _dispatcher.BeginInvoke(() => OnStateChanged(state, text));
         host.PeerChanged += peer => _ = _dispatcher.BeginInvoke(() => OnPeerChanged(peer));
         host.TransferUpdated += p => _ = _dispatcher.BeginInvoke(() => OnTransferUpdated(p));
+        // 0.30.0：剪贴板推送记录（触发方可能是事件线程/推送线程，统一切回 UI）
+        host.ClipboardRecordChanged += r => _ = _dispatcher.BeginInvoke(() => OnClipboardRecord(r));
+        // 新 host 的剪贴板开关要跟随当前 UI 值（host 构造时读的是 settings.json，可能与内存态不一致）
+        host.SetClipboardTextEnabled(ClipboardTextEnabled);
+        host.SetClipboardImageEnabled(ClipboardImageEnabled);
+        host.SetClipboardPushOnConnect(ClipboardPushOnConnect);
+        host.SetClipboardImageMaxKb(ClipboardImageMaxKb);
         host.RememberDevice(device);
         // 宿主随重连循环结束（Stop/取消）自释放；实例不可复用，下次 Start 新建
         _ = Task.Run(() => host.RunAsync(CancellationToken.None))
@@ -467,6 +605,7 @@ public sealed class MainViewModel : ObservableObject
         _state = state;
         StatusText = text;
         Raise(nameof(IsBusy)); // CanExecute 经 CommandManager 自动重查
+        Raise(nameof(StatusKind));
         if (state is not AgentState.Connected) PeerSupportsFile = false;
         CommandManager.InvalidateRequerySuggested();
         // 托盘气泡仅在状态转移时提示，退避循环内的重复状态不刷屏
@@ -492,6 +631,7 @@ public sealed class MainViewModel : ObservableObject
         {
             PeerText = "—";
             CapsText = "—";
+            ClipboardPeerText = "—";
             return;
         }
         PeerText = $"{peer.Name}（协议 v{peer.Version}）";
@@ -506,6 +646,11 @@ public sealed class MainViewModel : ObservableObject
             $"文件互传 {((c & ProtocolConsts.CapsBits.File) != 0 ? "✓" : "✗")}",
         });
         PeerSupportsFile = (c & ProtocolConsts.CapsBits.File) != 0;
+        // 0.30.0：图片同步以对端 caps.CLIPBOARD_IMAGE 门控（旧 APK 无此位 → 不推图）
+        var textOk = (c & ProtocolConsts.CapsBits.Clipboard) != 0;
+        var imageOk = (c & ProtocolConsts.CapsBits.ClipboardImage) != 0;
+        ClipboardPeerText = $"对端剪贴板: 文本 {(textOk ? "✓" : "✗")} · 图片 {(imageOk ? "✓" : "✗")}"
+                            + (imageOk ? "" : "（旧版 App 不支持图片同步）");
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -640,6 +785,79 @@ public sealed class MainViewModel : ObservableObject
         >= 1 << 10 => $"{bytes / (double)(1 << 10):0.#} KB",
         _ => $"{bytes} B",
     };
+
+    // ===== 0.30.0 剪贴板页 =====
+
+    private void OnClipboardRecord(ClipboardPushRecord r)
+    {
+        var kind = r.Kind == ClipboardKind.Image ? "图片" : "文本";
+        var size = r.Kind == ClipboardKind.Image
+            ? $"{r.Width}×{r.Height} · {FormatBytes(r.ImageBytes)}"
+            : $"{r.TextChars} 字符";
+        var state = r.State switch
+        {
+            ClipboardPushState.Pending => "待发送",
+            ClipboardPushState.Sent => "已发出（等确认）",
+            ClipboardPushState.Delivered => "已送达 ✓",
+            ClipboardPushState.Failed => "失败 ✗",
+            _ => r.State.ToString(),
+        };
+        var row = new ClipboardPushRow(r.Seq, r.Time.ToString("HH:mm:ss"), kind, size, state, r.Detail ?? "");
+        // 同一推送（同 Seq）状态变化 → 原位替换，避免表格里重复行
+        var existing = ClipboardPushes.FirstOrDefault(x => x.Seq == r.Seq);
+        if (existing is not null)
+        {
+            ClipboardPushes[ClipboardPushes.IndexOf(existing)] = row;
+            return;
+        }
+        ClipboardPushes.Insert(0, row);
+        while (ClipboardPushes.Count > ClipboardSyncService.MaxRecords)
+            ClipboardPushes.RemoveAt(ClipboardPushes.Count - 1);
+    }
+
+    private void PushClipboardNow()
+    {
+        var host = _host;
+        if (host is null) return;
+        if (!host.PushClipboardNow())
+            Log.Warn("[UI] 立即推送跳过：当前 PC 剪贴板无文本/图片");
+        else
+            Log.Info("[UI] 请求立即推送当前剪贴板");
+    }
+
+    /// <summary>剪贴板状态行刷新（1s 定时器）：监听方式 + 当前内容摘要 + 对端能力。</summary>
+    private void RefreshClipboardStatus()
+    {
+        var host = _host;
+        if (host is null)
+        {
+            ClipboardMonitorText = "监听未启动（未连接）";
+            ClipboardCurrentText = "—";
+            return;
+        }
+        ClipboardMonitorText = host.ClipboardMonitorMode switch
+        {
+            "event" => "监听方式: 事件驱动（WM_CLIPBOARDUPDATE，延迟 <100ms）",
+            "poll" => "监听方式: 降级轮询 250ms（消息窗口创建失败）",
+            _ => "监听方式: 未启动",
+        };
+        try
+        {
+            // 读当前剪贴板摘要（经 host 的同一个 WindowsClipboard 实例；不另建实例——
+            // WindowsClipboard 的 WndProc 分发是进程级静态挂接，多实例会互相顶掉）
+            var snapshot = host.ReadClipboardSnapshot();
+            ClipboardCurrentText = snapshot.Kind switch
+            {
+                ClipboardKind.Text => $"当前剪贴板: 文本 {snapshot.Text?.Length ?? 0} 字符",
+                ClipboardKind.Image => $"当前剪贴板: 图片 {snapshot.Width}×{snapshot.Height} · {FormatBytes(snapshot.Png?.Length ?? 0)}",
+                _ => "当前剪贴板: 无文本/图片内容",
+            };
+        }
+        catch
+        {
+            // 剪贴板被占用等瞬时失败：保留上次摘要
+        }
+    }
 
     // ===== 设置页 =====
 

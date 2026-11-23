@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 39
-        versionName = "0.28.0" // 音频驱动模式：PC 接管系统默认输出到虚拟声卡（纯 PC 端逻辑 + 手机端说明文案，协议零变更）
+        versionCode = 41
+        versionName = "0.30.0" // 剪贴板同步（PC→手机 文本+图片，协议 v1.8）：新「剪贴板」页 + 历史持久化
     }
 
     signingConfigs {
@@ -76,6 +76,7 @@ dependencies {
     implementation(project(":feature:files"))
     implementation(project(":feature:workspace"))
     implementation(project(":feature:audio"))
+    implementation(project(":feature:clipboard"))
 
     // SoundEffectPlayerTest（0.15.0）：真 SoundPool 导入/删除/列表 instrumented 用例
     // （implementation 依赖不进 androidTest classpath，workspace 的 SoundItem 需显式声明；

@@ -230,6 +230,26 @@
       "name": "audio_stop_suspended",
       "desc": "AUDIO_STOP reason=3 挂起（文件互传带宽互斥）",
       "hex": "01003a3903"
+    },
+    {
+      "name": "clipboard_image_single_fin",
+      "desc": "CLIPBOARD_IMAGE id=1 total=8 flags=FIN data=PNG magic 8B（单帧传输）",
+      "hex": "11003B3A01000000080000000189504E470D0A1A0A"
+    },
+    {
+      "name": "clipboard_image_chunk_first",
+      "desc": "CLIPBOARD_IMAGE 分帧第 1 帧 id=2 total=16 flags=0 非 FIN data=IHDR 头 8B",
+      "hex": "11003B3B0200000010000000000000000D49484452"
+    },
+    {
+      "name": "clipboard_image_chunk_fin",
+      "desc": "CLIPBOARD_IMAGE 分帧第 2 帧 id=2 total=16 flags=FIN data=IEND 尾 8B（累积至 FIN 结束）",
+      "hex": "11003B3C02000000100000000149454E44AE426082"
+    },
+    {
+      "name": "clipboard_image_ack",
+      "desc": "CLIPBOARD_IMAGE_ACK id=1 result=0 已入库",
+      "hex": "05003C3D0100000000"
     }
   ]
 }

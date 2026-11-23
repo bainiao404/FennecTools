@@ -56,7 +56,7 @@ public partial class App : Application
             exit: ExitApplication,
             isConnected: () => _vm.IsBusy);
 
-        _window = new MainWindow();
+        _window = new MainWindow(_vm);
         _window.Show();
     }
 

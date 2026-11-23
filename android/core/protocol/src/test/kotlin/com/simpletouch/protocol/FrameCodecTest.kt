@@ -185,4 +185,75 @@ class FrameCodecTest {
         val caps = Capabilities(textInject = true, clipboard = true, macros = true, consumer = true, gamepadAxis = true)
         assertEquals(0x10F, caps.toMask())
     }
+
+    @Test
+    fun clipboardImage往返_单帧与分帧() {
+        val pngHead = hexToBytes("89504E470D0A1A0A")
+        val pngTail = hexToBytes("49454E44AE426082")
+        listOf(
+            StMessage.ClipboardImage(id = 1, total = 8, fin = true, data = pngHead),
+            StMessage.ClipboardImage(id = 2, total = 16, fin = false, data = pngHead),
+            StMessage.ClipboardImage(id = 2, total = 16, fin = true, data = pngTail),
+            StMessage.ClipboardImage(id = Int.MAX_VALUE, total = ProtocolConsts.ClipboardImage.MAX_TOTAL_BYTES, fin = true, data = pngHead),
+        ).forEach { msg ->
+            val frame = FrameCodec.decode(FrameCodec.encode(msg, seq = 0x3A))
+            val decoded = assertIs<StMessage.ClipboardImage>(frame.message)
+            assertEquals(msg, decoded) // equals 已含 id/total/fin/data
+            assertEquals(0x3A, frame.seq)
+        }
+    }
+
+    @Test
+    fun clipboardImage向量字段断言() {
+        val single = FrameCodec.decode(hexToBytes("11003B3A01000000080000000189504E470D0A1A0A"))
+        val one = assertIs<StMessage.ClipboardImage>(single.message)
+        assertEquals(1, one.id)
+        assertEquals(8, one.total)
+        assertTrue(one.fin)
+        assertTrue(one.data.contentEquals(hexToBytes("89504E470D0A1A0A")))
+
+        val first = FrameCodec.decode(hexToBytes("11003B3B0200000010000000000000000D49484452"))
+        val frag = assertIs<StMessage.ClipboardImage>(first.message)
+        assertEquals(2, frag.id)
+        assertEquals(16, frag.total)
+        assertTrue(!frag.fin)
+
+        val ack = FrameCodec.decode(hexToBytes("05003C3D0100000000"))
+        val ackMsg = assertIs<StMessage.ClipboardImageAck>(ack.message)
+        assertEquals(1, ackMsg.id)
+        assertEquals(0, ackMsg.result)
+    }
+
+    @Test
+    fun clipboardImage值域校验() {
+        // total 越界（0 / >4MiB）=协议异常
+        assertFailsWith<ProtocolException> {
+            FrameCodec.decode(hexToBytes("09003B00060000000000000001")) // total=0
+        }
+        assertFailsWith<ProtocolException> {
+            FrameCodec.decode(hexToBytes("09003B00060000000100400001")) // total=0x00400001 > 4MiB
+        }
+        // ACK result 越界
+        assertFailsWith<ProtocolException> { FrameCodec.decode(hexToBytes("05003C100100000005")) }
+        // 编码越界同样拒绝
+        assertFailsWith<IllegalStateException> {
+            FrameCodec.encode(StMessage.ClipboardImage(1, 0, true, ByteArray(1)), 0)
+        }
+        assertFailsWith<IllegalStateException> {
+            FrameCodec.encode(StMessage.ClipboardImageAck(1, 5), 0)
+        }
+        // 单帧数据超上限（4088B）拒绝
+        val tooBig = ByteArray(ProtocolConsts.ClipboardImage.MAX_CHUNK_DATA_BYTES + 1)
+        assertFailsWith<IllegalStateException> { FrameCodec.encode(StMessage.ClipboardImage(1, 8, true, tooBig), 0) }
+    }
+
+    @Test
+    fun capsBit11掩码往返() {
+        // bit11 独立位：旧握手掩码不含 → false；置位 → true（0x1FF 与 0x800 正交）
+        assertTrue(!Capabilities.fromMask(0x7FF).clipboardImage)
+        assertTrue(Capabilities.fromMask(0x800).clipboardImage)
+        assertTrue(Capabilities.fromMask(0xFFFF).clipboardImage)
+        val caps = Capabilities(textInject = true, clipboard = true, macros = true, consumer = true, clipboardImage = true)
+        assertEquals(0x80F, caps.toMask())
+    }
 }

@@ -8,11 +8,12 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RootNamespace>SimpleTouch.Agent.Ui</RootNamespace>
-    <!-- M4.5 起双端版本号一致（Android versionName 同步�?-->
-    <Version>0.28.0</Version>
-    <!-- CET 闪退规避（方案文�?§6 兼容性基线）：出厂必须保留，发布检查清单核�?-->
+    <!-- Version kept in sync with Android versionName since M4.5. Protocol version: see ProtocolConsts. -->
+    <Version>0.29.0</Version>
+    <!-- CET compatibility baseline (plan doc section 6): keep this for Win10 21H2 (19044) etc.,
+         which FailFast at startup without it. Verified by the release checklist. Never remove. -->
     <CETCompat>false</CETCompat>
-    <!-- WPF 主框�?+ WinForms NotifyIcon（托盘图标），零外部 NuGet �?-->
+    <!-- WPF shell + WinForms NotifyIcon (tray). Zero external NuGet packages. -->
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>

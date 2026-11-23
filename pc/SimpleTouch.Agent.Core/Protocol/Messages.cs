@@ -84,6 +84,16 @@ public sealed record AudioStatMessage(int BufferedMs, int UnderrunCount, int Dro
 /// <summary>音频流结束（0x3A，PC→手机）：Reason 用 ProtocolConsts.Audio.StopReason（1=正常 2=失败 3=挂起）。</summary>
 public sealed record AudioStopMessage(byte Reason) : ProtocolMessage;
 
+/// <summary>
+/// 剪贴板图片（0x3B，PC→手机，协议 v1.8/0.30.0）：[id][total][flags][data]。
+/// Id 会话内自增；Total=PNG 完整字节数（1..4MiB）；Fin=flags bit0。同一 id 的分帧不交错，
+/// 新 id 到达即丢弃未完成旧 id（latest-wins）。
+/// </summary>
+public sealed record ClipboardImageMessage(uint Id, int Total, bool Fin, byte[] Data) : ProtocolMessage;
+
+/// <summary>图片同步结果回报（0x3C，手机→PC）：Result 用 ProtocolConsts.ClipboardImage.Result（0..4）。</summary>
+public sealed record ClipboardImageAckMessage(uint Id, byte Result) : ProtocolMessage;
+
 public sealed record PingMessage(long Timestamp) : ProtocolMessage;
 public sealed record PongMessage(long Timestamp) : ProtocolMessage;
 public sealed record ByeMessage(byte Reason) : ProtocolMessage;

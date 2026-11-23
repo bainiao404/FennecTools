@@ -19,6 +19,11 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- 触发震动（0.17.0）：普通级权限，Vibrator 直驱波形（安装即授予，无运行时申请） -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- 0.30.0 剪贴板图片存相册：仅 API 28 需要（API 29+ 走 MediaStore 免权限）；
+         运行时在点按图片条目时才申请，拒绝不影响同步本身 -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <application
         android:name=".SimpleTouchApp"

@@ -122,6 +122,21 @@ sealed class StMessage {
     /** 音频流结束（0x3A，PC→手机）：reason 用 ProtocolConsts.Audio.StopReason（1=正常 2=失败 3=挂起）。 */
     data class AudioStop(val reason: Int) : StMessage()
 
+    /**
+     * 剪贴板图片（0x3B，PC→手机，协议 v1.8/0.30.0）：[id:u32][total:u32][flags:u8][data]。
+     * id 会话内自增；total=PNG 完整字节数（1..4MiB）；flags bit0=FIN。同一 id 的分帧不交错，
+     * 新 id 到达即丢弃未完成旧 id（latest-wins）。
+     */
+    data class ClipboardImage(val id: Int, val total: Int, val fin: Boolean, val data: ByteArray) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is ClipboardImage && other.id == id && other.total == total &&
+                other.fin == fin && other.data.contentEquals(data)
+        override fun hashCode(): Int = id * 31 + total * 31 + fin.hashCode() * 31 + data.contentHashCode()
+    }
+
+    /** 图片同步结果回报（0x3C，手机→PC）：result 用 ProtocolConsts.ClipboardImage.Result（0..4）。 */
+    data class ClipboardImageAck(val id: Int, val result: Int) : StMessage()
+
     data class Ping(val timestamp: Long) : StMessage()
     data class Pong(val timestamp: Long) : StMessage()
     data class Bye(val reason: Int) : StMessage()

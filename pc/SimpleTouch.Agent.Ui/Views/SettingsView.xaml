@@ -1,0 +1,98 @@
+﻿<UserControl x:Class="SimpleTouch.Agent.Ui.Views.SettingsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- 设置页（0.29.0 三卡片；绑定与文案原样搬迁，仅去掉硬编码宽度便于窄内容区） -->
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="28,24,28,28">
+            <TextBlock Text="设置" Style="{StaticResource PageTitleStyle}" />
+
+            <!-- 指针 -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,18,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource SectionTitleStyle}">
+                        <Run Text="指针灵敏度" /><Run Text="  " /><Run Text="{Binding MoveScale, Mode=OneWay, StringFormat={}{0:0.##}×}"
+                                                                     FontWeight="SemiBold" Foreground="{StaticResource AccentBrush}" />
+                    </TextBlock>
+                    <Slider Minimum="0.1" Maximum="3" Value="{Binding MoveScale}"
+                            TickFrequency="0.1" IsSnapToTickEnabled="True" Margin="0,10,0,4" />
+                    <TextBlock Text="提示：Windows 指针加速会再叠加（综合 ≈2.2×），感觉过快就调低；改动即时生效并落盘 settings.json"
+                               Style="{StaticResource HintTextStyle}" />
+                </StackPanel>
+            </Border>
+
+            <!-- 音频输出（0.26.0 镜像 / 0.28.0 驱动模式） -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,12,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource SectionTitleStyle}">
+                        <Run Text="音频输出" /><Run Text="  " /><Run Text="{Binding AudioStatusText, Mode=OneWay}"
+                                                                    FontWeight="Normal" FontSize="12"
+                                                                    Foreground="{StaticResource TextTertiaryBrush}" />
+                    </TextBlock>
+
+                    <CheckBox Content="驱动模式（接管系统默认输出到虚拟声卡，本机扬声器静音）"
+                              IsChecked="{Binding AudioDriverMode}" Margin="0,12,0,0" />
+
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="虚拟声卡" Style="{StaticResource LabelTextStyle}"
+                                   Width="72" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding AudioVirtualDeviceOptions}"
+                                  SelectedItem="{Binding AudioVirtualDevice}"
+                                  DisplayMemberPath="DisplayName" MinWidth="160" HorizontalAlignment="Left" />
+                        <Button Grid.Column="2" Content="刷新" Margin="8,0,0,0"
+                                Command="{Binding RefreshAudioDevicesCommand}" />
+                        <Button Grid.Column="3" Content="立即还原默认设备"
+                                Command="{Binding RestoreAudioRouteCommand}"
+                                ToolTip="异常情况下（如 Agent 异常退出）把 Windows 默认播放设备切回原设备" />
+                    </Grid>
+
+                    <TextBlock Text="{Binding AudioDriverStatusText, Mode=OneWay}"
+                               Style="{StaticResource HintTextStyle}" Margin="0,8,0,0" />
+
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="码率" Style="{StaticResource LabelTextStyle}" Width="72" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding AudioBitrateChoices}"
+                                  SelectedItem="{Binding AudioBitrateKbps}" Width="86" />
+                        <TextBlock Grid.Column="2" Margin="10,0,0,0"
+                                   Text="kbps · AAC-LC 立体声（镜像＝手机同步播放 PC 当前声音、扬声器照常出声；驱动＝系统默认输出改指虚拟声卡、扬声器静音只走手机；延迟约 200–350ms 两者相同；文件互传期间自动暂停）"
+                                   Style="{StaticResource HintTextStyle}" VerticalAlignment="Center" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+
+            <!-- 快捷键表 -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,12,0,0">
+                <StackPanel>
+                    <TextBlock Text="快捷键表（hotkeys.json）" Style="{StaticResource SectionTitleStyle}" />
+                    <DataGrid ItemsSource="{Binding Hotkeys}" Margin="0,10,0,0" MinHeight="160"
+                              CanUserAddRows="False" HeadersVisibility="Column">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="presetId" Binding="{Binding IdHex}" Width="100" />
+                            <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="*" />
+                            <DataGridTextColumn Header="VK" Binding="{Binding Vk}" Width="80" />
+                            <DataGridTextColumn Header="修饰键" Binding="{Binding Mods}" Width="120" />
+                            <DataGridTextColumn Header="按住" Binding="{Binding HoldMs}" Width="90" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <WrapPanel Margin="0,12,0,0">
+                        <Button Content="重新加载" Command="{Binding ReloadHotkeysCommand}"
+                                ToolTip="重读 hotkeys.json（手机端快捷键面板按此表注入）" />
+                        <Button Content="打开配置文件夹" Command="{Binding OpenConfigFolderCommand}" />
+                    </WrapPanel>
+                    <TextBlock Text="组合键编辑器（录制 VK/修饰键）为后续功能，当前可手动编辑 hotkeys.json 后点「重新加载」"
+                               Style="{StaticResource HintTextStyle}" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

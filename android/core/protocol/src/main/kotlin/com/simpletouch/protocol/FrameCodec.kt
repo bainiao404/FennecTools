@@ -34,6 +34,8 @@ object FrameCodec {
         is StMessage.AudioData -> ProtocolConsts.MsgType.AUDIO_DATA
         is StMessage.AudioStat -> ProtocolConsts.MsgType.AUDIO_STAT
         is StMessage.AudioStop -> ProtocolConsts.MsgType.AUDIO_STOP
+        is StMessage.ClipboardImage -> ProtocolConsts.MsgType.CLIPBOARD_IMAGE
+        is StMessage.ClipboardImageAck -> ProtocolConsts.MsgType.CLIPBOARD_IMAGE_ACK
         is StMessage.Ping -> ProtocolConsts.MsgType.PING
         is StMessage.Pong -> ProtocolConsts.MsgType.PONG
         is StMessage.Bye -> ProtocolConsts.MsgType.BYE
@@ -142,6 +144,14 @@ object FrameCodec {
             .putShort(m.droppedFrames.toShort())
             .array()
         is StMessage.AudioStop -> byteArrayOf(m.reason.toByte())
+        is StMessage.ClipboardImage -> encodeClipboardImage(m)
+        is StMessage.ClipboardImageAck -> {
+            check(m.result in 0..4) { "CLIPBOARD_IMAGE_ACK result ${m.result} 越界（0..4）" }
+            ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN)
+                .putInt(m.id)
+                .put(m.result.toByte())
+                .array()
+        }
         is StMessage.Ping -> long8(m.timestamp)
         is StMessage.Pong -> long8(m.timestamp)
         is StMessage.Bye -> byteArrayOf(m.reason.toByte())
@@ -296,6 +306,38 @@ object FrameCodec {
             requireLen(p, 1)
             StMessage.AudioStop(p[0].toInt() and 0xFF)
         }
+        ProtocolConsts.MsgType.CLIPBOARD_IMAGE -> {
+            requireMin(p, 9) // id + total + flags (+ 至多 data)
+            val total = ByteBuffer.wrap(p, 4, 4).order(ByteOrder.LITTLE_ENDIAN).int
+            if (total !in 1..ProtocolConsts.ClipboardImage.MAX_TOTAL_BYTES) {
+                throw ProtocolException(
+                    "CLIPBOARD_IMAGE total $total 越界（1..${ProtocolConsts.ClipboardImage.MAX_TOTAL_BYTES}）"
+                )
+            }
+            val data = p.copyOfRange(9, p.size)
+            if (data.size > ProtocolConsts.ClipboardImage.MAX_CHUNK_DATA_BYTES) {
+                throw ProtocolException(
+                    "CLIPBOARD_IMAGE 数据块 ${data.size} 字节超上限 ${ProtocolConsts.ClipboardImage.MAX_CHUNK_DATA_BYTES}"
+                )
+            }
+            StMessage.ClipboardImage(
+                id = ByteBuffer.wrap(p, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int,
+                total = total,
+                fin = p[8].toInt() and 0x01 != 0,
+                data = data,
+            )
+        }
+        ProtocolConsts.MsgType.CLIPBOARD_IMAGE_ACK -> {
+            requireLen(p, 5)
+            val result = p[4].toInt() and 0xFF
+            if (result > ProtocolConsts.ClipboardImage.Result.DISABLED) {
+                throw ProtocolException("CLIPBOARD_IMAGE_ACK result $result 越界（0..4）")
+            }
+            StMessage.ClipboardImageAck(
+                id = ByteBuffer.wrap(p, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int,
+                result = result,
+            )
+        }
         ProtocolConsts.MsgType.PING -> {
             requireLen(p, 8)
             StMessage.Ping(ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN).long)
@@ -316,6 +358,25 @@ object FrameCodec {
         payload[0] = if (fin) 0x01 else 0x00
         data.copyInto(payload, 1)
         return payload
+    }
+
+    /**
+     * CLIPBOARD_IMAGE 编码：[id:u32][total:u32][flags][data ≤4087B]（协议 v1.8/0.30.0）。
+     * total 越界 / 数据块超上限均为编码错误（与 TASKBAR_ICON 同风格）。
+     */
+    private fun encodeClipboardImage(m: StMessage.ClipboardImage): ByteArray {
+        check(m.total in 1..ProtocolConsts.ClipboardImage.MAX_TOTAL_BYTES) {
+            "CLIPBOARD_IMAGE total ${m.total} 越界（1..${ProtocolConsts.ClipboardImage.MAX_TOTAL_BYTES}）"
+        }
+        check(m.data.size <= ProtocolConsts.ClipboardImage.MAX_CHUNK_DATA_BYTES) {
+            "CLIPBOARD_IMAGE 数据块 ${m.data.size} 字节超上限 ${ProtocolConsts.ClipboardImage.MAX_CHUNK_DATA_BYTES}"
+        }
+        return ByteBuffer.allocate(9 + m.data.size).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(m.id)
+            .putInt(m.total)
+            .put(if (m.fin) 0x01 else 0x00)
+            .put(m.data)
+            .array()
     }
 
     /** FILE_OFFER 编码：[tid][nameLen][name UTF-8][size:u64 LE][sha256:32B]（协议 v1.2/0.8.0）。 */
