@@ -63,16 +63,35 @@
                     <TextBlock Text="提示：Windows 指针加速会再叠加（综合 ≈2.2×），感觉过快就调低；改动即时生效并落盘 settings.json"
                                FontSize="12" Foreground="#777777" TextWrapping="Wrap" />
 
-                    <!-- 0.26.0 音频镜像输出（手机当 PC 声卡：手机端「音频输出」页开启） -->
+                    <!-- 0.26.0 音频输出（手机当 PC 声卡：手机端「音频输出」页开启）；0.28.0 增驱动模式 -->
                     <TextBlock Margin="0,12,0,0">
-                        <Run Text="音频镜像输出  " /><Run Text="{Binding AudioStatusText, Mode=OneWay}" FontWeight="SemiBold" />
+                        <Run Text="音频输出  " /><Run Text="{Binding AudioStatusText, Mode=OneWay}" FontWeight="SemiBold" />
                     </TextBlock>
-                    <StackPanel Orientation="Horizontal" Margin="0,4">
+
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <CheckBox Content="驱动模式（接管系统默认输出到虚拟声卡，本机扬声器静音）"
+                                  IsChecked="{Binding AudioDriverMode}" VerticalAlignment="Center" />
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                        <TextBlock Text="虚拟声卡  " VerticalAlignment="Center" />
+                        <ComboBox ItemsSource="{Binding AudioVirtualDeviceOptions}"
+                                  SelectedItem="{Binding AudioVirtualDevice}"
+                                  DisplayMemberPath="DisplayName" Width="300" VerticalAlignment="Center" />
+                        <Button Content="刷新" Command="{Binding RefreshAudioDevicesCommand}" Margin="8,0,0,0" />
+                        <Button Content="立即还原默认设备" Command="{Binding RestoreAudioRouteCommand}" Margin="8,0,0,0"
+                                ToolTip="异常情况下（如 Agent 异常退出）把 Windows 默认播放设备切回原设备" />
+                    </StackPanel>
+
+                    <TextBlock Text="{Binding AudioDriverStatusText, Mode=OneWay}" Margin="0,4,0,0"
+                               FontSize="12" Foreground="#777777" TextWrapping="Wrap" />
+
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                         <TextBlock Text="码率  " VerticalAlignment="Center" />
                         <ComboBox ItemsSource="{Binding AudioBitrateChoices}" SelectedItem="{Binding AudioBitrateKbps}"
                                   Width="80" VerticalAlignment="Center" />
-                        <TextBlock Text="kbps · AAC-LC 立体声（镜像模式：手机同步播放 PC 当前声音，PC 扬声器照常出声；延迟约 200–350ms；文件互传期间自动暂停）"
-                                   VerticalAlignment="Center" FontSize="12" Foreground="#777777" TextWrapping="Wrap" />
+                        <TextBlock Text="kbps · AAC-LC 立体声（镜像＝手机同步播放 PC 当前声音、扬声器照常出声；驱动＝系统默认输出改指虚拟声卡、扬声器静音只走手机；延迟约 200–350ms 两者相同；文件互传期间自动暂停）"
+                                   VerticalAlignment="Center" FontSize="12" Foreground="#777777" TextWrapping="Wrap" MaxWidth="420" />
                     </StackPanel>
                 </StackPanel>
 

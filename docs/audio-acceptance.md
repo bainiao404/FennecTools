@@ -151,3 +151,102 @@
 
 **遗留（后续可选）**：①自适应液位（AIMD：欠载反馈升目标/静默降目标，兼顾坏链路连续性与好链路
 延迟）②L2CAP CoC 传输层替换 SPP 进一步压固有开销 ③5GHz WiFi 场景的听感人工复核。
+
+---
+
+# 0.28.0 附录：音频驱动模式（PC 接管系统默认输出到虚拟声卡）
+
+> 日期：2026-11-24 ｜ versionCode 38→39 ｜ 分支 `feature/audio-driver-mode`
+> 动机：0.26.x 镜像模式是「手机额外同步出声」，PC 扬声器照常响。驱动模式让手机**真正替代**
+> PC 声卡：系统默认播放设备切到第三方虚拟声卡，本机静音，全部系统声音只经手机播放。
+> 七条决策经用户审核批准：①双模式并存用户可选 ②依赖第三方虚拟声卡（VB-CABLE 默认，兼容
+> VAC/VoiceMeeter）+ Agent 自动接管 ③**不开自研内核驱动**（免 EV 签名/WHQL/提权，与免安装
+> 分发模型一致）④模式入口在 PC 设置页 ⑤本机已装 VB-CABLE 可现场 E2E ⑥**协议零变更**
+> ⑦停流/断线立即还原 + 崩溃自恢复。
+
+## 8.1 架构
+
+```text
+手机 AUDIO_REQ(on=1)
+  → AudioStreamService.StartStream
+     → AudioOutputRouter.Apply(mode)
+         mirror: 无操作，采集系统默认端点（0.26.x 现状，零行为变化）
+         driver: ① 枚举渲染端点，关键词认出虚拟声卡（CABLE Input / VB-Audio / VoiceMeeter / VAC）
+                 ② 记录原默认端点 → 写 config/audio-route-state.json（applied=true）
+                 ③ IPolicyConfig.SetDefaultEndpoint(虚拟端点, 三角色)
+                 ④ 复读默认端点自证 → 用该端点 id 构造 WasapiLoopbackCapture
+     → AUDIO_CFG → 采集 → AAC → RFCOMM（AUDIO_* 帧与 caps 位完全不变）
+  → 停流/断线/REQ(off)/退出/异常 → Router.Restore()
+         当前默认仍是虚拟端点 → 切回 previousId → 删除状态文件
+         已被用户手动改动 → 只删状态文件（不抢回）
+```
+
+**驱动模式不改善延迟**：仍是 SPP+AAC（≈190ms，0.26.1 结论），只改路由语义。UI/文档均已写明。
+
+## 8.2 改动范围
+
+| 层 | 文件 |
+| ---- | ---- |
+| PC 平台 | 新增 `Audio/`：**AudioEndpointManager.cs**（端点枚举 IMMDeviceCollection、属性读 PKEY_Device_FriendlyName / PKEY_DeviceInterface_FriendlyName、默认端点读、IPolicyConfig 切换、静音检测、关键词识别纯函数、`SelectVirtualEndpoint` 纯函数）+ **AudioOutputRouter.cs**（AudioOutputMode 枚举 / Apply / Restore / RecoverStaleRoute / ProbeAvailability / 纯决策函数 ShouldRestore·ShouldRecover·NeedsDefaultSwitch / AudioRouteState 状态文件 + AudioOutputModes 字符串互转）；`WasapiLoopbackCapture` 增可选 `endpointId` 参数（null=默认端点）；`AudioStreamService` 增 Router 接线、`_restoreRouteOnExit`（互传挂起不还原）、模式切换即时生效、异常退出兜底还原；`AudioInterop` 增 IMMDeviceCollection / IPropertyStore / PropertyKey / IAudioEndpointVolume / PolicyConfigClientComClass / IPolicyConfig 声明 + `PropVariantClear`（IID 全取自本机 SDK 头 + 注册表） |
+| PC 宿主 | `AgentHost`：ctor 建 AudioStreamService(routeStatePath) + **启动期 RecoverStaleRoute** + 驱动模式能力日志；新增 SetAudioOutputMode / SetAudioDriverDeviceId / MarkAudioDriverConfirmed / ListAudioEndpoints / GetDefaultAudioEndpointId / RestoreAudioRoute / ProbeAudioDriverMode + ParseOutputMode·ToModeString |
+| PC 配置 | `AgentSettings` 新增 `audioOutputMode`("mirror"/"driver")、`audioDriverDeviceId`、`audioDriverConfirmed`（旧文件缺字段全回退默认，零扰动） |
+| PC CLI | `--audio-route list / default / set <id\|名称> / restore`（E2E 断言 + 故障自救，无需连手机） |
+| PC UI | 设置页「音频输出」区块：驱动模式 CheckBox（首次弹风险确认，落盘 audioDriverConfirmed）、虚拟声卡下拉（含「自动识别」项 + 虚拟标记 + 刷新）、状态行（模式/接管设备/帧率/可用性含静音告警）、「立即还原默认设备」自救按钮 |
+| 手机 | `AudioStreamScreen` 说明卡改模式中性文案 + KDoc 更新；**零逻辑、零协议、零状态机变更** |
+| 探针工具 | 新增 `pc/tools/policy_probe/`（Phase 0 门禁：端点枚举 + IPolicyConfig 候选 IID QI + 切换自证 + 虚拟端点 loopback 帧统计） |
+
+## 8.3 Phase 0 门禁探针结论（先探针后写代码）
+
+`dotnet run --project pc/tools/policy_probe`（本机 Win10 21H2 + VB-CABLE）：
+
+| 验证项 | 结果 |
+| ---- | ---- |
+| 端点枚举 + 友好名/接口名 | ✔ 6 个渲染端点，`CABLE Input (VB-Audio Virtual Cable)` 与 `CABLE In 16ch` 均识别为虚拟 |
+| IPolicyConfig QI | ✔ IID `F8679F50-850A-41CF-9C72-430F290290C8` QI hr=0（另两个候选 Vista/10 未验证） |
+| SetDefaultEndpoint | ✔ 三角色 hr=0 + **复读默认端点一致**（vtable 布局自证） |
+| 虚拟端点 loopback | ✔ 1.5s 收到 71040 帧（48kHz 满帧率，虚拟端点 loopback 有数据） |
+| 还原 | ✔ 切回原端点成功 |
+
+## 8.4 真机 E2E（Pad 5 Pro + 本机 Win10 21H2 + VB-CABLE）
+
+| 验证项 | 结果 |
+| ---- | ---- |
+| 驱动模式全链路 | 日志 `驱动模式: 默认输出 → CABLE Input（原: 扬声器 Realtek）` → `AUDIO 流启动（驱动模式 → CABLE Input）48000Hz 2ch 128kbps` → `吞吐 … 音频 46 帧/s`；`--audio-route default` 复核 = CABLE，状态文件写入 previous/virtual 双 id |
+| 停流还原（手机 force-stop） | 连接断开 → `驱动模式: 已还原默认输出 → 扬声器 (Realtek)`；`--audio-route default` 回到 Realtek，状态文件已删 |
+| 崩溃自恢复 | 流送中 `taskkill /F` Agent（默认仍停在 CABLE，PC 将无声）→ 重启 Agent → `驱动模式: 检测到上次驱动模式未恢复，已还原默认输出 → 扬声器 (Realtek)` + 状态文件清理 |
+| 「已是虚拟端点」分支 | 用户默认本就是 CABLE 时开流：`系统默认输出已是虚拟声卡…无需切换`，**不写状态文件**；停流不还原（不篡改用户自己的配置） |
+| 镜像模式回归 | settings `mirror`：普通 `AUDIO 流启动` 46 帧/s、buffered 64ms、**默认端点全程未被改动** |
+| 互传挂起语义 | 代码路径 `StopStream(restoreRoute: false)`——SUSPENDED 期间不还原（避免扬声器突然出声），互传结束继续驱动路由 |
+
+## 8.5 本轮踩坑（→ 任务继承.md §5 #60）
+
+1. **★裸 vtable 槽位调用 IPolicyConfig 崩进程**：`Marshal.GetIUnknownForObject` + `ReadIntPtr(vtbl, 3+10)`
+   + `GetDelegateForFunctionPointer` 调 SetDefaultEndpoint → 首角色 `0x800706F4` 后 **0xC0000005 访问
+   违规**。改用 CLR 接口派发（ComImport 接口直接 cast）即全部 hr=0。结论：**未公开接口也优先走
+   RCW 正常派发，别手算槽位**——手算只适合探针诊断通路的槽位计数（#56 场景），不适合生产调用。
+2. **★同一身份 RCW 被 `FinalReleaseComObject` 连带作废（E2E 抓出）**：早期实现
+   `GetIUnknownForObject` → `QueryInterface` → `GetObjectForIUnknown` 拿到 policy，收尾时
+   `SafeRelease(comClass)`（内部 `FinalReleaseComObject`）把**同身份**的 RCW 整体作废 → 之后
+   `SetDefaultEndpoint` 抛「COM object that has been separated from its underlying RCW」。
+   Phase 0 探针因只做裸 QI + 非 final 释放而未暴露。修复=`comObject as IPolicyConfig` 直接 cast
+   + 收尾非 final `ReleaseComObject`。
+3. **系统默认端点可能本来就是虚拟声卡**：开发机默认输出就是 CABLE Input（用户自身配置），
+   探针「切换到虚拟端点」因此无法自证切换 → 改为切到**非虚拟端点**再自证。生产侧对应加
+   「已是虚拟端点 → 只记录不切换、不写状态文件」分支（否则退出时会把用户的默认改成别的）。
+4. PowerShell 单引号字符串内的 `` `n `` 在 Git Bash 下会被 shell 吃掉，写 settings.json 用
+   Write 工具而非内联命令。
+
+## 8.6 测试与版本
+
+| 套件 | 结果 |
+| ---- | ---- |
+| PC 全量单测 | **149/149 绿**（125 旧 + 24 新：虚拟声卡识别 10/普通设备误判 5/端点选择 3/路由决策 5/状态文件 2/settings 3/本机枚举 1；含真机端点枚举断言） |
+| 协议向量 | **零变更**（AUDIO_* 五帧与 caps bit10 不动，无 v1.8） |
+| 安卓 JVM | **498 全绿**（core:protocol 24 + feature 237 + app 模块，零改动回归） |
+| 真机 androidTest | **165/165 全绿**（app 40 + workspace 122 + touchpad 3） |
+| 双端版本 | PC `0.28.0`；安卓 versionCode 39 / versionName 0.28.0 |
+
+**已知限制**：①依赖未公开 `IPolicyConfig`（Windows 未来版本可能移除 → 失败一律回退镜像模式，
+镜像永远可用）②用户装的是 VAC/VoiceMeeter 时靠关键词识别，可在设置页手动指定端点 id
+③部分应用固定/独占输出设备（WASAPI exclusive、自带设备选择器的播放器）不被接管
+④虚拟声卡被静音时手机无声（状态行有告警）⑤驱动模式不降低延迟。

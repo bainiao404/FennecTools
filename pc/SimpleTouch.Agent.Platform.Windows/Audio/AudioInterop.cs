@@ -130,6 +130,10 @@ internal static class AudioInterop
     [DllImport("ole32.dll")]
     public static extern int CoInitializeEx(IntPtr reserved, uint coInit);
 
+    /// <summary>PROPVARIANT 释放（propsys/ole32；读取 VT_LPWSTR 等需配平）。</summary>
+    [DllImport("ole32.dll")]
+    public static extern int PropVariantClear(IntPtr pv);
+
     /// <summary>CoCreateInstance（CLSID→COM 对象；PreserveSig=false 失败抛 COMException）。</summary>
     [DllImport("ole32.dll", PreserveSig = false)]
     public static extern void CoCreateInstance(ref Guid rclsid, IntPtr pUnkOuter, uint dwClsContext, ref Guid riid, [MarshalAs(UnmanagedType.IUnknown)] out object ppv);
@@ -292,13 +296,14 @@ internal struct MftOutputDataBuffer
 
 // ---------- WASAPI COM 接口 ----------
 
-/// <summary>IMMDevice（mmdeviceapi.idl，4 方法；IID=D666063F-1587-4E43-81F1-B948E807363F）。</summary>
+/// <summary>IMMDevice（mmdeviceapi.idl，4 方法；IID=D666063F-1587-4E43-81F1-B948E807363F）。
+/// GetId 用 IntPtr 出参 + PtrToStringUni（绕过 COM 字符串 marshal 的坑，经验 #54①）。</summary>
 [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
 internal interface IMMDevice
 {
     void Activate(ref Guid iid, uint clsContext, IntPtr activationParams, out IntPtr iface);
     void OpenPropertyStore(uint access, out IntPtr propertyStore);
-    void GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+    void GetId(out IntPtr id);
     void GetState(out uint state);
 }
 
@@ -344,6 +349,118 @@ internal interface IAudioCaptureClient
     void GetBuffer(out IntPtr data, out uint frames, out uint flags, out long devicePosition, out long qpcPosition);
     void ReleaseBuffer(uint frames);
     void GetNextPacketSize(out uint frames);
+}
+
+// ---------- 端点枚举 / 默认设备切换（0.28.0 驱动模式） ----------
+
+/// <summary>IMMDeviceCollection（mmdeviceapi.h，2 方法；IID=0BD7A1BE-7A1A-44DB-8397-CC5392387B5E）。</summary>
+[ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IMMDeviceCollection
+{
+    void GetCount(out uint devices);
+    void Item(uint index, out IntPtr device);
+}
+
+/// <summary>IPropertyStore（propsys.h，5 方法；IID=886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99）。
+/// GetValue 出参用 IntPtr（PROPVARIANT 自带 union 布局，由调用方按 vt 解析并 PropVariantClear）。</summary>
+[ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IPropertyStore
+{
+    void GetCount(out uint props);
+    void GetAt(uint index, out PropertyKey key);
+    void GetValue(ref PropertyKey key, IntPtr pv);
+    void SetValue(ref PropertyKey key, IntPtr pv);
+    void Commit();
+}
+
+/// <summary>PROPERTYKEY（propsys.h；{fmtid, pid}）。</summary>
+[StructLayout(LayoutKind.Sequential)]
+internal struct PropertyKey
+{
+    public Guid FormatId;
+    public uint PropertyId;
+}
+
+/// <summary>IAudioEndpointVolume（endpointvolume.h，18 方法；IID=5CDF2C82-841E-4546-9722-0CF74078229A）。
+/// 仅用 GetMute/GetMasterVolumeLevelScalar（驱动模式状态告警），其余占位保序。</summary>
+[ComImport, Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IAudioEndpointVolume
+{
+    void RegisterControlChangeNotify(IntPtr notify);          // 1
+    void UnregisterControlChangeNotify(IntPtr notify);        // 2
+    void GetChannelCount(out uint count);                     // 3
+    void SetMasterVolumeLevel(float level, ref Guid context);  // 4
+    void SetMasterVolumeLevelScalar(float level, ref Guid context); // 5
+    void GetMasterVolumeLevel(out float level);               // 6
+    void GetMasterVolumeLevelScalar(out float level);         // 7
+    void SetChannelVolumeLevel(uint channel, float level, ref Guid context); // 8
+    void SetChannelVolumeLevelScalar(uint channel, float level, ref Guid context); // 9
+    void GetChannelVolumeLevel(uint channel, out float level); // 10
+    void GetChannelVolumeLevelScalar(uint channel, out float level); // 11
+    void SetMute([MarshalAs(UnmanagedType.Bool)] bool mute, ref Guid context); // 12
+    void GetMute([MarshalAs(UnmanagedType.Bool)] out bool mute); // 13
+    void GetVolumeStepInfo(out uint step, out uint stepCount);  // 14
+    void VolumeStepUp(ref Guid context);                        // 15
+    void VolumeStepDown(ref Guid context);                      // 16
+    void QueryHardwareSupport(out uint mask);                   // 17
+    void GetVolumeRange(out float min, out float max, out float increment); // 18
+}
+
+/// <summary>CLSID_PolicyConfigClient（AudioSes.dll；未公开接口宿主。本机注册表核对：
+/// HKCR\CLSID\{870af99c-171d-4f9e-af0d-e63df40c2bc9} InProcServer32 = AudioSes.dll）。</summary>
+[ComImport, Guid("870AF99C-171D-4F9E-AF0D-E63DF40C2BC9")]
+internal class PolicyConfigClientComClass
+{
+}
+
+/// <summary>
+/// IPolicyConfig（未公开；IID=F8679F50-850A-41CF-9C72-430F290290C8 —— 0.28.0 Phase 0 探针实证：
+/// QI 成功、SetDefaultEndpoint 三角色均 hr=0 且复读默认端点生效）。
+/// vtable 12 方法通用布局（Win7–Win11），仅 SetDefaultEndpoint 被调用，其余占位保序。
+/// ⚠️ 未公开接口：Windows 未来版本可能移除 —— 调用失败一律按「驱动模式不可用」降级，镜像模式不受影响。
+/// </summary>
+[ComImport, Guid("F8679F50-850A-41CF-9C72-430F290290C8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IPolicyConfig
+{
+    void GetMixFormat([MarshalAs(UnmanagedType.LPWStr)] string deviceId, out IntPtr format);
+    void GetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string deviceId, int default1, out IntPtr format);
+    void ResetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string deviceId);
+    void SetDeviceFormat([MarshalAs(UnmanagedType.LPWStr)] string deviceId, IntPtr endpointFormat, IntPtr mixFormat);
+    void GetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string deviceId, int default1, out long defaultPeriod, out long minimumPeriod);
+    void SetProcessingPeriod([MarshalAs(UnmanagedType.LPWStr)] string deviceId, ref long period);
+    void GetShareMode([MarshalAs(UnmanagedType.LPWStr)] string deviceId, out IntPtr mode);
+    void SetShareMode([MarshalAs(UnmanagedType.LPWStr)] string deviceId, IntPtr mode);
+    void GetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string deviceId, ref PropertyKey key, IntPtr pv);
+    void SetPropertyValue([MarshalAs(UnmanagedType.LPWStr)] string deviceId, ref PropertyKey key, IntPtr pv);
+    void SetDefaultEndpoint([MarshalAs(UnmanagedType.LPWStr)] string deviceId, uint role);
+    void SetEndpointVisibility([MarshalAs(UnmanagedType.LPWStr)] string deviceId, int visible);
+}
+
+/// <summary>端点数据流/角色/状态枚举值（mmdeviceapi.h）。</summary>
+internal static class EndpointConsts
+{
+    public const uint EDataRender = 0;      // EData.eRender
+    public const uint ERoleConsole = 0;     // ERole.eConsole
+    public const uint ERoleMultimedia = 1;  // ERole.eMultimedia
+    public const uint ERoleCommunications = 2; // ERole.eCommunications
+    public const uint DeviceStateActive = 0x00000001;   // DEVICE_STATE_ACTIVE
+    public const uint StgmRead = 0;         // STGM_READ
+    public const ushort PropVariantTypeLpwstr = 31;     // VT_LPWSTR
+    public const uint ClsctxAll = 0x17;     // CLSCTX_ALL
+
+    // PKEY_Device_FriendlyName（functiondiscoverykeys_devpkey.h: a45c254e-df1c-4efd-8020-67d146a850e0 pid 14）
+    public static readonly PropertyKey DeviceFriendlyName = new()
+    {
+        FormatId = new Guid("a45c254e-df1c-4efd-8020-67d146a850e0"),
+        PropertyId = 14,
+    };
+
+    // PKEY_DeviceInterface_FriendlyName（026e516e-b814-414b-83cd-856d6fef4822 pid 2）
+    public static readonly PropertyKey DeviceInterfaceFriendlyName = new()
+    {
+        FormatId = new Guid("026e516e-b814-414b-83cd-856d6fef4822"),
+        PropertyId = 2,
+    };
 }
 
 // ---------- WAVE 格式结构体 ----------

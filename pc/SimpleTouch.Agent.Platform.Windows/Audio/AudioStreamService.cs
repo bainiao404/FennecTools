@@ -41,6 +41,50 @@ public sealed class AudioStreamService : IDisposable
     private readonly object _gate = new();
     private bool _fileBusy; // 文件互传进行中（REQ on 静默拒绝，等互传结束自动恢复）
 
+    /// <summary>0.28.0 路由编排（镜像=默认端点采集；驱动=接管默认输出到虚拟声卡）。</summary>
+    private readonly AudioOutputRouter _router;
+    private AudioOutputMode _mode = AudioOutputMode.Mirror;
+    private string? _preferredVirtualId;
+    /// <summary>停流时是否还原路由（互传挂起为 false——避免 PC 扬声器突然出声）。</summary>
+    private bool _restoreRouteOnExit;
+
+    public AudioStreamService(string routeStatePath)
+    {
+        _router = new AudioOutputRouter(routeStatePath);
+    }
+
+    /// <summary>路由状态（UI 设置页展示接管状态/失败原因）。</summary>
+    public AudioOutputRouter Router => _router;
+
+    /// <summary>当前输出模式。</summary>
+    public AudioOutputMode OutputMode => _mode;
+
+    /// <summary>
+    /// 设置输出模式与虚拟设备偏好（0.28.0，设置页入口）。会话流送中立即生效（停流→切模式→重启流），
+    /// 开关本身仍由手机 AUDIO_REQ 控制：重启只在原本就在流送时发生。
+    /// </summary>
+    public void SetOutputMode(AudioOutputMode mode, string? preferredVirtualId)
+    {
+        lock (_gate)
+        {
+            var wasStreaming = _streamCts is not null;
+            if (wasStreaming)
+            {
+                Log.Info($"音频输出模式切换（{(mode == AudioOutputMode.Driver ? "驱动" : "镜像")}）→ 中断当前流");
+                StopStream(restoreRoute: true);
+                // 同步还原（不能依赖旧流的异步 finally：新流必须在「原始默认端点」上重新做模式判定，
+                // 否则驱动→驱动换设备时会误判「已是虚拟端点」而丢失原设备 id）
+                _router.Restore();
+            }
+            _mode = mode;
+            _preferredVirtualId = preferredVirtualId;
+            if (wasStreaming && _session is not null && !_fileBusy)
+            {
+                StartStream(_session);
+            }
+        }
+    }
+
     public void SetBitrate(int kbps)
     {
         BitrateKbps = Math.Clamp(kbps, 96, 256);
@@ -49,12 +93,12 @@ public sealed class AudioStreamService : IDisposable
     /// <summary>会话建立（AgentHost 握手成功后调用；同 _taskbar.OnSessionStarted 模式）。</summary>
     public void OnSessionStarted(ProtocolSession session) => _session = session;
 
-    /// <summary>会话结束（AgentHost finally 调用）：停流不发帧（链路已断）。</summary>
+    /// <summary>会话结束（AgentHost finally 调用）：停流不发帧（链路已断）+ 还原默认输出。</summary>
     public void OnSessionEnded()
     {
         lock (_gate)
         {
-            StopStream();
+            StopStream(restoreRoute: true);
             _session = null;
             _fileBusy = false;
             LastFrameRate = 0;
@@ -85,8 +129,8 @@ public sealed class AudioStreamService : IDisposable
             }
             else
             {
-                // 手机主动关：不需要 STOP 回执（手机状态机已在关闭路径）
-                StopStream();
+                // 手机主动关：不需要 STOP 回执（手机状态机已在关闭路径）；驱动模式需还原默认输出
+                StopStream(restoreRoute: true);
                 Log.Info("AUDIO_REQ on=0 → 已停止音频流");
             }
         }
@@ -101,7 +145,8 @@ public sealed class AudioStreamService : IDisposable
             _fileBusy = busy;
             if (busy && _streamCts is not null)
             {
-                StopStream();
+                // 互传挂起**不**还原默认输出：只是暂时停流，恢复后继续驱动路由
+                StopStream(restoreRoute: false);
                 Log.Info("文件互传开始 → 音频流挂起（AUDIO_STOP SUSPENDED）");
                 SendStop(AudioConsts.StopReasonSuspended);
             }
@@ -117,12 +162,19 @@ public sealed class AudioStreamService : IDisposable
     {
         var cts = new CancellationTokenSource();
         _streamCts = cts;
+        _restoreRouteOnExit = false;
         _ = Task.Run(async () => await StreamLoopAsync(session, cts, cts.Token));
     }
 
-    private void StopStream()
+    /// <param name="restoreRoute">true = 停流后还原系统默认输出（驱动模式接管过的情形）。</param>
+    private void StopStream(bool restoreRoute)
     {
-        if (_streamCts is null) return;
+        if (_streamCts is null)
+        {
+            if (restoreRoute) _router.Restore();
+            return;
+        }
+        _restoreRouteOnExit = restoreRoute;
         _streamCts.Cancel();
         _streamCts = null; // 流送循环 finally 以 token 自检退出，状态以 _streamCts 为唯一事实
         LastFrameRate = 0;
@@ -139,7 +191,8 @@ public sealed class AudioStreamService : IDisposable
     {
         lock (_gate)
         {
-            StopStream();
+            StopStream(restoreRoute: true);
+            _router.Restore(); // 双保险（流未启动但已接管的情形）
         }
     }
 
@@ -197,24 +250,45 @@ public sealed class AudioStreamService : IDisposable
         }
         finally
         {
+            bool restore;
             lock (_gate)
             {
-                if (_streamCts == cts) _streamCts = null;
+                // 只有本流仍是当前流时才做收尾（已重启新流的情形由新流接管路由状态）
+                var isCurrent = _streamCts == cts;
+                if (isCurrent) _streamCts = null;
+                // 显式还原（REQ off / 会话结束 / 模式切换）优先；
+                // 否则异常/采集失败退出时若仍处于接管态也还原（互传挂起除外——那要保持路由）
+                restore = isCurrent
+                          && (_restoreRouteOnExit
+                              || (_mode == AudioOutputMode.Driver && _router.IsApplied && !_fileBusy));
+                if (isCurrent) _restoreRouteOnExit = false;
                 LastFrameRate = 0;
             }
+            // 驱动模式接管过默认输出 → 流结束即还原（互传挂起路径已在 StopStream 置 false）
+            if (restore) _router.Restore();
         }
     }
 
     private async Task StreamCoreAsync(ProtocolSession session, CancellationToken token)
     {
-        using var capture = new WasapiLoopbackCapture();
+        // 0.28.0：先按模式应用路由（驱动模式可能切换系统默认输出），再决定采集哪个端点
+        var endpointId = _router.Apply(_mode, _preferredVirtualId);
+        using var capture = new WasapiLoopbackCapture(endpointId);
         using var encoder = new AacEncoder(capture.SampleRate, capture.Channels, BitrateKbps);
         var asc = AacEncoder.BuildAsc(capture.SampleRate, capture.Channels);
         await session.SendAsync(
             new AudioCfgMessage(AudioConsts.CodecAacLc, capture.SampleRate, (byte)capture.Channels, (ushort)BitrateKbps, asc),
             token);
-        Log.Info($"AUDIO 流启动: {capture.SampleRate}Hz {capture.Channels}ch {BitrateKbps}kbps asc={asc.Length}B " +
-                 $"(帧 {AudioInterop.AacFrameSamples} 样本≈{1000.0 * AudioInterop.AacFrameSamples / capture.SampleRate:0.#}ms)");
+        if (_mode == AudioOutputMode.Driver)
+        {
+            var name = _router.AppliedVirtualEndpoint?.DisplayName ?? "(默认已是虚拟声卡)";
+            Log.Info($"AUDIO 流启动（驱动模式 → {name}）: {capture.SampleRate}Hz {capture.Channels}ch {BitrateKbps}kbps asc={asc.Length}B");
+        }
+        else
+        {
+            Log.Info($"AUDIO 流启动: {capture.SampleRate}Hz {capture.Channels}ch {BitrateKbps}kbps asc={asc.Length}B " +
+                     $"(帧 {AudioInterop.AacFrameSamples} 样本≈{1000.0 * AudioInterop.AacFrameSamples / capture.SampleRate:0.#}ms)");
+        }
         capture.Start();
         encoder.NotifyBeginStreaming();
 

@@ -60,8 +60,12 @@ public sealed class AgentHost : IAsyncDisposable
     /// <summary>0.24.0 任务栏镜像服务（跨会话复用；快照/目标表随会话清空重发）。</summary>
     private readonly WindowsTaskbarService _taskbar = new();
 
-    /// <summary>0.26.0 音频镜像服务（跨会话复用；流送循环随会话启停，文件互传带宽互斥）。</summary>
-    private readonly AudioStreamService _audio = new();
+    /// <summary>0.26.0 音频镜像服务（跨会话复用；流送循环随会话启停，文件互传带宽互斥）。
+    /// 0.28.0：驱动模式路由编排并入同一服务（接管/还原系统默认输出）。</summary>
+    private readonly AudioStreamService _audio;
+
+    /// <summary>0.28.0 驱动模式路由状态文件（崩溃自恢复依据）。</summary>
+    private readonly string _routeStatePath;
 
     private readonly CancellationTokenSource _stopCts = new();
     private readonly string _settingsPath;
@@ -96,8 +100,10 @@ public sealed class AgentHost : IAsyncDisposable
         var dir = configDir ?? Path.Combine(AppContext.BaseDirectory, "config");
         _settingsPath = Path.Combine(dir, "settings.json");
         HotkeysPath = Path.Combine(dir, "hotkeys.json");
+        _routeStatePath = Path.Combine(dir, "audio-route-state.json");
         Settings = AgentSettings.LoadOrCreate(_settingsPath);
         _hotkeys = HotkeyMap.LoadOrCreate(HotkeysPath);
+        _audio = new AudioStreamService(_routeStatePath);
         Log.Info($"配置: hotkeys.json {_hotkeys.Count} 项预设, moveScale={Settings.MoveScale:0.##}");
         Log.Info(_injector.GamepadAvailable
             ? "手柄注入: ViGEmBus 就绪（握手将含 GAMEPAD 位）"
@@ -106,6 +112,17 @@ public sealed class AgentHost : IAsyncDisposable
         Log.Info(AudioStreamService.IsAvailable
             ? $"音频镜像: MF AAC 编码器就绪（握手将含 AUDIO 位，码率 {_audio.BitrateKbps}kbps）"
             : "音频镜像: 不可用（Windows 缺 Media Foundation，N 版需装 Media Feature Pack；手机端灰显降级）");
+
+        // 0.28.0 驱动模式：上次进程被杀导致默认输出仍停在虚拟声卡 → 启动即还原（防 PC 无声）
+        _audio.Router.RecoverStaleRoute();
+        _audio.SetOutputMode(ParseOutputMode(Settings.AudioOutputMode), Settings.AudioDriverDeviceId);
+        if (ParseOutputMode(Settings.AudioOutputMode) == AudioOutputMode.Driver)
+        {
+            var (driverOk, driverReason) = _audio.Router.ProbeAvailability(Settings.AudioDriverDeviceId);
+            Log.Info(driverOk
+                ? $"音频驱动模式: 就绪（虚拟声卡 {driverReason}；开启音频时接管系统默认输出，停止/断开自动还原）"
+                : $"音频驱动模式: 不可用（{driverReason}）——将回退镜像模式（默认端点采集）");
+        }
 
         // 0.8.0 文件互传：清理上次进程退出残留的半成品（优雅断线已清理，此处兜底进程被杀场景）
         try
@@ -284,6 +301,81 @@ public sealed class AgentHost : IAsyncDisposable
 
     /// <summary>音频镜像服务状态（UI 设置页展示：IsStreaming/LastFrameRate/BitrateKbps）。</summary>
     public AudioStreamService Audio => _audio;
+
+    // ---------- 0.28.0 驱动模式（UI/CLI 入口） ----------
+
+    /// <summary>settings 里的模式字符串 → 枚举（未知值按镜像处理）。</summary>
+    public static AudioOutputMode ParseOutputMode(string? value) => AudioOutputModes.Parse(value);
+
+    /// <summary>枚举 → settings 字符串。</summary>
+    public static string ToModeString(AudioOutputMode mode) => AudioOutputModes.ToSettingsValue(mode);
+
+    /// <summary>当前输出模式（settings 持久化值）。</summary>
+    public AudioOutputMode OutputMode => ParseOutputMode(Settings.AudioOutputMode);
+
+    /// <summary>
+    /// 切换音频输出模式并落盘（设置页入口；会话流送中立即生效）。
+    /// 驱动模式在虚拟声卡缺失时不写盘（避免把不可用配置存下来），抛 <see cref="AudioRouteException"/>。
+    /// </summary>
+    public void SetAudioOutputMode(AudioOutputMode mode)
+    {
+        if (mode == AudioOutputMode.Driver)
+        {
+            var (ok, reason) = _audio.Router.ProbeAvailability(Settings.AudioDriverDeviceId);
+            if (!ok) throw new AudioRouteException(reason);
+            Log.Info($"音频驱动模式已启用（虚拟声卡 {reason}）");
+        }
+        var changed = OutputMode != mode;
+        Settings.AudioOutputMode = ToModeString(mode);
+        Settings.Save(_settingsPath);
+        _audio.SetOutputMode(mode, Settings.AudioDriverDeviceId);
+        if (changed) Log.Info($"音频输出模式 → {(mode == AudioOutputMode.Driver ? "驱动（系统默认输出接管）" : "镜像（PC 扬声器照常出声）")}");
+    }
+
+    /// <summary>驱动模式虚拟声卡 id（留空=自动识别）。返回是否落盘成功。</summary>
+    public bool SetAudioDriverDeviceId(string? deviceId)
+    {
+        var normalized = deviceId ?? "";
+        if (normalized == Settings.AudioDriverDeviceId) return true;
+        if (!string.IsNullOrWhiteSpace(normalized) && AudioEndpointManager.FindById(normalized) is null)
+        {
+            Log.Warn($"指定音频端点不存在: {normalized}");
+            return false;
+        }
+        Settings.AudioDriverDeviceId = normalized;
+        Settings.Save(_settingsPath);
+        _audio.SetOutputMode(OutputMode, Settings.AudioDriverDeviceId);
+        Log.Info(string.IsNullOrWhiteSpace(normalized)
+            ? "驱动模式虚拟声卡: 恢复自动识别"
+            : $"驱动模式虚拟声卡: 指定 {AudioEndpointManager.FindById(normalized)?.DisplayName}");
+        return true;
+    }
+
+    /// <summary>标记驱动模式风险提示已确认（首次切换弹窗用）。</summary>
+    public void MarkAudioDriverConfirmed()
+    {
+        if (Settings.AudioDriverConfirmed) return;
+        Settings.AudioDriverConfirmed = true;
+        Settings.Save(_settingsPath);
+    }
+
+    /// <summary>渲染端点列表（设置页下拉；本机枚举）。</summary>
+    public List<AudioEndpointInfo> ListAudioEndpoints() => AudioEndpointManager.ListRenderEndpoints();
+
+    /// <summary>当前默认渲染端点 id（状态行/CLI 断言用）。</summary>
+    public string? GetDefaultAudioEndpointId() => AudioEndpointManager.GetDefaultRenderId();
+
+    /// <summary>立即还原系统默认输出（异常自救按钮）。返回是否切换成功。</summary>
+    public bool RestoreAudioRoute()
+    {
+        var ok = _audio.Router.Restore();
+        if (!ok) Log.Info("立即还原：当前未接管系统默认输出（无需还原）");
+        return ok;
+    }
+
+    /// <summary>驱动模式能力预检（UI 状态行；不改变系统状态）。</summary>
+    public (bool Available, string Reason) ProbeAudioDriverMode() =>
+        _audio.Router.ProbeAvailability(Settings.AudioDriverDeviceId);
 
     /// <summary>生效的文件保存目录（settings 留空时回退 下载\SimpleTouch）。</summary>
     public string ResolveFileSaveDir() =>
