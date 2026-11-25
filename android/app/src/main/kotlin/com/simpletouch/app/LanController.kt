@@ -10,6 +10,7 @@ import com.simpletouch.net.LanCredentials
 import com.simpletouch.net.LanDiscoveredPc
 import com.simpletouch.net.LanDiscovery
 import com.simpletouch.net.LanDiscoveryClient
+import com.simpletouch.net.LanRetryPolicy
 import com.simpletouch.protocol.ProtocolConsts
 import com.simpletouch.protocol.StMessage
 import com.simpletouch.transport.LinkConnection
@@ -25,13 +26,16 @@ private const val MAX_PAIR_ADDRESSES = 4
  * - 处理 PC 在蓝牙会话下发的 LAN_INFO（发现地址/端口/配对状态）；
  * - 首次配对/重新配对：LanClient.authenticate（配对码 → 设备令牌），保存 settings.lanPairs；
  * - P4 UDP 主动发现（手动 + 60 s 周期，更新已配对地址，不改变当前连接方式）；
- * - P3 不做自动连接/业务会话（P5 接 SessionController 双源仲裁）。
+ * - P5 自动连接/同方式重试/蓝牙兜底/手动切换（连接会话由 [SessionController] 仲裁）。
  */
 class LanController(
     private val settings: SettingsStore,
     private val mainHandler: Handler,
     private val activeProvider: () -> Boolean,
     context: Context,
+    private val linkListener: LinkListener,
+    private val isSessionActive: () -> Boolean,
+    private val setBluetoothDefer: (Long) -> Unit,
     private val log: (String) -> Unit,
     private val sendControl: (StMessage) -> Boolean,
 ) {
@@ -69,6 +73,19 @@ class LanController(
 
     val lastScanAt = mutableStateOf(0L)
 
+    /** 局域网连接尝试进行中（配对/发现弹层可用）。 */
+    val connecting = mutableStateOf(false)
+
+    /** 蓝牙兜底已建立：不再自动切回局域网（仅手动切换）。 */
+    val btFallback = mutableStateOf(false)
+
+    private var autoAttempted = false
+    private var retryAttempt = 0
+    private var retryGeneration = 0
+    private var retryStartup = true
+    private var deferWindowMs = LanRetryPolicy.START_WINDOW_MS
+    private var lastAutoAttemptAt = 0L
+
     private var scanGeneration = 0
     private var lastDiscoverySummary: String? = null
     private val discoveryClient = LanDiscoveryClient(context.applicationContext)
@@ -94,6 +111,289 @@ class LanController(
 
     fun stopPeriodicDiscovery() {
         mainHandler.removeCallbacks(periodicDiscovery)
+    }
+
+    /** 启动自动连接（D3）：有配对且开关开 → 立即尝试局域网，蓝牙 defer 6 s。 */
+    fun startAutoConnect() {
+        if (!autoEnabled() || isSessionActive() || connecting.value) {
+            setBluetoothDefer(0)
+            return
+        }
+        autoAttempted = true
+        btFallback.value = false
+        retryAttempt = 0
+        retryStartup = true
+        deferWindowMs = LanRetryPolicy.START_WINDOW_MS
+        lastAutoAttemptAt = System.currentTimeMillis()
+        setBluetoothDefer(System.currentTimeMillis() + deferWindowMs)
+        val target = preferredPair() ?: return
+        startConnect(target, manual = false, onResult = null)
+    }
+
+    fun stopAutoConnect() {
+        cancelAutoRetries()
+        setBluetoothDefer(0)
+    }
+
+    /** SessionController 通道变化（LAN/BT/null）。 */
+    fun onTransportChanged(kind: LinkKind?) {
+        when (kind) {
+            LinkKind.LAN -> {
+                btFallback.value = false
+                cancelAutoRetries()
+                setBluetoothDefer(0)
+                settings.lastPcId?.let { updatePairTransport(it, "lan") }
+            }
+            LinkKind.BLUETOOTH -> {
+                settings.lastPcId?.let { updatePairTransport(it, "bt") }
+                cancelAutoRetries()
+                setBluetoothDefer(0)
+                if (autoAttempted && settings.lanPairs.isNotEmpty()) {
+                    btFallback.value = true
+                    log("蓝牙兜底已建立，不自动切回局域网（可手动切换）")
+                }
+            }
+            null -> Unit
+        }
+    }
+
+    /** 活动链路断开（非用户停止）：LAN 同方式重试 15 s，BT 等待 PC 重连。 */
+    fun onActiveLinkLost(kind: LinkKind) {
+        if (kind == LinkKind.LAN) {
+            if (!autoEnabled() || btFallback.value) {
+                setBluetoothDefer(0)
+                return
+            }
+            autoAttempted = true
+            retryStartup = false
+            retryAttempt = 0
+            deferWindowMs = LanRetryPolicy.RECONNECT_WINDOW_MS
+            setBluetoothDefer(System.currentTimeMillis() + deferWindowMs)
+            log("局域网断开，开始同方式重试（2/4/8 s）")
+            scheduleAutoRetry()
+        } else {
+            btFallback.value = true
+            cancelAutoRetries()
+            setBluetoothDefer(0)
+            settings.lastPcId?.let { updatePairTransport(it, "bt") }
+        }
+    }
+
+    /**
+     * 手动/自动建立局域网业务会话（令牌认证，链路交给 SessionController 仲裁）。
+     * 手动连接可在蓝牙会话中执行（PC 收到 LAN 认证后发 BYE(5) 切换）。
+     */
+    fun connect(
+        manual: Boolean = true,
+        pair: LanPair? = null,
+        onResult: ((Boolean, String) -> Unit)? = null,
+    ): Boolean {
+        if (connecting.value || pairing.value) return false
+        if (!settings.lanClientEnabled) {
+            val text = "局域网直连已关闭"
+            error.value = text
+            onResult?.invoke(false, text)
+            return false
+        }
+        val target = pair ?: preferredPair()
+        if (target == null) {
+            val text = "没有已配对 PC"
+            error.value = text
+            onResult?.invoke(false, text)
+            return false
+        }
+        if (manual) {
+            cancelAutoRetries()
+            btFallback.value = false
+            deferWindowMs = LanRetryPolicy.START_WINDOW_MS
+            setBluetoothDefer(0)
+        } else if (!autoEnabled() || btFallback.value || isSessionActive()) {
+            return false
+        }
+        startConnect(target, manual, onResult)
+        return true
+    }
+
+    private fun startConnect(
+        pair: LanPair,
+        manual: Boolean,
+        onResult: ((Boolean, String) -> Unit)?,
+    ) {
+        if (connecting.value) {
+            onResult?.invoke(false, "连接尝试进行中")
+            return
+        }
+        connecting.value = true
+        error.value = null
+        val deviceId = settings.lanDeviceId
+        val found = discovered.value.firstOrNull { it.pcId == pair.pcId }
+        val addresses = buildList {
+            found?.address?.let { add(it) }
+            addAll(pair.addresses)
+        }.distinct().take(MAX_PAIR_ADDRESSES)
+        val port = found?.port ?: pair.port
+        val token = pair.token
+        val pcName = pair.name
+        val pcId = pair.pcId
+
+        executor.execute {
+            var offeredAddress: String? = null
+            var authName: String? = null
+            var authCode: Int? = null
+            var failure: Exception? = null
+            val deadline = System.currentTimeMillis() + deferWindowMs
+            for (address in addresses) {
+                val remaining = (deadline - System.currentTimeMillis()).toInt()
+                if (remaining < 500) break
+                try {
+                    val link = LanClient(linkListener).connect(
+                        address = address,
+                        port = port,
+                        credentials = LanCredentials(token = token),
+                        deviceIdHex = deviceId,
+                        deviceName = Build.MODEL ?: "Android",
+                        expectedPcId = pcId,
+                        connectTimeoutMs = minOf(2_000, remaining),
+                        authTimeoutMs = minOf(4_000, remaining),
+                    )
+                    offeredAddress = address
+                    authName = link.auth.pcName
+                    failure = null
+                    break
+                } catch (e: LanAuthException) {
+                    failure = e
+                    authCode = e.code
+                    break
+                } catch (e: Exception) {
+                    failure = e
+                }
+            }
+            mainHandler.post {
+                finishConnect(
+                    pair = pair,
+                    manual = manual,
+                    onResult = onResult,
+                    offeredAddress = offeredAddress,
+                    authName = authName,
+                    authCode = authCode,
+                    failure = failure,
+                    port = port,
+                    addressesEmpty = addresses.isEmpty(),
+                )
+            }
+        }
+    }
+
+    private fun finishConnect(
+        pair: LanPair,
+        manual: Boolean,
+        onResult: ((Boolean, String) -> Unit)?,
+        offeredAddress: String?,
+        authName: String?,
+        authCode: Int?,
+        failure: Exception?,
+        port: Int,
+        addressesEmpty: Boolean,
+    ) {
+        connecting.value = false
+        if (offeredAddress != null) {
+            cancelAutoRetries()
+            btFallback.value = false
+            setBluetoothDefer(0)
+            val now = System.currentTimeMillis()
+            val name = authName?.ifBlank { pair.name } ?: pair.name
+            val addresses = (listOf(offeredAddress) + pair.addresses)
+                .distinct()
+                .take(MAX_PAIR_ADDRESSES)
+            settings.upsertLanPair(
+                pair.copy(
+                    name = name,
+                    addresses = addresses,
+                    port = port,
+                    lastTransport = "lan",
+                    lastUsedAt = now,
+                )
+            )
+            settings.updateLastPcId(pair.pcId)
+            needsRepair.value = needsRepair.value - pair.pcId
+            error.value = null
+            status.value = "已连接: $name"
+            log("LAN 已连接: $name（$offeredAddress:$port）")
+            onResult?.invoke(true, "局域网已连接")
+            return
+        }
+
+        val authText = when (authCode) {
+            ProtocolConsts.Lan.AuthError.AUTH_FAILED -> "PC 已无此设备令牌，请重新配对"
+            ProtocolConsts.Lan.AuthError.PAIRING_DISABLED -> "PC 未启用配对"
+            ProtocolConsts.Lan.AuthError.RATE_LIMITED -> "配对尝试过多，请稍后再试"
+            ProtocolConsts.Lan.AuthError.BUSY -> "PC 正忙（已有其他设备在线）"
+            null -> null
+            else -> "协议/版本错误"
+        }
+        if (authText != null) {
+            if (authCode == ProtocolConsts.Lan.AuthError.AUTH_FAILED) {
+                needsRepair.value = needsRepair.value + pair.pcId
+            }
+            error.value = authText
+            setBluetoothDefer(0)
+            cancelAutoRetries()
+            log("LAN 认证失败: code=$authCode")
+            onResult?.invoke(false, authText)
+            return
+        }
+
+        val text = "无法连接 PC（检查地址/防火墙/同一局域网）"
+        error.value = text
+        log("LAN 连接失败: ${failure?.message ?: failure?.javaClass?.simpleName ?: "无响应"}")
+        onResult?.invoke(false, text)
+        if (manual) {
+            setBluetoothDefer(0)
+        } else {
+            if (retryAttempt == 0 || addressesEmpty) scan(manual = false)
+            scheduleAutoRetry()
+        }
+    }
+
+    private fun scheduleAutoRetry() {
+        val delays = LanRetryPolicy.retryDelays(retryStartup)
+        if (retryAttempt >= delays.size) {
+            setBluetoothDefer(0)
+            log("LAN 自动连接重试已用尽，允许蓝牙兜底")
+            return
+        }
+        val delay = delays[retryAttempt]
+        retryAttempt++
+        val generation = ++retryGeneration
+        mainHandler.postDelayed({
+            if (generation != retryGeneration || connecting.value || pairing.value) return@postDelayed
+            if (!autoEnabled() || btFallback.value || isSessionActive()) {
+                setBluetoothDefer(0)
+                return@postDelayed
+            }
+            val target = preferredPair() ?: return@postDelayed
+            lastAutoAttemptAt = System.currentTimeMillis()
+            log("LAN 同方式重试（第 $retryAttempt/${delays.size} 次）")
+            startConnect(target, manual = false, onResult = null)
+        }, delay)
+    }
+
+    private fun cancelAutoRetries() {
+        retryGeneration++
+        retryAttempt = 0
+    }
+
+    private fun autoEnabled(): Boolean =
+        settings.lanClientEnabled && settings.lanAutoConnect && settings.lanPairs.isNotEmpty()
+
+    private fun preferredPair(): LanPair? =
+        settings.lastPcId?.let { id -> settings.lanPairs.firstOrNull { it.pcId == id } }
+            ?: settings.lanPairs.maxByOrNull { it.lastUsedAt }
+
+    private fun updatePairTransport(pcId: String, transport: String) {
+        val pair = settings.lanPairs.firstOrNull { it.pcId == pcId } ?: return
+        if (pair.lastTransport == transport) return
+        settings.upsertLanPair(pair.copy(lastTransport = transport, lastUsedAt = System.currentTimeMillis()))
     }
 
     /** SessionController 在蓝牙读线程收到 LAN_INFO 后调用。 */
@@ -208,6 +508,26 @@ class LanController(
             }
         }
         needsRepair.value = repair
+        maybeAutoConnectFromDiscovery(results)
+    }
+
+    /** 未连接状态下发现已配对 PC → 自动局域网连接（不改变已建立连接方式）。 */
+    private fun maybeAutoConnectFromDiscovery(results: List<LanDiscoveredPc>) {
+        if (isSessionActive() || connecting.value || btFallback.value || !autoEnabled()) return
+        val now = System.currentTimeMillis()
+        if (now - lastAutoAttemptAt < 30_000) return
+        val result = results.firstOrNull { pc ->
+            pc.listening && settings.lanPairs.any { it.pcId == pc.pcId }
+        } ?: return
+        val pair = settings.lanPairs.firstOrNull { it.pcId == result.pcId } ?: return
+        lastAutoAttemptAt = now
+        autoAttempted = true
+        retryStartup = true
+        retryAttempt = 0
+        deferWindowMs = LanRetryPolicy.START_WINDOW_MS
+        setBluetoothDefer(now + deferWindowMs)
+        log("LAN 发现已配对 PC，自动连接: ${result.name}")
+        startConnect(pair, manual = false, onResult = null)
     }
 
     /**

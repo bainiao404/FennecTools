@@ -61,6 +61,7 @@ import com.simpletouch.designsystem.components.MiCard
 import com.simpletouch.designsystem.components.MiRow
 import com.simpletouch.net.LanDiscoveredPc
 import com.simpletouch.protocol.ProtocolConsts
+import com.simpletouch.transport.LinkKind
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -109,11 +110,12 @@ internal fun ConnectionScreen(
             listening = listening,
             connected = connected,
             connectedAtMs = connectedAtMs,
+            transport = session.transport.value,
             onStart = onStart,
             onStop = onStop,
         )
         BatteryGuideCard()
-        LanCard(settings = settings, lan = lan)
+        LanCard(settings = settings, lan = lan, session = session)
         QuickEntriesCard(
             touchpadEnabled = touchpadEnabled,
             textEnabled = textEnabled,
@@ -137,6 +139,7 @@ private fun ConnectionHeroCard(
     listening: Boolean,
     connected: Boolean,
     connectedAtMs: Long?,
+    transport: LinkKind?,
     onStart: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -176,7 +179,14 @@ private fun ConnectionHeroCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (connected) "已连接 $duration" else statusText,
+                        text = if (connected) {
+                            val channel = when (transport) {
+                                LinkKind.LAN -> " · 局域网"
+                                LinkKind.BLUETOOTH -> " · 蓝牙"
+                                null -> ""
+                            }
+                            "已连接 $duration$channel"
+                        } else statusText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
@@ -246,11 +256,13 @@ private fun BatteryGuideCard() {
  * 配对新 PC（配对码 → 设备令牌）与已配对管理。
  */
 @Composable
-private fun LanCard(settings: SettingsStore, lan: LanController) {
+private fun LanCard(settings: SettingsStore, lan: LanController, session: SessionController) {
     val context = LocalContext.current
     val info = lan.info.value
     val pairs = lan.pairs
     val pairing = lan.pairing.value
+    val connecting = lan.connecting.value
+    val transport = session.transport.value
     val listening = info != null && info.flags and ProtocolConsts.Lan.FLAG_LISTENING != 0
     var showPair by remember { mutableStateOf(false) }
     var showManage by remember { mutableStateOf(false) }
@@ -263,6 +275,7 @@ private fun LanCard(settings: SettingsStore, lan: LanController) {
     }
     val subtitle = buildString {
         append(lan.status.value)
+        if (transport == LinkKind.LAN) append(" · 当前通道局域网")
         if (endpoint != null) append(" · ").append(endpoint)
     }
 
@@ -316,13 +329,13 @@ private fun LanCard(settings: SettingsStore, lan: LanController) {
                     },
                     kind = MiButtonKind.Primary,
                     modifier = Modifier.weight(1f),
-                    enabled = !pairing,
+                    enabled = !pairing && !connecting,
                 )
                 MiButton(
                     text = "发现附近 PC",
                     onClick = { showDiscovery = true },
                     kind = MiButtonKind.Outline,
-                    enabled = !pairing,
+                    enabled = !pairing && !connecting,
                 )
                 if (pairs.isNotEmpty()) {
                     MiButton(
@@ -331,6 +344,52 @@ private fun LanCard(settings: SettingsStore, lan: LanController) {
                         kind = MiButtonKind.Text,
                         enabled = !pairing,
                     )
+                }
+            }
+            if (connecting) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("正在连接局域网…", style = MaterialTheme.typography.bodySmall)
+                }
+            } else if (pairs.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = when (transport) {
+                            LinkKind.LAN -> "当前通道：局域网"
+                            LinkKind.BLUETOOTH -> "当前通道：蓝牙"
+                            null -> "未连接"
+                        },
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (transport == LinkKind.LAN) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MiExt.textTertiary
+                        },
+                    )
+                    if (transport != LinkKind.LAN) {
+                        MiButton(
+                            text = if (transport == LinkKind.BLUETOOTH) "切换到局域网" else "连接已配对 PC",
+                            onClick = {
+                                lan.connect(manual = true) { ok, message ->
+                                    Toast.makeText(
+                                        context,
+                                        message,
+                                        if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+                                    ).show()
+                                }
+                            },
+                            kind = MiButtonKind.Outline,
+                            compact = true,
+                            enabled = !pairing,
+                        )
+                    }
                 }
             }
             if (pairing) {
@@ -370,7 +429,7 @@ private fun LanCard(settings: SettingsStore, lan: LanController) {
         ManageLanPairsDialog(lan = lan, onDismiss = { showManage = false })
     }
     if (showDiscovery) {
-        DiscoverySheet(lan = lan, onDismiss = { showDiscovery = false })
+        DiscoverySheet(lan = lan, session = session, onDismiss = { showDiscovery = false })
     }
 }
 
@@ -476,12 +535,15 @@ private fun PairLanPcDialog(
  * 未配对项可直接进入配对弹层（地址/端口预填）。
  */
 @Composable
-private fun DiscoverySheet(lan: LanController, onDismiss: () -> Unit) {
+private fun DiscoverySheet(lan: LanController, session: SessionController, onDismiss: () -> Unit) {
+    val context = LocalContext.current
     val results = lan.discovered.value
     val scanning = lan.discovering.value
+    val connecting = lan.connecting.value
     val error = lan.discoveryError.value
     val pairs = lan.pairs
     val repair = lan.needsRepair.value
+    val transport = session.transport.value
     var pairTarget by remember { mutableStateOf<LanDiscoveredPc?>(null) }
 
     LaunchedEffect(Unit) { lan.scan() }
@@ -507,6 +569,16 @@ private fun DiscoverySheet(lan: LanController, onDismiss: () -> Unit) {
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("正在扫描局域网…", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (connecting) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("正在连接局域网…", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 error?.let { message ->
@@ -561,11 +633,25 @@ private fun DiscoverySheet(lan: LanController, onDismiss: () -> Unit) {
                             }
                         }
                         when {
-                            pair != null && !needRepair -> Text(
-                                text = "已配对",
+                            pair != null && !needRepair && transport == LinkKind.LAN -> Text(
+                                text = "已连接",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
+                            pair != null && !needRepair -> TextButton(
+                                enabled = !scanning && !connecting,
+                                onClick = {
+                                    lan.connect(manual = true, pair = pair) { ok, message ->
+                                        Toast.makeText(
+                                            context,
+                                            message,
+                                            if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                                },
+                            ) {
+                                Text("连接")
+                            }
                             else -> TextButton(
                                 enabled = result.listening && result.pairingEnabled && !scanning,
                                 onClick = { pairTarget = result },

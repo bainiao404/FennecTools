@@ -785,6 +785,7 @@ class MainActivity : ComponentActivity() {
                                     lan = lan,
                                     onStart = { maybeStart() },
                                     onStop = {
+                                        lan.stopAutoConnect()
                                         session.stop()
                                         ConnectionService.stop(this@MainActivity)
                                     },
@@ -922,6 +923,8 @@ class MainActivity : ComponentActivity() {
 
     private fun startListening() {
         session.start()
+        // 0.37.0 P5：重新开始监听时再走一次局域网优先
+        lan.startAutoConnect()
         // M4：前台服务保活——监听转入后台/息屏后仍持续（配合电池优化白名单）
         ConnectionService.start(this)
     }

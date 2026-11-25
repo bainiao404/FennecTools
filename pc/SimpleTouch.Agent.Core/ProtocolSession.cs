@@ -11,6 +11,7 @@ public sealed class ProtocolSession : IAsyncDisposable
     private readonly ITransport _transport;
     private int _txSeq;
     private TaskCompletionSource<HelloMessage>? _helloTcs;
+    private volatile HelloMessage? _lastHello;
     private readonly ConcurrentQueue<TaskCompletionSource<PongMessage>> _pongWaiters = new();
 
     public string? PeerName { get; private set; }
@@ -36,6 +37,7 @@ public sealed class ProtocolSession : IAsyncDisposable
                 PeerName = hello.Name;
                 PeerVersion = hello.Version;
                 PeerCaps = hello.Caps;
+                _lastHello = hello; // 接收可能早于 HandshakeAsync（局域网链路建立即收包）
                 _helloTcs?.TrySetResult(hello);
                 break;
             case PingMessage ping:
@@ -60,6 +62,11 @@ public sealed class ProtocolSession : IAsyncDisposable
     public async Task<bool> HandshakeAsync(string localName, int localCaps, bool sendReady, CancellationToken ct = default)
     {
         _helloTcs = new TaskCompletionSource<HelloMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (_lastHello is { } earlyHello)
+        {
+            // 接收线程可能先收到对端 HELLO（局域网认证后对端立即发送）
+            _helloTcs.TrySetResult(earlyHello);
+        }
         await SendAsync(new HelloMessage(ProtocolConsts.ProtocolVersion, localCaps, localName), ct).ConfigureAwait(false);
 
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);

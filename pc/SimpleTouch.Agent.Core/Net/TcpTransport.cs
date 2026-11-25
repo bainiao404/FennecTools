@@ -16,6 +16,7 @@ public sealed class TcpTransport : ITransport
     private readonly SemaphoreSlim _sendGate = new(1, 1);
     private readonly CancellationTokenSource _cts = new();
     private readonly string _description;
+    private int _disposed;
 
     public event Action<ParsedFrame>? FrameReceived;
     public event Action<Exception?>? Disconnected;
@@ -95,6 +96,7 @@ public sealed class TcpTransport : ITransport
 
     public async ValueTask DisposeAsync()
     {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return; // ProtocolSession + 外层可能各释放一次
         _cts.Cancel();
         try { _stream.Dispose(); } catch { /* 已关闭 */ }
         try { _client.Dispose(); } catch { /* 已关闭 */ }

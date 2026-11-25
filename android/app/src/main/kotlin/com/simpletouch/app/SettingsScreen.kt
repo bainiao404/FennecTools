@@ -183,7 +183,7 @@ fun SettingsScreen(store: SettingsStore) {
                 icon = MiIcons.Rotate,
                 iconTint = MiTokens.IconText,
                 title = "自动连接",
-                subtitle = "开：未连接时优先尝试已配对 PC（连接调度随 P5 启用）",
+                subtitle = "开：未连接时优先尝试已配对 PC；失败后接受蓝牙兜底",
                 checked = store.lanAutoConnect,
                 onCheckedChange = { store.updateLanAutoConnect(it) },
             )
