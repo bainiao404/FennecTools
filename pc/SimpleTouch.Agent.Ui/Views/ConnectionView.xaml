@@ -75,6 +75,10 @@
 
                     <CheckBox Content="启用局域网直连" IsChecked="{Binding LanServerEnabled}"
                               Margin="0,10,0,0" />
+                    <CheckBox Content="允许附近设备发现（UDP 47820）" IsChecked="{Binding LanDiscoveryEnabled}"
+                              Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding LanDiscoveryStatusText}" Style="{StaticResource HintTextStyle}"
+                               Margin="0,2,0,0" />
 
                     <Grid Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>

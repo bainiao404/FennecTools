@@ -1,4 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- 0.37.0 局域网 TCP 客户端：Raw Socket 需要 INTERNET（普通权限，安装即授予） -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 0.37.0 P4 UDP 主动发现：枚举 WiFi/以太网 Network 与 LinkProperties（普通权限） -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 </manifest>

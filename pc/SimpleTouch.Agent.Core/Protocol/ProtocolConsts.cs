@@ -131,6 +131,9 @@ public static class ProtocolConsts
         public const int MaxAddresses = 4;
         public const byte FlagListening = 0x01;
         public const byte FlagPairingEnabled = 0x02;
+        public const byte FlagClientKnown = 0x04;
+        public const byte DiscoveryFlagsMask = FlagListening | FlagPairingEnabled | FlagClientKnown;
+        public const byte DiscoveryVersion = 1;
 
         public const string InfoMagic = "STL1";
         public const string ErrorMagic = "STL0";

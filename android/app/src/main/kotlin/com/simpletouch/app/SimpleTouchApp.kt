@@ -53,10 +53,14 @@ class SimpleTouchApp : Application(), MiThemeModeProvider {
         lan = LanController(
             settingsStore,
             android.os.Handler(android.os.Looper.getMainLooper()),
+            activeProvider = { session.listening.value || session.channel.value != null },
+            context = this,
             log = { message -> session.addLog(message) },
             sendControl = { message -> session.sendControl(message) },
         )
         session.onLanInfo = { message -> lan.onLanInfo(message) }
+        // P4：UDP 周期发现（首次 5 s，之后 60 s；仅在应用监听/已连接时执行）
+        lan.startPeriodicDiscovery()
         // 0.30.0：剪贴板总开关由设置注入（关=丢弃 PC 推送，图片回 ACK 4）
         session.clipboard.enabledProvider = { settingsStore.clipboardEnabled }
         // 0.31.0：快捷粘贴结果 Toast（控制器保证回调在主线程；Application context 可在页面外提示）

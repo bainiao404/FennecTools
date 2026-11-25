@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -58,6 +59,7 @@ import com.simpletouch.designsystem.components.MiButton
 import com.simpletouch.designsystem.components.MiButtonKind
 import com.simpletouch.designsystem.components.MiCard
 import com.simpletouch.designsystem.components.MiRow
+import com.simpletouch.net.LanDiscoveredPc
 import com.simpletouch.protocol.ProtocolConsts
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -252,6 +254,7 @@ private fun LanCard(settings: SettingsStore, lan: LanController) {
     val listening = info != null && info.flags and ProtocolConsts.Lan.FLAG_LISTENING != 0
     var showPair by remember { mutableStateOf(false) }
     var showManage by remember { mutableStateOf(false) }
+    var showDiscovery by remember { mutableStateOf(false) }
 
     val endpoint: String? = info?.let { current ->
         current.addresses.firstOrNull()?.let { "$it:${current.port}" }
@@ -307,6 +310,7 @@ private fun LanCard(settings: SettingsStore, lan: LanController) {
                         if (info != null && !listening) {
                             Toast.makeText(context, "PC 未启用局域网服务", Toast.LENGTH_SHORT).show()
                         } else {
+                            lan.requestInfo()
                             showPair = true
                         }
                     },
@@ -314,24 +318,20 @@ private fun LanCard(settings: SettingsStore, lan: LanController) {
                     modifier = Modifier.weight(1f),
                     enabled = !pairing,
                 )
+                MiButton(
+                    text = "发现附近 PC",
+                    onClick = { showDiscovery = true },
+                    kind = MiButtonKind.Outline,
+                    enabled = !pairing,
+                )
                 if (pairs.isNotEmpty()) {
                     MiButton(
                         text = "管理 ${pairs.size}",
                         onClick = { showManage = true },
-                        kind = MiButtonKind.Outline,
+                        kind = MiButtonKind.Text,
                         enabled = !pairing,
                     )
                 }
-                MiButton(
-                    text = "刷新",
-                    onClick = {
-                        if (!lan.requestInfo()) {
-                            Toast.makeText(context, "需先通过蓝牙连接 PC 才能刷新", Toast.LENGTH_SHORT).show()
-                        }
-                    },
-                    kind = MiButtonKind.Text,
-                    enabled = !pairing,
-                )
             }
             if (pairing) {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -355,7 +355,7 @@ private fun LanCard(settings: SettingsStore, lan: LanController) {
             if (info == null && pairs.isEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = "首次配对：在 PC 端读取配对码后点「配对新 PC」。配对成功后无需再次输入。",
+                    text = "首次配对：点「发现附近 PC」自动扫描局域网，或读取 PC 端配对码后手动输入。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MiExt.textTertiary,
                 )
@@ -369,16 +369,24 @@ private fun LanCard(settings: SettingsStore, lan: LanController) {
     if (showManage) {
         ManageLanPairsDialog(lan = lan, onDismiss = { showManage = false })
     }
+    if (showDiscovery) {
+        DiscoverySheet(lan = lan, onDismiss = { showDiscovery = false })
+    }
 }
 
 /** 配对弹层：地址/端口 + PC 自定义配对码 → 认证并保存 32B 设备令牌。 */
 @Composable
-private fun PairLanPcDialog(lan: LanController, onDismiss: () -> Unit) {
+private fun PairLanPcDialog(
+    lan: LanController,
+    initialAddress: String? = null,
+    initialPort: Int? = null,
+    onDismiss: () -> Unit,
+) {
     val context = LocalContext.current
     val suggested = remember { lan.suggestedEndpoint() }
-    var address by remember { mutableStateOf(suggested?.first ?: "") }
+    var address by remember { mutableStateOf(initialAddress ?: suggested?.first ?: "") }
     var port by remember {
-        mutableStateOf((suggested?.second ?: ProtocolConsts.Lan.TCP_PORT).toString())
+        mutableStateOf((initialPort ?: suggested?.second ?: ProtocolConsts.Lan.TCP_PORT).toString())
     }
     var code by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
@@ -461,6 +469,140 @@ private fun PairLanPcDialog(lan: LanController, onDismiss: () -> Unit) {
             TextButton(enabled = !pairing, onClick = onDismiss) { Text("取消") }
         },
     )
+}
+
+/**
+ * P4 发现弹层：打开即扫描（UDP 47820，约 1.2 s）；已配对项显示状态，
+ * 未配对项可直接进入配对弹层（地址/端口预填）。
+ */
+@Composable
+private fun DiscoverySheet(lan: LanController, onDismiss: () -> Unit) {
+    val results = lan.discovered.value
+    val scanning = lan.discovering.value
+    val error = lan.discoveryError.value
+    val pairs = lan.pairs
+    val repair = lan.needsRepair.value
+    var pairTarget by remember { mutableStateOf<LanDiscoveredPc?>(null) }
+
+    LaunchedEffect(Unit) { lan.scan() }
+
+    AlertDialog(
+        onDismissRequest = {
+            lan.cancelScan()
+            onDismiss()
+        },
+        title = { Text("发现附近 PC") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 380.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (scanning) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("正在扫描局域网…", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                error?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                if (!scanning && results.isEmpty() && error == null) {
+                    Text(
+                        text = "未发现 PC",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                results.forEach { result ->
+                    val pair = pairs.firstOrNull { it.pcId == result.pcId }
+                    val needRepair = pair != null && repair.contains(result.pcId)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = result.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = "${result.address}:${result.port}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            val state = buildList {
+                                if (pair == null) add("未配对")
+                                if (needRepair) add("PC 已无此配对")
+                                if (!result.listening) add("PC 未监听")
+                                if (!result.pairingEnabled) add("配对未开启")
+                            }
+                            if (state.isNotEmpty()) {
+                                Text(
+                                    text = state.joinToString(" · "),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (needRepair || !result.listening) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MiExt.textTertiary
+                                    },
+                                )
+                            }
+                        }
+                        when {
+                            pair != null && !needRepair -> Text(
+                                text = "已配对",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            else -> TextButton(
+                                enabled = result.listening && result.pairingEnabled && !scanning,
+                                onClick = { pairTarget = result },
+                            ) {
+                                Text(if (needRepair) "重新配对" else "配对")
+                            }
+                        }
+                    }
+                }
+                Text(
+                    text = "后台每 60 秒自动刷新（可在设置关闭）。发现仅更新地址，不会切换当前连接方式。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MiExt.textTertiary,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !scanning, onClick = { lan.scan() }) { Text("重新扫描") }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = {
+                    lan.cancelScan()
+                    onDismiss()
+                },
+            ) { Text("关闭") }
+        },
+    )
+
+    pairTarget?.let { target ->
+        PairLanPcDialog(
+            lan = lan,
+            initialAddress = target.address,
+            initialPort = target.port,
+            onDismiss = { pairTarget = null },
+        )
+    }
 }
 
 /** 已配对 PC 管理：忘记即删除本地令牌（PC 侧需另行重置）。 */

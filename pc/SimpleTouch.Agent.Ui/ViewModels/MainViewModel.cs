@@ -151,6 +151,10 @@ public sealed class MainViewModel : ObservableObject
     private string _lanHintText = "";
     public string LanHintText { get => _lanHintText; private set => Set(ref _lanHintText, value); }
 
+    private string _lanDiscoveryStatusText = "";
+    /// <summary>0.37.0 P4：UDP 发现服务状态（监听中/已关闭/端口占用）。</summary>
+    public string LanDiscoveryStatusText { get => _lanDiscoveryStatusText; private set => Set(ref _lanDiscoveryStatusText, value); }
+
     public ObservableCollection<LanDeviceRow> LanPairedDevices { get; } = new();
 
     private LanDeviceRow? _selectedLanDevice;
@@ -173,6 +177,7 @@ public sealed class MainViewModel : ObservableObject
             if (!Set(ref _lanDiscoveryEnabled, value)) return;
             if (_host is not null) _host.SetLanDiscoveryEnabled(value);
             else { _localSettings.LanDiscoveryEnabled = value; _localSettings.Save(_settingsPath); }
+            RefreshLan();
         }
     }
 
@@ -940,6 +945,9 @@ public sealed class MainViewModel : ObservableObject
             LanPortEdit = _localSettings.LanPort.ToString();
             _lanDiscoveryEnabled = _localSettings.LanDiscoveryEnabled;
             Raise(nameof(LanDiscoveryEnabled));
+            LanDiscoveryStatusText = _localSettings.LanDiscoveryEnabled
+                ? "未启动（启动连接后监听）"
+                : "已关闭";
             LanHintText = "手机首次配对时输入此配对码；配对成功后令牌自动保存。";
             RefreshLanRows(_localSettings.LanPairedDevices);
             return;
@@ -956,6 +964,7 @@ public sealed class MainViewModel : ObservableObject
         LanPortEdit = host.LanPort.ToString();
         _lanDiscoveryEnabled = host.Settings.LanDiscoveryEnabled;
         Raise(nameof(LanDiscoveryEnabled));
+        LanDiscoveryStatusText = host.LanDiscoveryStatusText;
         LanHintText = host.LanListening
             ? "手机首次配对时输入此配对码；配对成功后令牌自动保存。"
             : "服务未监听：检查「启动连接」或端口占用。";

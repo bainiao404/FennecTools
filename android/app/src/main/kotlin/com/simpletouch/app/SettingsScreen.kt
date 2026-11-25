@@ -168,6 +168,36 @@ fun SettingsScreen(store: SettingsStore) {
             )
         }
 
+        // 局域网（0.37.0 P4：直连/自动连接/周期发现）
+        SettingsGroup("局域网") {
+            SwitchSettingRow(
+                icon = MiIcons.Link,
+                iconTint = MiTokens.IconAccent,
+                title = "局域网直连",
+                subtitle = if (store.lanClientEnabled) "开：允许配对与局域网连接" else "关：只保留蓝牙通道",
+                checked = store.lanClientEnabled,
+                onCheckedChange = { store.updateLanClientEnabled(it) },
+            )
+            SettingsDivider()
+            SwitchSettingRow(
+                icon = MiIcons.Rotate,
+                iconTint = MiTokens.IconText,
+                title = "自动连接",
+                subtitle = "开：未连接时优先尝试已配对 PC（连接调度随 P5 启用）",
+                checked = store.lanAutoConnect,
+                onCheckedChange = { store.updateLanAutoConnect(it) },
+            )
+            SettingsDivider()
+            SwitchSettingRow(
+                icon = MiIcons.Gauge,
+                iconTint = MiTokens.IconFile,
+                title = "后台周期发现",
+                subtitle = if (store.lanDiscoveryPeriodic) "开：监听期间每 60 秒扫描附近 PC" else "关：仅手动「发现附近 PC」",
+                checked = store.lanDiscoveryPeriodic,
+                onCheckedChange = { store.updateLanDiscoveryPeriodic(it) },
+            )
+        }
+
         // 关于
         SettingsGroup("关于") {
             MiRow(

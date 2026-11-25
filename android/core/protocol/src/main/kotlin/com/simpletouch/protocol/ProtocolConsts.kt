@@ -124,6 +124,9 @@ object ProtocolConsts {
         const val MAX_ADDRESSES = 4
         const val FLAG_LISTENING = 0x01
         const val FLAG_PAIRING_ENABLED = 0x02
+        const val FLAG_CLIENT_KNOWN = 0x04
+        const val DISCOVERY_FLAGS_MASK = 0x07
+        const val DISCOVERY_VERSION = 1
 
         const val INFO_MAGIC = "STL1"
         const val ERROR_MAGIC = "STL0"

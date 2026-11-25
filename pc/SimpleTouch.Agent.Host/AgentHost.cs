@@ -107,6 +107,10 @@ public sealed class AgentHost : IAsyncDisposable
     private readonly object _lanGate = new();
     private LanServer? _lanServer;
     private string? _lanError;
+    private LanDiscoveryResponder? _lanDiscovery;
+    private string? _lanDiscoveryError;
+    private readonly object _lanDiscoveryLogGate = new();
+    private readonly Dictionary<string, string> _lanDiscoveryLogged = new(StringComparer.Ordinal);
 
     public string DeviceName { get; }
     public AgentSettings Settings { get; }
@@ -139,6 +143,14 @@ public sealed class AgentHost : IAsyncDisposable
     public bool LanListening => _lanServer?.IsListening == true;
     public string? LanError => _lanError;
     public string LanStatusText => LanListening ? $"监听中 :{LanPort}" : _lanError ?? "未启动";
+    public bool LanDiscoveryEnabled => Settings.LanDiscoveryEnabled;
+    public bool LanDiscoveryListening => _lanDiscovery?.IsListening == true;
+    public string? LanDiscoveryError => _lanDiscoveryError;
+    public string LanDiscoveryStatusText => LanDiscoveryListening
+        ? $"监听中 :{ProtocolConsts.Lan.DiscoveryPort}"
+        : !Settings.LanDiscoveryEnabled
+            ? "已关闭"
+            : _lanDiscoveryError ?? "未启动";
     public IReadOnlyList<LanPairedDevice> LanPairedDevices => _lanDevices.Snapshot();
     public IReadOnlyList<string> LanIpAddresses => SimpleTouch.Core.Net.LanAddresses.GetLanIpv4();
 
@@ -282,6 +294,59 @@ public sealed class AgentHost : IAsyncDisposable
         return server;
     }
 
+    private LanDiscoveryResponder CreateLanDiscovery()
+    {
+        var responder = new LanDiscoveryResponder(
+            Convert.FromHexString(Settings.LanPcId),
+            Environment.MachineName,
+            () => new LanDiscoveryResponderState(
+                _lanServer?.IsListening == true,
+                LanPairingCode.IsValid(Settings.LanPairCode),
+                (ushort)(_lanServer?.Port ?? Settings.LanPort)),
+            deviceId => _lanDevices.TryGet(deviceId) is not null);
+        responder.Answered += OnLanDiscoveryAnswered;
+        return responder;
+    }
+
+    /// <summary>发现查询日志节流：同来源同配对状态只记一次，避免 60s 周期扫描刷屏。</summary>
+    private void OnLanDiscoveryAnswered(LanDiscoveryAnswer answer)
+    {
+        var source = answer.Source.ToString();
+        var state = answer.ClientKnown ? "已配对" : "未配对";
+        lock (_lanDiscoveryLogGate)
+        {
+            if (_lanDiscoveryLogged.TryGetValue(source, out var previous) && previous == state) return;
+            _lanDiscoveryLogged[source] = state;
+        }
+        Log.Info($"发现查询 ← {source}（{answer.DeviceName}，{state}）→ 已应答");
+    }
+
+    private void StartLanDiscoveryResponder()
+    {
+        if (!Settings.LanDiscoveryEnabled || Settings.ConnectionMode == "bt") return;
+        if (_lanServer?.IsListening != true) return;
+        try
+        {
+            _lanDiscovery ??= CreateLanDiscovery();
+            if (!_lanDiscovery.IsListening) _lanDiscovery.Start();
+            _lanDiscoveryError = null;
+            Log.Info($"局域网发现服务: 监听 0.0.0.0:{_lanDiscovery.Port}");
+        }
+        catch (Exception ex)
+        {
+            _lanDiscoveryError = ex.Message;
+            Log.Error($"局域网发现服务启动失败: {ex.Message}");
+        }
+    }
+
+    private void StopLanDiscoveryResponder()
+    {
+        try { _lanDiscovery?.Stop(); }
+        catch (Exception ex) { Log.Warn($"局域网发现服务停止失败: {ex.Message}"); }
+        _lanDiscovery = null;
+        _lanDiscoveryError = null;
+    }
+
     private void StartLanServer()
     {
         if (!Settings.LanServerEnabled || Settings.ConnectionMode == "bt") return;
@@ -290,6 +355,7 @@ public sealed class AgentHost : IAsyncDisposable
             _lanServer ??= CreateLanServer();
             if (!_lanServer.IsListening) _lanServer.Start();
             _lanError = null;
+            StartLanDiscoveryResponder();
         }
         catch (Exception ex)
         {
@@ -302,6 +368,7 @@ public sealed class AgentHost : IAsyncDisposable
 
     private void StopLanServer()
     {
+        StopLanDiscoveryResponder();
         try { _lanServer?.Stop(); }
         catch (Exception ex) { Log.Warn($"局域网服务停止失败: {ex.Message}"); }
         _lanError = null;
@@ -381,6 +448,7 @@ public sealed class AgentHost : IAsyncDisposable
 
         var wasListening = _lanServer?.IsListening == true;
         var old = _lanServer;
+        StopLanDiscoveryResponder();
         _lanServer = null;
         if (old is not null)
         {
@@ -436,6 +504,14 @@ public sealed class AgentHost : IAsyncDisposable
         if (Settings.LanDiscoveryEnabled == enabled) return;
         Settings.LanDiscoveryEnabled = enabled;
         lock (_lanGate) Settings.Save(_settingsPath);
+        if (enabled)
+        {
+            if (_lanServer?.IsListening == true) StartLanDiscoveryResponder();
+        }
+        else
+        {
+            StopLanDiscoveryResponder();
+        }
         LanChanged?.Invoke();
         Log.Info($"局域网主动发现: {(enabled ? "已启用" : "已关闭")}");
     }
@@ -1081,6 +1157,7 @@ public sealed class AgentHost : IAsyncDisposable
         _taskbar.Dispose();
         _audio.Dispose();
         _mic.Dispose();
+        StopLanDiscoveryResponder();
         var lan = _lanServer;
         _lanServer = null;
         if (lan is not null)

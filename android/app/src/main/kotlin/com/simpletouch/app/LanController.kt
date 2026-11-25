@@ -1,11 +1,15 @@
 package com.simpletouch.app
 
+import android.content.Context
 import android.os.Build
 import android.os.Handler
 import androidx.compose.runtime.mutableStateOf
 import com.simpletouch.net.LanAuthException
 import com.simpletouch.net.LanClient
 import com.simpletouch.net.LanCredentials
+import com.simpletouch.net.LanDiscoveredPc
+import com.simpletouch.net.LanDiscovery
+import com.simpletouch.net.LanDiscoveryClient
 import com.simpletouch.protocol.ProtocolConsts
 import com.simpletouch.protocol.StMessage
 import com.simpletouch.transport.LinkConnection
@@ -13,15 +17,21 @@ import com.simpletouch.transport.LinkKind
 import com.simpletouch.transport.LinkListener
 import java.util.concurrent.Executors
 
+/** 每个已配对 PC 保留的地址上限（与 SettingsStore 持久化一致）。 */
+private const val MAX_PAIR_ADDRESSES = 4
+
 /**
  * 0.37.0 局域网直连控制器（手机 = Client）：
  * - 处理 PC 在蓝牙会话下发的 LAN_INFO（发现地址/端口/配对状态）；
  * - 首次配对/重新配对：LanClient.authenticate（配对码 → 设备令牌），保存 settings.lanPairs；
+ * - P4 UDP 主动发现（手动 + 60 s 周期，更新已配对地址，不改变当前连接方式）；
  * - P3 不做自动连接/业务会话（P5 接 SessionController 双源仲裁）。
  */
 class LanController(
     private val settings: SettingsStore,
     private val mainHandler: Handler,
+    private val activeProvider: () -> Boolean,
+    context: Context,
     private val log: (String) -> Unit,
     private val sendControl: (StMessage) -> Boolean,
 ) {
@@ -45,8 +55,45 @@ class LanController(
 
     val pairs: List<LanPair> get() = settings.lanPairs
 
+    /** P4 主动发现：最近一次扫描结果。 */
+    val discovered = mutableStateOf<List<LanDiscoveredPc>>(emptyList())
+
+    /** 扫描进行中（手动/周期共用）。 */
+    val discovering = mutableStateOf(false)
+
+    /** 手动扫描错误（空结果/网络不可用）；周期扫描不写。 */
+    val discoveryError = mutableStateOf<String?>(null)
+
+    /** PC 设备簿已无此配对（发现应答 CLIENT_KNOWN=false）。 */
+    val needsRepair = mutableStateOf<Set<String>>(emptySet())
+
+    val lastScanAt = mutableStateOf(0L)
+
+    private var scanGeneration = 0
+    private var lastDiscoverySummary: String? = null
+    private val discoveryClient = LanDiscoveryClient(context.applicationContext)
+
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "simpletouch-lan").apply { isDaemon = false }
+    }
+
+    private val periodicDiscovery = object : Runnable {
+        override fun run() {
+            if (activeProvider() && settings.lanClientEnabled && settings.lanDiscoveryPeriodic) {
+                scan(manual = false)
+            }
+            mainHandler.postDelayed(this, DISCOVERY_PERIOD_MS)
+        }
+    }
+
+    /** 周期发现（D9/D10）：首次 5 s，之后每 60 s；仅应用在监听/已连接时执行。 */
+    fun startPeriodicDiscovery(initialDelayMs: Long = 5_000) {
+        mainHandler.removeCallbacks(periodicDiscovery)
+        mainHandler.postDelayed(periodicDiscovery, initialDelayMs)
+    }
+
+    fun stopPeriodicDiscovery() {
+        mainHandler.removeCallbacks(periodicDiscovery)
     }
 
     /** SessionController 在蓝牙读线程收到 LAN_INFO 后调用。 */
@@ -82,6 +129,86 @@ class LanController(
 
     /** 请求 PC 刷新 LAN_INFO（经当前蓝牙链路）。 */
     fun requestInfo(): Boolean = sendControl(StMessage.LanInfoRequest)
+
+    /**
+     * UDP 主动发现（手动=面板打开/按钮；周期=60 s）。
+     * 结果按 pcId 合并；已配对项刷新地址/端口/名称（**不改变当前连接方式**）。
+     * [onComplete] 在主线程回调（扫码结束/取消后不回调）。
+     */
+    fun scan(
+        manual: Boolean = true,
+        onComplete: ((List<LanDiscoveredPc>) -> Unit)? = null,
+    ): Boolean {
+        if (discovering.value) return false
+        if (!settings.lanClientEnabled) {
+            if (manual) discoveryError.value = "局域网直连已关闭"
+            return false
+        }
+        val deviceId = settings.lanDeviceId
+        if (deviceId.length != 32) {
+            if (manual) discoveryError.value = "设备身份未初始化，请重启 App"
+            return false
+        }
+
+        discovering.value = true
+        if (manual) discoveryError.value = null
+        val generation = ++scanGeneration
+        executor.execute {
+            var failure: String? = null
+            val results = try {
+                discoveryClient.discover(deviceId, Build.MODEL ?: "Android")
+            } catch (e: Exception) {
+                failure = e.message ?: e.javaClass.simpleName
+                emptyList()
+            }
+            mainHandler.post {
+                if (generation != scanGeneration) return@post // 面板关闭/取消
+                discovering.value = false
+                lastScanAt.value = System.currentTimeMillis()
+                if (failure != null) {
+                    if (manual) discoveryError.value = "发现失败：$failure"
+                    log("LAN 发现失败: $failure")
+                    onComplete?.invoke(emptyList())
+                    return@post
+                }
+                applyDiscovered(results)
+                discovered.value = results
+                if (results.isEmpty() && manual) {
+                    discoveryError.value = "未发现 PC（确认同一局域网、PC 已开启局域网服务与发现）"
+                }
+                val summary = results.joinToString("，") { "${it.name}@${it.address}:${it.port}" }
+                if (results.isNotEmpty() && summary != lastDiscoverySummary) {
+                    lastDiscoverySummary = summary
+                    log("LAN 发现: $summary")
+                }
+                onComplete?.invoke(results)
+            }
+        }
+        return true
+    }
+
+    /** 面板关闭：丢弃本次扫描结果（底层 UDP 窗口约 1.2 s 后自然结束）。 */
+    fun cancelScan() {
+        scanGeneration++
+        discovering.value = false
+    }
+
+    /** 已配对项刷新地址（新地址优先）/端口/名称；CLIENT_KNOWN=false 标记需重新配对。 */
+    private fun applyDiscovered(results: List<LanDiscoveredPc>) {
+        val repair = mutableSetOf<String>()
+        results.forEach { result ->
+            val pair = settings.lanPairs.firstOrNull { it.pcId == result.pcId } ?: return@forEach
+            if (!result.clientKnown) repair += result.pcId
+            val name = result.name.ifBlank { pair.name }
+            val addresses = (listOf(result.address) + pair.addresses)
+                .distinct()
+                .take(MAX_PAIR_ADDRESSES)
+            if (addresses != pair.addresses || pair.port != result.port || pair.name != name) {
+                settings.upsertLanPair(pair.copy(name = name, addresses = addresses, port = result.port))
+            }
+        }
+        needsRepair.value = repair
+    }
 
     /**
      * 首次配对/重新配对：输入 PC 自定义配对码，认证成功后保存 pcId + 32B 令牌。
@@ -127,7 +254,9 @@ class LanController(
                 }
                 mainHandler.post {
                     val existing = settings.lanPairs.firstOrNull { it.pcId == auth.pcId }
-                    val addresses = ((existing?.addresses ?: emptyList()) + host).distinct().take(4)
+                    val addresses = ((existing?.addresses ?: emptyList()) + host)
+                        .distinct()
+                        .take(MAX_PAIR_ADDRESSES)
                     settings.upsertLanPair(
                         LanPair(
                             pcId = auth.pcId,
@@ -140,6 +269,7 @@ class LanController(
                         )
                     )
                     settings.updateLastPcId(auth.pcId)
+                    needsRepair.value = needsRepair.value - auth.pcId
                     pairing.value = false
                     error.value = null
                     status.value = "已配对: ${auth.pcName}"
@@ -174,6 +304,7 @@ class LanController(
 
     fun forget(pcId: String) {
         settings.removeLanPair(pcId)
+        needsRepair.value = needsRepair.value - pcId
         mainHandler.post {
             status.value = when {
                 settings.lanPairs.isEmpty() -> "未配对"
@@ -200,6 +331,11 @@ class LanController(
         code.length in 6..32 && code.all {
             it in '0'..'9' || it in 'A'..'Z' || it in 'a'..'z'
         }
+
+    companion object {
+        /** 周期发现间隔（D10：60 s）。 */
+        const val DISCOVERY_PERIOD_MS = LanDiscovery.PERIOD_MS
+    }
 
     /** authenticate 不使用回调；保持 LinkListener 接口完整。 */
     private object NoopListener : LinkListener {
