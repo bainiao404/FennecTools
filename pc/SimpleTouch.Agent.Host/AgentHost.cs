@@ -522,6 +522,18 @@ public sealed class AgentHost : IAsyncDisposable
         Log.Info("局域网配对已全部重置");
     }
 
+    /// <summary>连接方式（auto/bt/lan）：只落盘，下次 RunAsync 启动时生效。</summary>
+    public bool SetConnectionMode(string mode)
+    {
+        if (mode is not ("auto" or "bt" or "lan")) return false;
+        if (Settings.ConnectionMode == mode) return true;
+        Settings.ConnectionMode = mode;
+        lock (_lanGate) Settings.Save(_settingsPath);
+        LanChanged?.Invoke();
+        Log.Info($"连接方式已设为 {mode}（下次启动生效）");
+        return true;
+    }
+
     public void SetLanDiscoveryEnabled(bool enabled)
     {
         if (Settings.LanDiscoveryEnabled == enabled) return;
@@ -549,6 +561,13 @@ public sealed class AgentHost : IAsyncDisposable
         StartLanServer();
         try
         {
+            if (Settings.ConnectionMode == "lan")
+            {
+                // 仅局域网模式：不启动蓝牙循环；State 保持 Busy 让 UI「断开」可用
+                SetState(AgentState.Connecting,
+                    $"局域网监听中 :{Settings.LanPort}，等待手机连接…");
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
             while (!token.IsCancellationRequested)
             {
                 if (IsLanActive() || IsBtPaused())

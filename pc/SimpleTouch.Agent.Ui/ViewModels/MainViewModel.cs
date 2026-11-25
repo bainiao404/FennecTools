@@ -84,6 +84,12 @@ public sealed record LanDeviceRow(string DeviceId, string Name, string PairedAt,
 /// 主窗口 VM：连接/设置/日志三页数据 + AgentHost 生命周期。
 /// AgentHost 事件在 socket/线程池线程触发，统一经 Dispatcher 切回 UI。
 /// </summary>
+/// <summary>0.37.0 P6：连接方式下拉项（ToString 供 UIA/下拉文本）。</summary>
+public sealed record ConnectionModeOption(string Value, string Label)
+{
+    public override string ToString() => Label;
+}
+
 public sealed class MainViewModel : ObservableObject
 {
     private static readonly string ConfigDir = Path.Combine(AppContext.BaseDirectory, "config");
@@ -106,8 +112,38 @@ public sealed class MainViewModel : ObservableObject
     public string PeerText { get => _peerText; private set => Set(ref _peerText, value); }
     private string _capsText = "—";
     public string CapsText { get => _capsText; private set => Set(ref _capsText, value); }
-    public string StartHint => string.IsNullOrWhiteSpace(SelectedDevice) ? "请先选择设备" : SelectedDevice;
+    public string StartHint => SelectedConnectionMode.Value == "lan"
+        ? "仅局域网模式（无需蓝牙设备）"
+        : string.IsNullOrWhiteSpace(SelectedDevice) ? "请先选择设备" : SelectedDevice;
     public bool IsBusy => _state is AgentState.Connecting or AgentState.Connected or AgentState.Reconnecting;
+
+    // ---- 0.37.0 P6 连接方式（auto/bt/lan；下次启动生效） ----
+
+    public IReadOnlyList<ConnectionModeOption> ConnectionModes { get; } =
+    [
+        new("auto", "自动（优先局域网）"),
+        new("bt", "仅蓝牙"),
+        new("lan", "仅局域网"),
+    ];
+
+    private ConnectionModeOption _selectedConnectionMode = null!;
+    public ConnectionModeOption SelectedConnectionMode
+    {
+        get => _selectedConnectionMode;
+        set
+        {
+            if (!Set(ref _selectedConnectionMode, value)) return;
+            if (_host is not null) _host.SetConnectionMode(value.Value);
+            else { _localSettings.ConnectionMode = value.Value; _localSettings.Save(_settingsPath); }
+            Raise(nameof(StartHint));
+            Raise(nameof(ConnectionModeHint));
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    public string ConnectionModeHint => SelectedConnectionMode.Value == "lan"
+        ? "仅局域网模式无需选择蓝牙设备；启动后 PC 监听 TCP，等待手机连接。"
+        : "连接方式变更在下次「启动连接」时生效；当前会话不受影响。";
 
     // ---- 0.37.0 局域网直连（PC 作为服务端） ----
 
@@ -155,6 +191,10 @@ public sealed class MainViewModel : ObservableObject
     /// <summary>0.37.0 P4：UDP 发现服务状态（监听中/已关闭/端口占用）。</summary>
     public string LanDiscoveryStatusText { get => _lanDiscoveryStatusText; private set => Set(ref _lanDiscoveryStatusText, value); }
 
+    private string _firewallStatusText = "未检查";
+    /// <summary>0.37.0 P6：TCP 47821 / UDP 47820 防火墙规则状态。</summary>
+    public string FirewallStatusText { get => _firewallStatusText; private set => Set(ref _firewallStatusText, value); }
+
     public ObservableCollection<LanDeviceRow> LanPairedDevices { get; } = new();
 
     private LanDeviceRow? _selectedLanDevice;
@@ -186,6 +226,10 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand ApplyLanPortCommand { get; }
     public RelayCommand ForgetLanDeviceCommand { get; }
     public RelayCommand ResetLanPairedDevicesCommand { get; }
+    public RelayCommand AddFirewallRuleCommand { get; }
+    public RelayCommand RemoveFirewallRuleCommand { get; }
+    public RelayCommand RefreshFirewallCommand { get; }
+    public RelayCommand CopyFirewallCommandsCommand { get; }
 
     /// <summary>0.29.0 标题栏状态点语义（样式按 connected/connecting/reconnecting/idle 上色）。</summary>
     public string StatusKind => _state switch
@@ -779,7 +823,8 @@ public sealed class MainViewModel : ObservableObject
 
         Log.Emitted += line => _ = _dispatcher.BeginInvoke(() => AppendLog(line));
 
-        StartCommand = new RelayCommand(Start, () => !IsBusy && !string.IsNullOrWhiteSpace(SelectedDevice));
+        StartCommand = new RelayCommand(Start, () => !IsBusy &&
+            (!string.IsNullOrWhiteSpace(SelectedDevice) || SelectedConnectionMode.Value == "lan"));
         StopCommand = new RelayCommand(Stop, () => IsBusy);
         RefreshDevicesCommand = new RelayCommand(RefreshDevices, () => !IsBusy);
         ReloadHotkeysCommand = new RelayCommand(ReloadHotkeys);
@@ -805,8 +850,14 @@ public sealed class MainViewModel : ObservableObject
         ApplyLanPortCommand = new RelayCommand(ApplyLanPort);
         ForgetLanDeviceCommand = new RelayCommand(ForgetLanDevice, () => SelectedLanDevice is not null);
         ResetLanPairedDevicesCommand = new RelayCommand(ResetLanPairedDevices, () => LanPairedDevices.Count > 0);
+        AddFirewallRuleCommand = new RelayCommand(AddFirewallRules);
+        RemoveFirewallRuleCommand = new RelayCommand(RemoveFirewallRules);
+        RefreshFirewallCommand = new RelayCommand(RefreshFirewall);
+        CopyFirewallCommandsCommand = new RelayCommand(CopyFirewallCommands);
 
         _selectedDevice = _localSettings.DeviceName;
+        _selectedConnectionMode = ConnectionModes.FirstOrDefault(m => m.Value == _localSettings.ConnectionMode)
+                                  ?? ConnectionModes[0];
         _fileSaveDir = string.IsNullOrWhiteSpace(_localSettings.FileSaveDir) ? DefaultSaveDir : _localSettings.FileSaveDir;
         _audioBitrateKbps = Math.Clamp(_localSettings.AudioBitrateKbps, 96, 256);
         // 0.36.0 共享文件夹回显（配置唯一源=PC；手机端只读）
@@ -847,6 +898,7 @@ public sealed class MainViewModel : ObservableObject
         clipboardTimer.Start();
         RefreshClipboardStatus();
         RefreshLan();
+        RefreshFirewall();
     }
 
     // ===== 连接管理 =====
@@ -858,11 +910,17 @@ public sealed class MainViewModel : ObservableObject
             var names = await DeviceScanner.ListPairedDeviceNamesAsync();
             _ = _dispatcher.BeginInvoke(() =>
             {
+                // 仅局域网模式：把已配对局域网设备名并入下拉（无蓝牙设备也可启动）
+                var merged = names
+                    .Concat(_localSettings.LanPairedDevices.Select(d => d.Name))
+                    .Where(n => !string.IsNullOrWhiteSpace(n))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
                 Devices.Clear();
-                foreach (var n in names) Devices.Add(n);
-                if (SelectedDevice is "" || !names.Contains(SelectedDevice, StringComparer.OrdinalIgnoreCase))
+                foreach (var n in merged) Devices.Add(n);
+                if (SelectedDevice is "" || !merged.Contains(SelectedDevice, StringComparer.OrdinalIgnoreCase))
                 {
-                    SelectedDevice = names.Count > 0 ? names[0] : "";
+                    SelectedDevice = merged.Count > 0 ? merged[0] : "";
                 }
                 Raise(nameof(StartHint));
             });
@@ -877,7 +935,8 @@ public sealed class MainViewModel : ObservableObject
 
     private void Start()
     {
-        if (IsBusy || string.IsNullOrWhiteSpace(SelectedDevice)) return;
+        if (IsBusy) return;
+        if (string.IsNullOrWhiteSpace(SelectedDevice) && SelectedConnectionMode.Value != "lan") return;
         var device = SelectedDevice;
         var host = new AgentHost(device, ConfigDir);
         _host = host;
@@ -984,6 +1043,79 @@ public sealed class MainViewModel : ObservableObject
 
     private static string FormatLanTime(long unixMs) =>
         unixMs <= 0 ? "—" : DateTimeOffset.FromUnixTimeMilliseconds(unixMs).LocalDateTime.ToString("MM-dd HH:mm");
+
+    // ---- 0.37.0 P6 防火墙助手 ----
+
+    private void RefreshFirewall()
+    {
+        _ = Task.Run(() =>
+        {
+            var status = WindowsFirewall.Query();
+            _ = _dispatcher.BeginInvoke(() => FirewallStatusText = status.Display);
+        });
+    }
+
+    private void AddFirewallRules()
+    {
+        if (WindowsFirewall.IsAdministrator())
+        {
+            var ok = WindowsFirewall.AddRules(out var message);
+            FirewallStatusText = WindowsFirewall.Query().Display;
+            MessageBox.Show(message, "SimpleTouch 防火墙", MessageBoxButton.OK,
+                ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            return;
+        }
+        var started = WindowsFirewall.RequestElevatedAdd();
+        MessageBox.Show(
+            started ? "已请求管理员权限。请在 UAC 窗口确认，完成后点「刷新状态」。" : "未能启动提权（UAC 被取消或不可用）。",
+            "SimpleTouch 防火墙", MessageBoxButton.OK,
+            started ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        if (started) RefreshFirewallLater();
+    }
+
+    private void RemoveFirewallRules()
+    {
+        if (WindowsFirewall.IsAdministrator())
+        {
+            var ok = WindowsFirewall.RemoveRules(out var message);
+            FirewallStatusText = WindowsFirewall.Query().Display;
+            MessageBox.Show(message, "SimpleTouch 防火墙", MessageBoxButton.OK,
+                ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            return;
+        }
+        var started = WindowsFirewall.RequestElevatedRemove();
+        MessageBox.Show(
+            started ? "已请求管理员权限。请在 UAC 窗口确认，完成后点「刷新状态」。" : "未能启动提权（UAC 被取消或不可用）。",
+            "SimpleTouch 防火墙", MessageBoxButton.OK,
+            started ? MessageBoxImage.Information : MessageBoxImage.Warning);
+        if (started) RefreshFirewallLater();
+    }
+
+    private void RefreshFirewallLater()
+    {
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            RefreshFirewall();
+        };
+        timer.Start();
+    }
+
+    private void CopyFirewallCommands()
+    {
+        try
+        {
+            System.Windows.Clipboard.SetText(WindowsFirewall.ManualCommands());
+            MessageBox.Show("已复制两条 netsh 命令（管理员命令提示符中执行）。", "SimpleTouch 防火墙",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"复制失败: {ex.Message}", "SimpleTouch 防火墙",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
 
     private void SaveLanPairCode()
     {

@@ -694,6 +694,9 @@ private fun DiscoverySheet(lan: LanController, session: SessionController, onDis
 /** 已配对 PC 管理：忘记即删除本地令牌（PC 侧需另行重置）。 */
 @Composable
 private fun ManageLanPairsDialog(lan: LanController, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val repair = lan.needsRepair.value
+    val connecting = lan.connecting.value
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("已配对 PC") },
@@ -702,7 +705,7 @@ private fun ManageLanPairsDialog(lan: LanController, onDismiss: () -> Unit) {
             if (pairs.isEmpty()) {
                 Text("尚未配对任何 PC", style = MaterialTheme.typography.bodyMedium)
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     pairs.forEach { pair ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -719,7 +722,32 @@ private fun ManageLanPairsDialog(lan: LanController, onDismiss: () -> Unit) {
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
+                                val status = buildList {
+                                    add(if (pair.lastTransport == "lan") "上次：局域网" else "上次：蓝牙")
+                                    if (repair.contains(pair.pcId)) add("需重新配对")
+                                }.joinToString(" · ")
+                                Text(
+                                    text = status,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (repair.contains(pair.pcId)) {
+                                        MaterialTheme.colorScheme.error
+                                    } else {
+                                        MiExt.textTertiary
+                                    },
+                                )
                             }
+                            TextButton(
+                                enabled = !connecting,
+                                onClick = {
+                                    lan.connect(manual = true, pair = pair) { ok, message ->
+                                        Toast.makeText(
+                                            context,
+                                            message,
+                                            if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+                                        ).show()
+                                    }
+                                },
+                            ) { Text("连接") }
                             TextButton(onClick = { lan.forget(pair.pcId) }) {
                                 Text("忘记", color = MaterialTheme.colorScheme.error)
                             }

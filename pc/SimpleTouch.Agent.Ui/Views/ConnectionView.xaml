@@ -23,6 +23,11 @@
                         <Button Grid.Column="1" Content="刷新设备" Margin="8,0,0,0"
                                 Command="{Binding RefreshDevicesCommand}" />
                     </Grid>
+                    <TextBlock Text="连接方式" Style="{StaticResource LabelTextStyle}" Margin="0,12,0,0" />
+                    <ComboBox ItemsSource="{Binding ConnectionModes}" DisplayMemberPath="Label"
+                              SelectedItem="{Binding SelectedConnectionMode}" Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding ConnectionModeHint}" Style="{StaticResource HintTextStyle}"
+                               TextWrapping="Wrap" Margin="0,4,0,0" />
                 </StackPanel>
             </Border>
 
@@ -114,6 +119,19 @@
                     <TextBlock Text="{Binding LanStatusText}" FontSize="13" Margin="0,8,0,0" />
                     <TextBlock Text="{Binding LanAddressesText}" Style="{StaticResource HintTextStyle}"
                                TextWrapping="Wrap" Margin="0,2,0,0" />
+
+                    <TextBlock Text="Windows 防火墙（TCP 47821 / UDP 47820）"
+                               Style="{StaticResource SectionTitleStyle}" Margin="0,12,0,0" />
+                    <TextBlock Text="{Binding FirewallStatusText}" Style="{StaticResource HintTextStyle}"
+                               TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <TextBlock Text="规则仅对「专用/域」网络生效；当前网络为「公用」时请在 Windows 设置中切换。"
+                               Style="{StaticResource HintTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                    <WrapPanel Margin="0,6,0,0">
+                        <Button Content="添加防火墙规则" Command="{Binding AddFirewallRuleCommand}" />
+                        <Button Content="移除规则" Command="{Binding RemoveFirewallRuleCommand}" Margin="8,0,0,0" />
+                        <Button Content="刷新状态" Command="{Binding RefreshFirewallCommand}" Margin="8,0,0,0" />
+                        <Button Content="复制手动命令" Command="{Binding CopyFirewallCommandsCommand}" Margin="8,0,0,0" />
+                    </WrapPanel>
 
                     <TextBlock Text="已配对设备" Style="{StaticResource SectionTitleStyle}" Margin="0,12,0,0" />
                     <ListBox ItemsSource="{Binding LanPairedDevices}" SelectedItem="{Binding SelectedLanDevice}"

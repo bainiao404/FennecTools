@@ -2,6 +2,7 @@ using System.Diagnostics;
 using SimpleTouch.Core;
 using SimpleTouch.Core.Config;
 using SimpleTouch.Core.FileTransfer;
+using SimpleTouch.Core.Net;
 using SimpleTouch.Core.Protocol;
 using SimpleTouch.Host;
 using SimpleTouch.Platform.Windows;
@@ -35,6 +36,118 @@ if (sendIdx >= 0)
     argsList.RemoveAt(sendIdx + 1);
     argsList.RemoveAt(sendIdx);
 }
+
+// 0.37.0 P6：CLI 参数/防火墙/设备簿（值参先摘除，再做设备名=首个非 - 参数解析）
+string? TakeOption(string name)
+{
+    var idx = argsList.IndexOf(name);
+    if (idx < 0) return null;
+    if (idx + 1 >= argsList.Count || argsList[idx + 1].StartsWith('-'))
+    {
+        Console.Error.WriteLine($"{name} 需要参数");
+        Environment.Exit(2);
+    }
+    var value = argsList[idx + 1];
+    argsList.RemoveAt(idx + 1);
+    argsList.RemoveAt(idx);
+    return value;
+}
+
+bool TakeFlag(string name)
+{
+    var idx = argsList.IndexOf(name);
+    if (idx < 0) return false;
+    argsList.RemoveAt(idx);
+    return true;
+}
+
+var settingsPath = Path.Combine(AppContext.BaseDirectory, "config", "settings.json");
+var cliSettings = AgentSettings.LoadOrCreate(settingsPath);
+
+if (TakeFlag("--firewall-status"))
+{
+    var status = WindowsFirewall.Query();
+    Console.WriteLine($"防火墙: {status.Display}");
+    return status.AllPresent ? 0 : 1;
+}
+if (TakeFlag("--firewall-add"))
+{
+    var ok = WindowsFirewall.AddRules(out var message);
+    Console.WriteLine($"防火墙: {message}");
+    return ok ? 0 : 1;
+}
+if (TakeFlag("--firewall-remove"))
+{
+    var ok = WindowsFirewall.RemoveRules(out var message);
+    Console.WriteLine($"防火墙: {message}");
+    return ok ? 0 : 1;
+}
+
+if (TakeFlag("--list-lan-devices"))
+{
+    Console.WriteLine($"局域网已配对设备 {cliSettings.LanPairedDevices.Count} 台:");
+    foreach (var d in cliSettings.LanPairedDevices)
+        Console.WriteLine($"  {d.Name}  id={d.DeviceId}  lastSeen={DateTimeOffset.FromUnixTimeMilliseconds(d.LastSeenAt).LocalDateTime:yyyy-MM-dd HH:mm:ss}");
+    return 0;
+}
+var removeDeviceId = TakeOption("--remove-lan-device");
+if (removeDeviceId is not null)
+{
+    var before = cliSettings.LanPairedDevices.Count;
+    cliSettings.LanPairedDevices = cliSettings.LanPairedDevices
+        .Where(d => !string.Equals(d.DeviceId, removeDeviceId, StringComparison.OrdinalIgnoreCase))
+        .ToList();
+    cliSettings.Save(settingsPath);
+    var removed = before - cliSettings.LanPairedDevices.Count;
+    Console.WriteLine(removed > 0 ? $"已移除设备 {removeDeviceId}" : $"未找到设备 {removeDeviceId}");
+    return removed > 0 ? 0 : 1;
+}
+if (TakeFlag("--forget-lan"))
+{
+    var count = cliSettings.LanPairedDevices.Count;
+    cliSettings.LanPairedDevices = [];
+    cliSettings.Save(settingsPath);
+    Console.WriteLine($"已清空局域网配对（{count} 台）");
+    return 0;
+}
+
+var transport = TakeOption("--transport");
+if (transport is not null)
+{
+    if (transport is not ("auto" or "bt" or "lan"))
+    {
+        Console.Error.WriteLine("--transport 取值: auto | bt | lan");
+        return 2;
+    }
+    cliSettings.ConnectionMode = transport;
+}
+var lanPortText = TakeOption("--lan-port");
+if (lanPortText is not null)
+{
+    if (!int.TryParse(lanPortText, out var lanPort) || lanPort is < 1 or > 65535)
+    {
+        Console.Error.WriteLine("--lan-port 需为 1–65535");
+        return 2;
+    }
+    cliSettings.LanPort = lanPort;
+}
+var pairCode = TakeOption("--pair-code");
+if (pairCode is not null)
+{
+    if (!LanPairingCode.IsValid(pairCode))
+    {
+        Console.Error.WriteLine("--pair-code 需为 6–32 位 ASCII 字母/数字");
+        return 2;
+    }
+    cliSettings.LanPairCode = pairCode;
+}
+if (TakeFlag("--no-lan-discovery"))
+{
+    cliSettings.LanDiscoveryEnabled = false;
+}
+cliSettings.Save(settingsPath);
+Console.WriteLine($"局域网直连: 模式={cliSettings.ConnectionMode} 端口={cliSettings.LanPort} " +
+                  $"发现={(cliSettings.LanDiscoveryEnabled ? "开" : "关")} 配对码={cliSettings.LanPairCode}");
 
 if (argsList.Contains("--list"))
 {

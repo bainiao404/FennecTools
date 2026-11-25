@@ -4,6 +4,7 @@ using System.Windows;
 using SimpleTouch.Agent.Ui.Services;
 using SimpleTouch.Agent.Ui.ViewModels;
 using SimpleTouch.Core;
+using SimpleTouch.Platform.Windows;
 // WinForms（托盘）与 WPF 同存时的歧义消解
 using Application = System.Windows.Application;
 using MessageBox = System.Windows.MessageBox;
@@ -28,6 +29,17 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // 0.37.0 P6：UAC 提权子进程（--firewall-add/remove）不启动托盘，执行后退出
+        if (e.Args.Contains("--firewall-add") || e.Args.Contains("--firewall-remove"))
+        {
+            var add = e.Args.Contains("--firewall-add");
+            var ok = add ? WindowsFirewall.AddRules(out var message) : WindowsFirewall.RemoveRules(out message);
+            MessageBox.Show(message, "SimpleTouch 防火墙", MessageBoxButton.OK,
+                ok ? MessageBoxImage.Information : MessageBoxImage.Warning);
+            Shutdown();
+            return;
+        }
+
         if (!SingleInstance.WaitOne(0))
         {
             MessageBox.Show("SimpleTouch Agent UI 已在运行（见系统托盘）。", "SimpleTouch",
