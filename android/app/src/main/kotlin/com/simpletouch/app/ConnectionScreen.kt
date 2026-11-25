@@ -6,7 +6,10 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,8 +25,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,19 +58,23 @@ import com.simpletouch.designsystem.components.MiButton
 import com.simpletouch.designsystem.components.MiButtonKind
 import com.simpletouch.designsystem.components.MiCard
 import com.simpletouch.designsystem.components.MiRow
+import com.simpletouch.protocol.ProtocolConsts
 import kotlinx.coroutines.delay
 import java.util.Locale
 
 /**
  * 连接页（0.32.0 P2 自 MainActivity 抽出并按 MIUI 语言重排）：
- * 状态主卡 → 电池白名单引导卡 → 三宫格快捷入口 → 运行日志卡。
+ * 状态主卡 → 电池白名单引导卡 → 局域网直连卡 → 三宫格快捷入口 → 运行日志卡。
  *
  * 行为与 0.31.0 一致：启停监听、白名单跳转、三入口导航、日志滚动；
  * 仅新增「已连接时长」展示（本地计时，不触协议/会话状态）。
+ * 0.37.0 P3：局域网配对卡（LAN_INFO 地址、配对码 → 设备令牌、已配对管理）。
  */
 @Composable
 internal fun ConnectionScreen(
     session: SessionController,
+    settings: SettingsStore,
+    lan: LanController,
     onStart: () -> Unit,
     onStop: () -> Unit,
     touchpadEnabled: Boolean,
@@ -81,6 +93,7 @@ internal fun ConnectionScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .verticalScroll(rememberScrollState())
             .padding(
                 start = MiDimens.PageHorizontal,
                 end = MiDimens.PageHorizontal,
@@ -98,6 +111,7 @@ internal fun ConnectionScreen(
             onStop = onStop,
         )
         BatteryGuideCard()
+        LanCard(settings = settings, lan = lan)
         QuickEntriesCard(
             touchpadEnabled = touchpadEnabled,
             textEnabled = textEnabled,
@@ -106,7 +120,12 @@ internal fun ConnectionScreen(
             onOpenText = onOpenText,
             onOpenFiles = onOpenFiles,
         )
-        RunLogCard(logs = logs, modifier = Modifier.weight(1f).fillMaxWidth())
+        RunLogCard(
+            logs = logs,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(220.dp),
+        )
     }
 }
 
@@ -218,6 +237,286 @@ private fun BatteryGuideCard() {
             },
         )
     }
+}
+
+/**
+ * 0.37.0 局域网直连卡（手机 = Client）：展示 PC 地址/监听状态，
+ * 配对新 PC（配对码 → 设备令牌）与已配对管理。
+ */
+@Composable
+private fun LanCard(settings: SettingsStore, lan: LanController) {
+    val context = LocalContext.current
+    val info = lan.info.value
+    val pairs = lan.pairs
+    val pairing = lan.pairing.value
+    val listening = info != null && info.flags and ProtocolConsts.Lan.FLAG_LISTENING != 0
+    var showPair by remember { mutableStateOf(false) }
+    var showManage by remember { mutableStateOf(false) }
+
+    val endpoint: String? = info?.let { current ->
+        current.addresses.firstOrNull()?.let { "$it:${current.port}" }
+    } ?: pairs.firstOrNull()?.let { pair ->
+        pair.addresses.firstOrNull()?.let { "$it:${pair.port}" }
+    }
+    val subtitle = buildString {
+        append(lan.status.value)
+        if (endpoint != null) append(" · ").append(endpoint)
+    }
+
+    MiCard(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().padding(MiDimens.CardPadding)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                MiIcon(
+                    icon = MiIcons.Link,
+                    contentDescription = null,
+                    modifier = Modifier.size(26.dp),
+                    tint = MiTokens.IconAccent,
+                )
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "局域网直连",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        ),
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Switch(
+                    checked = settings.lanClientEnabled,
+                    onCheckedChange = { settings.updateLanClientEnabled(it) },
+                    enabled = !pairing,
+                )
+            }
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                MiButton(
+                    text = "配对新 PC",
+                    onClick = {
+                        if (info != null && !listening) {
+                            Toast.makeText(context, "PC 未启用局域网服务", Toast.LENGTH_SHORT).show()
+                        } else {
+                            showPair = true
+                        }
+                    },
+                    kind = MiButtonKind.Primary,
+                    modifier = Modifier.weight(1f),
+                    enabled = !pairing,
+                )
+                if (pairs.isNotEmpty()) {
+                    MiButton(
+                        text = "管理 ${pairs.size}",
+                        onClick = { showManage = true },
+                        kind = MiButtonKind.Outline,
+                        enabled = !pairing,
+                    )
+                }
+                MiButton(
+                    text = "刷新",
+                    onClick = {
+                        if (!lan.requestInfo()) {
+                            Toast.makeText(context, "需先通过蓝牙连接 PC 才能刷新", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    kind = MiButtonKind.Text,
+                    enabled = !pairing,
+                )
+            }
+            if (pairing) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("正在配对…", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            lan.error.value?.let { message ->
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (info == null && pairs.isEmpty()) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "首次配对：在 PC 端读取配对码后点「配对新 PC」。配对成功后无需再次输入。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MiExt.textTertiary,
+                )
+            }
+        }
+    }
+
+    if (showPair) {
+        PairLanPcDialog(lan = lan, onDismiss = { showPair = false })
+    }
+    if (showManage) {
+        ManageLanPairsDialog(lan = lan, onDismiss = { showManage = false })
+    }
+}
+
+/** 配对弹层：地址/端口 + PC 自定义配对码 → 认证并保存 32B 设备令牌。 */
+@Composable
+private fun PairLanPcDialog(lan: LanController, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val suggested = remember { lan.suggestedEndpoint() }
+    var address by remember { mutableStateOf(suggested?.first ?: "") }
+    var port by remember {
+        mutableStateOf((suggested?.second ?: ProtocolConsts.Lan.TCP_PORT).toString())
+    }
+    var code by remember { mutableStateOf("") }
+    var errorText by remember { mutableStateOf<String?>(null) }
+    val pairing = lan.pairing.value
+
+    AlertDialog(
+        onDismissRequest = { if (!pairing) onDismiss() },
+        title = { Text("配对新 PC") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "在 PC 端「局域网直连」卡片启用服务并读取配对码。地址可与端口一起填写（如 192.168.1.20:47821）。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = address,
+                    onValueChange = { address = it },
+                    label = { Text("PC 地址") },
+                    singleLine = true,
+                    enabled = !pairing,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = port,
+                    onValueChange = { port = it.filter(Char::isDigit).take(5) },
+                    label = { Text("端口") },
+                    singleLine = true,
+                    enabled = !pairing,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.take(32) },
+                    label = { Text("配对码") },
+                    singleLine = true,
+                    enabled = !pairing,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (pairing) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("正在验证配对码…", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                errorText?.let { message ->
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !pairing,
+                onClick = {
+                    errorText = null
+                    val (host, parsedPort) = parseLanEndpoint(
+                        address,
+                        port.toIntOrNull() ?: 0,
+                    )
+                    lan.pair(host, parsedPort, code) { ok, message ->
+                        if (ok) {
+                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        } else {
+                            errorText = message
+                        }
+                    }
+                },
+            ) { Text("连接并保存") }
+        },
+        dismissButton = {
+            TextButton(enabled = !pairing, onClick = onDismiss) { Text("取消") }
+        },
+    )
+}
+
+/** 已配对 PC 管理：忘记即删除本地令牌（PC 侧需另行重置）。 */
+@Composable
+private fun ManageLanPairsDialog(lan: LanController, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("已配对 PC") },
+        text = {
+            val pairs = lan.pairs
+            if (pairs.isEmpty()) {
+                Text("尚未配对任何 PC", style = MaterialTheme.typography.bodyMedium)
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    pairs.forEach { pair ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = pair.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = pair.addresses.firstOrNull()
+                                        ?.let { "$it:${pair.port}" }
+                                        ?: "地址未记录",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(onClick = { lan.forget(pair.pcId) }) {
+                                Text("忘记", color = MaterialTheme.colorScheme.error)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("关闭") }
+        },
+    )
+}
+
+/** 地址栏允许 "ip:port"；端口独立字段为回退（局域网仅 IPv4，单冒号）。 */
+private fun parseLanEndpoint(value: String, fallbackPort: Int): Pair<String, Int> {
+    val trimmed = value.trim()
+    if (trimmed.count { it == ':' } == 1) {
+        val host = trimmed.substringBefore(':')
+        val parsed = trimmed.substringAfter(':').toIntOrNull()
+        if (host.isNotEmpty() && parsed != null && parsed in 1..65535) {
+            return host to parsed
+        }
+    }
+    return trimmed to fallbackPort
 }
 
 /** 三宫格快捷入口：彩色图标直达，无背景容器（§3.4 规则 2）。 */

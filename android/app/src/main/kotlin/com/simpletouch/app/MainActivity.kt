@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var session: SessionController
     private lateinit var settingsStore: SettingsStore
+    private lateinit var lan: LanController
     private lateinit var soundPlayer: SoundEffectPlayer
     private lateinit var iconStore: IconStore
     private lateinit var vibrationPlayer: VibrationPlayer
@@ -179,6 +180,7 @@ class MainActivity : ComponentActivity() {
         // session/settings 由进程级 SimpleTouchApp 托管（IME 服务同进程共享）
         session = (application as SimpleTouchApp).session
         settingsStore = (application as SimpleTouchApp).settingsStore
+        lan = (application as SimpleTouchApp).lan
         soundPlayer = (application as SimpleTouchApp).soundPlayer
         iconStore = (application as SimpleTouchApp).iconStore
         vibrationPlayer = (application as SimpleTouchApp).vibrationPlayer
@@ -779,6 +781,8 @@ class MainActivity : ComponentActivity() {
                                     SettingsScreen(store = settingsStore)
                                 else -> ConnectionScreen(
                                     session = session,
+                                    settings = settingsStore,
+                                    lan = lan,
                                     onStart = { maybeStart() },
                                     onStop = {
                                         session.stop()

@@ -21,6 +21,28 @@ import java.util.concurrent.atomic.AtomicInteger
 class LanClient(private val listener: LinkListener) {
 
     /**
+     * 仅认证（配对专用）：连接→认证前导→立即关闭，返回认证结果（含新令牌）。
+     * 用于首次配对/令牌校验，不建立业务会话（P5 起由 connect 建立）。
+     */
+    fun authenticate(
+        address: String,
+        port: Int,
+        credentials: LanCredentials,
+        deviceIdHex: String,
+        deviceName: String,
+        expectedPcId: String?,
+        connectTimeoutMs: Int = 2000,
+        authTimeoutMs: Int = 5000,
+    ): LanClientAuthResult {
+        val (socket, auth) = openAndAuth(
+            address, port, credentials, deviceIdHex, deviceName, expectedPcId,
+            connectTimeoutMs, authTimeoutMs,
+        )
+        try { socket.close() } catch (_: IOException) { /* 已关闭 */ }
+        return auth
+    }
+
+    /**
      * 连接并认证。阻塞调用，须在后台线程执行。
      * @throws LanAuthException 认证被拒（code 对应协议 §1.1）
      * @throws IOException 连接失败/超时/流异常
@@ -35,6 +57,35 @@ class LanClient(private val listener: LinkListener) {
         connectTimeoutMs: Int = 2000,
         authTimeoutMs: Int = 5000,
     ): LanLink {
+        val (socket, auth) = openAndAuth(
+            address, port, credentials, deviceIdHex, deviceName, expectedPcId,
+            connectTimeoutMs, authTimeoutMs,
+        )
+        try {
+            socket.soTimeout = 0
+            val link = LanLink(socket, auth, "$address:$port")
+            if (!listener.onLinkEstablished(link)) {
+                link.close()
+                throw IOException("上层拒绝局域网链路")
+            }
+            link.startReading(listener)
+            return link
+        } catch (e: Exception) {
+            try { socket.close() } catch (_: IOException) { /* 已关闭 */ }
+            throw e
+        }
+    }
+
+    private fun openAndAuth(
+        address: String,
+        port: Int,
+        credentials: LanCredentials,
+        deviceIdHex: String,
+        deviceName: String,
+        expectedPcId: String?,
+        connectTimeoutMs: Int,
+        authTimeoutMs: Int,
+    ): Pair<Socket, LanClientAuthResult> {
         val deviceId = LanAuth.hexToBytes(deviceIdHex, "deviceId")
         require(deviceId.size == ProtocolConsts.Lan.DEVICE_ID_BYTES) {
             "deviceId 必须 ${ProtocolConsts.Lan.DEVICE_ID_BYTES} 字节"
@@ -54,15 +105,7 @@ class LanClient(private val listener: LinkListener) {
                 deviceName = deviceName,
                 expectedPcId = expectedPcId,
             )
-            socket.soTimeout = 0
-
-            val link = LanLink(socket, auth, "$address:$port")
-            if (!listener.onLinkEstablished(link)) {
-                link.close()
-                throw IOException("上层拒绝局域网链路")
-            }
-            link.startReading(listener)
-            return link
+            return socket to auth
         } catch (e: Exception) {
             try { socket.close() } catch (_: IOException) { /* 已关闭 */ }
             throw e

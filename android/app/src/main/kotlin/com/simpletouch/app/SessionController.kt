@@ -59,6 +59,9 @@ class SessionController(context: Context) {
     /** 文件夹缩略图到货回调（0.36.0，app 装配层接 FolderThumbStore.onThumbReceived）。 */
     var onFolderThumb: ((thumbId: String, png: ByteArray) -> Unit)? = null
 
+    /** 0.37.0 局域网端点信息（PC 在蓝牙会话内下发 LAN_INFO；由 LanController 处理）。 */
+    var onLanInfo: ((StMessage.LanInfo) -> Unit)? = null
+
     private val mainHandler = Handler(Looper.getMainLooper())
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
     private val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
@@ -193,6 +196,21 @@ class SessionController(context: Context) {
         setStatus("蓝牙权限被拒绝，无法监听")
     }
 
+    /** 0.37.0：向当前链路发送控制消息（LAN_INFO_REQ 等；非输入事件通道）。 */
+    fun sendControl(message: StMessage): Boolean {
+        val link = activeLink ?: return false
+        return try {
+            link.send(message)
+            true
+        } catch (e: Exception) {
+            log("控制消息发送失败: ${e.message}")
+            false
+        }
+    }
+
+    /** 0.37.0：供 LanController 追加运行日志。 */
+    fun addLog(message: String) = log(message)
+
     fun start() {
         if (btServer != null) return
         listenRetryAttempt = 0
@@ -312,6 +330,8 @@ class SessionController(context: Context) {
                     is StMessage.ClipboardImageAck -> Unit // 仅手机→PC 方向（本侧发送）
                     is StMessage.ClipboardPaste -> Unit // 仅手机→PC 方向（本侧发送）
                     is StMessage.ClipboardPasteAck -> clipboard.handleFrame(message) // 0.31.0 快捷粘贴结果
+                    is StMessage.LanInfo -> onLanInfo?.invoke(message) // 0.37.0 局域网端点
+                    is StMessage.LanInfoRequest -> Unit // 仅手机→PC 方向（本侧发送）
                     is StMessage.Bye -> log("PC 优雅断开 (reason=${message.reason})")
                     is StMessage.Unknown -> Unit // 兼容规则：未知类型丢弃
                     else -> Unit
@@ -390,7 +410,8 @@ class SessionController(context: Context) {
                     ProtocolConsts.PROTOCOL_VERSION,
                     caps = ProtocolConsts.CapsBits.FILE or ProtocolConsts.CapsBits.AUDIO or
                         ProtocolConsts.CapsBits.CLIPBOARD_IMAGE or ProtocolConsts.CapsBits.CLIPBOARD_PASTE or
-                        ProtocolConsts.CapsBits.MIC or ProtocolConsts.CapsBits.FOLDER,
+                        ProtocolConsts.CapsBits.MIC or ProtocolConsts.CapsBits.FOLDER or
+                        ProtocolConsts.CapsBits.LAN,
                     name = Build.MODEL ?: "Android",
                 ),
             )

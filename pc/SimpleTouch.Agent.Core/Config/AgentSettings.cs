@@ -1,5 +1,7 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using SimpleTouch.Core.Folders;
+using SimpleTouch.Core.Net;
 
 namespace SimpleTouch.Core.Config;
 
@@ -69,12 +71,35 @@ public sealed class AgentSettings
     /// <summary>0.36.0：允许手机端 OPEN 可执行/脚本文件（默认关，降低误触/恶意文件执行风险）。</summary>
     public bool FolderAllowOpenExecutable { get; set; }
 
+    // ---------- 0.37.0 局域网 TCP 通道（PC = Server，docs/protocol.md v1.12） ----------
+
+    /// <summary>连接方式："auto"（默认，优先局域网）/ "bt"（仅蓝牙）/ "lan"（仅局域网）。</summary>
+    public string ConnectionMode { get; set; } = "auto";
+
+    /// <summary>局域网服务开关（默认开；关=不监听 47821）。</summary>
+    public bool LanServerEnabled { get; set; } = true;
+
+    /// <summary>局域网 TCP 监听端口（默认 47821）。</summary>
+    public int LanPort { get; set; } = 47821;
+
+    /// <summary>PC 自定义配对码（6–32 位 ASCII；为空时 LoadOrCreate 自动生成 8 位并落盘）。</summary>
+    public string LanPairCode { get; set; } = "";
+
+    /// <summary>PC 稳定随机身份 16B（32 位小写 hex；首启生成）。</summary>
+    public string LanPcId { get; set; } = "";
+
+    /// <summary>UDP 主动发现应答开关（默认开；P4 使用）。</summary>
+    public bool LanDiscoveryEnabled { get; set; } = true;
+
+    /// <summary>已配对的局域网设备令牌（最多 8；P3 起由 AgentHost 的 LanDeviceBook 同步落盘）。</summary>
+    public List<LanPairedDevice> LanPairedDevices { get; set; } = [];
+
     public static AgentSettings LoadOrCreate(string path)
     {
         if (!File.Exists(path))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, "{\n  \"moveScale\": 1.0,\n  \"deviceName\": \"\",\n  \"fileSaveDir\": \"\",\n  \"audioBitrateKbps\": 128,\n  \"audioOutputMode\": \"mirror\",\n  \"audioDriverDeviceId\": \"\",\n  \"audioDriverConfirmed\": false,\n  \"navCollapsed\": false,\n  \"clipboardTextEnabled\": true,\n  \"clipboardImageEnabled\": true,\n  \"clipboardPushOnConnect\": true,\n  \"clipboardImageMaxKb\": 2048,\n  \"micRenderDeviceId\": \"\",\n  \"micCaptureDeviceId\": \"\",\n  \"micAutoTakeover\": false,\n  \"micTakeoverConfirmed\": false,\n  \"sharedFolders\": [],\n  \"folderAllowOpenExecutable\": false\n}");
+            File.WriteAllText(path, "{\n  \"moveScale\": 1.0,\n  \"deviceName\": \"\",\n  \"fileSaveDir\": \"\",\n  \"audioBitrateKbps\": 128,\n  \"audioOutputMode\": \"mirror\",\n  \"audioDriverDeviceId\": \"\",\n  \"audioDriverConfirmed\": false,\n  \"navCollapsed\": false,\n  \"clipboardTextEnabled\": true,\n  \"clipboardImageEnabled\": true,\n  \"clipboardPushOnConnect\": true,\n  \"clipboardImageMaxKb\": 2048,\n  \"micRenderDeviceId\": \"\",\n  \"micCaptureDeviceId\": \"\",\n  \"micAutoTakeover\": false,\n  \"micTakeoverConfirmed\": false,\n  \"sharedFolders\": [],\n  \"folderAllowOpenExecutable\": false,\n  \"connectionMode\": \"auto\",\n  \"lanServerEnabled\": true,\n  \"lanPort\": 47821,\n  \"lanPairCode\": \"\",\n  \"lanPcId\": \"\",\n  \"lanDiscoveryEnabled\": true,\n  \"lanPairedDevices\": []\n}");
         }
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         var settings = new AgentSettings
@@ -121,8 +146,69 @@ public sealed class AgentSettings
             SharedFolders = ReadSharedFolders(doc.RootElement),
             FolderAllowOpenExecutable = doc.RootElement.TryGetProperty("folderAllowOpenExecutable", out var folderExec)
                 && folderExec.ValueKind == JsonValueKind.True,
+            ConnectionMode = ReadConnectionMode(doc.RootElement),
+            LanServerEnabled = BoolDefaultTrue(doc.RootElement, "lanServerEnabled"),
+            LanPort = doc.RootElement.TryGetProperty("lanPort", out var lanPort)
+                ? Math.Clamp(lanPort.GetInt32(), 1, 65535)
+                : 47821,
+            LanPairCode = GetString(doc.RootElement, "lanPairCode"),
+            LanPcId = GetString(doc.RootElement, "lanPcId"),
+            LanDiscoveryEnabled = BoolDefaultTrue(doc.RootElement, "lanDiscoveryEnabled"),
+            LanPairedDevices = ReadLanPairedDevices(doc.RootElement),
         };
+        var generated = false;
+        if (!LanPairingCode.IsValid(settings.LanPairCode))
+        {
+            settings.LanPairCode = LanPairingCode.Generate();
+            generated = true;
+        }
+        if (!IsHex32(settings.LanPcId))
+        {
+            settings.LanPcId = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
+            generated = true;
+        }
+        if (generated) settings.Save(path);
         return settings;
+    }
+
+    private static string ReadConnectionMode(JsonElement root)
+    {
+        var value = GetString(root, "connectionMode");
+        return value is "bt" or "lan" or "auto" ? value : "auto";
+    }
+
+    private static string GetString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() ?? ""
+            : "";
+
+    private static bool IsHex32(string value) =>
+        value.Length == 32 && value.All(c => c is >= '0' and <= '9' or >= 'a' and <= 'f' or >= 'A' and <= 'F');
+
+    /// <summary>0.37.0：解析 lanPairedDevices（畸形项跳过；token 必须 base64 32B；上限 8）。</summary>
+    private static List<LanPairedDevice> ReadLanPairedDevices(JsonElement root)
+    {
+        if (!root.TryGetProperty("lanPairedDevices", out var array) || array.ValueKind != JsonValueKind.Array)
+            return [];
+        var devices = new List<LanPairedDevice>();
+        foreach (var item in array.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+            var deviceId = GetString(item, "deviceId").ToLowerInvariant();
+            if (!IsHex32(deviceId)) continue;
+            var tokenText = GetString(item, "token");
+            byte[] token;
+            try { token = Convert.FromBase64String(tokenText); }
+            catch (FormatException) { continue; }
+            if (token.Length != 32) continue;
+            var pairedAt = item.TryGetProperty("pairedAt", out var p) && p.ValueKind == JsonValueKind.Number
+                ? p.GetInt64() : 0;
+            var lastSeenAt = item.TryGetProperty("lastSeenAt", out var l) && l.ValueKind == JsonValueKind.Number
+                ? l.GetInt64() : pairedAt;
+            devices.Add(new LanPairedDevice(deviceId, GetString(item, "name"), token, pairedAt, lastSeenAt));
+            if (devices.Count >= LanDeviceBook.MaxDevices) break;
+        }
+        return devices;
     }
 
     /// <summary>0.36.0：解析 sharedFolders 数组（缺失/畸形→空；统一清洗/去重/上限）。</summary>
@@ -171,8 +257,24 @@ public sealed class AgentSettings
             $"  \"micAutoTakeover\": {(MicAutoTakeover ? "true" : "false")},",
             $"  \"micTakeoverConfirmed\": {(MicTakeoverConfirmed ? "true" : "false")},",
             $"  \"sharedFolders\": {SerializeSharedFolders()},",
-            $"  \"folderAllowOpenExecutable\": {(FolderAllowOpenExecutable ? "true" : "false")}",
+            $"  \"folderAllowOpenExecutable\": {(FolderAllowOpenExecutable ? "true" : "false")},",
+            $"  \"connectionMode\": \"{Escape(ConnectionMode)}\",",
+            $"  \"lanServerEnabled\": {(LanServerEnabled ? "true" : "false")},",
+            $"  \"lanPort\": {LanPort},",
+            $"  \"lanPairCode\": \"{Escape(LanPairCode)}\",",
+            $"  \"lanPcId\": \"{Escape(LanPcId)}\",",
+            $"  \"lanDiscoveryEnabled\": {(LanDiscoveryEnabled ? "true" : "false")},",
+            $"  \"lanPairedDevices\": {SerializeLanPairedDevices()}",
             "}"));
+    }
+
+    /// <summary>0.37.0：lanPairedDevices 序列化（token base64；最多 8）。</summary>
+    private string SerializeLanPairedDevices()
+    {
+        var devices = LanPairedDevices ?? [];
+        return "[" + string.Join(",", devices.Take(LanDeviceBook.MaxDevices).Select(d =>
+            $"{{\"deviceId\":\"{Escape(d.DeviceId.ToLowerInvariant())}\",\"name\":\"{Escape(d.Name)}\"," +
+            $"\"token\":\"{Convert.ToBase64String(d.Token)}\",\"pairedAt\":{d.PairedAt},\"lastSeenAt\":{d.LastSeenAt}}}")) + "]";
     }
 
     /// <summary>0.36.0：sharedFolders 数组序列化（先清洗；按配置顺序）。</summary>

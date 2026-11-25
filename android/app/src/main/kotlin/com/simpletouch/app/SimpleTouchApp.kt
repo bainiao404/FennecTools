@@ -21,6 +21,10 @@ class SimpleTouchApp : Application(), MiThemeModeProvider {
     lateinit var settingsStore: SettingsStore
         private set
 
+    /** 0.37.0 局域网直连控制器（配对簿/LAN_INFO；P5 接自动连接）。 */
+    lateinit var lan: LanController
+        private set
+
     /** 触发音效播放器（0.15.0）：进程级单例，启动即预加载内置+自定义音效。 */
     lateinit var soundPlayer: SoundEffectPlayer
         private set
@@ -45,6 +49,14 @@ class SimpleTouchApp : Application(), MiThemeModeProvider {
         super.onCreate()
         session = SessionController(this)
         settingsStore = SettingsStore(this)
+        // 0.37.0：局域网直连（PC 在蓝牙会话内下发 LAN_INFO；配对码 → 设备令牌）
+        lan = LanController(
+            settingsStore,
+            android.os.Handler(android.os.Looper.getMainLooper()),
+            log = { message -> session.addLog(message) },
+            sendControl = { message -> session.sendControl(message) },
+        )
+        session.onLanInfo = { message -> lan.onLanInfo(message) }
         // 0.30.0：剪贴板总开关由设置注入（关=丢弃 PC 推送，图片回 ACK 4）
         session.clipboard.enabledProvider = { settingsStore.clipboardEnabled }
         // 0.31.0：快捷粘贴结果 Toast（控制器保证回调在主线程；Application context 可在页面外提示）
