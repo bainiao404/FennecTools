@@ -184,6 +184,17 @@ public sealed record ClipboardPasteMessage(uint Id, byte Kind, int Total, bool F
 /// <summary>快捷粘贴结果回报（0x3E，PC→手机）：Result 用 ProtocolConsts.ClipboardPaste.Result（0..4）。</summary>
 public sealed record ClipboardPasteAckMessage(uint Id, byte Result) : ProtocolMessage;
 
+/// <summary>
+/// 局域网端点（0x51，PC→手机，协议 v1.12/0.37.0）：[flags][port:u16][pcId:16B][nameLen][name]
+/// [addrCount][ipv4 4B × n]。PcId 用 32 位小写 hex；Addresses 用点分 IPv4；
+/// flags 见 ProtocolConsts.Lan.Flag*（LISTENING/PAIRING_ENABLED）。
+/// </summary>
+public sealed record LanInfoMessage(
+    byte Flags, ushort Port, string PcId, string Name, IReadOnlyList<string> Addresses) : ProtocolMessage;
+
+/// <summary>局域网端点刷新请求（0x52，手机→PC）：空载荷。</summary>
+public sealed record LanInfoRequestMessage : ProtocolMessage;
+
 public sealed record PingMessage(long Timestamp) : ProtocolMessage;
 public sealed record PongMessage(long Timestamp) : ProtocolMessage;
 public sealed record ByeMessage(byte Reason) : ProtocolMessage;

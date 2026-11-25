@@ -78,6 +78,7 @@ data class Capabilities(
     val clipboardPaste: Boolean = false, // v1.9 bit12：手机→PC 快捷粘贴（静态位，旧 PC 握手无此位 → 置 0）
     val mic: Boolean = false, // v1.10 bit13：手机麦克风输入（动态位，PC 无 MF 解码器/无虚拟声卡 → 置 0）
     val folder: Boolean = false, // v1.11 bit14：PC 文件夹映射（静态位，旧 PC 握手无此位 → 置 0）
+    val lan: Boolean = false, // v1.12 bit15：局域网 TCP 通道（静态位，旧端握手无此位 → 置 0）
 ) {
     fun toMask(): Int {
         var mask = 0
@@ -96,6 +97,7 @@ data class Capabilities(
         if (clipboardPaste) mask = mask or ProtocolConsts.CapsBits.CLIPBOARD_PASTE
         if (mic) mask = mask or ProtocolConsts.CapsBits.MIC
         if (folder) mask = mask or ProtocolConsts.CapsBits.FOLDER
+        if (lan) mask = mask or ProtocolConsts.CapsBits.LAN
         return mask
     }
 
@@ -116,6 +118,7 @@ data class Capabilities(
             clipboardPaste = mask and ProtocolConsts.CapsBits.CLIPBOARD_PASTE != 0,
             mic = mask and ProtocolConsts.CapsBits.MIC != 0,
             folder = mask and ProtocolConsts.CapsBits.FOLDER != 0,
+            lan = mask and ProtocolConsts.CapsBits.LAN != 0,
         )
     }
 }

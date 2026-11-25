@@ -1,6 +1,6 @@
 package com.simpletouch.protocol
 
-/** 协议常量，与 docs/protocol.md v1（修订至 v1.10）对应。 */
+/** 协议常量，与 docs/protocol.md v1（修订至 v1.12）对应。 */
 object ProtocolConsts {
     const val PROTOCOL_VERSION = 1
     const val MAX_PAYLOAD = 4096
@@ -60,6 +60,8 @@ object ProtocolConsts {
         const val PING = 0x40
         const val PONG = 0x41
         const val BYE = 0x50
+        const val LAN_INFO = 0x51
+        const val LAN_INFO_REQ = 0x52
     }
 
     object MouseButton {
@@ -86,6 +88,7 @@ object ProtocolConsts {
         const val SESSION_REPLACED = 2
         const val VERSION_MISMATCH = 3
         const val PROTOCOL_ERROR = 4
+        const val TRANSPORT_SWITCH = 5
     }
 
     object CapsBits {
@@ -104,6 +107,44 @@ object ProtocolConsts {
         const val CLIPBOARD_PASTE = 0x1000
         const val MIC = 0x2000
         const val FOLDER = 0x4000
+        const val LAN = 0x8000
+    }
+
+
+    /**
+     * 局域网 TCP 通道常量（协议 v1.12/0.37.0，docs/protocol.md §1.1/§1.2/§4）。
+     * PC = TCP Server（47821），Android = TCP Client；UDP 主动发现 47820。
+     */
+    object Lan {
+        const val TCP_PORT = 47821
+        const val DISCOVERY_PORT = 47820
+        const val PC_ID_BYTES = 16
+        const val DEVICE_ID_BYTES = 16
+        const val MAX_NAME_BYTES = 64
+        const val MAX_ADDRESSES = 4
+        const val FLAG_LISTENING = 0x01
+        const val FLAG_PAIRING_ENABLED = 0x02
+
+        const val INFO_MAGIC = "STL1"
+        const val ERROR_MAGIC = "STL0"
+        const val DISCOVERY_MAGIC = "STD1"
+        const val PREFACE_VERSION = 1
+        const val PAIRING_PBKDF2_ITERATIONS = 120000
+        const val MODE_TOKEN = 1
+        const val MODE_PAIRING = 2
+
+        object AuthError {
+            const val AUTH_FAILED = 1
+            const val PAIRING_DISABLED = 2
+            const val RATE_LIMITED = 3
+            const val BUSY = 4
+            const val PROTOCOL = 5
+        }
+
+        object DiscoveryType {
+            const val QUERY = 1
+            const val REPLY = 2
+        }
     }
 
     /**

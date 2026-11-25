@@ -52,6 +52,8 @@ public static class FrameCodec
         FolderThumbMessage => ProtocolConsts.MsgType.FolderThumb,
         FolderPreviewRequestMessage => ProtocolConsts.MsgType.FolderPreviewReq,
         FolderPreviewMessage => ProtocolConsts.MsgType.FolderPreview,
+        LanInfoMessage => ProtocolConsts.MsgType.LanInfo,
+        LanInfoRequestMessage => ProtocolConsts.MsgType.LanInfoReq,
         PingMessage => ProtocolConsts.MsgType.Ping,
         PongMessage => ProtocolConsts.MsgType.Pong,
         ByeMessage => ProtocolConsts.MsgType.Bye,
@@ -138,6 +140,8 @@ public static class FrameCodec
         FolderThumbMessage t => EncodeFolderThumb(t),
         FolderPreviewRequestMessage r => EncodeFolderPreviewRequest(r),
         FolderPreviewMessage p => EncodeFolderPreview(p),
+        LanInfoMessage i => EncodeLanInfo(i),
+        LanInfoRequestMessage => [],
         PingMessage p => BitConverter.GetBytes(p.Timestamp),
         PongMessage p => BitConverter.GetBytes(p.Timestamp),
         ByeMessage b => [b.Reason],
@@ -204,6 +208,8 @@ public static class FrameCodec
         ProtocolConsts.MsgType.FolderThumb => DecodeFolderThumb(p),
         ProtocolConsts.MsgType.FolderPreviewReq => DecodeFolderPreviewRequest(p),
         ProtocolConsts.MsgType.FolderPreview => DecodeFolderPreview(p),
+        ProtocolConsts.MsgType.LanInfo => DecodeLanInfo(p),
+        ProtocolConsts.MsgType.LanInfoReq => RequireEmpty(p, new LanInfoRequestMessage()),
         ProtocolConsts.MsgType.ClipboardImage => DecodeClipboardImage(p),
         ProtocolConsts.MsgType.ClipboardImageAck => DecodeClipboardImageAck(p),
         ProtocolConsts.MsgType.ClipboardPaste => DecodeClipboardPaste(p),
@@ -213,6 +219,116 @@ public static class FrameCodec
         ProtocolConsts.MsgType.Bye => RequireLen(p, 1, new ByeMessage(p[0])),
         _ => new UnknownMessage(type, p),
     };
+
+    // ---------- LAN_INFO（协议 v1.12/0.37.0，docs/protocol.md §4） ----------
+
+    /// <summary>
+    /// LAN_INFO 编码：[flags][port:u16][pcId:16B][nameLen][name][addrCount][ipv4 4B×n]。
+    /// flags 保留位非 0、未监听时 port/地址非空、监听中无地址或 port=0 均为编码异常。
+    /// </summary>
+    private static byte[] EncodeLanInfo(LanInfoMessage m)
+    {
+        const byte allowed = ProtocolConsts.Lan.FlagListening | ProtocolConsts.Lan.FlagPairingEnabled;
+        if ((m.Flags & ~allowed) != 0)
+            throw new InvalidOperationException($"LAN_INFO flags 保留位非 0: 0x{m.Flags:X2}");
+        bool listening = (m.Flags & ProtocolConsts.Lan.FlagListening) != 0;
+        if (listening)
+        {
+            if (m.Port == 0)
+                throw new InvalidOperationException("LAN_INFO 监听中 port 不能为 0");
+            if (m.Addresses.Count is < 1 or > ProtocolConsts.Lan.MaxAddresses)
+                throw new InvalidOperationException(
+                    $"LAN_INFO 地址数 {m.Addresses.Count} 越界（监听中 1..{ProtocolConsts.Lan.MaxAddresses}）");
+        }
+        else if (m.Port != 0 || m.Addresses.Count != 0)
+        {
+            throw new InvalidOperationException("LAN_INFO 未监听时 port 必须为 0 且地址为空");
+        }
+
+        var pcId = HexTo16(m.PcId, "LAN_INFO pcId");
+        var name = System.Text.Encoding.UTF8.GetBytes(m.Name);
+        if (name.Length > ProtocolConsts.Lan.MaxNameBytes)
+            throw new InvalidOperationException(
+                $"LAN_INFO 名称 {name.Length} 字节超上限 {ProtocolConsts.Lan.MaxNameBytes}");
+        var addresses = new byte[m.Addresses.Count][];
+        for (int i = 0; i < addresses.Length; i++)
+            addresses[i] = ParseIpv4(m.Addresses[i], "LAN_INFO address");
+
+        var payload = new byte[21 + name.Length + 4 * addresses.Length];
+        payload[0] = m.Flags;
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(1), m.Port);
+        pcId.CopyTo(payload, 3);
+        payload[19] = (byte)name.Length;
+        name.CopyTo(payload, 20);
+        payload[20 + name.Length] = (byte)addresses.Length;
+        for (int i = 0; i < addresses.Length; i++)
+            addresses[i].CopyTo(payload, 21 + name.Length + i * 4);
+        return payload;
+    }
+
+    private static LanInfoMessage DecodeLanInfo(byte[] p)
+    {
+        if (p.Length < 21)
+            throw new InvalidDataException($"LAN_INFO 载荷长度 {p.Length} < 最低 21");
+        byte flags = p[0];
+        if ((flags & ~(ProtocolConsts.Lan.FlagListening | ProtocolConsts.Lan.FlagPairingEnabled)) != 0)
+            throw new InvalidDataException($"LAN_INFO flags 保留位非 0: 0x{flags:X2}");
+        ushort port = BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(1));
+        int nameLen = p[19];
+        if (nameLen > ProtocolConsts.Lan.MaxNameBytes)
+            throw new InvalidDataException(
+                $"LAN_INFO nameLen {nameLen} 超上限 {ProtocolConsts.Lan.MaxNameBytes}");
+        if (p.Length < 21 + nameLen)
+            throw new InvalidDataException("LAN_INFO 载荷在 addrCount 前截断");
+        int count = p[20 + nameLen];
+        if (count > ProtocolConsts.Lan.MaxAddresses)
+            throw new InvalidDataException(
+                $"LAN_INFO addrCount {count} 超上限 {ProtocolConsts.Lan.MaxAddresses}");
+        if (p.Length != 21 + nameLen + count * 4)
+            throw new InvalidDataException(
+                $"LAN_INFO 载荷长度 {p.Length} ≠ 期望 {21 + nameLen + count * 4}");
+
+        bool listening = (flags & ProtocolConsts.Lan.FlagListening) != 0;
+        if (listening)
+        {
+            if (port == 0) throw new InvalidDataException("LAN_INFO 监听中 port 不能为 0");
+            if (count == 0) throw new InvalidDataException("LAN_INFO 监听中至少需要 1 个地址");
+        }
+        else if (port != 0 || count != 0)
+        {
+            throw new InvalidDataException("LAN_INFO 未监听时 port 必须为 0 且地址为空");
+        }
+
+        var addresses = new string[count];
+        for (int i = 0; i < count; i++)
+            addresses[i] = FormatIpv4(p.AsSpan(21 + nameLen + i * 4, 4));
+        return new LanInfoMessage(
+            flags, port,
+            BytesToHex(p, 3, ProtocolConsts.Lan.PcIdBytes),
+            System.Text.Encoding.UTF8.GetString(p, 20, nameLen),
+            addresses);
+    }
+
+    /// <summary>严格解析点分 IPv4（4 段 0..255）；产出 4B。</summary>
+    private static byte[] ParseIpv4(string value, string what)
+    {
+        var parts = value.Split('.');
+        if (parts.Length != 4)
+            throw new InvalidOperationException($"{what} 不是点分 IPv4: {value}");
+        var bytes = new byte[4];
+        for (int i = 0; i < 4; i++)
+        {
+            if (parts[i].Length is 0 or > 3 ||
+                !byte.TryParse(parts[i], System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out bytes[i]))
+            {
+                throw new InvalidOperationException($"{what} 不是点分 IPv4: {value}");
+            }
+        }
+        return bytes;
+    }
+
+    private static string FormatIpv4(ReadOnlySpan<byte> b) => $"{b[0]}.{b[1]}.{b[2]}.{b[3]}";
 
     private static byte[] EncodeHello(HelloMessage h)
     {
