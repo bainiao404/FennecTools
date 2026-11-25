@@ -11,6 +11,7 @@ namespace SimpleTouch.Platform.Windows;
 ///   事件驱动（延迟 &lt;100ms；M3 的 1s 轮询遗留项由此解决）；窗口创建失败自动降级 250ms 轮询
 /// - 内容读取（0.30.0）：**文本优先**——非空 CF_UNICODETEXT → 文本；否则注册格式 "PNG"
 ///   （Snipping Tool / 浏览器常直接给 PNG）→ 否则 CF_DIB 转 PNG；都没有 = None
+/// - 图片写入（0.31.0）：PNG → GDI+ 解码转 DIB → CF_DIB + 注册格式 "PNG"（手机快捷粘贴用）
 /// </summary>
 public sealed class WindowsClipboard : IClipboard, IDisposable
 {
@@ -302,10 +303,9 @@ public sealed class WindowsClipboard : IClipboard, IDisposable
         try
         {
             EmptyClipboard();
-            handle = GlobalAlloc(GmemMoveable, (nuint)bytes.Length);
-            var ptr = GlobalLock(handle);
-            Marshal.Copy(bytes, 0, ptr, bytes.Length);
-            GlobalUnlock(handle);
+            handle = AllocGlobal(bytes);
+            if (handle == IntPtr.Zero)
+                throw new InvalidOperationException("GlobalAlloc/GlobalLock 失败");
             if (SetClipboardData(CfUnicodeText, handle) == IntPtr.Zero)
                 throw new InvalidOperationException($"SetClipboardData 失败 (0x{Marshal.GetLastWin32Error():X})");
             handle = IntPtr.Zero; // 所有权已转移给系统，不 GlobalFree
@@ -315,6 +315,66 @@ public sealed class WindowsClipboard : IClipboard, IDisposable
             if (handle != IntPtr.Zero) GlobalFree(handle);
             CloseClipboard();
         }
+    }
+
+    /// <summary>
+    /// 写入图片剪贴板（0.31.0）：PNG → DIB（CF_DIB）+ 注册格式 "PNG"。
+    /// 同时写 "PNG" 的目的：① 支持 PNG 的应用保留 alpha；② 剪贴板监听 ReadContent 优先读回
+    /// 原始 PNG 字节，使手机快捷粘贴的防回环指纹（长度+首尾哈希）能精确匹配。
+    /// </summary>
+    public ClipboardImageWriteResult SetImage(byte[] png)
+    {
+        if (png is null || png.Length == 0) return ClipboardImageWriteResult.DecodeFailed;
+        var dib = GdiPng.PngToDib(png);
+        if (dib is null || dib.Length < 40) return ClipboardImageWriteResult.DecodeFailed;
+
+        if (!SpinUntilClipboardOpen()) return ClipboardImageWriteResult.WriteFailed;
+        var dibHandle = IntPtr.Zero;
+        var pngHandle = IntPtr.Zero;
+        try
+        {
+            if (!EmptyClipboard()) return ClipboardImageWriteResult.WriteFailed;
+
+            dibHandle = AllocGlobal(dib);
+            if (dibHandle == IntPtr.Zero || SetClipboardData(CfDib, dibHandle) == IntPtr.Zero)
+                return ClipboardImageWriteResult.WriteFailed;
+            dibHandle = IntPtr.Zero; // 所有权已转移
+
+            var pngFormat = RegisterClipboardFormat("PNG");
+            if (pngFormat != 0)
+            {
+                pngHandle = AllocGlobal(png);
+                if (pngHandle != IntPtr.Zero && SetClipboardData(pngFormat, pngHandle) != IntPtr.Zero)
+                    pngHandle = IntPtr.Zero; // 所有权已转移；失败则释放，CF_DIB 仍可用
+            }
+            return ClipboardImageWriteResult.Ok;
+        }
+        catch (Exception)
+        {
+            return ClipboardImageWriteResult.WriteFailed;
+        }
+        finally
+        {
+            if (dibHandle != IntPtr.Zero) GlobalFree(dibHandle);
+            if (pngHandle != IntPtr.Zero) GlobalFree(pngHandle);
+            CloseClipboard();
+        }
+    }
+
+    /// <summary>字节数组 → GMEM_MOVEABLE 全局内存句柄（失败返回 Zero；调用方负责转移/释放）。</summary>
+    private static IntPtr AllocGlobal(byte[] bytes)
+    {
+        var handle = GlobalAlloc(GmemMoveable, (nuint)bytes.Length);
+        if (handle == IntPtr.Zero) return IntPtr.Zero;
+        var ptr = GlobalLock(handle);
+        if (ptr == IntPtr.Zero)
+        {
+            GlobalFree(handle);
+            return IntPtr.Zero;
+        }
+        Marshal.Copy(bytes, 0, ptr, bytes.Length);
+        GlobalUnlock(handle);
+        return handle;
     }
 
     public string? GetText()

@@ -69,7 +69,8 @@ public sealed class ClipboardSyncService
     private readonly Task _worker;
 
     private int _peerCaps;
-    private string? _lastFromPhone;
+    private string? _lastFromPhoneText;
+    private string? _lastFromPhoneImage;
     private string? _lastSentFingerprint;
     private long _seq;
     private uint _imageId;
@@ -169,24 +170,49 @@ public sealed class ClipboardSyncService
     /// 手机端刚推来的文本（防回环）：PC 随后读到的同内容变更不再回推。
     /// 写入与读取都在锁内（修掉 0.29.x 的跨线程裸字段读写）。
     /// </summary>
-    public void NotePhonePushedText(string text)
+    public void NotePhonePushedText(string text) =>
+        NotePhonePushedContent(new ClipboardSnapshot(ClipboardKind.Text, text, null));
+
+    /// <summary>
+    /// 手机端刚推来的内容（0.31.0 泛化，防回环）：文本按内容、图片按 PNG 指纹登记；
+    /// 剪贴板监听随后的同内容事件不再回推。快捷粘贴（CLIPBOARD_PASTE）写剪贴板前调用。
+    /// </summary>
+    public void NotePhonePushedContent(ClipboardSnapshot snapshot)
     {
-        lock (_gate) _lastFromPhone = text;
+        lock (_gate)
+        {
+            switch (snapshot.Kind)
+            {
+                case ClipboardKind.Text:
+                    _lastFromPhoneText = snapshot.Text;
+                    break;
+                case ClipboardKind.Image:
+                    _lastFromPhoneImage = ImageFingerprint(snapshot.Png);
+                    break;
+            }
+        }
     }
 
-    private bool IsEchoOfPhone(string? text)
+    private bool IsEchoOfPhone(ClipboardSnapshot snapshot)
     {
-        if (text is null) return false;
-        lock (_gate) return _lastFromPhone is not null && _lastFromPhone == text;
+        lock (_gate)
+        {
+            return snapshot.Kind switch
+            {
+                ClipboardKind.Text => _lastFromPhoneText is not null && _lastFromPhoneText == snapshot.Text,
+                ClipboardKind.Image => _lastFromPhoneImage is not null && _lastFromPhoneImage == ImageFingerprint(snapshot.Png),
+                _ => false,
+            };
+        }
     }
 
     /// <summary>剪贴板监视回调入口（可能来自事件/轮询线程）：内容入队，latest-wins。</summary>
     public void OnClipboardChanged(ClipboardSnapshot snapshot)
     {
         if (snapshot.Kind == ClipboardKind.None) return;
-        if (snapshot.Kind == ClipboardKind.Text && IsEchoOfPhone(snapshot.Text))
+        if (IsEchoOfPhone(snapshot))
         {
-            Log.Info("剪贴板变更与手机端推送内容相同，跳过回推（防回环）");
+            Log.Info($"剪贴板变更与手机端推送内容相同（{snapshot.Kind}），跳过回推（防回环）");
             return;
         }
         Enqueue(snapshot);
@@ -485,9 +511,18 @@ public sealed class ClipboardSyncService
     private static string Fingerprint(ClipboardSnapshot s) => s.Kind switch
     {
         ClipboardKind.Text => $"T:{s.Text?.Length}:{s.Text?.GetHashCode()}",
-        ClipboardKind.Image => $"I:{s.Png?.Length}:{s.Width}x{s.Height}",
+        ClipboardKind.Image => ImageFingerprint(s.Png),
         _ => "N",
     };
+
+    /// <summary>图片指纹：长度 + 首尾各 32B（与 WindowsClipboard 同算法，快捷粘贴防回环需精确匹配）。</summary>
+    private static string ImageFingerprint(byte[]? png)
+    {
+        if (png is null || png.Length == 0) return "N";
+        var head = png.AsSpan(0, Math.Min(32, png.Length)).ToArray();
+        var tail = png.AsSpan(Math.Max(0, png.Length - 32)).ToArray();
+        return $"I:{png.Length}:{Convert.ToHexString(head)}:{Convert.ToHexString(tail)}";
+    }
 
     public static string Describe(ClipboardSnapshot s) => s.Kind switch
     {

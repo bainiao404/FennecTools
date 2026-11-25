@@ -46,6 +46,8 @@ const val PICKER_KNOB_ROW_TAG = "workspace_picker_knob_row"
 const val PICKER_WHEEL_ROW_TAG = "workspace_picker_wheel_row"
 const val PICKER_JOYSTICK_ROW_TAG = "workspace_picker_joystick_row"
 const val PICKER_TASKBAR_ROW_TAG = "workspace_picker_taskbar_row"
+const val PICKER_CLIPBOARD_ROW_TAG = "workspace_picker_clipboard_row"
+const val PICKER_FOLDER_ROW_TAG = "workspace_picker_folder_row"
 
 /** 添加组件 picker 弹层 testTag（androidTest 定位）。 */
 const val WIDGET_ADD_PICKER_TAG = "workspace_add_picker"
@@ -75,6 +77,8 @@ internal fun AddWidgetPicker(
     onAddWheel: () -> Unit,
     onAddJoystick: () -> Unit,
     onAddTaskbar: () -> Unit,
+    onAddClipboard: () -> Unit,
+    onAddFolder: () -> Unit,
     onCreateCustom: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -229,12 +233,24 @@ internal fun AddWidgetPicker(
                         JoystickPreviewVisual(modifier = Modifier.size(WIDGET_PREVIEW_SIZE))
                     }
                 }
-                // 任务栏（0.24.0）：每页至多一个（dedupKey 哨兵）+ caps bit9 门控
+                // 任务栏（0.24.0）/ 剪贴板（0.35.0）：每页至多一个（dedupKey 哨兵）+ caps 门控
                 val taskbarPlaced = (CanvasWidget.TYPE_TASKBAR to 0L) in placedKeys
                 val taskbarStatus = when {
                     atLimit -> "已达上限"
                     taskbarPlaced -> "已放置"
                     !caps.taskbar -> "PC 不支持"
+                    else -> null
+                }
+                val clipboardPlaced = (CanvasWidget.TYPE_CLIPBOARD to 0L) in placedKeys
+                val clipboardStatus = when {
+                    atLimit -> "已达上限"
+                    clipboardPlaced -> "已放置"
+                    !caps.clipboardPaste -> "PC 不支持"
+                    else -> null
+                }
+                val folderStatus = when {
+                    atLimit -> "已达上限"
+                    !caps.folder -> "PC 不支持"
                     else -> null
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -248,6 +264,36 @@ internal fun AddWidgetPicker(
                         modifier = Modifier.weight(1f),
                     ) {
                         TaskbarPreviewVisual(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(30.dp),
+                        )
+                    }
+                    PreviewCard(
+                        tag = PICKER_CLIPBOARD_ROW_TAG,
+                        name = "剪贴板",
+                        desc = "历史快捷粘贴",
+                        status = clipboardStatus,
+                        enabled = clipboardStatus == null,
+                        onClick = onAddClipboard,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        ClipboardPreviewVisual(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(30.dp),
+                        )
+                    }
+                    PreviewCard(
+                        tag = PICKER_FOLDER_ROW_TAG,
+                        name = "文件夹",
+                        desc = "PC 共享文件夹",
+                        status = folderStatus,
+                        enabled = folderStatus == null,
+                        onClick = onAddFolder,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        FolderPreviewVisual(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(30.dp),

@@ -3,12 +3,21 @@ package com.simpletouch.protocol
 /**
  * TEXT/CLIPBOARD_SET 分帧器（protocol.md §4）：按 UTF-8 **码点边界**切分，
  * 每帧 data ≤ maxPayload-1（留 flags 1 字节），保证不跨帧拆码点；接收方按序拼接至 FIN。
+ *
+ * [reservedBytes]：除 flags 外的固定头字节数（0.31.0 新增，供 CLIPBOARD_PASTE 的
+ * `[id][kind][total]` 7B 头复用同一分帧逻辑；默认 0 = 原 TEXT/CLIPBOARD_SET 语义不变）。
  */
 object TextFrameSplitter {
 
-    fun split(text: String, maxPayload: Int = ProtocolConsts.MAX_PAYLOAD): List<ByteArray> {
+    fun split(
+        text: String,
+        maxPayload: Int = ProtocolConsts.MAX_PAYLOAD,
+        reservedBytes: Int = 0,
+    ): List<ByteArray> {
+        require(reservedBytes >= 0) { "reservedBytes 不能为负: $reservedBytes" }
+        val maxData = maxPayload - 1 - reservedBytes
+        require(maxData >= 4) { "单帧数据上限 $maxData 不足 UTF-8 最大码点 4B（maxPayload=$maxPayload reserved=$reservedBytes）" }
         val bytes = text.toByteArray(Charsets.UTF_8)
-        val maxData = maxPayload - 1
         if (bytes.size <= maxData) return listOf(bytes)
 
         val frames = mutableListOf<ByteArray>()

@@ -1,6 +1,7 @@
 package com.simpletouch.feature.touchpad
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.simpletouch.designsystem.LocalCanvasColors
+import com.simpletouch.designsystem.MiCanvasTouchpadColors
 import com.simpletouch.protocol.InputChannel
 import com.simpletouch.protocol.InputEvent
 import com.simpletouch.protocol.ProtocolConsts
@@ -29,9 +32,10 @@ import kotlin.math.roundToInt
  * 移交 feature/workspace 工作台画布——本组件仅承载手势识别，不感知布局位置，画布按
  * 方案几何任意放置，testTag 供 androidTest 精准注入）。
  *
- * 视觉（0.20.1 黑色拟物风改版，0.20.2 移除底缘受光白色渐变，纯静态无状态读取）：
- * 仿数位板炭黑机身——炭黑底 + 顶缘内凹阴影 + 细密点阵纹理（浅色低透明度）+ 四角
- * 取景角标（数位板有效区标记语义，[drawTouchpadFace]）；编辑态（enabled=false）同样渲染静态面。
+ * 视觉（0.20.1 黑色拟物风改版，0.20.2 移除底缘受光白色渐变，0.34.0 增加浅色拟物面）：
+ * 仿数位板机身——深色外观=炭黑底 + 白 10% 点阵 + 白 38% 角标（与 0.20.2 逐字段一致）；
+ * 浅色外观=白机身 + 1dp 黑 8% 边界 + 黑 10% 顶缘泛光 + 黑 7% 点阵 + 黑 30% 角标。
+ * 编辑态（enabled=false）同样渲染静态面。
  *
  * 手势（语义不变）：单指滑动=指针移动；单指点按=左键；单指长按=拖拽锁定（按住左键移动，抬起释放）；
  * 双指点按=右键；双指滑动=滚轮（方向随 [TouchpadConfig.naturalScroll]）；三指点按=中键。
@@ -45,18 +49,16 @@ fun TouchpadGestureArea(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    // 面调色板（0.20.1 黑色拟物风为定值配色，不随主题变化；深底一律浅色低透明度叠加；
-    // 0.20.2 按用户反馈移除底缘受光白色渐变）
-    val palette = TouchpadPalette(
-        shadowTop = Color.Black.copy(alpha = 0.28f),
-        dot = Color.White.copy(alpha = 0.10f),
-        bracket = Color.White.copy(alpha = 0.38f),
-    )
+    // 0.34.0：触摸板面随画布色板（深色=炭黑拟物 / 浅色=银白拟物）——色值全部由
+    // MiCanvasTheme 提供，组件内不按主题硬编码
+    val palette = LocalCanvasColors.current.touchpad
     Box(
         modifier = modifier
             .testTag(TOUCH_AREA_TAG)
             .clip(RoundedCornerShape(FACE_CORNER_DP))
-            .background(BODY_COLOR)
+            .background(palette.body)
+            // 浅色机身需要 1dp 边界；深色 border=Transparent=保持原观感
+            .border(1.dp, palette.border, RoundedCornerShape(FACE_CORNER_DP))
             .drawBehind { drawTouchpadFace(palette) }
             .then(
                 if (enabled) {
@@ -185,22 +187,14 @@ private fun sendMove(
 const val TOUCH_AREA_TAG = "touchpad_touch_area"
 
 /**
- * 触摸板面调色板（0.20.1 黑色拟物风定值配色）：深色机身上一律浅色低透明度叠加。
- */
-private data class TouchpadPalette(
-    val shadowTop: Color, // 顶缘内凹阴影
-    val dot: Color,       // 点阵纹理（浅色低透明度）
-    val bracket: Color,   // 四角取景角标
-)
-
-/**
- * 触摸板面绘制（0.20.1 黑色拟物风，0.20.2 移除底缘受光渐变，纯静态无状态读取——
- * 仅首次绘制，无逐帧开销）：仿数位板炭黑机身，层次叠在炭黑底色之上——
+ * 触摸板面绘制（0.20.1 黑色拟物风；0.34.0 色值来自 [MiCanvasTouchpadColors]，
+ * 深色=炭黑 + 浅色叠加 / 浅色=银白 + 深色叠加；纯静态无状态读取，仅首次绘制，
+ * 无逐帧开销）：仿数位板机身——
  * ① 内凹浮雕（顶缘阴影渐变）
  * ② 细密点阵纹理
  * ③ 四角取景角标（L 形短线=数位板有效区标记语义，替代旧内嵌细环/中央光标印）
  */
-private fun DrawScope.drawTouchpadFace(p: TouchpadPalette) {
+private fun DrawScope.drawTouchpadFace(p: MiCanvasTouchpadColors) {
     // ① 内凹浮雕（顶缘阴影）
     drawRect(
         Brush.verticalGradient(
@@ -239,9 +233,6 @@ private fun DrawScope.drawTouchpadFace(p: TouchpadPalette) {
 
 /** 触摸板面圆角（clip 与面绘制共用，防漂移）。 */
 private val FACE_CORNER_DP = 16.dp
-
-/** 炭黑机身底色（0.20.1 拟物风定值，不随主题变化）。 */
-private val BODY_COLOR = Color(0xFF212226)
 
 /** 点阵纹理：间距/点半径。 */
 private val DOT_SPACING_DP = 11.dp

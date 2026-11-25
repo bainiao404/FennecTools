@@ -19,6 +19,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.simpletouch.designsystem.MiIcons
+import com.simpletouch.designsystem.MiTokens
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -103,6 +105,8 @@ internal fun VibePickPane(
                         onApply(selected, gainOrNull)
                     },
                     onPreview = { onPreview(item.id, gainOrNull) },
+                    leadingIcon = MiIcons.Vibration,
+                    leadingTint = MiTokens.IconVibe,
                 )
             }
         }
@@ -124,6 +128,8 @@ internal fun VibePickPane(
                         onApply(selected, gainOrNull)
                     },
                     onPreview = { onPreview(item.id, gainOrNull) },
+                    leadingIcon = MiIcons.Vibration,
+                    leadingTint = MiTokens.IconVibe,
                     onEdit = {
                         // 编辑=以该文件段序列为模板新建草稿（保存为新模式，原文件保留可删）
                         draft = VibeDraft(

@@ -33,7 +33,8 @@ import kotlin.math.roundToInt
  *
  * - 定位/尺寸：[CanvasWidget.rect] 比例坐标 × 画布像素（offset lambda 延迟换算不卡重组）
  * - 编辑态：点按=选中、拖动=onDraftChange（consume 防触摸板指针手势误触发——经验 #33）
- * - 运行态：[onClick] 非空时点按触发（点按语义组件）；null=无点按语义（手势组件由
+ * - 运行态：[onClick] 非空时点按触发（点按语义组件）；[onLongClick] 非空时长按触发
+ *   （0.35.0：剪贴板组件「另一操作」；编辑态恒不触发长按）。null=无点按语义（手势组件由
  *   各自 awaitEachGesture 手势层消费 down，requireUnconsumed=true）
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -46,6 +47,9 @@ internal fun Modifier.canvasNode(
     onSelect: () -> Unit,
     onDrag: (Offset) -> Unit,
     onClick: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
+    /** false=运行态不挂外层点按（0.36.0 文件夹 inline：由表头/行自行处理，避免抢子级点击）。 */
+    clickable: Boolean = true,
 ): Modifier = composed {
     val density = LocalDensity.current
     this
@@ -55,9 +59,16 @@ internal fun Modifier.canvasNode(
             with(density) { (widget.rect.h * canvasH).toDp() },
         )
         .testTag(widgetTag(widget))
-        .combinedClickable(
-            enabled = editing || enabled,
-            onClick = { if (editing) onSelect() else onClick?.invoke() },
+        .then(
+            if (clickable) {
+                Modifier.combinedClickable(
+                    enabled = editing || enabled,
+                    onClick = { if (editing) onSelect() else onClick?.invoke() },
+                    onLongClick = if (!editing) onLongClick else null,
+                )
+            } else {
+                Modifier
+            }
         )
         .pointerInput(editing, widget.id) {
             if (!editing) return@pointerInput

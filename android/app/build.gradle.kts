@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 41
-        versionName = "0.30.0" // 剪贴板同步（PC→手机 文本+图片，协议 v1.8）：新「剪贴板」页 + 历史持久化
+        versionCode = 46
+        versionName = "0.36.0" // PC 共享文件夹画布组件（协议 v1.11 FOLDER_*）：四种呈现/浏览/打开/下载/预览 + 真实缩略图
     }
 
     signingConfigs {
@@ -71,6 +71,8 @@ dependencies {
 
     implementation(project(":core:protocol"))
     implementation(project(":core:bluetooth"))
+    // 0.32.0 UI 改版：设计令牌 + MIUI 壳层组件（feature/app → core 单向依赖）
+    implementation(project(":core:designsystem"))
     implementation(project(":feature:touchpad"))
     implementation(project(":feature:keyboard"))
     implementation(project(":feature:files"))

@@ -31,6 +31,7 @@ internal static class AudioInterop
 
     // ---- MFT 错误码（Mferror.h）----
     public const int MfETransformNeedMoreInput = unchecked((int)0xC00D6D72);
+    public const int MfETransformStreamChange = unchecked((int)0xC00D6D61);
 
     // ---- MFT 输出流标志（mftransform.h）----
     public const uint MftOutputStreamProvidesSamples = 0x100;
@@ -38,8 +39,11 @@ internal static class AudioInterop
     // ---- WASAPI（AudioSessionTypes.h / Audioclient.h）----
     public const uint AudclntShareModeShared = 0;
     public const uint AudclntStreamFlagsLoopback = 0x00020000;
+    public const uint AudclntStreamFlagsSrcDefaultQuality = 0x08000000;
+    public const uint AudclntStreamFlagsAutoConvertPcm = 0x80000000;
     public const uint AudclntBufferFlagsSilent = 0x2;
     public const uint EDataRender = 0; // EData.eRender
+    public const uint EDataCapture = 1; // EData.eCapture
     public const uint RoleConsole = 0; // ERole.eConsole
 
     // ---- WAVE 格式（mmreg.h）----
@@ -49,8 +53,10 @@ internal static class AudioInterop
 
     // ---- GUID（mfapi.h / Mfobjects.h / Mftransform.h）----
     public static readonly Guid MftCategoryAudioEncoder = new("91c64bd0-f91e-4d8c-9276-db248279d975"); // MFT_CATEGORY_AUDIO_ENCODER
+    public static readonly Guid MftCategoryAudioDecoder = new("9ea73fb4-ef7a-4559-8d5d-719d8f0426c7"); // MFT_CATEGORY_AUDIO_DECODER
     public static readonly Guid MfMediaTypeAudio = new("73647561-0000-0010-8000-00AA00389B71"); // MFMediaType_Audio
     public static readonly Guid MfAudioFormatPcm = new("00000001-0000-0010-8000-00AA00389B71"); // MFAudioFormat_PCM (DEFINE_MEDIATYPE_GUID × WAVE_FORMAT_PCM)
+    public static readonly Guid MfAudioFormatFloat = new("00000003-0000-0010-8000-00AA00389B71"); // MFAudioFormat_Float
     public static readonly Guid MfAudioFormatAac = new("00001610-0000-0010-8000-00AA00389B71"); // MFAudioFormat_AAC (DEFINE_MEDIATYPE_GUID × WAVE_FORMAT_MPEG_HEAAC)
 
     // MF 属性 GUID（mfapi.h DEFINE_GUID）
@@ -60,7 +66,9 @@ internal static class AudioInterop
     public static readonly Guid MfMtAudioNumChannels = new("37e48bf5-645e-4c5b-89de-ada9e29b696a");
     public static readonly Guid MfMtAudioBitsPerSample = new("f2deb57f-40fa-4764-aa33-ed4f2d1ff669");
     public static readonly Guid MfMtAudioAvgBytesPerSecond = new("1aab75c8-cfef-451c-ab95-ac034b8e1731");
+    public static readonly Guid MfMtAudioBlockAlignment = new("322de230-9eeb-43bd-ab7a-ff412251541d"); // MF_MT_AUDIO_BLOCK_ALIGNMENT
     public static readonly Guid MfMtAacPayloadType = new("bfbabe79-7434-4d1c-94f0-72a3b9e17188"); // MF_MT_AAC_PAYLOAD_TYPE（0=raw AAC 无 ADTS）
+    public static readonly Guid MfMtUserData = new("b6bc765f-4c3b-40a4-bd51-2535b66fe09d"); // MF_MT_USER_DATA（AAC: 12B HEAACWAVEINFO 后缀 + ASC）
 
     /// <summary>
     /// MFT_TRANSFORM_CLSID_Attribute（SDK 22621 头无此 GUID；从本机 MF 运行时激活对象属性枚举实证推导——
@@ -349,6 +357,15 @@ internal interface IAudioCaptureClient
     void GetBuffer(out IntPtr data, out uint frames, out uint flags, out long devicePosition, out long qpcPosition);
     void ReleaseBuffer(uint frames);
     void GetNextPacketSize(out uint frames);
+}
+
+/// <summary>IAudioRenderClient（Audioclient.idl，2 方法；IID=F294ACFC-3146-4483-A7BF-ADDCA7C260E2）。
+/// 0.33.0 麦克风输入：手机 PCM 渲染到虚拟声卡播放端点（CABLE Input）。</summary>
+[ComImport, Guid("F294ACFC-3146-4483-A7BF-ADDCA7C260E2"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+internal interface IAudioRenderClient
+{
+    void GetBuffer(uint numFramesRequested, out IntPtr data);
+    void ReleaseBuffer(uint numFramesWritten, uint flags);
 }
 
 // ---------- 端点枚举 / 默认设备切换（0.28.0 驱动模式） ----------

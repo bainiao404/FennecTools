@@ -3,7 +3,9 @@ package com.simpletouch.feature.workspace
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -14,6 +16,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.assertCountEquals
@@ -21,7 +24,6 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipe
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -32,6 +34,9 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.printToLog
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.simpletouch.designsystem.MiTheme
+import com.simpletouch.feature.touchpad.TouchpadConfig
+import com.simpletouch.feature.touchpad.TouchpadGestureArea
 import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.CustomHotkey
 import com.simpletouch.protocol.HotkeyStep
@@ -87,6 +92,12 @@ class WorkspaceScreenTest {
         /** 0.22.0 按住式手柄键能力（bit7）：CAPS_FULL 之上追加，gamepadBtn 门控用。 */
         val CAPS_GAMEPAD_BTN = CAPS_FULL.copy(gamepadBtn = true)
 
+        /** 0.35.0 剪贴板快捷粘贴能力（bit12）。 */
+        val CAPS_CLIPBOARD = CAPS_FULL.copy(clipboardPaste = true)
+
+        /** 0.36.0 文件夹映射能力（bit14）。 */
+        val CAPS_FOLDER = CAPS_FULL.copy(folder = true)
+
         // testTag 值与 0.17.0 及之前完全一致（widgetTag 运行时生成同值，此处镜像字面量便于断言）
         fun presetTag(presetId: Long) = "workspace_btn_preset_$presetId"
         fun customTag(id: Long) = "workspace_btn_custom_$id"
@@ -95,6 +106,8 @@ class WorkspaceScreenTest {
         fun knobTag(id: Long) = "workspace_btn_knob_$id"
         fun wheelTag(id: Long) = "workspace_btn_wheel_$id"
         fun joystickTag(id: Long) = "workspace_btn_joystick_$id"
+        fun clipboardTag(id: Long) = "workspace_btn_clipboard_$id"
+        fun folderTag(id: Long) = "workspace_btn_folder_$id"
     }
 
     /** 测试方案：触摸板底部全宽 + 预置「音量+」、自定义、文本输入三个组件（0.27.0 单页包装）。 */
@@ -115,6 +128,33 @@ class WorkspaceScreenTest {
     /** 0.27.0：替换第 0 页组件列表（其余页原样保留；测试方案均为单页）。 */
     private fun LayoutScheme.copyPage0(widgets: List<CanvasWidget>): LayoutScheme =
         copy(pages = listOf(CanvasPage(pages[0].touchpad, widgets)))
+
+    // ---- 0.36.0 文件夹 fixtures ----
+
+    private val FOLDER_ROOT_A = "a".repeat(32)
+    private val FOLDER_ROOT_B = "b".repeat(32)
+
+    private fun folderRoots(): List<FolderRoot> = listOf(
+        FolderRoot(FOLDER_ROOT_A, true, "项目", "D:\\Project", 12),
+        FolderRoot(FOLDER_ROOT_B, true, "下载", "D:\\Downloads", 3),
+    )
+
+    private fun zeroThumb() = "0".repeat(32)
+
+    private fun folderListing(vararg entries: FolderEntry): FolderListing =
+        FolderListing(entries = entries.toList(), total = entries.size)
+
+    private fun folderFile(name: String, flags: Int = ProtocolConsts.Folder.ENTRY_FLAG_PREVIEW_TEXT) =
+        FolderEntry(name, flags, 1024, 1_700_000_000, zeroThumb())
+
+    private fun folderDir(name: String) =
+        FolderEntry(name, ProtocolConsts.Folder.ENTRY_FLAG_DIR, 0, 1_700_000_000, zeroThumb())
+
+    private fun folderScheme(
+        config: FolderConfig = FolderConfig.DEFAULT,
+        id: Long = 20L,
+        rect: LayoutRect = LayoutRect(0.02f, 0.02f, 0.46f, 0.2f),
+    ): LayoutScheme = scheme().copyPage0(listOf(Folder(id = id, rect = rect, config = config)))
 
     private val customs = listOf(CustomHotkey(CUSTOM_ID, "测试键", listOf(HotkeyStep(0, 0x41))))
 
@@ -140,9 +180,36 @@ class WorkspaceScreenTest {
         taskbarSupported: Boolean = false,
         taskbarActions: CopyOnWriteArrayList<Pair<Long, Int>>? = null,
         resolveTaskbarIcon: ((String) -> ImageBitmap?)? = null,
+        // 0.35.0 剪贴板：历史投影/粘贴进度/缩略图/动作记录
+        clipboardEntries: List<ClipboardEntry> = emptyList(),
+        clipboardPasting: ClipboardPasteInfo? = null,
+        clipboardThumbnail: ((ClipboardEntry) -> ImageBitmap?)? = null,
+        clipboardPastes: CopyOnWriteArrayList<Long>? = null,
+        clipboardCopies: CopyOnWriteArrayList<Long>? = null,
+        clipboardSaves: CopyOnWriteArrayList<Long>? = null,
+        clipboardDeletes: CopyOnWriteArrayList<Long>? = null,
+        // 0.36.0 文件夹：根快照/列表/缩略图/动作/预览
+        folderRoots: List<FolderRoot> = emptyList(),
+        folderSupported: Boolean = false,
+        folderListings: Map<String, FolderListing> = emptyMap(),
+        folderThumb: ((String) -> ImageBitmap?)? = null,
+        folderPreview: FolderPreviewInfo? = null,
+        folderListingRequests: CopyOnWriteArrayList<Triple<String, String, Int>>? = null,
+        folderOpens: CopyOnWriteArrayList<String>? = null,
+        folderReveals: CopyOnWriteArrayList<String>? = null,
+        folderOpenFolders: CopyOnWriteArrayList<String>? = null,
+        folderDownloads: CopyOnWriteArrayList<String>? = null,
+        folderPreviewRequests: CopyOnWriteArrayList<Triple<String, String, Int>>? = null,
+        // 0.35.0 顺带修复：自定义键长按编辑回调记录
+        customEdits: CopyOnWriteArrayList<Long>? = null,
+        // 0.34.0：浅色画布回归（MiTheme 提供 LocalMiDarkTheme=false，WorkspaceScreen 内部
+        // MiCanvasTheme 应切到浅色色板）
+        lightTheme: Boolean = false,
+        // 0.34.0：注入真实 TouchpadGestureArea（截图/视觉回归用；默认假槽位保持既有 122 例）
+        realTouchpad: Boolean = false,
     ) {
         composeRule.setContent {
-            MaterialTheme {
+            val content: @Composable () -> Unit = {
                 Box(modifier = Modifier.fillMaxSize().testTag("root")) {
                     // 镜像 app 装配语义（SettingsStore.draftScheme 回流）：传入 drafts 时
                     // onDraftChange 的方案实时生效，编辑态交互基于最新草稿
@@ -153,7 +220,17 @@ class WorkspaceScreenTest {
                         scheme = currentScheme,
                         editing = editing,
                         customHotkeys = customs,
-                        touchpad = { mod -> Box(modifier = mod.testTag(FAKE_TP_TAG)) },
+                        touchpad = { mod ->
+                            if (realTouchpad) {
+                                TouchpadGestureArea(
+                                    channel = channel,
+                                    config = TouchpadConfig(),
+                                    modifier = mod,
+                                )
+                            } else {
+                                Box(modifier = mod.testTag(FAKE_TP_TAG))
+                            }
+                        },
                         // 装配端口（0.18.0）：假端口 stub（镜像 app 装配语义）
                         editor = object : SchemeEditorPort {
                             override fun onDraftChange(scheme: LayoutScheme) {
@@ -166,7 +243,10 @@ class WorkspaceScreenTest {
                             override fun saveAsNew(name: String) = true
                         },
                         customKeys = object : CustomKeyPort {
-                            override fun edit(key: CustomHotkey) {}
+                            override fun edit(key: CustomHotkey) {
+                                customEdits?.add(key.id)
+                            }
+
                             override fun create() {}
                         },
                         onTriggerFeedback = { feedback -> feedbacks?.add(feedback) },
@@ -211,14 +291,139 @@ class WorkspaceScreenTest {
                                 taskbarActions?.add(id to action)
                             }
                         },
+                        clipboard = object : ClipboardPort {
+                            override val items get() = clipboardEntries
+                            override val pasting get() = clipboardPasting
+                            override fun thumbnail(entry: ClipboardEntry) = clipboardThumbnail?.invoke(entry)
+                            override fun paste(id: Long) {
+                                clipboardPastes?.add(id)
+                            }
+
+                            override fun cancelPaste() {}
+                            override fun copyTextToPhone(id: Long) {
+                                clipboardCopies?.add(id)
+                            }
+
+                            override fun saveImageToGallery(id: Long) {
+                                clipboardSaves?.add(id)
+                            }
+
+                            override fun delete(id: Long) {
+                                clipboardDeletes?.add(id)
+                            }
+                        },
+                        folder = object : FolderPort {
+                            override val roots get() = folderRoots
+                            override val supported get() = folderSupported
+
+                            override fun listing(rootId: String, path: String): FolderListing? =
+                                folderListings["$rootId\u0000$path"]
+
+                            override fun ensureListing(
+                                rootId: String,
+                                path: String,
+                                startIndex: Int,
+                                refresh: Boolean,
+                            ) {
+                                folderListingRequests?.add(Triple(rootId, path, startIndex))
+                            }
+
+                            override fun resolveThumb(thumbId: String) = folderThumb?.invoke(thumbId)
+
+                            override fun openOnPc(rootId: String, path: String) {
+                                folderOpens?.add("$rootId|$path")
+                            }
+
+                            override fun revealOnPc(rootId: String, path: String) {
+                                folderReveals?.add("$rootId|$path")
+                            }
+
+                            override fun openFolderOnPc(rootId: String, path: String) {
+                                folderOpenFolders?.add("$rootId|$path")
+                            }
+
+                            override fun download(rootId: String, path: String) {
+                                folderDownloads?.add("$rootId|$path")
+                            }
+
+                            override fun cancelDownload() {}
+
+                            override val download get() = null
+
+                            override fun requestPreview(rootId: String, path: String, kind: Int) {
+                                folderPreviewRequests?.add(Triple(rootId, path, kind))
+                            }
+
+                            override fun cancelPreview() {}
+
+                            override val preview get() = folderPreview
+                        },
                     )
                 }
+            }
+            if (lightTheme) {
+                MiTheme(darkTheme = false) { content() }
+            } else {
+                MaterialTheme { content() }
             }
         }
     }
 
     @get:Rule
     val composeRule = createComposeRule()
+
+    /**
+     * 0.34.0 浅色画布：MiTheme(darkTheme=false) → WorkspaceScreen 内部 MiCanvasTheme 应
+     * 提供浅色色板并渲染全部组件面（Action/旋钮/滚轮/摇杆/任务栏），无崩溃/无未解析色。
+     */
+    @Test
+    fun lightTheme_rendersCanvasComponentFaces() {
+        val lightScheme = LayoutScheme(
+            id = 34L,
+            name = "浅色画布",
+            orientation = SchemeOrientation.LANDSCAPE,
+            pages = listOf(
+                CanvasPage(
+                    touchpad = LayoutRect(0f, 0.62f, 1f, 0.38f),
+                    widgets = listOf(
+                        Action(
+                            id = 1L,
+                            rect = LayoutRect(0.03f, 0.03f, 0.16f, 0.18f),
+                            trigger = HotkeyBinding.Preset(1),
+                        ),
+                        Action(
+                            id = 2L,
+                            rect = LayoutRect(0.03f, 0.24f, 0.16f, 0.12f),
+                            trigger = null,
+                        ),
+                        Knob(id = 3L, rect = LayoutRect(0.22f, 0.03f, 0.18f, 0.24f)),
+                        Wheel(id = 4L, rect = LayoutRect(0.44f, 0.03f, 0.08f, 0.24f)),
+                        Joystick(id = 5L, rect = LayoutRect(0.56f, 0.03f, 0.18f, 0.24f)),
+                        Taskbar(id = 6L, rect = LayoutRect(0.76f, 0.03f, 0.21f, 0.24f)),
+                    ),
+                ),
+            ),
+        )
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_GAMEPAD_BTN.copy(taskbar = true),
+            scheme = lightScheme,
+            lightTheme = true,
+            realTouchpad = true,
+            taskbarSupported = true,
+            taskbarItems = listOf(
+                TaskbarItem(1L, ProtocolConsts.Taskbar.ItemState.FOREGROUND, "a".repeat(32), "记事本"),
+                TaskbarItem(2L, ProtocolConsts.Taskbar.ItemState.NORMAL, "b".repeat(32), "浏览器"),
+                TaskbarItem(3L, ProtocolConsts.Taskbar.ItemState.MINIMIZED, "c".repeat(32), "画图"),
+                TaskbarItem(4L, ProtocolConsts.Taskbar.ItemState.PINNED_NOT_RUNNING, "d".repeat(32), "终端"),
+            ),
+        )
+        composeRule.onNodeWithTag(WORKSPACE_CANVAS_TAG).assertExists()
+        composeRule.onNodeWithTag(presetTag(1)).assertExists()
+        composeRule.onNodeWithTag(knobTag(3)).assertExists()
+        composeRule.onNodeWithTag(wheelTag(4)).assertExists()
+        composeRule.onNodeWithTag(joystickTag(5)).assertExists()
+    }
 
     @Test
     fun runMode_触摸板槽位按默认方案落位底部全宽() {
@@ -2176,6 +2381,274 @@ class WorkspaceScreenTest {
         assertEquals(TaskbarConfig.ICON_SIZE_MAX_DP, over.config.iconSizeDp)
         assertFalse(over.config.stack)
     }
+    // ---------- 剪贴板组件（0.35.0 历史快捷粘贴） ----------
+
+    private fun clipboardWidget(
+        id: Long = 20L,
+        x: Float = 0.3f,
+        y: Float = 0.35f,
+        config: ClipboardConfig = ClipboardConfig.DEFAULT,
+    ) = Clipboard(id = id, rect = LayoutRect(x, y, 0.34f, 0.12f), config = config)
+
+    private fun clipboardScheme(c: Clipboard) = scheme().copyPage0(scheme().pages[0].widgets + c)
+
+    private fun clipboardTextEntry(id: Long = 5L, text: String = "剪贴板文本") = ClipboardEntry(
+        id = id,
+        kind = ClipboardEntryKind.TEXT,
+        preview = text,
+        charCount = text.length,
+        width = 0,
+        height = 0,
+        byteSize = text.toByteArray().size,
+        receivedAtMs = 1_000L + id,
+    )
+
+    private fun clipboardImageEntry(id: Long = 6L) = ClipboardEntry(
+        id = id,
+        kind = ClipboardEntryKind.IMAGE,
+        preview = "图片 514×274",
+        charCount = 0,
+        width = 514,
+        height = 274,
+        byteSize = 4096,
+        receivedAtMs = 2_000L + id,
+    )
+
+    @Test
+    fun runMode_剪贴板点按开历史_点按条目粘贴并关闭() {
+        val pastes = CopyOnWriteArrayList<Long>()
+        setContent(
+            RecordingChannel(), CAPS_CLIPBOARD,
+            scheme = clipboardScheme(clipboardWidget()),
+            clipboardEntries = listOf(clipboardTextEntry(5L), clipboardTextEntry(4L, "旧内容")),
+            clipboardPastes = pastes,
+        )
+        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertExists()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "5").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(5L), pastes.toList())
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_剪贴板默认长按直接粘贴最新() {
+        val pastes = CopyOnWriteArrayList<Long>()
+        setContent(
+            RecordingChannel(), CAPS_CLIPBOARD,
+            scheme = clipboardScheme(clipboardWidget()),
+            clipboardEntries = listOf(clipboardTextEntry(5L), clipboardTextEntry(4L, "旧内容")),
+            clipboardPastes = pastes,
+        )
+        composeRule.onNodeWithTag(clipboardTag(20L)).performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        assertEquals(listOf(5L), pastes.toList())
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_剪贴板配置直接粘贴最新_点按粘贴_长按开历史() {
+        val pastes = CopyOnWriteArrayList<Long>()
+        setContent(
+            RecordingChannel(), CAPS_CLIPBOARD,
+            scheme = clipboardScheme(clipboardWidget(config = ClipboardConfig(ClipboardConfig.TAP_PASTE_LATEST))),
+            clipboardEntries = listOf(clipboardTextEntry(5L)),
+            clipboardPastes = pastes,
+        )
+        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(5L), pastes.toList())
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertDoesNotExist()
+        composeRule.onNodeWithTag(clipboardTag(20L)).performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertExists()
+    }
+
+    @Test
+    fun runMode_剪贴板空历史_点按开弹层空态() {
+        setContent(
+            RecordingChannel(), CAPS_CLIPBOARD,
+            scheme = clipboardScheme(clipboardWidget()),
+            clipboardEntries = emptyList(),
+        )
+        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertExists()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_EMPTY_TAG).assertExists()
+        composeRule.onNodeWithText("暂无剪贴板内容", substring = true).assertExists()
+    }
+
+    @Test
+    fun runMode_剪贴板caps缺失灰显_点按不粘贴() {
+        val pastes = CopyOnWriteArrayList<Long>()
+        setContent(
+            RecordingChannel(), CAPS_FULL, // clipboardPaste=false
+            scheme = clipboardScheme(clipboardWidget()),
+            clipboardEntries = listOf(clipboardTextEntry(5L)),
+            clipboardPastes = pastes,
+        )
+        composeRule.onNodeWithTag(clipboardTag(20L)).assertIsNotEnabled()
+        composeRule.onNodeWithText("PC 不支持快捷粘贴").assertExists()
+        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
+        composeRule.waitForIdle()
+        assertEquals("灰显不应粘贴", emptyList<Long>(), pastes.toList())
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_剪贴板长按条目_复制到手机与删除() {
+        val copies = CopyOnWriteArrayList<Long>()
+        val deletes = CopyOnWriteArrayList<Long>()
+        setContent(
+            RecordingChannel(), CAPS_CLIPBOARD,
+            scheme = clipboardScheme(clipboardWidget()),
+            clipboardEntries = listOf(clipboardTextEntry(5L)),
+            clipboardCopies = copies, clipboardDeletes = deletes,
+        )
+        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "5").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_MENU_COPY_PREFIX + "5").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(5L), copies.toList())
+        // 删除（菜单再次打开；删除回调后弹层保持）
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "5").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_MENU_DELETE_PREFIX + "5").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(5L), deletes.toList())
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertExists()
+    }
+
+    @Test
+    fun runMode_剪贴板图片条目长按_保存到相册() {
+        val saves = CopyOnWriteArrayList<Long>()
+        setContent(
+            RecordingChannel(), CAPS_CLIPBOARD,
+            scheme = clipboardScheme(clipboardWidget()),
+            clipboardEntries = listOf(clipboardImageEntry(6L)),
+            clipboardSaves = saves,
+        )
+        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "6").performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_MENU_SAVE_PREFIX + "6").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(6L), saves.toList())
+    }
+
+    @Test
+    fun runMode_剪贴板弹层新条目到达自动置顶() {
+        // E2E 回归：LazyColumn 按旧首项 key 锚定会把 prepend 的新条目藏在视口上方；
+        // 列表在顶部附近时应自动回顶（8 条填满 420dp 列表，新图条目必须在首行可见）
+        val entries = mutableStateListOf<ClipboardEntry>().apply {
+            repeat(8) { add(clipboardTextEntry((100 + it).toLong(), "旧内容 $it")) }
+        }
+        setContent(
+            RecordingChannel(), CAPS_CLIPBOARD,
+            scheme = clipboardScheme(clipboardWidget()),
+            clipboardEntries = entries,
+        )
+        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "100").assertIsDisplayed()
+        entries.add(0, clipboardImageEntry(6L))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "6").assertIsDisplayed()
+    }
+
+    @Test
+    fun runMode_剪贴板粘贴进度横幅与取消() {
+        setContent(
+            RecordingChannel(), CAPS_CLIPBOARD,
+            scheme = clipboardScheme(clipboardWidget()),
+            clipboardEntries = listOf(clipboardImageEntry(6L)),
+            clipboardPasting = ClipboardPasteInfo(waitingAck = false, fraction = 0.4f),
+        )
+        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_PASTING_TAG).assertExists()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_CANCEL_TAG).assertExists()
+    }
+
+    @Test
+    fun editMode_剪贴板属性点按行为回写草稿() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(
+            RecordingChannel(), CAPS_CLIPBOARD, editing = true, drafts = drafts,
+            scheme = clipboardScheme(clipboardWidget()),
+        )
+        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
+        composeRule.onNodeWithText("属性").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(CLIPBOARD_TAP_LATEST_CHIP_TAG).performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("属性面板改动应产生草稿更新")
+        assertEquals(
+            ClipboardConfig.TAP_PASTE_LATEST,
+            (last.findWidget(20L) as Clipboard).config.tapAction,
+        )
+    }
+
+    @Test
+    fun editMode_picker放置剪贴板_自动选中且二次放置灰显() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_CLIPBOARD, editing = true, drafts = drafts)
+        composeRule.onNodeWithText("＋ 添加组件").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PICKER_CLIPBOARD_ROW_TAG).performScrollTo().performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("放置应产生草稿更新")
+        val clipboard = last.pages[0].widgets.filterIsInstance<Clipboard>().firstOrNull()
+            ?: error("草稿应包含剪贴板组件")
+        assertTrue("新组件 id 恒为正", clipboard.id > 0L)
+        assertEquals(ClipboardConfig.DEFAULT, clipboard.config)
+        // 再开 picker：已放置 → 剪贴板行灰显（dedupKey 哨兵，每页至多一个）
+        composeRule.onNodeWithText("＋ 添加组件").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PICKER_CLIPBOARD_ROW_TAG).performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test
+    fun editMode_picker剪贴板行_caps不支持灰显() {
+        setContent(RecordingChannel(), CAPS_FULL, editing = true) // clipboardPaste=false
+        composeRule.onNodeWithText("＋ 添加组件").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PICKER_CLIPBOARD_ROW_TAG).performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test
+    fun settings_剪贴板serde往返与默认配置() {
+        val widget = Clipboard(
+            id = 7L, rect = LayoutRect(0.2f, 0.3f, 0.34f, 0.12f),
+            shape = ButtonShape.RECT,
+            config = ClipboardConfig(ClipboardConfig.TAP_PASTE_LATEST),
+        )
+        assertEquals(widget, WorkspaceJson.parseWidget(WorkspaceJson.writeWidget(widget)))
+        // config 缺失（可加性，settings v4 不 bump）=出厂默认打开历史
+        val old = WorkspaceJson.parseWidget(
+            JSONObject("""{"type":"clipboard","id":9,"rect":{"x":0.1,"y":0.1,"w":0.34,"h":0.12}}"""),
+        ) as Clipboard
+        assertEquals(ClipboardConfig.DEFAULT, old.config)
+        // tap 未知值回退默认
+        val bogus = WorkspaceJson.parseWidget(
+            JSONObject("""{"type":"clipboard","id":9,"rect":{"x":0.1,"y":0.1,"w":0.34,"h":0.12},"config":{"tap":"bogus"}}"""),
+        ) as Clipboard
+        assertEquals(ClipboardConfig.TAP_OPEN_SHEET, bogus.config.tapAction)
+    }
+
+    @Test
+    fun runMode_自定义键长按唤出编辑器_CanvasNode长按接线() {
+        val edits = CopyOnWriteArrayList<Long>()
+        setContent(RecordingChannel(), CAPS_FULL, customEdits = edits)
+        composeRule.onNodeWithTag(customTag(CUSTOM_ID)).performTouchInput { longClick() }
+        composeRule.waitForIdle()
+        assertEquals(listOf(CUSTOM_ID), edits.toList())
+    }
+
     // ---------- 多页画布（0.27.0） ----------
 
     /** 双页方案：第 0 页=fixture 三组件；第 1 页=触摸板左半 + 预置「音量−」(presetId=2)。 */
@@ -2331,5 +2804,162 @@ class WorkspaceScreenTest {
         val parsedFallback = WorkspaceJson.parseScheme(fallback)
         assertEquals(1, parsedFallback?.pages?.size)
         assertEquals(LayoutRect(0f, 0.5f, 1f, 0.5f), parsedFallback?.pages?.get(0)?.touchpad)
+    }
+
+    // ---- 0.36.0 文件夹组件 ----
+
+    @Test
+    fun settings_文件夹serde往返与可加性默认值() {
+        val folder = Folder(
+            id = 9L,
+            rect = LayoutRect(0.1f, 0.1f, 0.3f, 0.2f),
+            shape = ButtonShape.RECT,
+            config = FolderConfig(
+                mode = FolderConfig.MODE_CARD,
+                folderId = FOLDER_ROOT_A,
+                tapAction = FolderConfig.TAP_PREVIEW,
+            ),
+        )
+        val json = WorkspaceJson.writeWidget(folder)
+        assertEquals(CanvasWidget.TYPE_FOLDER, json.optString("type"))
+        assertEquals(folder, WorkspaceJson.parseWidget(json))
+        // config 缺失 → 默认 dock
+        val noConfig = JSONObject(
+            """{"type":"folder","id":10,"shape":"pill","rect":{"x":0.1,"y":0.1,"w":0.2,"h":0.2}}""",
+        )
+        assertEquals(FolderConfig.DEFAULT, (WorkspaceJson.parseWidget(noConfig) as Folder).config)
+        // 未知 mode/tap 与畸形 folderId → 归一化默认
+        val bad = JSONObject(
+            """{"type":"folder","id":11,"shape":"pill","rect":{"x":0.1,"y":0.1,"w":0.2,"h":0.2},
+                "config":{"mode":"wat","folder":"1234","tap":"wat"}}""",
+        )
+        val normalized = (WorkspaceJson.parseWidget(bad) as Folder).config
+        assertEquals(FolderConfig.MODE_DOCK, normalized.mode)
+        assertEquals(null, normalized.folderId)
+        assertEquals(FolderConfig.TAP_OPEN, normalized.tapAction)
+    }
+
+    @Test
+    fun runMode_文件夹dock渲染root磁贴_点按打开浏览弹层() {
+        val listing = folderListing(folderDir("src"), folderFile("readme.md"))
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_FOLDER,
+            scheme = folderScheme(),
+            folderSupported = true,
+            folderRoots = folderRoots(),
+            folderListings = mapOf("$FOLDER_ROOT_A\u0000" to listing),
+        )
+        composeRule.onNodeWithTag(folderTag(20L)).assertExists()
+        composeRule.onNodeWithTag(FOLDER_TILE_TAG_PREFIX + "0").performClick()
+        composeRule.onNodeWithTag(WORKSPACE_FOLDER_SHEET_TAG).assertExists()
+        composeRule.onNodeWithTag(FOLDER_SHEET_ROW_TAG_PREFIX + "0").assertExists()
+        composeRule.onNodeWithTag(FOLDER_SHEET_ROW_TAG_PREFIX + "1").assertExists()
+        composeRule.onNodeWithTag(FOLDER_ROOT_TAG_PREFIX + "1").assertExists()
+    }
+
+    @Test
+    fun runMode_文件夹shortcut点按_直接PC资源管理器打开() {
+        val opened = CopyOnWriteArrayList<String>()
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_FOLDER,
+            scheme = folderScheme(FolderConfig(mode = FolderConfig.MODE_SHORTCUT)),
+            folderSupported = true,
+            folderRoots = folderRoots(),
+            folderOpenFolders = opened,
+        )
+        composeRule.onNodeWithTag(FOLDER_TILE_TAG_PREFIX + "1").performClick()
+        assertEquals(listOf("$FOLDER_ROOT_B|"), opened)
+        composeRule.onNodeWithTag(WORKSPACE_FOLDER_SHEET_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_文件夹inline文件点按_按配置下载() {
+        val downloads = CopyOnWriteArrayList<String>()
+        val roots = folderRoots()
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_FOLDER,
+            scheme = folderScheme(
+                FolderConfig(
+                    mode = FolderConfig.MODE_INLINE,
+                    folderId = FOLDER_ROOT_A,
+                    tapAction = FolderConfig.TAP_DOWNLOAD,
+                ),
+                rect = LayoutRect(0.02f, 0.02f, 0.4f, 0.4f),
+            ),
+            folderSupported = true,
+            folderRoots = roots,
+            folderListings = mapOf("$FOLDER_ROOT_A\u0000" to folderListing(folderFile("a.txt"))),
+            folderDownloads = downloads,
+        )
+        composeRule.onNodeWithTag(FOLDER_INLINE_ROW_TAG_PREFIX + "0").performClick()
+        assertEquals(listOf("$FOLDER_ROOT_A|a.txt"), downloads)
+    }
+
+    @Test
+    fun runMode_文件夹inline目录进入与返回() {
+        val requests = CopyOnWriteArrayList<Triple<String, String, Int>>()
+        val roots = folderRoots()
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_FOLDER,
+            scheme = folderScheme(
+                FolderConfig(mode = FolderConfig.MODE_INLINE, folderId = FOLDER_ROOT_A),
+                rect = LayoutRect(0.02f, 0.02f, 0.4f, 0.4f),
+            ),
+            folderSupported = true,
+            folderRoots = roots,
+            folderListings = mapOf(
+                "$FOLDER_ROOT_A\u0000" to folderListing(folderDir("src")),
+                "$FOLDER_ROOT_A\u0000src" to folderListing(folderFile("main.kt")),
+            ),
+            folderListingRequests = requests,
+        )
+        composeRule.onNodeWithText("src").assertExists()
+        composeRule.onNodeWithTag(FOLDER_INLINE_ROW_TAG_PREFIX + "0").performClick()
+        composeRule.waitForIdle()
+        assertTrue("requests=$requests", requests.any { it.second == "src" })
+        // 内嵌列表表头=单一命中区：点标题开菜单 → 「返回上级」（边缘分体按钮真机/测试均收不到点按）
+        composeRule.onNodeWithTag(FOLDER_INLINE_TITLE_TAG).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(FOLDER_INLINE_UP_TAG).performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithText("src").assertExists()
+        assertTrue("requests=$requests", requests.count { it.second == "" } >= 2)
+    }
+
+    @Test
+    fun runMode_文件夹card绑定失效_显示不可用且不开弹层() {
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_FOLDER,
+            scheme = folderScheme(
+                FolderConfig(
+                    mode = FolderConfig.MODE_CARD,
+                    folderId = "c".repeat(32),
+                ),
+            ),
+            folderSupported = true,
+            folderRoots = folderRoots(),
+        )
+        composeRule.onNodeWithText("文件夹不可用").assertExists()
+        composeRule.onNodeWithTag(folderTag(20L)).performClick()
+        composeRule.onNodeWithTag(WORKSPACE_FOLDER_SHEET_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_文件夹断线或未配置_渲染提示不崩溃() {
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_FOLDER,
+            scheme = folderScheme(),
+            folderSupported = false,
+            folderRoots = emptyList(),
+        )
+        composeRule.onNodeWithTag(folderTag(20L)).assertExists()
+        // 未连接提示（无弹层/无根磁贴）
+        composeRule.onNodeWithTag(FOLDER_TILE_TAG_PREFIX + "0").assertDoesNotExist()
     }
 }

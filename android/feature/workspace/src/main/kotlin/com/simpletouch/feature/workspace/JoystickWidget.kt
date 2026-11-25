@@ -5,7 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -14,13 +14,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import com.simpletouch.designsystem.LocalCanvasColors
 import kotlin.math.sqrt
 
 /**
@@ -79,17 +83,21 @@ internal fun JoystickWidget(
     val active = editing || enabled
     val axisMode = joystick.output == JoystickOutput.GAMEPAD_AXIS
     // 调色板在组合作用域读取（drawBehind 非 Composable 上下文，不可直接调 MaterialTheme）
-    val scheme = MaterialTheme.colorScheme
+    // 0.32.0 P5.6 深色玻璃/金属盘；0.34.0 随画布色板：深色=白 12% 环+白 60% 箭头+深 hub /
+    // 浅色=黑 12% 环+黑 60% 箭头+银白 hub；灰显=各自低对比值
+    val canvas = LocalCanvasColors.current
+    val j = canvas.joystick
     val palette = JoystickPalette(
-        disc = scheme.surfaceVariant.copy(alpha = if (active) 0.55f else 0.28f),
-        ring = if (active) scheme.primary.copy(alpha = 0.5f) else scheme.outline.copy(alpha = 0.35f),
-        arrowIdle = scheme.onSurfaceVariant.copy(alpha = if (active) 0.85f else 0.45f),
-        arrowLit = scheme.primary,
-        hub = scheme.surfaceVariant.copy(alpha = if (active) 0.9f else 0.5f),
-        hubDotIdle = scheme.onSurfaceVariant.copy(alpha = 0.6f),
-        hubDotLit = scheme.primary,
-        dot = scheme.primary.copy(alpha = 0.9f),
-        selection = scheme.tertiary,
+        disc = if (active) j.disc else j.discDim,
+        ring = if (active) j.ring else j.ringDim,
+        arrowIdle = if (active) j.arrow else j.arrowDim,
+        arrowLit = canvas.accent,
+        hubHi = if (active) j.hubHi else j.hubHiDim,
+        hubLo = if (active) j.hubLo else j.hubLoDim,
+        hubEdge = if (active) j.hubEdge else j.hubEdgeDim,
+        hubHighlightIdle = j.hubHighlight,
+        hubHighlightLit = canvas.accent.copy(alpha = 0.9f),
+        dot = canvas.accent.copy(alpha = 0.9f),
     )
 
     Box(
@@ -104,6 +112,17 @@ internal fun JoystickWidget(
                 enabled = enabled,
                 onSelect = onSelect,
                 onDrag = onDrag,
+            )
+            // 选中态：外扩 3dp 虚线圆角框（参考稿 rect rx30/130）
+            .then(
+                if (selected) {
+                    Modifier.canvasSelectionFrame(
+                        shape = RoundedCornerShape(percent = 25),
+                        inset = 3.dp,
+                    )
+                } else {
+                    Modifier
+                }
             )
             .pointerInput(editing, enabled, widget.id, joystick) {
                 if (editing || !enabled) return@pointerInput
@@ -183,8 +202,7 @@ internal fun JoystickWidget(
             .drawBehind {
                 drawJoystickFace(
                     palette = palette,
-                    selected = selected,
-                    // 轴模式下中心槽不生效：hub 内点恒不亮
+                    // 轴模式下中心槽不生效：hub 高光恒不亮
                     centerBinding = if (axisMode) null else joystick.center,
                     zone = activeZone,
                     gestureActive = gestureActive,
@@ -202,16 +220,16 @@ internal data class JoystickPalette(
     val ring: Color,
     val arrowIdle: Color,
     val arrowLit: Color,
-    val hub: Color,
-    val hubDotIdle: Color,
-    val hubDotLit: Color,
+    val hubHi: Color,
+    val hubLo: Color,
+    val hubEdge: Color,
+    val hubHighlightIdle: Color,
+    val hubHighlightLit: Color,
     val dot: Color,
-    val selection: Color,
 )
 
 internal fun DrawScope.drawJoystickFace(
     palette: JoystickPalette,
-    selected: Boolean,
     centerBinding: HeldBinding?,
     zone: JoystickZone,
     gestureActive: Boolean,
@@ -219,9 +237,10 @@ internal fun DrawScope.drawJoystickFace(
 ) {
     val outerRadius = minOf(size.width, size.height) / 2f
     val center = Offset(size.width / 2f, size.height / 2f)
-    val ringWidth = outerRadius * RING_WIDTH_FRACTION
+    val edgeWidth = 1.dp.toPx()
 
-    // 盘体 + 外环（轨道）
+    // 盘体 + 1.4dp 白 12% 外圈（参考稿：深玻璃盘 + 细边，区分画布底）
+    val ringWidth = 1.4.dp.toPx()
     drawCircle(color = palette.disc, radius = outerRadius - ringWidth / 2f, center = center)
     drawCircle(
         color = palette.ring,
@@ -246,14 +265,29 @@ internal fun DrawScope.drawJoystickFace(
             )
         }
     }
-    // 中心圆钮 + 内点（中心键按住时点亮）
+    // 中心圆钮（参考稿 r24/60=40%）：渐变 + 白 16% 边 + 偏移高光（中心键按住时 Accent）
     val hubRadius = outerRadius * HUB_RADIUS_FRACTION
-    drawCircle(color = palette.hub, radius = hubRadius, center = center)
-    val centerHeld = gestureActive && zone == JoystickZone.CENTER && centerBinding != null
     drawCircle(
-        color = if (centerHeld) palette.hubDotLit else palette.hubDotIdle,
-        radius = hubRadius * HUB_DOT_FRACTION,
+        brush = Brush.linearGradient(
+            colors = listOf(palette.hubHi, palette.hubLo),
+            start = Offset(center.x, center.y - hubRadius),
+            end = Offset(center.x, center.y + hubRadius),
+        ),
+        radius = hubRadius,
         center = center,
+    )
+    drawCircle(
+        color = palette.hubEdge,
+        radius = hubRadius,
+        center = center,
+        style = Stroke(width = edgeWidth),
+    )
+    val centerHeld = gestureActive && zone == JoystickZone.CENTER && centerBinding != null
+    val highlightOffset = outerRadius * HUB_HIGHLIGHT_OFFSET_FRACTION
+    drawCircle(
+        color = if (centerHeld) palette.hubHighlightLit else palette.hubHighlightIdle,
+        radius = outerRadius * HUB_HIGHLIGHT_RADIUS_FRACTION,
+        center = Offset(center.x + highlightOffset, center.y - highlightOffset),
     )
     // 手指跟随点（钳制在环内显示推进方向；回中动画收敛后不绘制）
     if (displayDot != Offset.Zero) {
@@ -266,17 +300,9 @@ internal fun DrawScope.drawJoystickFace(
             center = center + clamped,
         )
     }
-    if (selected) {
-        drawCircle(
-            color = palette.selection,
-            radius = outerRadius,
-            center = center,
-            style = Stroke(width = 2.dp.toPx()),
-        )
-    }
 }
 
-/** 单个箭头（在已旋转的画布坐标里画顶点朝上的三角）。 */
+/** 单个箭头（在已旋转的画布坐标里画顶点朝上的三角；描边+填充=参考稿圆头轮廓）。 */
 private fun DrawScope.drawArrow(cx: Float, cy: Float, outerRadius: Float, color: Color) {
     val tipR = outerRadius * ARROW_TIP_FRACTION
     val baseR = outerRadius * ARROW_BASE_FRACTION
@@ -287,6 +313,15 @@ private fun DrawScope.drawArrow(cx: Float, cy: Float, outerRadius: Float, color:
         lineTo(cx + halfW, cy - baseR)
         close()
     }
+    drawPath(
+        path = path,
+        color = color,
+        style = Stroke(
+            width = outerRadius * ARROW_STROKE_FRACTION,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round,
+        ),
+    )
     drawPath(path, color)
 }
 
@@ -295,17 +330,18 @@ private val DOWN_ZONES = setOf(JoystickZone.S, JoystickZone.SE, JoystickZone.SW)
 private val LEFT_ZONES = setOf(JoystickZone.W, JoystickZone.NW, JoystickZone.SW)
 private val RIGHT_ZONES = setOf(JoystickZone.E, JoystickZone.NE, JoystickZone.SE)
 
-/** 外环宽度占外接半径比例。 */
-private const val RING_WIDTH_FRACTION = 0.07f
+/** 箭头顶点/底边半径、半宽与描边宽度（相对外接半径；参考稿 53/44/6.5px per 60）。 */
+private const val ARROW_TIP_FRACTION = 0.883f
+private const val ARROW_BASE_FRACTION = 0.733f
+private const val ARROW_HALF_WIDTH_FRACTION = 0.108f
+private const val ARROW_STROKE_FRACTION = 0.057f
 
-/** 箭头顶点/底边半径与半宽（相对外接半径）。 */
-private const val ARROW_TIP_FRACTION = 0.86f
-private const val ARROW_BASE_FRACTION = 0.60f
-private const val ARROW_HALF_WIDTH_FRACTION = 0.13f
+/** 中心圆钮半径（相对外接半径）。 */
+private const val HUB_RADIUS_FRACTION = 0.40f
 
-/** 中心圆钮半径与其内点半径比例。 */
-private const val HUB_RADIUS_FRACTION = 0.20f
-private const val HUB_DOT_FRACTION = 0.32f
+/** 中心钮偏移高光：偏移量与半径（参考稿 (72,58) r7 per 60）。 */
+private const val HUB_HIGHLIGHT_OFFSET_FRACTION = 0.117f
+private const val HUB_HIGHLIGHT_RADIUS_FRACTION = 0.117f
 
 /** 手指跟随点：最大偏移与点半径（相对外接半径）。 */
 private const val DOT_MAX_FRACTION = 0.72f

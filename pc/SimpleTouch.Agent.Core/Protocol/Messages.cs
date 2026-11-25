@@ -85,6 +85,86 @@ public sealed record AudioStatMessage(int BufferedMs, int UnderrunCount, int Dro
 public sealed record AudioStopMessage(byte Reason) : ProtocolMessage;
 
 /// <summary>
+/// 手机麦克风输入消息族（协议 v1.10/0.33.0，docs/protocol.md §4 MIC_*）。
+/// 手机→PC AAC 连续流 + 手机启停请求；PC→手机渲染状态与停止通知（手机是唯一数据发送方）。
+/// </summary>
+
+/// <summary>麦克风启停请求（0x3F，手机→PC）：On=1 开启 / 0 关闭。</summary>
+public sealed record MicReqMessage(bool On) : ProtocolMessage;
+
+/// <summary>
+/// 麦克风流参数通告（0x42，手机→PC）：手机启动编码器后、首帧 MIC_DATA 前发送。
+/// Codec 用 ProtocolConsts.Mic.CodecAacLc；Asc 为编码器产出的 AudioSpecificConfig（≤5B，
+/// PC 端作 MF 解码器 MF_MT_USER_DATA 尾部）；BitrateKbps 仅展示。
+/// </summary>
+public sealed record MicCfgMessage(byte Codec, int SampleRate, byte Channels, ushort BitrateKbps, byte[] Asc) : ProtocolMessage;
+
+/// <summary>AAC 麦克风帧（0x43，手机→PC）：连续流（flags 保留恒 0），一帧=1024 样本。</summary>
+public sealed record MicDataMessage(byte[] Data) : ProtocolMessage;
+
+/// <summary>渲染侧状态回报（0x44，PC→手机）：每秒一次，仅诊断（手机 UI 展示）。</summary>
+public sealed record MicStatMessage(int BufferedMs, int UnderrunCount, int DroppedFrames) : ProtocolMessage;
+
+/// <summary>麦克风流结束（0x45，PC→手机）：Reason 用 ProtocolConsts.Mic.StopReason（1=正常 2=失败 3=挂起 4=冲突）。</summary>
+public sealed record MicStopMessage(byte Reason) : ProtocolMessage;
+
+/// <summary>
+/// PC 文件夹映射消息族（协议 v1.11/0.36.0，docs/protocol.md §4 FOLDER_*）。
+/// PC 端是唯一目录配置/数据源；手机端只读浏览、打开、下载、预览。
+/// </summary>
+
+/// <summary>共享文件夹快照条目：[Id] 32 位小写 hex（MD5(规范化小写完整路径) 前 16B）；[ItemCount] 可见直接子项数。</summary>
+public sealed record FolderRootInfo(string Id, bool Available, string Name, string Path, int ItemCount);
+
+/// <summary>共享文件夹快照（0x46，PC→手机）：**全量替换语义**；空列表也发送。</summary>
+public sealed record FolderSyncMessage(IReadOnlyList<FolderRootInfo> Roots) : ProtocolMessage;
+
+/// <summary>
+/// 目录列表请求（0x47，手机→PC）：[ReqId][RootId][StartIndex][PathLen][RelativePath]。
+/// RelativePath 为 root 内相对路径（"/" 分隔，空=root）；PC 端经 FolderPathPolicy 校验。
+/// </summary>
+public sealed record FolderListRequestMessage(ushort ReqId, string RootId, ushort StartIndex, string RelativePath) : ProtocolMessage;
+
+/// <summary>目录条目：[Flags] 见 ProtocolConsts.Folder.EntryFlag*；[ThumbId] 32 位小写 hex，无缩略图=全 0。</summary>
+public sealed record FolderEntryInfo(string Name, byte Flags, ulong Size, uint Mtime, string ThumbId);
+
+/// <summary>
+/// 目录列表（0x48，PC→手机）：[ReqId][RootId][StartIndex][Total][Count][Result][Flags] + Entry×Count。
+/// Total=可显示条目总数（>5000 按 5000 截断，Flags.bit0=TRUNCATED）。
+/// </summary>
+public sealed record FolderListMessage(
+    ushort ReqId, string RootId, ushort StartIndex, ushort Total, byte Result, byte Flags,
+    IReadOnlyList<FolderEntryInfo> Entries) : ProtocolMessage;
+
+/// <summary>
+/// 文件/文件夹动作（0x49，手机→PC）：Action 用 ProtocolConsts.Folder.Action（1=OPEN 2=REVEAL
+/// 3=DOWNLOAD 4=OPEN_FOLDER）。DOWNLOAD 由 PC 另起 FILE_OFFER。
+/// </summary>
+public sealed record FolderActionMessage(ushort ReqId, string RootId, byte Action, string RelativePath) : ProtocolMessage;
+
+/// <summary>动作结果回执（0x4A，PC→手机）：Result 用 ProtocolConsts.Folder.Result（0..6）。</summary>
+public sealed record FolderResultMessage(ushort ReqId, byte Action, byte Result) : ProtocolMessage;
+
+/// <summary>缩略图请求（0x4B，手机→PC）：ThumbId 32 位小写 hex（16B）。</summary>
+public sealed record FolderThumbRequestMessage(string ThumbId) : ProtocolMessage;
+
+/// <summary>缩略图数据（0x4C，PC→手机）：PNG 分帧，Flags.bit0=FIN，data ≤4079B。</summary>
+public sealed record FolderThumbMessage(string ThumbId, bool Fin, byte[] Data) : ProtocolMessage;
+
+/// <summary>
+/// 预览请求（0x4D，手机→PC）：Kind 用 ProtocolConsts.Folder.PreviewKind（1=IMAGE 2=TEXT）；
+/// RelativePath 为 root 内相对路径。
+/// </summary>
+public sealed record FolderPreviewRequestMessage(ushort ReqId, string RootId, byte Kind, string RelativePath) : ProtocolMessage;
+
+/// <summary>
+/// 预览内容（0x4E，PC→手机）：[ReqId][Kind][Total][Flags][data]；Flags.bit0=FIN、
+/// bit1=TRUNCATED（仅末帧）。IMAGE=JPEG、TEXT=UTF-8；Total 为完整字节数（≤2MiB / 128KiB）。
+/// </summary>
+public sealed record FolderPreviewMessage(
+    ushort ReqId, byte Kind, int Total, bool Fin, bool Truncated, byte[] Data) : ProtocolMessage;
+
+/// <summary>
 /// 剪贴板图片（0x3B，PC→手机，协议 v1.8/0.30.0）：[id][total][flags][data]。
 /// Id 会话内自增；Total=PNG 完整字节数（1..4MiB）；Fin=flags bit0。同一 id 的分帧不交错，
 /// 新 id 到达即丢弃未完成旧 id（latest-wins）。
@@ -93,6 +173,16 @@ public sealed record ClipboardImageMessage(uint Id, int Total, bool Fin, byte[] 
 
 /// <summary>图片同步结果回报（0x3C，手机→PC）：Result 用 ProtocolConsts.ClipboardImage.Result（0..4）。</summary>
 public sealed record ClipboardImageAckMessage(uint Id, byte Result) : ProtocolMessage;
+
+/// <summary>
+/// 快捷粘贴（0x3D，手机→PC，协议 v1.9/0.31.0）：[id][kind][total][flags][data]。
+/// Kind 用 ProtocolConsts.ClipboardPaste（1=文本 UTF-8 / 2=图片 PNG）；Total=完整字节数；
+/// Fin=flags bit0。PC 端累积至 FIN 后写剪贴板并注入 Ctrl+V，再回 ACK。
+/// </summary>
+public sealed record ClipboardPasteMessage(uint Id, byte Kind, int Total, bool Fin, byte[] Data) : ProtocolMessage;
+
+/// <summary>快捷粘贴结果回报（0x3E，PC→手机）：Result 用 ProtocolConsts.ClipboardPaste.Result（0..4）。</summary>
+public sealed record ClipboardPasteAckMessage(uint Id, byte Result) : ProtocolMessage;
 
 public sealed record PingMessage(long Timestamp) : ProtocolMessage;
 public sealed record PongMessage(long Timestamp) : ProtocolMessage;

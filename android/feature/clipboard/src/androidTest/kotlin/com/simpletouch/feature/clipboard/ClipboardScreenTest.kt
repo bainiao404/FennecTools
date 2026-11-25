@@ -11,7 +11,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import com.simpletouch.protocol.Capabilities
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -19,16 +18,14 @@ import org.junit.Test
 import org.junit.runner.RunWith
 
 /**
- * 剪贴板页 UI（0.30.0 androidTest）：空态/文本行点击复制/图片行点击存相册/长按删除/
- * 清空二次确认/caps 门控提示/接收进度。
+ * 剪贴板页 UI（0.31.0 androidTest）：空态/点文本或图片=快捷粘贴到 PC/长按菜单复制·存相册·删除/
+ * 清空二次确认/caps 门控提示/接收与粘贴进度/取消。
  */
 @RunWith(AndroidJUnit4::class)
 class ClipboardScreenTest {
 
     @get:Rule
     val rule = createComposeRule()
-
-    private val allCaps = Capabilities(textInject = true, clipboard = true, macros = true, consumer = true, clipboardImage = true)
 
     private fun textItem(id: Long = 1, s: String = "hello clipboard") =
         ClipboardItem(id = id, kind = ClipboardItem.Kind.TEXT, text = s, byteSize = s.length, receivedAtMs = 1_700_000_000_000)
@@ -45,12 +42,18 @@ class ClipboardScreenTest {
         enabled: Boolean = true,
         peerText: Boolean = true,
         peerImage: Boolean = true,
+        connected: Boolean = true,
+        peerPaste: Boolean = true,
+        pasting: ClipboardPasting? = null,
     ) = ClipboardUiState(
         items = items,
         receiving = receiving,
         enabled = enabled,
         peerTextSupported = peerText,
         peerImageSupported = peerImage,
+        connected = connected,
+        peerPasteSupported = peerPaste,
+        pasting = pasting,
     )
 
     @Test
@@ -64,39 +67,83 @@ class ClipboardScreenTest {
     }
 
     @Test
-    fun 文本条目_渲染预览与元信息_点按触发复制() {
+    fun 文本条目_渲染预览与元信息_点按触发快捷粘贴() {
+        var pasted: ClipboardItem? = null
         var copied: ClipboardItem? = null
         rule.setContent {
-            ClipboardScreen(state(items = listOf(textItem())), onCopyText = { copied = it }, {}, {}, {})
+            ClipboardScreen(
+                state(items = listOf(textItem())),
+                onCopyText = { copied = it }, {}, {}, {},
+                onPasteToPc = { pasted = it },
+            )
         }
         rule.onNodeWithTag(CLIPBOARD_ITEM_TAG_PREFIX + 1).assertIsDisplayed()
         rule.onNodeWithText("hello clipboard").assertIsDisplayed()
         // 元信息行含时间（随设备时区变化）→ 用子串断言
         rule.onNodeWithText("15 字符", substring = true).assertIsDisplayed()
-        rule.onNodeWithText("点按复制", substring = true).assertIsDisplayed()
+        rule.onNodeWithText("点按粘贴到 PC", substring = true).assertIsDisplayed()
         rule.onNodeWithTag(CLIPBOARD_ITEM_TAG_PREFIX + 1).performClick()
-        assertEquals(1L, copied?.id)
+        assertEquals(1L, pasted?.id)
+        assertEquals(null, copied) // 点按不再复制到手机
     }
 
     @Test
-    fun 图片条目_渲染尺寸与大小_点按触发保存() {
+    fun 文本条目_长按菜单复制到手机() {
+        var copied: ClipboardItem? = null
+        var pasted: ClipboardItem? = null
+        rule.setContent {
+            ClipboardScreen(
+                state(items = listOf(textItem())),
+                onCopyText = { copied = it }, {}, {}, {},
+                onPasteToPc = { pasted = it },
+            )
+        }
+        rule.onNodeWithTag(CLIPBOARD_ITEM_TAG_PREFIX + 1).performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag(CLIPBOARD_MENU_COPY_TAG_PREFIX + 1).assertIsDisplayed().performClick()
+        assertEquals(1L, copied?.id)
+        assertEquals(null, pasted) // 长按菜单不触发粘贴
+    }
+
+    @Test
+    fun 图片条目_渲染尺寸与大小_点按触发快捷粘贴() {
+        var pasted: ClipboardItem? = null
+        var saved: ClipboardItem? = null
+        rule.setContent {
+            ClipboardScreen(
+                state(items = listOf(imageItem())), {}, onSaveImage = { saved = it }, {}, {},
+                onPasteToPc = { pasted = it },
+            )
+        }
+        rule.onNodeWithText("图片 640×480").assertIsDisplayed()
+        rule.onNodeWithText("点按粘贴到 PC", substring = true).assertIsDisplayed()
+        rule.onNodeWithTag(CLIPBOARD_ITEM_TAG_PREFIX + 2).performClick()
+        assertEquals(2L, pasted?.id)
+        assertEquals(null, saved)
+    }
+
+    @Test
+    fun 图片条目_长按菜单保存到相册() {
         var saved: ClipboardItem? = null
         rule.setContent {
             ClipboardScreen(state(items = listOf(imageItem())), {}, onSaveImage = { saved = it }, {}, {})
         }
-        rule.onNodeWithText("图片 640×480").assertIsDisplayed()
-        rule.onNodeWithText("点按存相册", substring = true).assertIsDisplayed()
-        rule.onNodeWithTag(CLIPBOARD_ITEM_TAG_PREFIX + 2).performClick()
+        rule.onNodeWithTag(CLIPBOARD_ITEM_TAG_PREFIX + 2).performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag(CLIPBOARD_MENU_SAVE_TAG_PREFIX + 2).assertIsDisplayed().performClick()
         assertEquals(2L, saved?.id)
     }
 
     @Test
-    fun 长按条目_触发删除() {
+    fun 长按条目_菜单删除() {
         var deleted: ClipboardItem? = null
         rule.setContent {
             ClipboardScreen(state(items = listOf(textItem(5))), {}, {}, onDelete = { deleted = it }, {})
         }
+        assertEquals(null, deleted) // 长按只弹菜单，不直接删除
         rule.onNodeWithTag(CLIPBOARD_ITEM_TAG_PREFIX + 5).performTouchInput { longClick() }
+        rule.waitForIdle()
+        rule.onNodeWithTag(CLIPBOARD_MENU_DELETE_TAG_PREFIX + 5).assertIsDisplayed().performClick()
         assertEquals(5L, deleted?.id)
     }
 
@@ -131,9 +178,27 @@ class ClipboardScreenTest {
         rule.setContent {
             ClipboardScreen(state(items = listOf(textItem())), {}, {}, {}, {})
         }
-        // 提示行是单个 Text（未声明/已关闭 都在其中）；全开时该文本节点不存在
+        // 提示行是单个 Text（未声明/已关闭/快捷粘贴降级 都在其中）；全开时这些文本节点不存在
         assertEquals(0, rule.onAllNodesWithText("未声明", substring = true).fetchSemanticsNodes().size)
         assertEquals(0, rule.onAllNodesWithText("已关闭", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, rule.onAllNodesWithText("快捷粘贴不可用", substring = true).fetchSemanticsNodes().size)
+        assertEquals(0, rule.onAllNodesWithText("不支持快捷粘贴", substring = true).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun 未连接_显示快捷粘贴不可用提示() {
+        rule.setContent {
+            ClipboardScreen(state(items = listOf(textItem()), connected = false, peerPaste = false), {}, {}, {}, {})
+        }
+        rule.onNodeWithText("PC 未连接，快捷粘贴不可用", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun 旧PC无caps_显示版本不支持提示() {
+        rule.setContent {
+            ClipboardScreen(state(items = listOf(textItem()), connected = true, peerPaste = false), {}, {}, {}, {})
+        }
+        rule.onNodeWithText("PC 版本不支持快捷粘贴（需 Agent ≥ 0.31.0", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -145,5 +210,48 @@ class ClipboardScreenTest {
             )
         }
         rule.onNodeWithText("正在接收图片… 512KB / 1024KB").assertIsDisplayed()
+    }
+
+    @Test
+    fun 粘贴发送中_显示进度且可取消() {
+        var canceled = false
+        rule.setContent {
+            ClipboardScreen(
+                state(
+                    items = listOf(imageItem()),
+                    pasting = ClipboardPasting(
+                        kind = ClipboardItem.Kind.IMAGE,
+                        bytesDone = 512 * 1024,
+                        totalBytes = 1024 * 1024,
+                    ),
+                ),
+                {}, {}, {}, {},
+                onCancelPaste = { canceled = true },
+            )
+        }
+        rule.onNodeWithTag(CLIPBOARD_PASTING_TAG).assertIsDisplayed()
+        rule.onNodeWithText("正在发送图片到 PC… 512KB / 1024KB").assertIsDisplayed()
+        rule.onNodeWithTag(CLIPBOARD_CANCEL_PASTE_TAG).assertIsEnabled().performClick()
+        assertTrue(canceled)
+    }
+
+    @Test
+    fun 等待PC确认_显示等待文案且无取消按钮() {
+        rule.setContent {
+            ClipboardScreen(
+                state(
+                    items = listOf(textItem()),
+                    pasting = ClipboardPasting(
+                        kind = ClipboardItem.Kind.TEXT,
+                        bytesDone = 15,
+                        totalBytes = 15,
+                        waitingAck = true,
+                    ),
+                ),
+                {}, {}, {}, {},
+            )
+        }
+        rule.onNodeWithText("等待 PC 确认粘贴…").assertIsDisplayed()
+        rule.onNodeWithTag(CLIPBOARD_CANCEL_PASTE_TAG).assertDoesNotExist()
     }
 }

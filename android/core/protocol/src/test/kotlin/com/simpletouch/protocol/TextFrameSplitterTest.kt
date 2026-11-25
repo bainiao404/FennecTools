@@ -71,5 +71,19 @@ class TextFrameSplitterTest {
         assertEquals(0, frames[0].size)
     }
 
+    @Test
+    fun 预留头部字节_数据上限按reserved扣减且不拆码点() {
+        val text = "剪贴板快捷粘贴".repeat(5) // 7×3B×5 = 105B
+        val frames = TextFrameSplitter.split(text, maxPayload = 20, reservedBytes = 7) // maxData=12
+        assertTrue(frames.size > 1)
+        for (f in frames) {
+            assertTrue(f.size <= 12, "帧超限: ${f.size}")
+            assertTrue(!isContinuation(f[0]), "帧首字节是续字节")
+            assertFrameIsCompleteCodePoints(f)
+        }
+        // 拼接后与原文 UTF-8 完全一致（分帧无损）
+        assertEquals(text.toByteArray(utf8).toList(), frames.flatMap { it.toList() })
+    }
+
     private fun isContinuation(b: Byte) = (b.toInt() and 0xC0) == 0x80
 }

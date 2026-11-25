@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 0.33.0 手机麦克风输入 Phase 0 门禁探针：MF AAC 解码（ASC 布局）/CABLE 渲染闭环/
+         默认录音端点切换。引用生产互操作类（与 mf_probe 同模式），不复制 vtable 声明。 -->
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\SimpleTouch.Agent.Platform.Windows\SimpleTouch.Agent.Platform.Windows.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -37,6 +37,8 @@ internal static class GdiPng
     [DllImport("gdiplus.dll")]
     private static extern int GdipCreateBitmapFromScan0(int width, int height, int stride, int pixelFormat, byte[] scan0, out IntPtr image);
     [DllImport("gdiplus.dll")]
+    private static extern int GdipCreateBitmapFromStream(IStream stream, out IntPtr image);
+    [DllImport("gdiplus.dll")]
     private static extern int GdipSaveImageToStream(IntPtr image, IStream stream, ref Guid clsidEncoder, IntPtr encoderParams);
     [DllImport("gdiplus.dll")]
     private static extern int GdipDisposeImage(IntPtr image);
@@ -50,9 +52,21 @@ internal static class GdiPng
     private static extern IntPtr GlobalLock(IntPtr handle);
     [DllImport("kernel32.dll")]
     private static extern bool GlobalUnlock(IntPtr handle);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr GlobalAlloc(uint flags, nuint bytes);
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GlobalFree(IntPtr handle);
+
+    private const uint GmemMoveable = 0x0002;
 
     /// <summary>PNG 编码器 CLSID（557CF406-1A04-11D3-9A73-0000F81EF32E）。</summary>
     private static readonly Guid PngEncoderClsid = new(0x557CF406, 0x1A04, 0x11D3, 0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E);
+
+    /// <summary>BMP 编码器 CLSID（557CF400-1A04-11D3-9A73-0000F81EF32E）。</summary>
+    private static readonly Guid BmpEncoderClsid = new(0x557CF400, 0x1A04, 0x11D3, 0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E);
+
+    /// <summary>JPEG 编码器 CLSID（557CF401-1A04-11D3-9A73-0000F81EF32E，0.36.0 文件夹大图预览）。</summary>
+    private static readonly Guid JpegEncoderClsid = new(0x557CF401, 0x1A04, 0x11D3, 0x9A, 0x73, 0x00, 0x00, 0xF8, 0x1E, 0xF3, 0x2E);
 
     /// <summary>确保 GDI+ 已初始化（幂等；进程级一次，永不 Shutdown —— 见类注释）。</summary>
     public static void EnsureStarted()
@@ -89,14 +103,38 @@ internal static class GdiPng
     }
 
     /// <summary>已有 GDI+ image 句柄 → PNG 字节（CreateStreamOnHGlobal 内存流）。</summary>
-    public static byte[]? EncodePng(IntPtr image)
+    public static byte[]? EncodePng(IntPtr image) => EncodeImage(image, PngEncoderClsid);
+
+    /// <summary>
+    /// PARGB 像素缓冲 → JPEG 字节（0.36.0 文件夹大图预览，默认质量）。
+    /// 透明像素在 JPEG 下会被压黑；预览场景可接受（缩略图仍用 PNG 保留 alpha）。
+    /// </summary>
+    public static byte[]? EncodeJpegFromPargb(int width, int height, byte[] pixels)
+    {
+        if (width <= 0 || height <= 0) return null;
+        if (pixels.Length < width * 4 * height) return null;
+        EnsureStarted();
+        if (GdipCreateBitmapFromScan0(width, height, width * 4, PixelFormat32bppPargb, pixels, out var image) != 0)
+            return null;
+        try
+        {
+            return EncodeImage(image, JpegEncoderClsid);
+        }
+        finally
+        {
+            GdipDisposeImage(image);
+        }
+    }
+
+    /// <summary>已有 GDI+ image 句柄 → 指定编码器字节（PNG/BMP 共用实现）。</summary>
+    private static byte[]? EncodeImage(IntPtr image, Guid encoder)
     {
         EnsureStarted();
         var hr = CreateStreamOnHGlobal(IntPtr.Zero, true, out IStream? stream);
         if (hr != 0 || stream is null) return null;
         try
         {
-            var clsid = PngEncoderClsid;
+            var clsid = encoder;
             if (GdipSaveImageToStream(image, stream, ref clsid, IntPtr.Zero) != 0) return null;
             hr = GetHGlobalFromStream(stream, out var hGlobal);
             if (hr != 0) return null;
@@ -119,5 +157,79 @@ internal static class GdiPng
             // deleteOnRelease=true：释放 IStream 连带释放 HGLOBAL
             Marshal.ReleaseComObject(stream);
         }
+    }
+
+    /// <summary>
+    /// PNG 原始字节 → DIB（`BITMAPINFOHEADER + 像素`，剪贴板 CF_DIB 格式）。
+    /// 实现：内存流解码 PNG → GDI+ BMP 编码器输出 BMP 文件 → 按 `bfOffBits` 剥掉 14B BITMAPFILEHEADER。
+    /// 失败（非 PNG/损坏/COM 异常）返回 null；调用方按“图片解码失败”处理。
+    /// </summary>
+    public static byte[]? PngToDib(byte[] png)
+    {
+        if (png is null || png.Length < 8) return null;
+        EnsureStarted();
+        // 不调托管 IStream.Write（.NET 10 COM 互操作实测崩进程）：先把 PNG 拷进 HGLOBAL，
+        // 再让 CreateStreamOnHGlobal 直接以该内存为流（初始位置 0，长度由 GlobalSize 决定）。
+        var hGlobal = AllocGlobal(png);
+        if (hGlobal == IntPtr.Zero) return null;
+        var hr = CreateStreamOnHGlobal(hGlobal, true, out IStream? inStream);
+        if (hr != 0 || inStream is null)
+        {
+            GlobalFree(hGlobal);
+            return null;
+        }
+        try
+        {
+            if (GdipCreateBitmapFromStream(inStream, out var image) != 0) return null;
+            try
+            {
+                var bmp = EncodeImage(image, BmpEncoderClsid);
+                return StripBmpFileHeader(bmp);
+            }
+            finally
+            {
+                GdipDisposeImage(image);
+            }
+        }
+        catch (Exception)
+        {
+            // 损坏 PNG 在 GDI+ 内部可能抛 COMException/ArgumentException：解码失败语义统一为 null
+            return null;
+        }
+        finally
+        {
+            // deleteOnRelease=true：释放 IStream 连带释放 HGLOBAL
+            Marshal.ReleaseComObject(inStream);
+        }
+    }
+
+    /// <summary>字节数组 → GMEM_MOVEABLE 全局内存（失败返回 Zero）。</summary>
+    private static IntPtr AllocGlobal(byte[] bytes)
+    {
+        var handle = GlobalAlloc(GmemMoveable, (nuint)bytes.Length);
+        if (handle == IntPtr.Zero) return IntPtr.Zero;
+        var ptr = GlobalLock(handle);
+        if (ptr == IntPtr.Zero)
+        {
+            GlobalFree(handle);
+            return IntPtr.Zero;
+        }
+        Marshal.Copy(bytes, 0, ptr, bytes.Length);
+        GlobalUnlock(handle);
+        return handle;
+    }
+
+    /// <summary>
+    /// BMP 文件 → DIB：校验 'BM' 签名并剥掉 14 字节 BITMAPFILEHEADER。
+    /// 注意不能按 bfOffBits 切片——bfOffBits 指向像素起点（已越过 BITMAPINFOHEADER/调色板），
+    /// 而 CF_DIB 需要从 BITMAPINFOHEADER 开始（纯函数，便于单测）。
+    /// </summary>
+    internal static byte[]? StripBmpFileHeader(byte[]? bmp)
+    {
+        if (bmp is null || bmp.Length < 14) return null;
+        if (bmp[0] != (byte)'B' || bmp[1] != (byte)'M') return null;
+        var offset = BitConverter.ToUInt32(bmp, 10);
+        if (offset < 14 || offset >= bmp.Length) return null;
+        return bmp[14..];
     }
 }

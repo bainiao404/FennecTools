@@ -16,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.simpletouch.designsystem.MiIcons
+import com.simpletouch.designsystem.MiTokens
 import kotlin.math.roundToInt
 
 /**
@@ -92,6 +94,8 @@ internal fun SoundPickPane(
                     onApply(selected, if (volumeCustomized) volume else null)
                 },
                 onPreview = { onPreview(item.id, previewGain) },
+                leadingIcon = MiIcons.Note,
+                leadingTint = MiTokens.IconFile,
             )
         }
     }
@@ -113,6 +117,8 @@ internal fun SoundPickPane(
                     onApply(selected, if (volumeCustomized) volume else null)
                 },
                 onPreview = { onPreview(item.id, previewGain) },
+                leadingIcon = MiIcons.Note,
+                leadingTint = MiTokens.IconFile,
                 onDelete = {
                     if (selected == item.id) {
                         selected = null

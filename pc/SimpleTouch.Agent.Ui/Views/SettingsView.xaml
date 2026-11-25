@@ -70,6 +70,56 @@
                 </StackPanel>
             </Border>
 
+            <!-- 麦克风输入（0.33.0 手机 → PC） -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,12,0,0">
+                <StackPanel>
+                    <TextBlock Style="{StaticResource SectionTitleStyle}">
+                        <Run Text="麦克风输入" /><Run Text="  " /><Run Text="{Binding MicStatusText, Mode=OneWay}"
+                                                                    FontWeight="Normal" FontSize="12"
+                                                                    Foreground="{StaticResource TextTertiaryBrush}" />
+                    </TextBlock>
+
+                    <CheckBox Content="自动切换系统默认录音设备（手机开麦时接管为虚拟录音端点）"
+                              IsChecked="{Binding MicTakeoverEnabled}" Margin="0,12,0,0" />
+
+                    <Grid Margin="0,10,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="虚拟声卡（写入）" Style="{StaticResource LabelTextStyle}"
+                                   Width="112" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding MicRenderDeviceOptions}"
+                                  SelectedItem="{Binding MicRenderDevice}"
+                                  DisplayMemberPath="DisplayName" MinWidth="160" HorizontalAlignment="Left" />
+                        <Button Grid.Column="2" Content="刷新" Margin="8,0,0,0"
+                                Command="{Binding RefreshMicDevicesCommand}" />
+                        <Button Grid.Column="3" Content="立即还原默认录音"
+                                Command="{Binding RestoreMicRouteCommand}"
+                                ToolTip="异常情况下（如 Agent 异常退出）把 Windows 默认录音设备切回原设备" />
+                    </Grid>
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="录音端点（软件中选择）" Style="{StaticResource LabelTextStyle}"
+                                   Width="112" />
+                        <ComboBox Grid.Column="1" ItemsSource="{Binding MicCaptureDeviceOptions}"
+                                  SelectedItem="{Binding MicCaptureDevice}"
+                                  DisplayMemberPath="DisplayName" MinWidth="220" HorizontalAlignment="Left" />
+                    </Grid>
+
+                    <TextBlock Text="{Binding MicTakeoverStatusText, Mode=OneWay}"
+                               Style="{StaticResource HintTextStyle}" Margin="0,8,0,0" />
+                    <TextBlock Text="手机端「音频」页点「开启麦克风」后，AAC 流解码并写入上方虚拟声卡的播放端点；会议/语音软件选择其录音端点即可。依赖 VB-CABLE（与驱动模式相同）。回声提示：手机同时开音频输出时建议用耳机。"
+                               Style="{StaticResource HintTextStyle}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                </StackPanel>
+            </Border>
+
             <!-- 快捷键表 -->
             <Border Style="{StaticResource CardBorderStyle}" Margin="0,12,0,0">
                 <StackPanel>

@@ -250,3 +250,15 @@
 镜像永远可用）②用户装的是 VAC/VoiceMeeter 时靠关键词识别，可在设置页手动指定端点 id
 ③部分应用固定/独占输出设备（WASAPI exclusive、自带设备选择器的播放器）不被接管
 ④虚拟声卡被静音时手机无声（状态行有告警）⑤驱动模式不降低延迟。
+
+---
+
+## 附录：0.33.0 热修——「停止音频」不还原默认输出
+
+0.33.0 麦克风 E2E（先开驱动模式音频、再尝试开麦触发回环冲突）发现：点「停止音频输出」后
+`AUDIO_REQ on=0` 已到达、流已停，但系统默认渲染端点仍停在 CABLE Input，状态文件也未删除。
+根因：`AudioStreamService.StopStream(restoreRoute:true)` 先置 `_streamCts=null`，而流循环
+finally 用 `isCurrent = _streamCts == cts` 判定收尾，显式停流时恒为 false，`_router.Restore()`
+永不执行（异常退出的路径才走 finally 还原）。修复：`StopStream` 在取消后同步调用
+`_router.Restore()`（幂等；异常路径 finally 仍兜底）。E2E 复测：驱动模式开流默认 → CABLE Input，
+停止后 → Realtek 扬声器，`audio-route-state.json` 删除；断线/杀 Agent 路径回归正常。

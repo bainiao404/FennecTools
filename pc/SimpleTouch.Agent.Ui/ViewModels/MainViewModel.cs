@@ -14,6 +14,7 @@ using SimpleTouch.Core;
 using SimpleTouch.Core.Clipboard;
 using SimpleTouch.Core.Config;
 using SimpleTouch.Core.FileTransfer;
+using SimpleTouch.Core.Folders;
 using SimpleTouch.Core.Protocol;
 using SimpleTouch.Host;
 using SimpleTouch.Platform.Windows;
@@ -68,6 +69,9 @@ public sealed record HotkeyRow(string IdHex, string Name, string Vk, string Mods
 
 /// <summary>文件页互传历史行（0.8.0）。</summary>
 public sealed record FileHistoryRow(string Time, string Direction, string FileName, string Size, string Result);
+
+/// <summary>0.36.0 共享文件夹列表行（PC 端配置，手机画布只读）。</summary>
+public sealed record SharedFolderRow(string Id, string Name, string Path, string Status);
 
 /// <summary>剪贴板推送记录行（0.30.0 PC 剪贴板页；按 Seq 原位更新同一行状态）。</summary>
 public sealed record ClipboardPushRow(long Seq, string Time, string Kind, string Size, string State, string Detail);
@@ -170,6 +174,35 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>互传历史（终态追加，最新在前；UI 进程内保留最近 100 条，跨重连保留）。</summary>
     public ObservableCollection<FileHistoryRow> FileHistory { get; } = new();
+
+    // ===== 0.36.0 文件页「共享文件夹」 =====
+
+    /// <summary>手机画布可浏览的共享文件夹（PC 端唯一配置源；最多 8 个）。</summary>
+    public ObservableCollection<SharedFolderRow> SharedFolders { get; } = new();
+
+    private SharedFolderRow? _selectedSharedFolder;
+    public SharedFolderRow? SelectedSharedFolder
+    {
+        get => _selectedSharedFolder;
+        set
+        {
+            if (!Set(ref _selectedSharedFolder, value)) return;
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    private bool _folderAllowOpenExecutable;
+    /// <summary>允许手机端打开可执行/脚本文件（默认关；改动即时落盘）。</summary>
+    public bool FolderAllowOpenExecutable
+    {
+        get => _folderAllowOpenExecutable;
+        set
+        {
+            if (!Set(ref _folderAllowOpenExecutable, value)) return;
+            if (_host is not null) _host.SetFolderAllowOpenExecutable(value);
+            else { _localSettings.FolderAllowOpenExecutable = value; _localSettings.Save(_settingsPath); }
+        }
+    }
 
     // ===== 0.30.0 剪贴板页 =====
 
@@ -450,6 +483,171 @@ public sealed class MainViewModel : ObservableObject
         RefreshAudioStatus();
     }
 
+    // ---- 0.33.0 麦克风输入（设置页） ----
+
+    private bool _micTakeoverEnabled;
+    /// <summary>自动接管系统默认录音设备（默认关；首次勾选弹风险确认）。</summary>
+    public bool MicTakeoverEnabled
+    {
+        get => _micTakeoverEnabled;
+        set
+        {
+            if (!Set(ref _micTakeoverEnabled, value)) return;
+            if (value && !_localSettings.MicTakeoverConfirmed)
+            {
+                var answer = MessageBox.Show(
+                    "开启后，手机开麦时 Agent 会把 Windows 默认录音设备切换到虚拟声卡录音端点\n" +
+                    "（如 CABLE Output），所有使用默认麦克风的应用都会收到手机声音。\n\n" +
+                    "• 停止麦克风 / 断开连接 / 退出 Agent 时会自动还原\n" +
+                    "• 不改系统默认播放设备；关闭本开关则需在软件里手动选择 CABLE Output\n\n" +
+                    "确定开启自动接管吗？",
+                    "启用麦克风默认录音接管", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+                if (answer != MessageBoxResult.OK)
+                {
+                    _micTakeoverEnabled = false;
+                    Raise(nameof(MicTakeoverEnabled));
+                    return;
+                }
+            }
+            var confirmed = value;
+            if (_host is not null) _host.SetMicAutoTakeover(value, confirmed);
+            else
+            {
+                _localSettings.MicAutoTakeover = value;
+                if (confirmed) _localSettings.MicTakeoverConfirmed = true;
+                _localSettings.Save(_settingsPath);
+            }
+            RefreshMicStatus();
+        }
+    }
+
+    /// <summary>麦克风写入端点下拉（首项=自动识别）。</summary>
+    public ObservableCollection<AudioEndpointOption> MicRenderDeviceOptions { get; } = new();
+
+    private AudioEndpointOption? _micRenderDevice;
+    public AudioEndpointOption? MicRenderDevice
+    {
+        get => _micRenderDevice;
+        set
+        {
+            if (!Set(ref _micRenderDevice, value)) return;
+            var id = value?.Id;
+            if (_host is not null && !_host.SetMicRenderDeviceId(id))
+                MessageBox.Show("该渲染端点已不存在，保持原设置。", "SimpleTouch",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            else if (_host is null)
+            {
+                _localSettings.MicRenderDeviceId = id ?? "";
+                _localSettings.Save(_settingsPath);
+            }
+            RefreshMicStatus();
+        }
+    }
+
+    /// <summary>麦克风应用录音端点下拉（首项=按名称自动配对）。</summary>
+    public ObservableCollection<AudioEndpointOption> MicCaptureDeviceOptions { get; } = new();
+
+    private AudioEndpointOption? _micCaptureDevice;
+    public AudioEndpointOption? MicCaptureDevice
+    {
+        get => _micCaptureDevice;
+        set
+        {
+            if (!Set(ref _micCaptureDevice, value)) return;
+            var id = value?.Id;
+            if (_host is not null && !_host.SetMicCaptureDeviceId(id))
+                MessageBox.Show("该录音端点已不存在，保持原设置。", "SimpleTouch",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            else if (_host is null)
+            {
+                _localSettings.MicCaptureDeviceId = id ?? "";
+                _localSettings.Save(_settingsPath);
+            }
+            RefreshMicStatus();
+        }
+    }
+
+    private string _micStatusText = "—";
+    /// <summary>麦克风状态行（1s 轮询：就绪端点对/接收中帧率缓冲）。</summary>
+    public string MicStatusText { get => _micStatusText; private set => Set(ref _micStatusText, value); }
+
+    private string _micTakeoverStatusText = "—";
+    public string MicTakeoverStatusText { get => _micTakeoverStatusText; private set => Set(ref _micTakeoverStatusText, value); }
+
+    private void RefreshMicStatus()
+    {
+        var host = _host;
+        if (host is null)
+        {
+            MicStatusText = "未启动";
+            MicTakeoverStatusText = "—";
+            return;
+        }
+        if (!MicStreamService.DecoderAvailable)
+        {
+            MicStatusText = "不可用（Windows 缺 Media Foundation AAC 解码器，N 版需装 Media Feature Pack）";
+            MicTakeoverStatusText = "不可用";
+            return;
+        }
+        var (ok, reason) = host.ProbeMic();
+        if (host.Mic.IsStreaming)
+        {
+            MicStatusText = $"接收中 · {host.Mic.LastFrameRate} 帧/s · 缓冲 {host.Mic.LastBufferedMs}ms" +
+                            $" · 欠载 {host.Mic.UnderrunCount} / 丢弃 {host.Mic.DroppedFrames}";
+        }
+        else
+        {
+            MicStatusText = ok ? $"就绪：{reason}" : $"不可用：{reason}";
+        }
+        MicTakeoverStatusText = host.Mic.Router.IsApplied
+            ? "已接管默认录音（停止/断线自动还原）"
+            : MicTakeoverEnabled
+                ? "自动接管已启用（手机开麦时切换默认录音）"
+                : "自动接管未启用：软件中手动选择虚拟录音端点";
+    }
+
+    /// <summary>刷新麦克风渲染/录音端点下拉（保留当前选择）。</summary>
+    private void ReloadMicDevices()
+    {
+        var renders = _host is not null ? _host.ListAudioEndpoints() : AudioEndpointManager.ListRenderEndpoints();
+        var captures = _host is not null ? _host.ListMicCaptureEndpoints() : AudioEndpointManager.ListCaptureEndpoints();
+        _dispatcher.BeginInvoke(() =>
+        {
+            var wantedRender = _micRenderDevice?.Id ?? _localSettings.MicRenderDeviceId;
+            MicRenderDeviceOptions.Clear();
+            MicRenderDeviceOptions.Add(new AudioEndpointOption(null, AutoDetectLabel));
+            foreach (var e in renders.Where(e => e.SuspectedVirtual).Concat(renders.Where(e => !e.SuspectedVirtual)))
+                MicRenderDeviceOptions.Add(new AudioEndpointOption(e.Id, e.DisplayName + (e.SuspectedVirtual ? " · 虚拟" : "")));
+            _micRenderDevice = MicRenderDeviceOptions.FirstOrDefault(o => o.Id == wantedRender) ?? MicRenderDeviceOptions[0];
+            Raise(nameof(MicRenderDevice));
+
+            var wantedCapture = _micCaptureDevice?.Id ?? _localSettings.MicCaptureDeviceId;
+            MicCaptureDeviceOptions.Clear();
+            MicCaptureDeviceOptions.Add(new AudioEndpointOption(null, "（按渲染端点自动配对）"));
+            foreach (var e in captures.Where(e => e.SuspectedVirtual).Concat(captures.Where(e => !e.SuspectedVirtual)))
+                MicCaptureDeviceOptions.Add(new AudioEndpointOption(e.Id, e.DisplayName + (e.SuspectedVirtual ? " · 虚拟" : "")));
+            _micCaptureDevice = MicCaptureDeviceOptions.FirstOrDefault(o => o.Id == wantedCapture) ?? MicCaptureDeviceOptions[0];
+            Raise(nameof(MicCaptureDevice));
+            RefreshMicStatus();
+        });
+    }
+
+    /// <summary>立即还原系统默认录音（异常自救）。</summary>
+    private void RestoreMicRoute()
+    {
+        try
+        {
+            var ok = _host?.RestoreMicRoute() ?? false;
+            MessageBox.Show(ok ? "已还原系统默认录音设备。" : "当前未接管默认录音（无需还原）。",
+                "SimpleTouch", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"还原失败：{ex.Message}", "SimpleTouch", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+        RefreshMicStatus();
+    }
+
     /// <summary>虚拟声卡下拉项（null id = 自动识别）。</summary>
     public sealed record AudioEndpointOption(string? Id, string DisplayName);
 
@@ -466,10 +664,20 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand SendFileCommand { get; }
     public RelayCommand CancelTransferCommand { get; }
     public RelayCommand BrowseSaveDirCommand { get; }
+    /// <summary>0.36.0：共享文件夹增删改/打开（PC 唯一配置源，最多 8 个）。</summary>
+    public RelayCommand AddSharedFolderCommand { get; }
+    public RelayCommand RenameSharedFolderCommand { get; }
+    public RelayCommand RemoveSharedFolderCommand { get; }
+    public RelayCommand OpenSharedFolderCommand { get; }
+    public RelayCommand RefreshSharedFoldersCommand { get; }
     /// <summary>0.28.0 驱动模式：立即还原系统默认输出（异常自救）。</summary>
     public RelayCommand RestoreAudioRouteCommand { get; }
     /// <summary>0.28.0 驱动模式：刷新虚拟声卡下拉。</summary>
     public RelayCommand RefreshAudioDevicesCommand { get; }
+    /// <summary>0.33.0 麦克风：立即还原系统默认录音（异常自救）。</summary>
+    public RelayCommand RestoreMicRouteCommand { get; }
+    /// <summary>0.33.0 麦克风：刷新渲染/录音端点下拉。</summary>
+    public RelayCommand RefreshMicDevicesCommand { get; }
     /// <summary>0.29.0：切换页面栏折叠/展开。</summary>
     public RelayCommand ToggleNavCommand { get; }
 
@@ -499,14 +707,24 @@ public sealed class MainViewModel : ObservableObject
         SendFileCommand = new RelayCommand(SendFile, () => _state == AgentState.Connected && PeerSupportsFile && !FileIsBusy);
         CancelTransferCommand = new RelayCommand(CancelTransfer, () => FileIsBusy);
         BrowseSaveDirCommand = new RelayCommand(BrowseSaveDir);
+        AddSharedFolderCommand = new RelayCommand(AddSharedFolder, () => SharedFolders.Count < 8);
+        RenameSharedFolderCommand = new RelayCommand(RenameSharedFolder, () => SelectedSharedFolder is not null);
+        RemoveSharedFolderCommand = new RelayCommand(RemoveSharedFolder, () => SelectedSharedFolder is not null);
+        OpenSharedFolderCommand = new RelayCommand(OpenSharedFolder, () => SelectedSharedFolder is not null);
+        RefreshSharedFoldersCommand = new RelayCommand(ReloadSharedFolders);
         RestoreAudioRouteCommand = new RelayCommand(RestoreAudioRoute);
         RefreshAudioDevicesCommand = new RelayCommand(ReloadAudioVirtualDevices);
+        RestoreMicRouteCommand = new RelayCommand(RestoreMicRoute);
+        RefreshMicDevicesCommand = new RelayCommand(ReloadMicDevices);
         ToggleNavCommand = new RelayCommand(() => IsNavCollapsed = !IsNavCollapsed);
         PushClipboardNowCommand = new RelayCommand(PushClipboardNow, () => _state == AgentState.Connected);
 
         _selectedDevice = _localSettings.DeviceName;
         _fileSaveDir = string.IsNullOrWhiteSpace(_localSettings.FileSaveDir) ? DefaultSaveDir : _localSettings.FileSaveDir;
         _audioBitrateKbps = Math.Clamp(_localSettings.AudioBitrateKbps, 96, 256);
+        // 0.36.0 共享文件夹回显（配置唯一源=PC；手机端只读）
+        _folderAllowOpenExecutable = _localSettings.FolderAllowOpenExecutable;
+        ReloadSharedFolders();
         // 0.30.0 剪贴板开关回显（真正生效在 host 构造/Attach 时）
         _clipboardTextEnabled = _localSettings.ClipboardTextEnabled;
         _clipboardImageEnabled = _localSettings.ClipboardImageEnabled;
@@ -514,18 +732,22 @@ public sealed class MainViewModel : ObservableObject
         _clipboardImageMaxKb = Math.Clamp(_localSettings.ClipboardImageMaxKb, 512, 4096);
         // 0.28.0：恢复上次选择的输出模式与虚拟设备（不触发切换——只回显设置；真正 Apply 在连接后）
         _audioDriverMode = string.Equals(_localSettings.AudioOutputMode, "driver", StringComparison.OrdinalIgnoreCase);
+        // 0.33.0 麦克风：回显自动接管开关；端点下拉随后刷新
+        _micTakeoverEnabled = _localSettings.MicAutoTakeover;
         ReloadHotkeys();
         _ = RefreshDevicesAsync();
         ReloadAudioVirtualDevices();
+        ReloadMicDevices();
         AppendLog("SimpleTouch Agent UI 已就绪（托盘常驻，关闭窗口不退出）");
         if (_audioDriverMode)
             AppendLog("音频输出模式: 驱动（连接后手机开启音频时接管系统默认输出；停止/断开自动还原）");
 
         // 音频状态行 1s 轮询刷新（0.26.0；AudioStreamService.IsAvailable 探测首个访问略耗 ~ms，定时器内无感）
         var audioTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        audioTimer.Tick += (_, _) => RefreshAudioStatus();
+        audioTimer.Tick += (_, _) => { RefreshAudioStatus(); RefreshMicStatus(); };
         audioTimer.Start();
         RefreshAudioStatus();
+        RefreshMicStatus();
 
         // 0.30.0 剪贴板状态行 1s 刷新（监听方式/当前内容摘要；host 无事件出口）
         var clipboardTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -576,6 +798,14 @@ public sealed class MainViewModel : ObservableObject
         host.SetClipboardImageEnabled(ClipboardImageEnabled);
         host.SetClipboardPushOnConnect(ClipboardPushOnConnect);
         host.SetClipboardImageMaxKb(ClipboardImageMaxKb);
+        // 0.36.0：共享文件夹配置跟随 UI 内存态（host 构造时读 settings.json；此处兜底）
+        host.SetSharedFolders(_localSettings.SharedFolders);
+        host.SetFolderAllowOpenExecutable(FolderAllowOpenExecutable);
+        // 0.33.0 麦克风设置跟随当前 UI 值（host 构造时读 settings.json）。
+        // 下拉尚未刷新（null）时不要用 null 覆盖已持久化的指定端点；首项对象 Id=null 才表示自动识别。
+        if (MicRenderDevice is not null) host.SetMicRenderDeviceId(MicRenderDevice.Id);
+        if (MicCaptureDevice is not null) host.SetMicCaptureDeviceId(MicCaptureDevice.Id);
+        host.SetMicAutoTakeover(MicTakeoverEnabled, false);
         host.RememberDevice(device);
         // 宿主随重连循环结束（Stop/取消）自释放；实例不可复用，下次 Start 新建
         _ = Task.Run(() => host.RunAsync(CancellationToken.None))
@@ -644,13 +874,18 @@ public sealed class MainViewModel : ObservableObject
             $"宏 {((c & ProtocolConsts.CapsBits.Macros) != 0 ? "✓" : "✗")}",
             $"媒体键 {((c & ProtocolConsts.CapsBits.Consumer) != 0 ? "✓" : "✗")}",
             $"文件互传 {((c & ProtocolConsts.CapsBits.File) != 0 ? "✓" : "✗")}",
+            $"快捷粘贴 {((c & ProtocolConsts.CapsBits.ClipboardPaste) != 0 ? "✓" : "✗")}",
         });
         PeerSupportsFile = (c & ProtocolConsts.CapsBits.File) != 0;
         // 0.30.0：图片同步以对端 caps.CLIPBOARD_IMAGE 门控（旧 APK 无此位 → 不推图）
+        // 0.31.0：快捷粘贴以对端 caps.CLIPBOARD_PASTE 展示（旧 APK 不会发起）
         var textOk = (c & ProtocolConsts.CapsBits.Clipboard) != 0;
         var imageOk = (c & ProtocolConsts.CapsBits.ClipboardImage) != 0;
+        var pasteOk = (c & ProtocolConsts.CapsBits.ClipboardPaste) != 0;
         ClipboardPeerText = $"对端剪贴板: 文本 {(textOk ? "✓" : "✗")} · 图片 {(imageOk ? "✓" : "✗")}"
-                            + (imageOk ? "" : "（旧版 App 不支持图片同步）");
+                            + $" · 快捷粘贴 {(pasteOk ? "✓" : "✗")}"
+                            + (imageOk ? "" : "（旧版 App 不支持图片同步）")
+                            + (pasteOk ? "" : "（旧版 App 不支持快捷粘贴）");
         CommandManager.InvalidateRequerySuggested();
     }
 
@@ -733,6 +968,160 @@ public sealed class MainViewModel : ObservableObject
         if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
         FileSaveDir = dialog.SelectedPath;
         Log.Info($"[UI] 文件接收保存目录: {FileSaveDir}");
+    }
+
+    // ===== 0.36.0 共享文件夹（PC 唯一配置源；手机端只读） =====
+
+    /// <summary>按当前内存配置重建列表（可用性状态实时探测）。</summary>
+    private void ReloadSharedFolders()
+    {
+        var previousId = SelectedSharedFolder?.Id;
+        SharedFolders.Clear();
+        foreach (var folder in _localSettings.SharedFolders)
+            SharedFolders.Add(ToRow(folder));
+        SelectedSharedFolder = SharedFolders.FirstOrDefault(r => r.Id == previousId)
+                               ?? SharedFolders.FirstOrDefault();
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    private static SharedFolderRow ToRow(SharedFolderSetting folder) => new(
+        folder.Id, folder.Name, folder.Path,
+        Directory.Exists(folder.Path) ? "可用" : "目录不可用");
+
+    /// <summary>统一落点：清洗 → 内存/磁盘（连接中走 host 即时推送 SYNC）→ 列表刷新。</summary>
+    private void ApplySharedFolders(List<SharedFolderSetting> items)
+    {
+        var sanitized = FolderConfigSanitizer.Sanitize(items);
+        _localSettings.SharedFolders = sanitized;
+        if (_host is not null) _host.SetSharedFolders(sanitized);
+        else _localSettings.Save(_settingsPath);
+        ReloadSharedFolders();
+    }
+
+    private void AddSharedFolder()
+    {
+        if (SharedFolders.Count >= 8)
+        {
+            MessageBox.Show("最多配置 8 个共享文件夹。", "共享文件夹", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        using var dialog = new System.Windows.Forms.FolderBrowserDialog
+        {
+            Description = "选择要在手机画布上显示的 PC 文件夹（只读）",
+            ShowNewFolderButton = true,
+        };
+        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+        var path = FolderIdentity.NormalizeRootPath(dialog.SelectedPath);
+        if (_localSettings.SharedFolders.Any(f => string.Equals(
+                FolderIdentity.NormalizeRootPath(f.Path), path, StringComparison.OrdinalIgnoreCase)))
+        {
+            MessageBox.Show("该目录已在共享列表中。", "共享文件夹", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        string name;
+        try { name = new DirectoryInfo(path).Name; } catch { name = path; }
+        if (string.IsNullOrWhiteSpace(name)) name = path;
+        var list = _localSettings.SharedFolders
+            .Select(f => new SharedFolderSetting { Id = f.Id, Name = f.Name, Path = f.Path })
+            .ToList();
+        list.Add(new SharedFolderSetting { Path = path, Name = name });
+        ApplySharedFolders(list);
+        Log.Info($"[UI] 共享文件夹添加: {path}");
+    }
+
+    private void RenameSharedFolder()
+    {
+        var row = SelectedSharedFolder;
+        if (row is null) return;
+        var name = PromptText("重命名共享文件夹", "手机端显示名称（为空则使用目录名）", row.Name);
+        if (name is null) return;
+        var list = _localSettings.SharedFolders
+            .Select(f => new SharedFolderSetting
+            {
+                Id = f.Id,
+                Name = f.Id == row.Id ? name.Trim() : f.Name,
+                Path = f.Path,
+            })
+            .ToList();
+        ApplySharedFolders(list);
+        Log.Info($"[UI] 共享文件夹重命名: {row.Path} → {name.Trim()}");
+    }
+
+    private void RemoveSharedFolder()
+    {
+        var row = SelectedSharedFolder;
+        if (row is null) return;
+        if (MessageBox.Show($"从共享列表中移除「{row.Name}」？\n（不会删除 PC 上的目录）", "共享文件夹",
+                MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+            return;
+        var list = _localSettings.SharedFolders
+            .Where(f => f.Id != row.Id)
+            .Select(f => new SharedFolderSetting { Id = f.Id, Name = f.Name, Path = f.Path })
+            .ToList();
+        ApplySharedFolders(list);
+        Log.Info($"[UI] 共享文件夹移除: {row.Path}");
+    }
+
+    private void OpenSharedFolder()
+    {
+        var row = SelectedSharedFolder;
+        if (row is null) return;
+        if (!Directory.Exists(row.Path))
+        {
+            MessageBox.Show("目录不存在（磁盘可能已移除）。", "共享文件夹", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{row.Path}\"") { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"打开目录失败：{ex.Message}", "共享文件夹", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    /// <summary>轻量文本输入对话框（零外部包；共享文件夹重命名用）。取消/关闭返回 null。</summary>
+    private static string? PromptText(string title, string label, string initial)
+    {
+        var dialog = new Window
+        {
+            Title = title,
+            Width = 440,
+            Height = 180,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ResizeMode = ResizeMode.NoResize,
+            ShowInTaskbar = false,
+        };
+        if (Application.Current?.MainWindow is { IsVisible: true } owner) dialog.Owner = owner;
+        var panel = new System.Windows.Controls.StackPanel { Margin = new Thickness(16) };
+        panel.Children.Add(new System.Windows.Controls.TextBlock
+        {
+            Text = label,
+            Margin = new Thickness(0, 0, 0, 7),
+            TextWrapping = TextWrapping.Wrap,
+        });
+        var box = new System.Windows.Controls.TextBox { Text = initial };
+        panel.Children.Add(box);
+        var buttons = new System.Windows.Controls.StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            HorizontalAlignment = System.Windows.HorizontalAlignment.Right,
+            Margin = new Thickness(0, 14, 0, 0),
+        };
+        var ok = new System.Windows.Controls.Button
+        {
+            Content = "确定", IsDefault = true, MinWidth = 80, Margin = new Thickness(0, 0, 8, 0),
+        };
+        var cancel = new System.Windows.Controls.Button { Content = "取消", IsCancel = true, MinWidth = 80 };
+        ok.Click += (_, _) => dialog.DialogResult = true;
+        cancel.Click += (_, _) => dialog.DialogResult = false;
+        buttons.Children.Add(ok);
+        buttons.Children.Add(cancel);
+        panel.Children.Add(buttons);
+        dialog.Content = panel;
+        dialog.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+        return dialog.ShowDialog() == true ? box.Text : null;
     }
 
     private void OnTransferUpdated(FileTransferProgress p)

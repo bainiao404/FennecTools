@@ -1,8 +1,9 @@
 package com.simpletouch.feature.workspace
 
 /**
- * 画布组件（重构 0.18.0）：sealed 多态模型——点按语义（[Action]）、旋钮（[Knob]）、
- * 滚轮（[Wheel]）、方向摇杆（[Joystick]）各自独立类型，替代旧 ButtonWidget 15 字段平铺
+* 画布组件（重构 0.18.0）：sealed 多态模型——点按语义（[Action]）、旋钮（[Knob]）、
+* 滚轮（[Wheel]）、方向摇杆（[Joystick]）、任务栏（[Taskbar]）、剪贴板（[Clipboard]）、
+* PC 文件夹（[Folder]）各自独立类型，替代旧 ButtonWidget 15 字段平铺
  * + ButtonKind 字符串 + refId 三义（协议 id/widget id/哨兵）。
  *
  * 设计要点：
@@ -23,7 +24,7 @@ sealed interface CanvasWidget {
 
     /** 编辑工具栏是否提供形状切换（胶囊/方角）；手势组件视觉自带形状恒 false。 */
     val supportsShapeEditing: Boolean
-        get() = this is Action || this is Taskbar
+        get() = this is Action || this is Taskbar || this is Clipboard || this is Folder
 
     /** settings.json v4 的 type 标签值。 */
     val typeTag: String
@@ -33,6 +34,8 @@ sealed interface CanvasWidget {
             is Wheel -> TYPE_WHEEL
             is Joystick -> TYPE_JOYSTICK
             is Taskbar -> TYPE_TASKBAR
+            is Clipboard -> TYPE_CLIPBOARD
+            is Folder -> TYPE_FOLDER
         }
 
     companion object {
@@ -41,6 +44,12 @@ sealed interface CanvasWidget {
         const val TYPE_WHEEL = "wheel"
         const val TYPE_JOYSTICK = "joystick"
         const val TYPE_TASKBAR = "taskbar"
+
+        /** 0.35.0：剪贴板组件（历史快捷粘贴）。 */
+        const val TYPE_CLIPBOARD = "clipboard"
+
+        /** 0.36.0：PC 共享文件夹映射组件（四种呈现方式，用户属性面板自选）。 */
+        const val TYPE_FOLDER = "folder"
     }
 }
 
@@ -111,6 +120,33 @@ data class Taskbar(
     val config: TaskbarConfig = TaskbarConfig.DEFAULT,
 ) : CanvasWidget
 
+/**
+ * 剪贴板组件（0.35.0）：运行态快速访问 PC → 手机同步的剪贴板历史，并复用
+ * `CLIPBOARD_PASTE` 把选中条目粘贴到 PC 光标处。组件面显示最新内容预览/条数/粘贴状态；
+ * 点按/长按按 [ClipboardConfig.tapAction] 分别打开历史弹层或直接粘贴最新一条（另一手势
+ * 执行另一种操作）。历史数据由 app 层经 [ClipboardPort] 注入（workspace 不依赖
+ * feature:clipboard）；**每页至多一个**（dedupKey 哨兵，同文本/任务栏机制）。
+ */
+data class Clipboard(
+    override val id: Long,
+    override val rect: LayoutRect,
+    override val shape: String = ButtonShape.PILL,
+    val config: ClipboardConfig = ClipboardConfig.DEFAULT,
+) : CanvasWidget
+
+/**
+ * PC 共享文件夹映射组件（0.36.0）：四种呈现方式由 [FolderConfig.mode] 决定——
+ * dock=全部文件夹磁贴、card=单文件夹卡片（folderId 绑定）、inline=组件内嵌文件列表、
+ * shortcut=仅文件夹磁贴（点按=PC 资源管理器打开）。数据由 app 层经 [FolderPort] 注入；
+ * 目录只在 PC 端配置（只读）。**允许多实例**（dedupKey 用自身 id，不同绑定/模式可并存）。
+ */
+data class Folder(
+    override val id: Long,
+    override val rect: LayoutRect,
+    override val shape: String = ButtonShape.PILL,
+    val config: FolderConfig = FolderConfig.DEFAULT,
+) : CanvasWidget
+
 // ---------- 能力域查询（唯一事实来源：新增子类时本文件两处 when 编译器强制同步） ----------
 
 /**
@@ -125,6 +161,10 @@ val CanvasWidget.feedbackOrNull: TriggerFeedback?
         is Wheel -> feedback
         is Joystick -> null
         is Taskbar -> null
+        // 剪贴板（0.35.0）：手动粘贴动作无触发沿反馈语义，v1 不参与（后续可加性扩展）
+        is Clipboard -> null
+        // 文件夹（0.36.0）：远程浏览/打开无触发沿反馈语义
+        is Folder -> null
     }
 
 /**
@@ -139,4 +179,7 @@ val CanvasWidget.dedupKey: Pair<String, Long>
         is Wheel -> CanvasWidget.TYPE_WHEEL to id
         is Joystick -> CanvasWidget.TYPE_JOYSTICK to id
         is Taskbar -> CanvasWidget.TYPE_TASKBAR to 0L
+        is Clipboard -> CanvasWidget.TYPE_CLIPBOARD to 0L
+        // 文件夹（0.36.0）：允许多实例（不同模式/绑定可并存），按自身 id 去重
+        is Folder -> CanvasWidget.TYPE_FOLDER to id
     }

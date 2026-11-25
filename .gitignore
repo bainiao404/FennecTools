@@ -31,3 +31,7 @@ android/keystore/
 
 # ===== ZCode 会话本地产物（E2E 日志/截图，不入库）=====
 .zcode/
+
+# ===== UI 参考样板（Vue）=====
+design/ui-mockup/node_modules/
+design/ui-mockup/dist/

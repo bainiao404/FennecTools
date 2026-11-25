@@ -11,9 +11,14 @@
     <!-- API 31+：运行时权限，MainActivity 里动态申请 -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
-    <!-- M4 前台服务：connectedDevice 类型保活 RFCOMM 监听（API 30 适用；34+ 需类型化权限） -->
+    <!-- M4 前台服务：connectedDevice 类型保活 RFCOMM 监听（API 30 适用；34+ 需类型化权限）。
+         0.33.0 麦克风：开麦期间动态追加 microphone 类型（息屏采集必需；启动时仍只声明
+         connectedDevice——API 30 上 microphone 类型启动要求 RECORD_AUDIO 已授予） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <!-- 0.33.0 手机麦克风输入：运行时权限（Mic 区块点按开启时申请；拒绝不影响其余功能） -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 电池优化白名单引导（侧载应用不受应用商店政策限制） -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
@@ -34,9 +39,10 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize">
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode">
             <!-- 0.10.0：方案绑定朝向、切换方案自动旋转——拦截朝向重建，
-                 否则旋转会重建 Activity 并把页面/编辑草稿状态打回初始态（组合内状态存活由 Compose 承担） -->
+                 否则旋转会重建 Activity 并把页面/编辑草稿状态打回初始态（组合内状态存活由 Compose 承担）
+                 0.32.0 P6：uiMode 拦截系统深色切换重建——主题切换时组合状态（页面/编辑草稿）存活 -->
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -46,7 +52,7 @@
         <service
             android:name=".ConnectionService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice|microphone" />
     </application>
 
 </manifest>

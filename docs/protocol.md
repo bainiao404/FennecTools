@@ -1,6 +1,6 @@
 # SimpleTouch 通信协议规范
 
-> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 修订 v1.4（0.22.0）：新增 GAMEPAD_BTN(0x25) 与 caps bit7 GAMEPAD_BTN（按住式手柄键），向后兼容 ｜ 修订 v1.5（0.23.0）：新增 GAMEPAD_AXIS(0x26) 与 caps bit8 GAMEPAD_AXIS（虚拟手柄摇杆轴），向后兼容 ｜ 修订 v1.6（0.24.0）：新增 TASKBAR_* 任务栏镜像家族(0x27–0x2A) 与 caps bit9 TASKBAR，向后兼容 ｜ 修订 v1.7（0.26.0）：新增 AUDIO_* 音频镜像家族(0x36–0x3A) 与 caps bit10 AUDIO，向后兼容 ｜ 修订 v1.8（0.30.0）：新增 CLIPBOARD_IMAGE(0x3B)/CLIPBOARD_IMAGE_ACK(0x3C) 剪贴板图片同步与 caps bit11 CLIPBOARD_IMAGE，向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
+> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 修订 v1.4（0.22.0）：新增 GAMEPAD_BTN(0x25) 与 caps bit7 GAMEPAD_BTN（按住式手柄键），向后兼容 ｜ 修订 v1.5（0.23.0）：新增 GAMEPAD_AXIS(0x26) 与 caps bit8 GAMEPAD_AXIS（虚拟手柄摇杆轴），向后兼容 ｜ 修订 v1.6（0.24.0）：新增 TASKBAR_* 任务栏镜像家族(0x27–0x2A) 与 caps bit9 TASKBAR，向后兼容 ｜ 修订 v1.7（0.26.0）：新增 AUDIO_* 音频镜像家族(0x36–0x3A) 与 caps bit10 AUDIO，向后兼容 ｜ 修订 v1.8（0.30.0）：新增 CLIPBOARD_IMAGE(0x3B)/CLIPBOARD_IMAGE_ACK(0x3C) 剪贴板图片同步与 caps bit11 CLIPBOARD_IMAGE，向后兼容 ｜ 修订 v1.9（0.31.0）：新增 CLIPBOARD_PASTE(0x3D)/CLIPBOARD_PASTE_ACK(0x3E) 手机→PC 快捷粘贴与 caps bit12 CLIPBOARD_PASTE，向后兼容 ｜ 修订 v1.10（0.33.0）：新增 MIC_* 手机麦克风输入家族(0x3F/0x42–0x45) 与 caps bit13 MIC（手机→PC 音频上行，PC 经虚拟声卡交付给应用），向后兼容 ｜ 修订 v1.11（0.36.0）：新增 FOLDER_* PC 文件夹映射家族(0x46–0x4E) 与 caps bit14 FOLDER（只读浏览/打开/下载/预览，PC 端配置目录），向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
 > 本文件是协议的**唯一权威来源**。任何变更必须先改本文件与 `test-vectors.json`，再动双端实现（三同步原则）。
 > 双端编解码单测必须加载同一份 `docs/protocol/test-vectors.json`。
 
@@ -63,6 +63,22 @@
 | 0x3A | AUDIO_STOP | PC→手机 | 1 | 音频流结束（正常/失败/挂起） |
 | 0x3B | CLIPBOARD_IMAGE | PC→手机 | ≥10 | 剪贴板图片（PNG，可分帧；v1.8/0.30.0，见 §4） |
 | 0x3C | CLIPBOARD_IMAGE_ACK | 手机→PC | 5 | 图片同步结果回报（v1.8/0.30.0） |
+| 0x3D | CLIPBOARD_PASTE | 手机→PC | ≥11 | 快捷粘贴内容（文本/图片，可分帧；v1.9/0.31.0，见 §4） |
+| 0x3E | CLIPBOARD_PASTE_ACK | PC→手机 | 5 | 快捷粘贴结果回报（v1.9/0.31.0） |
+| 0x3F | MIC_REQ | 手机→PC | 1 | 麦克风启停请求（v1.10/0.33.0，手机编码→PC 解码→虚拟声卡交付） |
+| 0x42 | MIC_CFG | 手机→PC | ≥11 | 麦克风编码参数通告（codec/采样率/声道/码率/ASC，见 §4；0x40/0x41 已被 PING/PONG 占用） |
+| 0x43 | MIC_DATA | 手机→PC | 1..4095 | AAC 麦克风帧（数据 ≤4095B，一帧=1024 样本） |
+| 0x44 | MIC_STAT | PC→手机 | 6 | 渲染缓冲状态回报（每秒一次，诊断用） |
+| 0x45 | MIC_STOP | PC→手机 | 1 | 麦克风流结束（正常/失败/预留挂起/端点冲突） |
+| 0x46 | FOLDER_SYNC | PC→手机 | 可变（≤4096） | 共享文件夹快照（v1.11/0.36.0，全量替换语义，见 §4） |
+| 0x47 | FOLDER_LIST_REQ | 手机→PC | ≥22 | 目录列表请求（v1.11/0.36.0，rootId+相对路径+分页起点） |
+| 0x48 | FOLDER_LIST | PC→手机 | 可变（≤4096） | 目录列表（v1.11/0.36.0，按字节装填分页，见 §4） |
+| 0x49 | FOLDER_ACTION | 手机→PC | ≥21 | 文件/文件夹动作（v1.11/0.36.0：打开/定位/下载/打开目录） |
+| 0x4A | FOLDER_RESULT | PC→手机 | 4 | 动作结果回执（v1.11/0.36.0，下载后续走 FILE_*） |
+| 0x4B | FOLDER_THUMB_REQ | 手机→PC | 16 | 请求缩略图（v1.11/0.36.0，拉取模式） |
+| 0x4C | FOLDER_THUMB | PC→手机 | ≥17 | 缩略图 PNG（v1.11/0.36.0，可分帧） |
+| 0x4D | FOLDER_PREVIEW_REQ | 手机→PC | ≥22 | 图片/文本预览请求（v1.11/0.36.0） |
+| 0x4E | FOLDER_PREVIEW | PC→手机 | ≥8 | 预览内容（v1.11/0.36.0，可分帧，见 §4） |
 | 0x40 | PING | 双向 | 8 | RTT 测量 |
 | 0x41 | PONG | 双向 | 8 | 原样回显 PING 的 payload |
 | 0x50 | BYE | 双向 | 1 | 优雅断开 |
@@ -94,6 +110,9 @@
 | 9 | TASKBAR (0x200) | 支持任务栏镜像（TASKBAR_* 家族 0x27–0x2A，v1.6/0.24.0 起；静态位——shell 枚举无外部依赖，PC 端无条件置位） |
 | 10 | AUDIO (0x400) | 支持音频镜像（AUDIO_* 家族 0x36–0x3A，v1.7/0.26.0 起；动态位——仅当 PC 端 MF AAC 编码器可用时置位） |
 | 11 | CLIPBOARD_IMAGE (0x800) | 支持剪贴板图片同步（CLIPBOARD_IMAGE 0x3B / ACK 0x3C，v1.8/0.30.0 起；静态位——Windows DIB 读取与 GDI+ PNG 编码无外部依赖，PC 端无条件置位） |
+| 12 | CLIPBOARD_PASTE (0x1000) | 支持快捷粘贴（CLIPBOARD_PASTE 0x3D / ACK 0x3E，v1.9/0.31.0 起；静态位——PC 端写剪贴板 + SendInput Ctrl+V 无外部依赖；PC 声明“可接收并执行”，手机声明“可发起”） |
+| 13 | MIC (0x2000) | 支持手机麦克风输入（MIC_* 家族 0x3F/0x42–0x45，v1.10/0.33.0 起；**动态位**——仅当 PC 端 MF AAC 解码器可用且能解析出「虚拟声卡渲染端点 + 对应录音端点」时置位；手机端置位表示具备采集/编码能力） |
+| 14 | FOLDER (0x4000) | 支持 PC 文件夹映射（FOLDER_* 家族 0x46–0x4E，v1.11/0.36.0 起；**静态位**——目录枚举/ShellExecute/Shell 缩略图无外部依赖，PC 端无条件置位；手机端置位表示具备浏览/预览能力） |
 
 ### MOUSE_MOVE (0x10)：`dx:i16, dy:i16`（已含加速度的最终增量）
 
@@ -351,10 +370,60 @@ PC 端把**默认渲染端点的播放混音**（WASAPI loopback，镜像模式�
   手机端播放能力恒支持（MediaCodec AAC 全设备标配），两端 HELLO 均声明此位
 - 兼容：旧 PC 按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；主版本仍为 1
 
+### MIC_* (0x3F, 0x42–0x45)：手机麦克风输入（v1.10/0.33.0 新增）
+
+**方向与 AUDIO_* 相反**：手机采集麦克风 → MediaCodec AAC-LC 编码 → RFCOMM 推送到 PC；
+PC 用 Media Foundation AAC 解码 → 渲染到第三方虚拟声卡的**播放端点**（如 CABLE Input）→
+会议/语音软件把该虚拟声卡的**录音端点**（如 CABLE Output）选为麦克风。**手机是唯一数据发送方**，
+PC 只发控制/诊断帧。手机端以 MIC_REQ 控制启停，PC 以 MIC_STOP 通知失败/冲突。
+
+| type | 名称 | 方向 | payload |
+| ---- | ---- | ---- | ---- |
+| 0x3F | MIC_REQ | 手机→PC | `[on:u8]` |
+| 0x42 | MIC_CFG | 手机→PC | `[codec:u8][sampleRate:u32 LE][channels:u8][bitrateKbps:u16 LE][ascLen:u8][asc:ascLen B]` |
+| 0x43 | MIC_DATA | 手机→PC | `[flags:u8][data:≤4094B]` |
+| 0x44 | MIC_STAT | PC→手机 | `[bufferedMs:u16 LE][underrunCount:u16 LE][droppedFrames:u16 LE]` |
+| 0x45 | MIC_STOP | PC→手机 | `[reason:u8]` |
+
+> 载荷布局与 AUDIO_CFG/AUDIO_DATA/AUDIO_STAT **完全相同**（仅方向相反），编解码实现可镜像复用。
+> 0x40/0x41 已被 PING/PONG 占用，故 MIC 家族取 0x3F 与 0x42–0x45（0x3F 紧邻 CLIPBOARD_PASTE_ACK）。
+
+- MIC_REQ on：`1`=请求开启，`0`=请求关闭。PC 校验对端 caps.mic 后执行；on=1 后 PC 准备解码器与
+  渲染端点并等待 MIC_CFG（**3 s 超时 → MIC_STOP(2)**）。on=0 后 PC 停渲染、还原默认录音设备
+  （若启用自动接管），不回帧（手机已在关闭路径）。
+- codec 枚举：`1`=AAC-LC（当前唯一；0 与未收录值按协议错误处理）
+- sampleRate/channels：手机编码器实际参数（默认 48000/1；编码器不支持时按 48000→44100→32000
+  回退并在 CFG 通告实际值）。PC 端以 WASAPI `AUTOCONVERTPCM` 适配虚拟声卡混音格式（48k 立体声
+  float32 等），不做自写重采样
+- bitrateKbps：默认 48（仅展示；实际帧长由 AAC 流自身决定）
+- asc：MediaCodec 编码器产出的 AudioSpecificConfig（csd-0；48k mono AAC-LC 典型 `11 88`；
+  ascLen 1..5，越界为协议错误）。编码器未给 csd-0 时手机端由参数确定性推导（与 PC
+  `AacEncoder.BuildAsc` 同规则）
+- MIC_DATA flags：保留位恒 0（连续流无 FIN 语义）；data 为**完整 AAC 帧**（一帧=1024 样本≈21.3 ms；
+  48 kbps≈128 B/帧，约 46.9 帧/s）；单帧上限 = 4096 − 1(flags) = 4095B；连续流依赖 RFCOMM 可靠有序性，
+  无序号/无重传
+- MIC_CFG 必须出现在首帧 MIC_DATA 之前（RFCOMM 有序保证；PC 对 CFG 前的 DATA 丢弃计数）
+- MIC_STAT：PC 端每秒回报一次**渲染侧**状态（仅诊断，手机 UI 展示，不参与流控）：
+  bufferedMs=渲染端点当前缓冲毫秒；underrunCount=欠载累计；droppedFrames=抖动队列丢弃累计
+- MIC_STOP reason：`1`=正常停止（PC 主动停：端点丢失等），`2`=启动失败（无端点/解码器/渲染
+  初始化失败/CFG 超时），`3`=挂起（**保留**，当前不发送——麦克风与大块传输互斥未启用），
+  `4`=端点冲突（与音频镜像/驱动模式共用同一虚拟声卡，继续渲染会形成回环啸叫）
+- 语义约束：MIC_DATA **不经**输入事件通道——手机端直调 `RfcommServer.send`（阻塞写=天然背压，
+  同 FILE_DATA/AUDIO_DATA 惯例），PC 侧 BT 读线程只入队（有界 drop-oldest，绝不无界堆积）；
+  音频帧与输入事件经同一 RFCOMM 会话复用，发送侧串行化
+- 交付语义：PC 端**本地路由**（渲染到哪个虚拟声卡、是否自动切换系统默认录音设备）不经协议通告；
+  MIC_* 帧/caps 位/版本号全部不感知
+- 门控：HELLO.caps bit13（MIC）——**动态位**，仅当 PC 端 MF AAC 解码器可用且能解析出
+  「虚拟声卡渲染端点 + 对应录音端点」时置位（Windows N 版/未装 VB-CABLE → 无此位，手机端页面降级）；
+  手机端具备 MediaCodec AAC 编码能力即声明此位
+- 启用语义：**仅在手机端用户显式点按开启后发起**，不随连接自动开麦；断线/重连回落 IDLE
+- 兼容：旧端按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；主版本仍为 1
+
 ### CLIPBOARD_IMAGE (0x3B) / CLIPBOARD_IMAGE_ACK (0x3C)：剪贴板图片同步（v1.8/0.30.0 新增）
 
 PC 端检测到剪贴板里是**图片**（无可用文本时）即把其编码为 PNG 推送到手机；手机端按 id 累积、解码校验后
-存入本地剪贴板历史并回 ACK。**PC 是唯一图片发送方**（手机→PC 方向仍只有文本 CLIPBOARD_SET）。
+存入本地剪贴板历史并回 ACK。**PC 是唯一 CLIPBOARD_IMAGE 图片发送方**（手机→PC 的图片只经 v1.9 的
+CLIPBOARD_PASTE 手动快捷粘贴，不进入同步链路；手机→PC 文本同步仍走 CLIPBOARD_SET）。
 
 | type | 名称 | 方向 | payload |
 | ---- | ---- | ---- | ---- |
@@ -378,6 +447,115 @@ PC 端检测到剪贴板里是**图片**（无可用文本时）即把其编码�
 - 门控：HELLO.caps bit11（CLIPBOARD_IMAGE）——**静态位**，PC 端无条件置位；手机端未声明此位时
   PC 端**不推图片**（文本仍照推，旧 APK 行为零变化）
 - 兼容：旧 PC（无此位）→ 手机不会收到图片帧；旧手机（无此位）→ PC 端跳过图片推送；未知 type 丢弃规则兜底
+
+### CLIPBOARD_PASTE (0x3D) / CLIPBOARD_PASTE_ACK (0x3E)：手机→PC 快捷粘贴（v1.9/0.31.0 新增）
+
+手机端剪贴板历史条目被点按时，把该条内容发给 PC；PC 写入系统剪贴板后立即向**当前前台焦点窗口**
+注入 Ctrl+V（不切换前台窗口）。这是**用户手动动作**，与 PC→手机自动同步、手机端同步开关相互独立。
+
+| type | 名称 | 方向 | payload |
+| ---- | ---- | ---- | ---- |
+| 0x3D | CLIPBOARD_PASTE | 手机→PC | `[id:u32 LE][kind:u8][total:u32 LE][flags:u8][data:≤4086B]` |
+| 0x3E | CLIPBOARD_PASTE_ACK | PC→手机 | `[id:u32 LE][result:u8]` |
+
+- id：手机端**会话内**自增（从 1 起，回绕跳过 0）；ACK 原样回显
+- kind：`1`=TEXT（data 为 UTF-8 字节，必须按码点边界分帧）、`2`=IMAGE（data 为 PNG 原始字节）；
+  其余值为协议错误
+- total：本次内容的**完整字节数**；TEXT 1..524288（512 KiB），IMAGE 1..4194304（4 MiB）；
+  越界为协议错误。每帧重复携带，接收方据此做分配前硬上限校验与进度展示
+- flags：bit0 = FIN（最后分帧标记），单帧发送时 `flags=0x01`；其余位保留恒 0
+- data：单帧上限 = 4096 − 4(id) − 1(kind) − 4(total) − 1(flags) = **4086B**
+- 分帧：同一 id 的帧顺序发送、**不与其他 id 交错**（可与其他消息类型交错：接收方按 id 独立累积）；
+  接收方收到**新 id** 而旧 id 尚未 FIN 时，为旧 id 回 ACK 4 并丢弃半成品（latest-wins）
+- PC 端行为：FIN 且累计字节 == total 时，先写系统剪贴板（TEXT=CF_UNICODETEXT；
+  IMAGE=CF_DIB + 注册格式 `"PNG"`），写入成功后 `SendInput` 注入 Ctrl+V（VK_V 0x56 + Ctrl，hold 30ms），
+  最后回 ACK。**写入与按键注入串行执行**，保证不会粘贴到旧剪贴板内容
+- 防回环：PC 程序化写入剪贴板后，本机剪贴板监听产生的同一内容变更不再回推手机（文本/图片均适用）
+- ACK result：`0`=已写剪贴板且已注入 Ctrl+V（**不保证目标应用接受粘贴**，管理员窗口受 UIPI 限制），
+  `1`=剪贴板写入/按键注入失败，`2`=超限/累计长度不符/参数不一致丢弃，`3`=图片解码失败，`4`=被新 id 取代
+- 语义约束：CLIPBOARD_PASTE 从手机端专用发送线程直走 `RfcommServer.send`（阻塞写即背压，
+  同 FILE_DATA 约定），与触摸板等输入事件按帧串行复用链路
+- 门控：HELLO.caps bit12（CLIPBOARD_PASTE）——**静态位**；PC 端声明“可接收并执行快捷粘贴”，
+  手机端声明“可发起快捷粘贴”。旧 PC 无此位 → 手机端 UI 禁用/提示；旧手机不会发送此消息
+- 兼容：旧 PC 按「未知 type 丢弃」忽略 0x3D；主版本仍为 1
+
+### FOLDER_* (0x46–0x4E)：PC 文件夹映射（v1.11/0.36.0 新增）
+
+PC 端把用户配置的**共享文件夹**（最多 8 个，配置只存在于 PC `settings.json`）映射给手机画布组件。
+手机端只读：浏览目录、PC 默认应用打开、资源管理器定位、下载到手机、预览图片/文本；
+**不支持**上传/重命名/删除/新建。手机不持久化 PC 绝对路径，只持 `rootId`（16B）+ 相对路径。
+
+| type | 名称 | 方向 | payload |
+| ---- | ---- | ---- | ---- |
+| 0x46 | FOLDER_SYNC | PC→手机 | `[count:u8][root × count]` |
+| 0x47 | FOLDER_LIST_REQ | 手机→PC | `[reqId:u16][rootId:16B][startIndex:u16][pathLen:u16][relPath]` |
+| 0x48 | FOLDER_LIST | PC→手机 | `[reqId][rootId:16B][startIndex][total][count][result][flags][entry × count]` |
+| 0x49 | FOLDER_ACTION | 手机→PC | `[reqId:u16][rootId:16B][action:u8][pathLen:u16][relPath]` |
+| 0x4A | FOLDER_RESULT | PC→手机 | `[reqId:u16][action:u8][result:u8]` |
+| 0x4B | FOLDER_THUMB_REQ | 手机→PC | `[thumbId:16B]` |
+| 0x4C | FOLDER_THUMB | PC→手机 | `[thumbId:16B][flags:u8][data:≤4079B]` |
+| 0x4D | FOLDER_PREVIEW_REQ | 手机→PC | `[reqId:u16][rootId:16B][kind:u8][pathLen:u16][relPath]` |
+| 0x4E | FOLDER_PREVIEW | PC→手机 | `[reqId:u16][kind:u8][total:u32][flags:u8][data:≤4088B]` |
+
+**FOLDER_SYNC**
+- `count`：0..8；>8 为协议错误。
+- root 结构：`[id:16B][flags:u8][nameLen:u8][name:UTF-8 ≤64B][pathLen:u16][path:UTF-8 ≤400B][itemCount:u16]`
+- flags：bit0 = 目录当前可用（存在且可读）；其余位保留恒 0。
+- id：`MD5(规范化小写完整路径)` 前 16B（32 位小写 hex 为双端字符串键）——路径不变则跨会话稳定；
+  路径变更即新 id，旧绑定失效（手机显示「文件夹不可用」，可在属性面板重选）。
+- path：仅用于展示（PC 本地绝对路径，可被码点截断到 400B）；手机不用于任何文件操作。
+- itemCount：根目录**可见直接子项**数（隐藏/系统/reparse 不计），饱和到 65535。
+- **全量快照语义**：接收方整体替换；PC 在会话建立后发送一次（空列表也发），配置变化且已连接时重推。
+
+**FOLDER_LIST_REQ / FOLDER_LIST**
+- `startIndex`：排序后列表的起始下标，用于分页；`pathLen`/`relPath` 为相对 root 的路径
+  （`/` 分隔，空串=root 本身；≤1024B，深度 ≤16，禁止绝对路径/盘符/`..`/ADS `:`）。
+- 列表 header：`[reqId:u16][rootId:16B][startIndex:u16][total:u16][count:u16][result:u8][flags:u8]`
+  （固定 26B）。`total` = 可显示条目总数（目录超过 5000 项时按 5000 截断）；`count` = 本帧条目数（≤200）。
+- result：`0`=OK、`1`=NOT_FOUND、`2`=DENIED、`3`=FAILED、`4`=TOO_DEEP。
+- flags：bit0 = 目录条目超 5000 已截断；其余位保留恒 0。
+- entry：`[nameLen:u8][name:UTF-8 ≤255B][flags:u8][size:u64 LE][mtime:u32 LE 秒][thumbId:16B]`
+  - entry flags：bit0 = 目录、bit1 = 有缩略图（图片/视频）、bit2 = 可图片预览、bit3 = 可文本预览。
+  - size：文件字节数；目录=0。mtime：UTC Unix 秒；不可用=0。
+  - thumbId：`MD5(完整路径|size|mtime秒)` 前 16B；无缩略图时全 0。
+- 排序：目录优先，其后按名称 `OrdinalIgnoreCase`（同序用 `Ordinal` 兜底）；排序与分页按每次请求重新枚举，
+  **不是事务快照**——两次分页之间文件变动可能导致条目位移（文档行为）。
+- 单帧按字节装填：保证 payload ≤4096；`count` 与实际 entry 字节一致，接收方按 count 解析并校验无尾部剩余。
+
+**FOLDER_ACTION / FOLDER_RESULT**
+- action：`1`=OPEN（PC 默认应用打开文件/目录）、`2`=REVEAL（资源管理器选中文件；目录=打开）、
+  `3`=DOWNLOAD（PC 发起 FILE_OFFER，手机自动接收）、`4`=OPEN_FOLDER（资源管理器打开目录）；
+  `5`=PREVIEW 仅用于 FOLDER_RESULT 的预览错误回执。其余值为协议错误。
+- result：`0`=OK、`1`=NOT_FOUND、`2`=DENIED（路径越界/权限/可执行文件被禁）、`3`=FAILED、
+  `4`=BUSY（文件互传占用）、`5`=UNSUPPORTED（不支持的类型/目录不可下载）、`6`=TOO_LARGE。
+- DOWNLOAD 的 `result=0` 仅表示**已受理**：文件传输结果由既有 FILE_RESULT 闭环；互传占用时回 BUSY。
+- OPEN 默认拒绝可执行/脚本扩展名，除非 PC 设置开启「允许手机打开可执行文件」（见 §4.4 安全）。
+
+**FOLDER_THUMB_REQ / FOLDER_THUMB**
+- thumbId：16B，32 位小写 hex 字符串为手机磁盘缓存键；PC 每会话维护 thumbId→文件身份映射，
+  未知 id 忽略并记日志。
+- 缩略图：PC 经 Shell `IShellItemImageFactory` 生成 128×128 PNG（保持比例、透明背景），
+  单张 ≤512KB；flags bit0=FIN，其余位保留恒 0；data 上限 = 4096 − 16 − 1 = **4079B**。
+- 拉取模式：手机缓存命中不发请求；PC 端内存缓存命中直接分帧回发；失败负缓存避免重复提取。
+- 同一 thumbId 的分帧顺序发送、不与其他图标交错。
+
+**FOLDER_PREVIEW_REQ / FOLDER_PREVIEW**
+- kind：`1`=IMAGE、`2`=TEXT；其余值为协议错误。
+- IMAGE：PC 经 Shell 大缩略图（1280px，保持比例）编码 JPEG（质量 80），总字节 ≤2 MiB。
+- TEXT：PC 读取文件 ≤128 KiB UTF-8（严格解码；含 NUL/非法 UTF-8 视为 UNSUPPORTED），
+  保留原文换行；超长截断并在末帧置 truncated。
+- 帧 header：`[reqId:u16][kind:u8][total:u32 LE][flags:u8]`（固定 8B）。
+  - total：本次内容的完整字节数（1..2MiB）。每帧重复携带，接收方用于硬上限/进度/终态校验。
+  - flags：bit0 = FIN；bit1 = TRUNCATED（仅末帧有意义）；其余位保留恒 0。
+  - data 上限 = 4096 − 2 − 1 − 4 − 1 = **4088B**。
+- 失败时 PC 回 `FOLDER_RESULT(reqId, action=5, result=1/2/5/6)`，不发送 PREVIEW 帧。
+- 同一 reqId 的分帧顺序发送；手机只保留最新一次预览（新请求/取消/断线丢弃旧半包）。
+
+**门控与兼容**
+- 门控：HELLO.caps bit14（FOLDER）——**静态位**，PC 端无条件置位；手机端组件按 bit14 灰显降级。
+- 旧 PC 按「未知 type 丢弃」忽略 0x46–0x4E；旧手机忽略 caps 未知 bit；主版本仍为 1。
+- 安全：所有路径必须经 PC `FolderPathPolicy` 校验（root 前缀 + 拒绝 `..`/绝对路径/ADS/reparse）；
+  目录枚举跳过 hidden/system/reparse；仅读；下载不执行；OPEN 可执行文件默认拒（PC 设置可开）。
 
 ### PING (0x40) / PONG (0x41)：`ts:u64`（发送方毫秒时间戳）。PONG 必须逐字节回显 payload
 
@@ -410,4 +588,4 @@ PC 端检测到剪贴板里是**图片**（无可用文本时）即把其编码�
 
 - hex 为**完整帧**（含帧头）的十六进制串
 - 双端单测要求：① 解码字段断言正确；② 以相同 seq 重新编码后与向量逐字节一致
-- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、CLIPBOARD_IMAGE×4（单帧 FIN / 两帧非 FIN+FIN / ACK 已入库）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、PING/PONG、BYE
+- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、CLIPBOARD_IMAGE×4（单帧 FIN / 两帧非 FIN+FIN / ACK 已入库）、CLIPBOARD_PASTE×4（文本单帧 FIN / 文本两帧非 FIN+FIN / 图片 FIN）、CLIPBOARD_PASTE_ACK（已执行）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、MIC×7（REQ 开启/关闭、CFG 48k mono 48kbps asc=1188、DATA、STAT、STOP 失败/端点冲突）、FOLDER×13（SYNC 双 root/空、LIST_REQ、LIST OK/错误、ACTION 打开/下载、RESULT、THUMB_REQ/THUMB、PREVIEW_REQ/图片/文本截断）、PING/PONG、BYE

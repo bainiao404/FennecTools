@@ -2,9 +2,11 @@ using SimpleTouch.Core;
 using SimpleTouch.Core.Clipboard;
 using SimpleTouch.Core.Config;
 using SimpleTouch.Core.FileTransfer;
+using SimpleTouch.Core.Folders;
 using SimpleTouch.Core.Protocol;
 using SimpleTouch.Platform.Windows;
 using SimpleTouch.Platform.Windows.Audio;
+using SimpleTouch.Platform.Windows.Folders;
 
 namespace SimpleTouch.Host;
 
@@ -29,12 +31,14 @@ public sealed record PeerInfo(string Name, int Version, int Caps);
 public sealed class AgentHost : IAsyncDisposable
 {
     /// <summary>基础握手 caps（--ping/--send 模式与事件循环共用，无手柄位；0.24.0 起含 TASKBAR 静态位；
-    /// 0.30.0 起含 CLIPBOARD_IMAGE 静态位）。</summary>
+    /// 0.30.0 起含 CLIPBOARD_IMAGE 静态位；0.31.0 起含 CLIPBOARD_PASTE 静态位）。</summary>
     public const int BaseHandshakeCaps = ProtocolConsts.CapsBits.TextInject | ProtocolConsts.CapsBits.Clipboard
                                        | ProtocolConsts.CapsBits.Macros | ProtocolConsts.CapsBits.Consumer
                                        | ProtocolConsts.CapsBits.CustomKeys | ProtocolConsts.CapsBits.File
                                        | ProtocolConsts.CapsBits.Taskbar
-                                       | ProtocolConsts.CapsBits.ClipboardImage;
+                                       | ProtocolConsts.CapsBits.ClipboardImage
+                                       | ProtocolConsts.CapsBits.ClipboardPaste
+                                       | ProtocolConsts.CapsBits.Folder;
 
     /// <summary>
     /// 本机握手 caps：基础位 + GAMEPAD/GAMEPAD_BTN/GAMEPAD_AXIS 位（0.21.0/0.22.0/0.23.0）
@@ -46,7 +50,10 @@ public sealed class AgentHost : IAsyncDisposable
                                   ? ProtocolConsts.CapsBits.Gamepad | ProtocolConsts.CapsBits.GamepadBtn
                                   | ProtocolConsts.CapsBits.GamepadAxis
                                   : 0)
-                              | (AudioStreamService.IsAvailable ? ProtocolConsts.CapsBits.Audio : 0);
+                              | (AudioStreamService.IsAvailable ? ProtocolConsts.CapsBits.Audio : 0)
+                              | (MicStreamService.IsAvailable(Settings.MicRenderDeviceId, Settings.MicCaptureDeviceId)
+                                  ? ProtocolConsts.CapsBits.Mic
+                                  : 0);
 
     /// <summary>点按 down/up 目标按住时长（M1 验收报告建议 40–60ms）；设 55 补偿 Thread.Sleep ~15ms 定时器粒度。</summary>
     private const int TapGapMs = 55;
@@ -73,6 +80,12 @@ public sealed class AgentHost : IAsyncDisposable
     /// <summary>0.28.0 驱动模式路由状态文件（崩溃自恢复依据）。</summary>
     private readonly string _routeStatePath;
 
+    /// <summary>0.33.0 手机麦克风输入服务（跨会话复用；解码渲染循环随会话启停）。</summary>
+    private readonly MicStreamService _mic;
+
+    /// <summary>0.33.0 麦克风默认录音接管状态文件（崩溃自恢复依据）。</summary>
+    private readonly string _micRouteStatePath;
+
     private readonly CancellationTokenSource _stopCts = new();
     private readonly string _settingsPath;
 
@@ -82,6 +95,9 @@ public sealed class AgentHost : IAsyncDisposable
 
     /// <summary>volatile：当前会话的文件互传状态机（随会话重建，防跨会话污染）。</summary>
     private volatile FileTransferManager? _currentFileTransfer;
+
+    /// <summary>volatile：当前会话的共享文件夹服务（0.36.0；随会话重建，worker 随会话结束释放）。</summary>
+    private volatile WindowsFolderService? _currentFolders;
 
     public string DeviceName { get; }
     public AgentSettings Settings { get; }
@@ -115,9 +131,22 @@ public sealed class AgentHost : IAsyncDisposable
         _settingsPath = Path.Combine(dir, "settings.json");
         HotkeysPath = Path.Combine(dir, "hotkeys.json");
         _routeStatePath = Path.Combine(dir, "audio-route-state.json");
+        _micRouteStatePath = Path.Combine(dir, "mic-route-state.json");
         Settings = AgentSettings.LoadOrCreate(_settingsPath);
         _hotkeys = HotkeyMap.LoadOrCreate(HotkeysPath);
         _audio = new AudioStreamService(_routeStatePath);
+        _mic = new MicStreamService(_micRouteStatePath);
+        _mic.PreferredRenderId = Settings.MicRenderDeviceId;
+        _mic.PreferredCaptureId = Settings.MicCaptureDeviceId;
+        _mic.AutoTakeover = Settings.MicAutoTakeover;
+        // 双向回环防护装配（§6.4）
+        _mic.AudioStreamingProvider = () => _audio.IsStreaming;
+        _mic.AudioCaptureEndpointProvider = () => _audio.CurrentCaptureEndpointId;
+        _audio.MicConflictChecker = endpointId =>
+            _mic.IsStreaming &&
+            string.Equals(_mic.RenderEndpointId, endpointId, StringComparison.OrdinalIgnoreCase);
+        // 0.33.0：上次进程被杀遗留的默认录音接管 → 启动即还原（防默认麦克风停在虚拟端点）
+        _mic.RecoverStaleRoute();
         Log.Info($"配置: hotkeys.json {_hotkeys.Count} 项预设, moveScale={Settings.MoveScale:0.##}");
         Log.Info(_injector.GamepadAvailable
             ? "手柄注入: ViGEmBus 就绪（握手将含 GAMEPAD 位）"
@@ -126,6 +155,21 @@ public sealed class AgentHost : IAsyncDisposable
         Log.Info(AudioStreamService.IsAvailable
             ? $"音频镜像: MF AAC 编码器就绪（握手将含 AUDIO 位，码率 {_audio.BitrateKbps}kbps）"
             : "音频镜像: 不可用（Windows 缺 Media Foundation，N 版需装 Media Feature Pack；手机端灰显降级）");
+
+        // 0.33.0 麦克风输入：解码器 + 虚拟声卡端点对
+        if (!MicStreamService.DecoderAvailable)
+        {
+            Log.Info("麦克风输入: 不可用（Windows 缺 Media Foundation AAC 解码器；手机端灰显降级）");
+        }
+        else
+        {
+            var (micPair, micReason) = MicStreamService.ResolveEndpoints(
+                Settings.MicRenderDeviceId, Settings.MicCaptureDeviceId);
+            Log.Info(micPair is not null
+                ? $"麦克风输入: 就绪（渲染 {micPair.Render.DisplayName} / 应用录音侧 {micPair.Capture.DisplayName}；" +
+                  $"默认录音接管 {(Settings.MicAutoTakeover ? "已启用" : "未启用（手动选择虚拟录音端点）")}）"
+                : $"麦克风输入: 不可用（{micReason}；手机端灰显降级）");
+        }
 
         // 0.28.0 驱动模式：上次进程被杀导致默认输出仍停在虚拟声卡 → 启动即还原（防 PC 无声）
         _audio.Router.RecoverStaleRoute();
@@ -227,6 +271,8 @@ public sealed class AgentHost : IAsyncDisposable
                     _clipboardSync.OnSessionStarted(session.PeerCaps);
                     // 0.26.0 音频：会话建立（断线自动停流，重连后手机重新发 REQ 开启——会话级开关不持久）
                     _audio.OnSessionStarted(session);
+                    // 0.33.0 麦克风：会话建立（断线自动停流并还原默认录音；重连不自动开麦）
+                    _mic.OnSessionStarted(session);
                     await RunSessionAsync(session, token);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -251,10 +297,15 @@ public sealed class AgentHost : IAsyncDisposable
                     // 0.8.0：断线重置文件互传状态并清理半成品（协议 §4 FILE_* 清理规则）
                     _currentFileTransfer?.Abort("连接断开");
                     _currentFileTransfer = null;
+                    // 0.36.0：文件夹 worker 停止、缩略图身份映射释放
+                    _currentFolders?.OnSessionEnded();
+                    _currentFolders = null;
                     // 0.24.0：任务栏快照基线与 id 目标表清空（重连强制重发，陈旧 hwnd 不可动作）
                     _taskbar.OnSessionEnded();
                     // 0.26.0：音频流停止（不发 STOP 帧——链路已断；重连后由手机重新 REQ）
                     _audio.OnSessionEnded();
+                    // 0.33.0：麦克风流停止 + 还原默认录音（不发帧）
+                    _mic.OnSessionEnded();
                     // 0.30.0：剪贴板待发队列清空，未完成图片推送记为失败
                     _clipboardSync.OnSessionEnded();
                 }
@@ -317,6 +368,32 @@ public sealed class AgentHost : IAsyncDisposable
         Log.Info($"文件保存目录已调整: {dir}");
     }
 
+    /// <summary>0.36.0：当前共享文件夹配置（UI 回显；手机端只读）。</summary>
+    public IReadOnlyList<SharedFolderSetting> SharedFolders => Settings.SharedFolders;
+
+    /// <summary>
+    /// 0.36.0：整体替换共享文件夹配置并落盘；已连接时立即重推 FOLDER_SYNC。
+    /// 输入先经 FolderConfigSanitizer（去重/上限/规范化/补 rootId）。
+    /// </summary>
+    public void SetSharedFolders(IEnumerable<SharedFolderSetting>? folders)
+    {
+        Settings.SharedFolders = FolderConfigSanitizer.Sanitize(folders);
+        Settings.Save(_settingsPath);
+        Log.Info($"共享文件夹已更新（{Settings.SharedFolders.Count} 个）");
+        _currentFolders?.NotifyRootsChanged();
+    }
+
+    /// <summary>0.36.0：允许手机端打开可执行/脚本文件（默认关；UI 设置卡片入口）。</summary>
+    public bool FolderAllowOpenExecutable => Settings.FolderAllowOpenExecutable;
+
+    public void SetFolderAllowOpenExecutable(bool allow)
+    {
+        if (allow == Settings.FolderAllowOpenExecutable) return;
+        Settings.FolderAllowOpenExecutable = allow;
+        Settings.Save(_settingsPath);
+        Log.Info($"允许手机打开可执行文件: {(allow ? "开" : "关")}");
+    }
+
     /// <summary>调整音频镜像编码码率并落盘（UI 设置页入口；对下一次启动的流生效）。</summary>
     public void SetAudioBitrate(int kbps)
     {
@@ -329,6 +406,9 @@ public sealed class AgentHost : IAsyncDisposable
 
     /// <summary>音频镜像服务状态（UI 设置页展示：IsStreaming/LastFrameRate/BitrateKbps）。</summary>
     public AudioStreamService Audio => _audio;
+
+    /// <summary>0.33.0 麦克风输入服务（UI 设置页展示/配置；帧入口经 HandleRequest/Cfg/Data）。</summary>
+    public MicStreamService Mic => _mic;
 
     // ---------- 0.28.0 驱动模式（UI/CLI 入口） ----------
 
@@ -390,6 +470,73 @@ public sealed class AgentHost : IAsyncDisposable
     /// <summary>渲染端点列表（设置页下拉；本机枚举）。</summary>
     public List<AudioEndpointInfo> ListAudioEndpoints() => AudioEndpointManager.ListRenderEndpoints();
 
+    // ---------- 0.33.0 麦克风输入（UI/CLI 入口） ----------
+
+    /// <summary>麦克风写入端点（虚拟声卡播放侧）id（留空=自动识别）。返回是否落盘成功。</summary>
+    public bool SetMicRenderDeviceId(string? deviceId)
+    {
+        var normalized = deviceId ?? "";
+        if (normalized == Settings.MicRenderDeviceId) return true;
+        if (!string.IsNullOrWhiteSpace(normalized) && AudioEndpointManager.FindById(normalized) is null)
+        {
+            Log.Warn($"指定麦克风渲染端点不存在: {normalized}");
+            return false;
+        }
+        Settings.MicRenderDeviceId = normalized;
+        Settings.Save(_settingsPath);
+        _mic.PreferredRenderId = normalized;
+        Log.Info(string.IsNullOrWhiteSpace(normalized)
+            ? "麦克风虚拟声卡: 恢复自动识别"
+            : $"麦克风虚拟声卡: 指定 {AudioEndpointManager.FindById(normalized)?.DisplayName}");
+        return true;
+    }
+
+    /// <summary>麦克风应用录音端点 id（留空=按名称自动配对）。返回是否落盘成功。</summary>
+    public bool SetMicCaptureDeviceId(string? deviceId)
+    {
+        var normalized = deviceId ?? "";
+        if (normalized == Settings.MicCaptureDeviceId) return true;
+        if (!string.IsNullOrWhiteSpace(normalized) && AudioEndpointManager.FindCaptureById(normalized) is null)
+        {
+            Log.Warn($"指定麦克风录音端点不存在: {normalized}");
+            return false;
+        }
+        Settings.MicCaptureDeviceId = normalized;
+        Settings.Save(_settingsPath);
+        _mic.PreferredCaptureId = normalized;
+        Log.Info(string.IsNullOrWhiteSpace(normalized)
+            ? "麦克风录音端点: 恢复自动配对"
+            : $"麦克风录音端点: 指定 {AudioEndpointManager.FindCaptureById(normalized)?.DisplayName}");
+        return true;
+    }
+
+    /// <summary>自动接管默认录音开关（含首次风险确认标记）。</summary>
+    public void SetMicAutoTakeover(bool enabled, bool confirmed)
+    {
+        Settings.MicAutoTakeover = enabled;
+        if (enabled && confirmed) Settings.MicTakeoverConfirmed = true;
+        Settings.Save(_settingsPath);
+        _mic.AutoTakeover = enabled;
+        Log.Info($"麦克风默认录音接管: {(enabled ? "已启用" : "已关闭")}");
+    }
+
+    /// <summary>立即还原系统默认录音（异常自救；先试内存态，再试崩溃遗留状态文件）。</summary>
+    public bool RestoreMicRoute() => _mic.Router.Restore() || _mic.Router.RecoverStaleRoute();
+
+    /// <summary>麦克风可用性/端点对（设置页状态行）。</summary>
+    public (bool Available, string Reason) ProbeMic()
+    {
+        if (!MicStreamService.DecoderAvailable)
+            return (false, "Windows 缺 Media Foundation AAC 解码器（N 版需装 Media Feature Pack）");
+        var (pair, reason) = MicStreamService.ResolveEndpoints(Settings.MicRenderDeviceId, Settings.MicCaptureDeviceId);
+        return pair is not null
+            ? (true, $"渲染 {pair.Render.DisplayName} / 应用录音侧 {pair.Capture.DisplayName}")
+            : (false, reason);
+    }
+
+    /// <summary>录音端点列表（设置页下拉；本机枚举）。</summary>
+    public List<AudioEndpointInfo> ListMicCaptureEndpoints() => AudioEndpointManager.ListCaptureEndpoints();
+
     /// <summary>当前默认渲染端点 id（状态行/CLI 断言用）。</summary>
     public string? GetDefaultAudioEndpointId() => AudioEndpointManager.GetDefaultRenderId();
 
@@ -437,6 +584,26 @@ public sealed class AgentHost : IAsyncDisposable
             _audio.OnFileTransferBusy(p.State is FileTransferState.WaitingAccept or FileTransferState.Active);
         };
         _currentFileTransfer = fileTransfer;
+
+        // 0.36.0 共享文件夹：每会话一个服务（worker 随会话结束释放）；会话建立即推全量 FOLDER_SYNC
+        var folders = new WindowsFolderService(
+            rootsProvider: () => Settings.SharedFolders,
+            send: message => session.SendAsync(message, CancellationToken.None),
+            sendFile: path => fileTransfer.SendFileAsync(path),
+            transferBusy: () => fileTransfer.IsBusy,
+            allowExecutable: () => Settings.FolderAllowOpenExecutable);
+        _currentFolders = folders;
+        folders.OnSessionStarted();
+
+        // 0.31.0 快捷粘贴：每会话一个接收器（半包状态随会话隔离）；写入/注入走内部串行任务链
+        var pasteReceiver = new ClipboardPasteReceiver(
+            setText: _clipboard.SetText,
+            setImage: _clipboard.SetImage,
+            paste: () => _injector.TapKey(
+                ClipboardPasteReceiver.VkV, ProtocolConsts.KeyMods.Ctrl, ClipboardPasteReceiver.PasteHoldMs),
+            ack: (id, result) => _ = SendPasteAckAsync(session, id, result),
+            // 防回环：程序化写剪贴板前登记文本内容/图片指纹，监听随后的事件不再回推手机
+            noteEcho: _clipboardSync.NotePhonePushedContent);
 
         var exitTcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         long moveCount = 0;
@@ -512,6 +679,10 @@ public sealed class AgentHost : IAsyncDisposable
                 case ClipboardImageAckMessage ack:
                     _clipboardSync.OnImageAck(ack.Id, ack.Result);
                     break;
+                case ClipboardPasteMessage paste:
+                    // 0.31.0 快捷粘贴：接收器内部累积→串行写剪贴板→Ctrl+V→ACK（不阻塞接收线程）
+                    pasteReceiver.HandleFrame(paste);
+                    break;
                 case HotkeyMessage h:
                     var hotkeys = _hotkeys;
                     if (hotkeys.TryGetValue(h.PresetId, out var preset))
@@ -568,6 +739,19 @@ public sealed class AgentHost : IAsyncDisposable
                     // 播放缓冲状态回报（0.26.0）：仅诊断，每秒一次
                     Log.Info($"AUDIO_STAT buffered={stat.BufferedMs}ms underrun={stat.UnderrunCount} drop={stat.DroppedFrames}");
                     break;
+                case MicReqMessage mr:
+                    Log.Info($"MIC_REQ on={mr.On}");
+                    _mic.HandleRequest(mr.On);
+                    break;
+                case MicCfgMessage mc:
+                    _mic.HandleCfg(mc);
+                    break;
+                case MicDataMessage md:
+                    _mic.HandleData(md);
+                    break;
+                case MicStatMessage or MicStopMessage:
+                    // 仅 PC→手机方向（本侧发送），收到即忽略
+                    break;
                 case TaskbarActionMessage ta:
                     // 任务栏动作（0.24.0）：瞬时语义（激活/最小化/关闭/启动）内联执行不入线程池；
                     // id 合法性与目标类型由 service 校验（陈旧 id 忽略记日志）
@@ -590,6 +774,22 @@ public sealed class AgentHost : IAsyncDisposable
                     break;
                 case ByeMessage:
                     exitTcs.TrySetResult();
+                    break;
+                case FolderListRequestMessage fl:
+                    folders.HandleListRequest(fl);
+                    break;
+                case FolderActionMessage fa:
+                    folders.HandleAction(fa);
+                    break;
+                case FolderThumbRequestMessage ft:
+                    folders.HandleThumbRequest(ft);
+                    break;
+                case FolderPreviewRequestMessage fp:
+                    folders.HandlePreviewRequest(fp);
+                    break;
+                case FolderSyncMessage or FolderListMessage or FolderResultMessage
+                    or FolderThumbMessage or FolderPreviewMessage:
+                    // 仅 PC→手机方向（本侧发送），收到即忽略
                     break;
             }
         };
@@ -625,6 +825,19 @@ public sealed class AgentHost : IAsyncDisposable
         }
     }
 
+    /// <summary>CLIPBOARD_PASTE_ACK 回发（0.31.0）：单帧；链路断开时记日志，不影响本机剪贴板写入结果。</summary>
+    private static async Task SendPasteAckAsync(ProtocolSession session, uint id, byte result)
+    {
+        try
+        {
+            await session.SendAsync(new ClipboardPasteAckMessage(id, result), CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn($"CLIPBOARD_PASTE_ACK id={id} result={result} 回发失败: {ex.Message}");
+        }
+    }
+
     private void SetState(AgentState state, string statusText)
     {
         State = state;
@@ -648,8 +861,11 @@ public sealed class AgentHost : IAsyncDisposable
         _stopCts.Cancel();
         _clipboard.Dispose();
         await _clipboardSync.DisposeAsync();
+        _currentFolders?.OnSessionEnded();
+        _currentFolders = null;
         _taskbar.Dispose();
         _audio.Dispose();
+        _mic.Dispose();
         _stopCts.Dispose();
     }
 

@@ -83,6 +83,16 @@ const val JOYSTICK_OUTPUT_AXIS_CHIP_TAG = "workspace_joystick_output_axis_chip"
 const val TASKBAR_ICON_SIZE_SLIDER_TAG = "workspace_taskbar_icon_size_slider"
 const val TASKBAR_STACK_SWITCH_TAG = "workspace_taskbar_stack_switch"
 
+/** 剪贴板配置区 testTag（0.35.0：点按行为二选 chips）。 */
+const val CLIPBOARD_TAP_SHEET_CHIP_TAG = "workspace_clipboard_tap_sheet_chip"
+const val CLIPBOARD_TAP_LATEST_CHIP_TAG = "workspace_clipboard_tap_latest_chip"
+
+/** 文件夹分区 tags（0.36.0；完整 tag=前缀+模式/绑定/动作）。 */
+const val FOLDER_MODE_CHIP_PREFIX = "workspace_folder_mode_"
+const val FOLDER_BIND_CHIP_PREFIX = "workspace_folder_bind_"
+const val FOLDER_TAP_CHIP_PREFIX = "workspace_folder_tap_"
+const val FOLDER_BIND_AUTO_TAG = "workspace_folder_bind_auto"
+
 /** 内切面板状态机：主面板 ↔ 选键/图标/音效/震动（同弹层内容切换，不叠二级弹窗）。 */
 private sealed interface PropertyPane {
     data object Main : PropertyPane
@@ -116,6 +126,8 @@ private fun widgetTitle(widget: CanvasWidget): String = when (widget) {
     is Wheel -> "滚轮属性"
     is Joystick -> "摇杆属性"
     is Taskbar -> "任务栏属性"
+    is Clipboard -> "剪贴板属性"
+    is Folder -> "文件夹属性"
 }
 
 @Composable
@@ -128,6 +140,8 @@ internal fun WidgetPropertySheet(
     sound: SoundPort,
     icon: IconPort,
     vibe: VibePort,
+    /** PC 共享文件夹快照（0.36.0 文件夹绑定选择；断线/不支持时为空）。 */
+    folderRoots: List<FolderRoot> = emptyList(),
     onDraftChange: (LayoutScheme) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -192,6 +206,19 @@ internal fun WidgetPropertySheet(
                     )
                     is Taskbar -> TaskbarSection(
                         taskbar = widget,
+                        scheme = scheme,
+                        pageIndex = pageIndex,
+                        onDraftChange = onDraftChange,
+                    )
+                    is Clipboard -> ClipboardSection(
+                        clipboard = widget,
+                        scheme = scheme,
+                        pageIndex = pageIndex,
+                        onDraftChange = onDraftChange,
+                    )
+                    is Folder -> FolderSection(
+                        folder = widget,
+                        roots = folderRoots,
                         scheme = scheme,
                         pageIndex = pageIndex,
                         onDraftChange = onDraftChange,
@@ -611,6 +638,57 @@ private fun TaskbarSection(
     )
 }
 
+/**
+ * 剪贴板分区（0.35.0）：点按行为二选（打开历史=安全默认 / 直接粘贴最新）+ 形状切换。
+ * 历史数据/粘贴动作不在属性面板（运行态弹层承担），面板只改方案侧配置。
+ */
+@Composable
+private fun ClipboardSection(
+    clipboard: Clipboard,
+    scheme: LayoutScheme,
+    pageIndex: Int,
+    onDraftChange: (LayoutScheme) -> Unit,
+) {
+    val config = clipboard.config
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("点按行为", style = MaterialTheme.typography.labelMedium)
+        FilterChip(
+            selected = config.tapAction == ClipboardConfig.TAP_OPEN_SHEET,
+            onClick = {
+                onDraftChange(
+                    scheme.withClipboardConfig(
+                        pageIndex, clipboard.id, config.copy(tapAction = ClipboardConfig.TAP_OPEN_SHEET),
+                    )
+                )
+            },
+            label = { Text("打开历史") },
+            modifier = Modifier.testTag(CLIPBOARD_TAP_SHEET_CHIP_TAG),
+        )
+        FilterChip(
+            selected = config.tapAction == ClipboardConfig.TAP_PASTE_LATEST,
+            onClick = {
+                onDraftChange(
+                    scheme.withClipboardConfig(
+                        pageIndex, clipboard.id, config.copy(tapAction = ClipboardConfig.TAP_PASTE_LATEST),
+                    )
+                )
+            },
+            label = { Text("直接粘贴最新") },
+            modifier = Modifier.testTag(CLIPBOARD_TAP_LATEST_CHIP_TAG),
+        )
+    }
+    Text(
+        "长按组件执行另一种操作（打开历史 / 粘贴最新）；历史来自 PC 复制的文本与图片" +
+            "（最多 50 条），点按历史条目=粘贴到 PC 光标处，长按条目=复制/存相册/删除",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    ShapeChipsRow(shape = clipboard.shape, onSelect = { onDraftChange(scheme.withShape(pageIndex, clipboard.id, it)) })
+}
+
 /** 属性行（主面板通用入口行）：左属性名 + 右当前值（灰显）+「›」可编辑指示。 */
 @Composable
 private fun PropertyRow(
@@ -782,4 +860,115 @@ internal fun JoystickKeyPickList(
             modifier = Modifier.align(Alignment.End).padding(top = 8.dp),
         ) { Text("返回") }
     }
+}
+
+/**
+ * 文件夹分区（0.36.0）：呈现方式四选 + card/inline 绑定文件夹 + 文件点按动作。
+ * 目录本身只在 PC 端配置（此面板只能从 PC 快照中选择，不提供增删改）。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FolderSection(
+    folder: Folder,
+    roots: List<FolderRoot>,
+    scheme: LayoutScheme,
+    pageIndex: Int,
+    onDraftChange: (LayoutScheme) -> Unit,
+) {
+    val config = folder.config
+    fun update(next: FolderConfig) =
+        onDraftChange(scheme.withFolderConfig(pageIndex, folder.id, next))
+
+    ShapeChipsRow(shape = folder.shape, onSelect = { onDraftChange(scheme.withShape(pageIndex, folder.id, it)) })
+
+    Text("呈现方式", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 4.dp))
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        listOf(
+            FolderConfig.MODE_DOCK to "文件夹坞",
+            FolderConfig.MODE_CARD to "单卡片",
+            FolderConfig.MODE_INLINE to "内嵌列表",
+            FolderConfig.MODE_SHORTCUT to "快捷入口",
+        ).forEach { (mode, label) ->
+            FilterChip(
+                selected = config.mode == mode,
+                onClick = { update(config.copy(mode = mode)) },
+                label = { Text(label) },
+                modifier = Modifier.testTag(FOLDER_MODE_CHIP_PREFIX + mode),
+            )
+        }
+    }
+
+    if (config.mode == FolderConfig.MODE_CARD || config.mode == FolderConfig.MODE_INLINE) {
+        Text("绑定文件夹", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+        if (roots.isEmpty()) {
+            Text(
+                "未连接 PC 或 PC 未配置共享文件夹；当前按「跟随第一个文件夹」运行",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterChip(
+                selected = config.folderId == null,
+                onClick = { update(config.copy(folderId = null)) },
+                label = { Text("跟随第一个") },
+                modifier = Modifier.testTag(FOLDER_BIND_AUTO_TAG),
+            )
+            roots.forEachIndexed { index, root ->
+                FilterChip(
+                    selected = config.folderId == root.id,
+                    onClick = { update(config.copy(folderId = root.id)) },
+                    label = {
+                        Text(
+                            if (root.available) root.name else "${root.name}（不可用）",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
+                    modifier = Modifier.testTag(FOLDER_BIND_CHIP_PREFIX + index),
+                )
+            }
+        }
+        if (config.folderId != null && roots.none { it.id == config.folderId }) {
+            Text(
+                "已绑定的文件夹在 PC 端已移除/重命名（组件运行态显示不可用，请重新选择）",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
+    }
+
+    if (config.mode != FolderConfig.MODE_SHORTCUT) {
+        Text("文件点按", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(top = 8.dp))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(
+                FolderConfig.TAP_OPEN to "在 PC 打开",
+                FolderConfig.TAP_DOWNLOAD to "下载到手机",
+                FolderConfig.TAP_PREVIEW to "预览",
+            ).forEach { (action, label) ->
+                FilterChip(
+                    selected = config.tapAction == action,
+                    onClick = { update(config.copy(tapAction = action)) },
+                    label = { Text(label) },
+                    modifier = Modifier.testTag(FOLDER_TAP_CHIP_PREFIX + action),
+                )
+            }
+        }
+    }
+
+    Text(
+        when (config.mode) {
+            FolderConfig.MODE_DOCK ->
+                "点按文件夹打开浏览弹层；长按=在 PC 资源管理器打开。目录只在 PC 端「文件」页配置。"
+            FolderConfig.MODE_CARD ->
+                "卡片显示绑定文件夹；点按浏览、长按=PC 资源管理器打开。"
+            FolderConfig.MODE_INLINE ->
+                "组件内直接浏览：表头可切换文件夹/返回上级/刷新；文件点按按上方动作，长按=完整菜单。"
+            else ->
+                "点按文件夹=在 PC 资源管理器中打开（不提供手机端浏览）。"
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(top = 8.dp),
+    )
 }

@@ -18,6 +18,20 @@ object WidgetFactory {
     private const val TASKBAR_DEFAULT_W = 0.72f
     private const val TASKBAR_DEFAULT_H = 0.12f
 
+    /** 剪贴板组件新建默认尺寸（横条预览卡，画布比例；缩放手柄可再调）。 */
+    private const val CLIPBOARD_DEFAULT_W = 0.34f
+    private const val CLIPBOARD_DEFAULT_H = 0.12f
+
+    /** 文件夹组件新建默认尺寸（按呈现方式；缩放手柄可再调；画布组件宽高上限 0.5）。 */
+    private const val FOLDER_DOCK_W = 0.50f
+    private const val FOLDER_DOCK_H = 0.16f
+    private const val FOLDER_CARD_W = 0.34f
+    private const val FOLDER_CARD_H = 0.12f
+    private const val FOLDER_INLINE_W = 0.34f
+    private const val FOLDER_INLINE_H = 0.34f
+    private const val FOLDER_SHORTCUT_W = 0.50f
+    private const val FOLDER_SHORTCUT_H = 0.16f
+
     /** picker 选键（预置/自定义绑定）→ 点按组件（0.27.0：落位/计数按 [pageIndex] 当前页）。 */
     fun action(scheme: LayoutScheme, pageIndex: Int, trigger: HotkeyBinding): Action = Action(
         id = WorkspaceGeometry.newWidgetId(scheme),
@@ -58,6 +72,32 @@ object WidgetFactory {
         id = WorkspaceGeometry.newWidgetId(scheme),
         rect = dropRect(scheme, pageIndex, TASKBAR_DEFAULT_W, TASKBAR_DEFAULT_H),
     )
+
+    /** picker 剪贴板行 → 剪贴板组件（0.35.0：历史快捷粘贴，每页至多一个由 normalize 保证）。 */
+    fun clipboard(scheme: LayoutScheme, pageIndex: Int): Clipboard = Clipboard(
+        id = WorkspaceGeometry.newWidgetId(scheme),
+        rect = dropRect(scheme, pageIndex, CLIPBOARD_DEFAULT_W, CLIPBOARD_DEFAULT_H),
+    )
+
+    /** picker 文件夹行 → 文件夹组件（0.36.0：默认 dock 全部文件夹磁贴；属性面板可换模式/绑定）。 */
+    fun folder(
+        scheme: LayoutScheme,
+        pageIndex: Int,
+        config: FolderConfig = FolderConfig.DEFAULT,
+    ): Folder {
+        val normalized = config.normalized()
+        val (w, h) = when (normalized.mode) {
+            FolderConfig.MODE_CARD -> FOLDER_CARD_W to FOLDER_CARD_H
+            FolderConfig.MODE_INLINE -> FOLDER_INLINE_W to FOLDER_INLINE_H
+            FolderConfig.MODE_SHORTCUT -> FOLDER_SHORTCUT_W to FOLDER_SHORTCUT_H
+            else -> FOLDER_DOCK_W to FOLDER_DOCK_H
+        }
+        return Folder(
+            id = WorkspaceGeometry.newWidgetId(scheme),
+            rect = dropRect(scheme, pageIndex, w, h),
+            config = normalized,
+        )
+    }
 
     /** 默认落位（0.27.0 按当前页）：智能空位优先（占用=该页既有组件矩形+触摸板），画布满时回退数量错开。 */
     private fun dropRect(scheme: LayoutScheme, pageIndex: Int, w: Float, h: Float): LayoutRect {

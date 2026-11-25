@@ -1,6 +1,6 @@
 package com.simpletouch.protocol
 
-/** 协议常量，与 docs/protocol.md v1（修订至 v1.8）对应。 */
+/** 协议常量，与 docs/protocol.md v1（修订至 v1.10）对应。 */
 object ProtocolConsts {
     const val PROTOCOL_VERSION = 1
     const val MAX_PAYLOAD = 4096
@@ -39,6 +39,24 @@ object ProtocolConsts {
         const val AUDIO_STOP = 0x3A
         const val CLIPBOARD_IMAGE = 0x3B
         const val CLIPBOARD_IMAGE_ACK = 0x3C
+        const val CLIPBOARD_PASTE = 0x3D
+        const val CLIPBOARD_PASTE_ACK = 0x3E
+        // 0x3F + 0x42–0x45：MIC_*（0x40/0x41 已被 PING/PONG 占用，见协议 §4 修订说明）
+        const val MIC_REQ = 0x3F
+        const val MIC_CFG = 0x42
+        const val MIC_DATA = 0x43
+        const val MIC_STAT = 0x44
+        const val MIC_STOP = 0x45
+        // 0x46–0x4E：FOLDER_* PC 文件夹映射（协议 v1.11/0.36.0）
+        const val FOLDER_SYNC = 0x46
+        const val FOLDER_LIST_REQ = 0x47
+        const val FOLDER_LIST = 0x48
+        const val FOLDER_ACTION = 0x49
+        const val FOLDER_RESULT = 0x4A
+        const val FOLDER_THUMB_REQ = 0x4B
+        const val FOLDER_THUMB = 0x4C
+        const val FOLDER_PREVIEW_REQ = 0x4D
+        const val FOLDER_PREVIEW = 0x4E
         const val PING = 0x40
         const val PONG = 0x41
         const val BYE = 0x50
@@ -83,6 +101,9 @@ object ProtocolConsts {
         const val TASKBAR = 0x200
         const val AUDIO = 0x400
         const val CLIPBOARD_IMAGE = 0x800
+        const val CLIPBOARD_PASTE = 0x1000
+        const val MIC = 0x2000
+        const val FOLDER = 0x4000
     }
 
     /**
@@ -103,6 +124,121 @@ object ProtocolConsts {
             const val DROPPED = 2
             const val SUPERSEDED = 3
             const val DISABLED = 4
+        }
+    }
+
+    /**
+     * CLIPBOARD_PASTE (0x3D) / CLIPBOARD_PASTE_ACK (0x3E) 手机→PC 快捷粘贴常量
+     * （协议 v1.9/0.31.0，docs/protocol.md §4）：文本上限 512 KiB、图片 PNG 上限 4 MiB，单帧数据 4086B。
+     */
+    object ClipboardPaste {
+        /** kind：文本（UTF-8，必须按码点边界分帧）。 */
+        const val KIND_TEXT = 1
+
+        /** kind：图片（PNG 原始字节）。 */
+        const val KIND_IMAGE = 2
+
+        /** 文本完整字节数上限（512 KiB）。 */
+        const val MAX_TEXT_BYTES = 512 * 1024
+
+        /** 图片 PNG 完整字节数上限（4 MiB，与 CLIPBOARD_IMAGE 同）。 */
+        const val MAX_IMAGE_BYTES = 4 * 1024 * 1024
+
+        /** 单帧 data 上限（payload 4096 − id 4B − kind 1B − total 4B − flags 1B）。 */
+        const val MAX_CHUNK_DATA_BYTES = MAX_PAYLOAD - 4 - 1 - 4 - 1
+
+        /** kind 值域校验（编码与解码共用；越界即协议错误）。 */
+        fun isValidKind(kind: Int): Boolean = kind in KIND_TEXT..KIND_IMAGE
+
+        /** 按 kind 取 total 上限（调用方须先校验 kind 合法）。 */
+        fun maxTotalFor(kind: Int): Int = if (kind == KIND_TEXT) MAX_TEXT_BYTES else MAX_IMAGE_BYTES
+
+        /** ACK 结果码（手机端映射为 Toast/日志）。 */
+        object Result {
+            const val OK = 0
+            const val WRITE_FAILED = 1
+            const val DROPPED = 2
+            const val DECODE_FAILED = 3
+            const val SUPERSEDED = 4
+
+            fun isValid(result: Int): Boolean = result in OK..SUPERSEDED
+        }
+    }
+
+    /**
+     * FOLDER_* (0x46–0x4E) PC 文件夹映射常量（协议 v1.11/0.36.0，docs/protocol.md §4）。
+     * PC 端是唯一目录配置与数据源；手机端只读浏览/打开/下载/预览。
+     */
+    object Folder {
+        const val ROOT_ID_BYTES = 16
+        const val THUMB_ID_BYTES = 16
+        const val MAX_ROOTS = 8
+        const val ROOT_NAME_MAX_BYTES = 64
+        const val ROOT_PATH_MAX_BYTES = 400
+        const val MAX_ENTRIES = 5000
+        const val MAX_ENTRIES_PER_FRAME = 200
+        const val ENTRY_NAME_MAX_BYTES = 255
+        const val MAX_REL_PATH_BYTES = 1024
+        const val MAX_PATH_DEPTH = 16
+        const val THUMB_MAX_BYTES = 512 * 1024
+        const val THUMB_CHUNK_DATA_BYTES = MAX_PAYLOAD - THUMB_ID_BYTES - 1 // 4079B
+        const val MAX_PREVIEW_TEXT_BYTES = 128 * 1024
+        const val MAX_PREVIEW_IMAGE_BYTES = 2 * 1024 * 1024
+        const val PREVIEW_CHUNK_DATA_BYTES = MAX_PAYLOAD - 2 - 1 - 4 - 1 // 4088B
+
+        const val ROOT_FLAG_AVAILABLE = 0x01
+
+        const val ENTRY_FLAG_DIR = 0x01
+        const val ENTRY_FLAG_THUMB = 0x02
+        const val ENTRY_FLAG_PREVIEW_IMAGE = 0x04
+        const val ENTRY_FLAG_PREVIEW_TEXT = 0x08
+
+        const val LIST_FLAG_TRUNCATED = 0x01
+        const val PREVIEW_FLAG_FIN = 0x01
+        const val PREVIEW_FLAG_TRUNCATED = 0x02
+
+        object Action {
+            const val OPEN = 1
+            const val REVEAL = 2
+            const val DOWNLOAD = 3
+            const val OPEN_FOLDER = 4
+
+            /** 仅用于 FOLDER_RESULT 的预览失败回执，手机不发送。 */
+            const val PREVIEW_RESULT = 5
+
+            fun isValidRequest(action: Int): Boolean = action in OPEN..OPEN_FOLDER
+            fun isValidResultAction(action: Int): Boolean = action in OPEN..PREVIEW_RESULT
+        }
+
+        object Result {
+            const val OK = 0
+            const val NOT_FOUND = 1
+            const val DENIED = 2
+            const val FAILED = 3
+            const val BUSY = 4
+            const val UNSUPPORTED = 5
+            const val TOO_LARGE = 6
+
+            fun isValid(result: Int): Boolean = result in OK..TOO_LARGE
+        }
+
+        object ListResult {
+            const val OK = 0
+            const val NOT_FOUND = 1
+            const val DENIED = 2
+            const val FAILED = 3
+            const val TOO_DEEP = 4
+
+            fun isValid(result: Int): Boolean = result in OK..TOO_DEEP
+        }
+
+        object PreviewKind {
+            const val IMAGE = 1
+            const val TEXT = 2
+
+            fun isValid(kind: Int): Boolean = kind in IMAGE..TEXT
+            fun maxTotalFor(kind: Int): Int =
+                if (kind == IMAGE) MAX_PREVIEW_IMAGE_BYTES else MAX_PREVIEW_TEXT_BYTES
         }
     }
 
@@ -161,6 +297,36 @@ object ProtocolConsts {
             const val NORMAL = 1
             const val FAILED = 2
             const val SUSPENDED = 3
+        }
+    }
+
+    /**
+     * MIC_* (0x3F/0x42–0x45) 手机麦克风输入常量（协议 v1.10/0.33.0，docs/protocol.md §4）。
+     * 手机采集→MediaCodec AAC-LC 编码→推送；PC 端 MF 解码→渲染到虚拟声卡（CABLE Input）。
+     * CFG/DATA/STAT 载荷与 AUDIO_* 同布局、方向相反（编码器在手机）。
+     */
+    object Mic {
+        /** 编码器枚举：AAC-LC（当前唯一；0 与未收录值为协议错误）。 */
+        const val CODEC_AAC_LC = 1
+
+        /** 默认编码采样率/码率（编码器不支持 48k 时手机端按 48000→44100→32000 回退并在 CFG 通告实际值）。 */
+        const val DEFAULT_SAMPLE_RATE = 48000
+        const val DEFAULT_BITRATE_KBPS = 48
+
+        /** 单帧音频数据上限（payload 4096 − flags 1B）。 */
+        const val MAX_DATA_BYTES = MAX_PAYLOAD - 1
+
+        /** ASC（AudioSpecificConfig）字节数上限（AAC-LC 典型 2B；48k mono = 11 88）。 */
+        const val MAX_ASC_BYTES = 5
+
+        /** CFG 等待超时（PC 侧：收到 REQ on 后等待 CFG 建解码器）。 */
+        const val CFG_TIMEOUT_MS = 3000
+
+        object StopReason {
+            const val NORMAL = 1
+            const val FAILED = 2
+            const val SUSPENDED = 3 // 预留（当前不发送；大块传输互斥未启用）
+            const val CONFLICT = 4 // 端点冲突（与音频镜像/驱动模式共用同一虚拟声卡 → 回环风险）
         }
     }
 

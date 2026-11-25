@@ -32,10 +32,14 @@ public sealed record AudioEndpointInfo(
 /// </summary>
 public static class AudioEndpointManager
 {
-    /// <summary>虚拟声卡关键词（大小写无关；覆盖 VB-CABLE / VoiceMeeter / Virtual Audio Cable）。</summary>
+    /// <summary>虚拟声卡关键词（大小写无关；覆盖 VB-CABLE / VoiceMeeter / Virtual Audio Cable）。
+    /// 0.33.0 补充录音侧名称（CABLE Output / VoiceMeeter Out/Aux），使麦克风交付端点可被识别。</summary>
     private static readonly string[] VirtualKeywords =
     [
         "cable input",          // VB-CABLE / VB-CABLE A+B（渲染侧名 CABLE Input / CABLE In 16ch）
+        "cable in ",            // CABLE In 16ch（渲染侧）
+        "cable output",         // VB-CABLE 录音侧名 CABLE Output（0.33.0 麦克风交付）
+        "cable out ",           // CABLE Out 16ch（录音侧）
         "vb-audio",
         "voicemeeter",
         "virtual audio cable",
@@ -43,15 +47,21 @@ public static class AudioEndpointManager
     ];
 
     /// <summary>枚举全部活动渲染端点（含是否当前默认、是否疑似虚拟声卡）。</summary>
-    public static List<AudioEndpointInfo> ListRenderEndpoints()
+    public static List<AudioEndpointInfo> ListRenderEndpoints() =>
+        ListEndpoints(AudioInterop.EDataRender, GetDefaultRenderId());
+
+    /// <summary>0.33.0：枚举全部活动录音端点（麦克风交付端点识别/配对用）。</summary>
+    public static List<AudioEndpointInfo> ListCaptureEndpoints() =>
+        ListEndpoints(AudioInterop.EDataCapture, GetDefaultCaptureId());
+
+    private static List<AudioEndpointInfo> ListEndpoints(uint dataFlow, string? defaultId)
     {
         AudioInterop.CoInitializeExQuiet();
         var result = new List<AudioEndpointInfo>();
-        var defaultId = GetDefaultRenderId();
         var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComClass();
         try
         {
-            enumerator.EnumAudioEndpoints(EndpointConsts.EDataRender, EndpointConsts.DeviceStateActive, out var colPtr);
+            enumerator.EnumAudioEndpoints(dataFlow, EndpointConsts.DeviceStateActive, out var colPtr);
             if (colPtr == IntPtr.Zero) return result;
             try
             {
@@ -100,13 +110,18 @@ public static class AudioEndpointManager
     }
 
     /// <summary>当前默认渲染端点 id（eConsole 角色；Windows 声音设置界面同源）。失败返回 null。</summary>
-    public static string? GetDefaultRenderId()
+    public static string? GetDefaultRenderId() => GetDefaultEndpointId(AudioInterop.EDataRender);
+
+    /// <summary>0.33.0：当前默认录音端点 id（eConsole 角色）。失败返回 null。</summary>
+    public static string? GetDefaultCaptureId() => GetDefaultEndpointId(AudioInterop.EDataCapture);
+
+    private static string? GetDefaultEndpointId(uint dataFlow)
     {
         AudioInterop.CoInitializeExQuiet();
         var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComClass();
         try
         {
-            enumerator.GetDefaultAudioEndpoint(EndpointConsts.EDataRender, EndpointConsts.ERoleConsole, out var device);
+            enumerator.GetDefaultAudioEndpoint(dataFlow, EndpointConsts.ERoleConsole, out var device);
             if (device is null) return null;
             try
             {
@@ -145,7 +160,29 @@ public static class AudioEndpointManager
     /// underlying RCW」。正确做法：RCW 直接 cast 到 ComImport 接口（CLR 内部 QI），收尾只用
     /// 非 final 的 ReleaseComObject。Phase 0 探针因只做裸 QI + 非 final 释放而未暴露此差异。
     /// </summary>
-    public static bool TrySetDefaultRender(string endpointId)
+    public static bool TrySetDefaultRender(string endpointId) => TrySetDefaultEndpoint(endpointId, GetDefaultRenderId);
+
+    /// <summary>0.33.0：切换系统默认录音端点（IPolicyConfig 三角色；未公开接口与渲染侧同源）。</summary>
+    public static bool TrySetDefaultCapture(string endpointId) => TrySetDefaultEndpoint(endpointId, GetDefaultCaptureId);
+
+    /// <summary>按 id 查录音端点（端点已移除/禁用返回 null）。</summary>
+    public static AudioEndpointInfo? FindCaptureById(string? id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+        return ListCaptureEndpoints().FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>
+    /// 切换系统默认端点（eConsole/eMultimedia/eCommunications 三角色全设，等同声音设置面板行为）。
+    /// 返回 false 表示未公开接口不可用或调用失败（调用方需复读默认端点自证）。
+    ///
+    /// ⚠️ 0.28.0 E2E 抓出的真 bug：早期实现走 GetIUnknownForObject + QueryInterface +
+    /// GetObjectForIUnknown，随后 <c>SafeRelease(comClass)</c>（FinalReleaseComObject）会把**同一身份**
+    /// 的 RCW 整体作废 → 后续 SetDefaultEndpoint 抛「COM object that has been separated from its
+    /// underlying RCW」。正确做法：RCW 直接 cast 到 ComImport 接口（CLR 内部 QI），收尾只用
+    /// 非 final 的 ReleaseComObject。Phase 0 探针因只做裸 QI + 非 final 释放而未暴露此差异。
+    /// </summary>
+    private static bool TrySetDefaultEndpoint(string endpointId, Func<string?> currentIdReader)
     {
         if (string.IsNullOrWhiteSpace(endpointId)) return false;
         AudioInterop.CoInitializeExQuiet();
@@ -161,11 +198,11 @@ public static class AudioEndpointManager
             policy.SetDefaultEndpoint(endpointId, EndpointConsts.ERoleConsole);
             policy.SetDefaultEndpoint(endpointId, EndpointConsts.ERoleMultimedia);
             policy.SetDefaultEndpoint(endpointId, EndpointConsts.ERoleCommunications);
-            return string.Equals(GetDefaultRenderId(), endpointId, StringComparison.OrdinalIgnoreCase);
+            return string.Equals(currentIdReader(), endpointId, StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception ex)
         {
-            Log.Warn($"切换默认渲染端点失败: {ex.Message}");
+            Log.Warn($"切换默认端点失败: {ex.Message}");
             return false;
         }
         finally
@@ -254,6 +291,96 @@ public static class AudioEndpointManager
             // 指定 id 已失效：静默回退关键词识别（Agent 日志另记）
         }
         return list.FirstOrDefault(e => e.SuspectedVirtual);
+    }
+
+    /// <summary>
+    /// 0.33.0 麦克风交付：为渲染端点（如 CABLE Input）配对录音端点（如 CABLE Output）。
+    /// 纯函数（单测主入口），五级策略：
+    /// ① 用户指定的录音 id 仍存在 → 用它（尊重选择，含改名/非关键词设备）；
+    /// ② 渲染/录音名称**完全相同**（VAC：Line 1 ↔ Line 1）；
+    /// ③ 名称 Input↔Output、In↔Out 互换后匹配（VB-CABLE / 16ch / VoiceMeeter）；
+    /// ④ 双方都是疑似虚拟设备且共享厂商关键词（vb-audio/voicemeeter/virtual audio cable）；
+    /// ⑤ 失败 → null（麦克风功能降级，UI 提示手动指定/安装虚拟声卡）。
+    /// </summary>
+    public static AudioEndpointInfo? SelectCaptureEndpoint(
+        AudioEndpointInfo renderEndpoint,
+        IEnumerable<AudioEndpointInfo> captureEndpoints,
+        string? preferredCaptureId)
+    {
+        var list = captureEndpoints as IReadOnlyList<AudioEndpointInfo> ?? captureEndpoints.ToList();
+        if (!string.IsNullOrWhiteSpace(preferredCaptureId))
+        {
+            var preferred = list.FirstOrDefault(e =>
+                string.Equals(e.Id, preferredCaptureId, StringComparison.OrdinalIgnoreCase));
+            if (preferred is not null) return preferred;
+        }
+
+        foreach (var c in list)
+        {
+            if (NameEquals(renderEndpoint.FriendlyName, c.FriendlyName) ||
+                NameEquals(renderEndpoint.FriendlyName, c.InterfaceName) ||
+                NameEquals(renderEndpoint.InterfaceName, c.FriendlyName) ||
+                NameEquals(renderEndpoint.InterfaceName, c.InterfaceName))
+            {
+                return c;
+            }
+        }
+
+        var swappedFriendly = SwapInputOutput(renderEndpoint.FriendlyName);
+        var swappedInterface = SwapInputOutput(renderEndpoint.InterfaceName);
+        foreach (var c in list)
+        {
+            if (NameEquals(swappedFriendly, c.FriendlyName) ||
+                NameEquals(swappedFriendly, c.InterfaceName) ||
+                NameEquals(swappedInterface, c.FriendlyName) ||
+                NameEquals(swappedInterface, c.InterfaceName) ||
+                NameEquals(renderEndpoint.FriendlyName, SwapInputOutput(c.FriendlyName)) ||
+                NameEquals(renderEndpoint.FriendlyName, SwapInputOutput(c.InterfaceName)))
+            {
+                return c;
+            }
+        }
+
+        var renderKeywords = VirtualKeywordHits(renderEndpoint);
+        if (renderKeywords.Count > 0)
+        {
+            foreach (var c in list)
+            {
+                if (!c.SuspectedVirtual) continue;
+                if (VirtualKeywordHits(c).Overlaps(renderKeywords)) return c;
+            }
+        }
+        return null;
+    }
+
+    private static bool NameEquals(string a, string b) =>
+        !string.IsNullOrWhiteSpace(a) && !string.IsNullOrWhiteSpace(b) &&
+        string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>名称 Input↔Output、In↔Out 互换（用于虚拟声卡播放/录音端点配对）。</summary>
+    internal static string SwapInputOutput(string name)
+    {
+        if (string.IsNullOrEmpty(name)) return name;
+        var t = name
+            .Replace("input", "\u0001", StringComparison.OrdinalIgnoreCase)
+            .Replace("output", "input", StringComparison.OrdinalIgnoreCase)
+            .Replace("\u0001", "output", StringComparison.OrdinalIgnoreCase);
+        t = t
+            .Replace(" in ", "\u0002", StringComparison.OrdinalIgnoreCase)
+            .Replace(" out ", " in ", StringComparison.OrdinalIgnoreCase)
+            .Replace("\u0002", " out ", StringComparison.OrdinalIgnoreCase);
+        return t;
+    }
+
+    private static HashSet<string> VirtualKeywordHits(AudioEndpointInfo endpoint)
+    {
+        var hits = new HashSet<string>(StringComparer.Ordinal);
+        var haystack = $"{endpoint.FriendlyName}\u0000{endpoint.InterfaceName}".ToLowerInvariant();
+        foreach (var keyword in VirtualKeywords)
+        {
+            if (haystack.Contains(keyword, StringComparison.Ordinal)) hits.Add(keyword.Trim());
+        }
+        return hits;
     }
 
     private static string ReadDeviceId(IMMDevice device)

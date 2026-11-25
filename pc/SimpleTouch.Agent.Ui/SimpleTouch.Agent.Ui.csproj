@@ -9,7 +9,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <RootNamespace>SimpleTouch.Agent.Ui</RootNamespace>
     <!-- Version kept in sync with Android versionName since M4.5. Protocol version: see ProtocolConsts. -->
-    <Version>0.29.0</Version>
+    <Version>0.36.0</Version>
     <!-- CET compatibility baseline (plan doc section 6): keep this for Win10 21H2 (19044) etc.,
          which FailFast at startup without it. Verified by the release checklist. Never remove. -->
     <CETCompat>false</CETCompat>

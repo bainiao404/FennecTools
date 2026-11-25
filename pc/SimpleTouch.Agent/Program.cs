@@ -107,6 +107,129 @@ if (argsList.Contains("--audio-route"))
     }
 }
 
+// 0.33.0 麦克风：--mic-route <list|default|set|restore>（录音端点诊断/自救）+ --mic-record <wav> [秒]
+if (argsList.Contains("--mic-route"))
+{
+    var idx = argsList.IndexOf("--mic-route");
+    var sub = idx + 1 < argsList.Count && !argsList[idx + 1].StartsWith("--") ? argsList[idx + 1] : "list";
+    var arg = idx + 2 < argsList.Count ? argsList[idx + 2] : null;
+    switch (sub)
+    {
+        case "list":
+        {
+            var renders = AudioEndpointManager.ListRenderEndpoints();
+            var captures = AudioEndpointManager.ListCaptureEndpoints();
+            var render = AudioEndpointManager.SelectVirtualEndpoint(renders, null);
+            var capture = render is null ? null : AudioEndpointManager.SelectCaptureEndpoint(render, captures, null);
+            Console.WriteLine("录音端点（* = 当前默认）：");
+            foreach (var e in captures)
+                Console.WriteLine($"  {(e.IsDefault ? "*" : " ")} [{(e.SuspectedVirtual ? "虚拟" : "普通")}] {e.DisplayName}\n      id={e.Id}");
+            Console.WriteLine($"配对: 渲染 {(render?.DisplayName ?? "(无)")} → 录音 {(capture?.DisplayName ?? "(无)")}");
+            return 0;
+        }
+        case "default":
+        {
+            var id = AudioEndpointManager.GetDefaultCaptureId();
+            if (id is null) { Console.Error.WriteLine("读取默认录音端点失败"); return 1; }
+            Console.WriteLine($"默认录音端点: {id}");
+            Console.WriteLine($"  名称: {AudioEndpointManager.FindCaptureById(id)?.DisplayName ?? "(已移除)"}");
+            return 0;
+        }
+        case "set":
+        {
+            if (string.IsNullOrWhiteSpace(arg))
+            {
+                Console.Error.WriteLine("--mic-route set 需要端点 id 或名称片段");
+                return 2;
+            }
+            var match = AudioEndpointManager.ListCaptureEndpoints()
+                .FirstOrDefault(e => string.Equals(e.Id, arg, StringComparison.OrdinalIgnoreCase)
+                                     || e.DisplayName.Contains(arg, StringComparison.OrdinalIgnoreCase)
+                                     || e.FriendlyName.Contains(arg, StringComparison.OrdinalIgnoreCase));
+            if (match is null) { Console.Error.WriteLine($"未匹配到录音端点: {arg}"); return 1; }
+            Console.WriteLine($"切换默认录音 → {match.DisplayName} ({match.Id})");
+            return AudioEndpointManager.TrySetDefaultCapture(match.Id) ? 0 : 1;
+        }
+        case "restore":
+        {
+            var statePath = Path.Combine(AppContext.BaseDirectory, "config", "mic-route-state.json");
+            var router = new MicInputRouter(statePath);
+            var ok = router.RecoverStaleRoute();
+            var id = AudioEndpointManager.GetDefaultCaptureId();
+            Console.WriteLine($"已按状态文件还原: {ok}");
+            Console.WriteLine($"默认录音端点: {id}（{AudioEndpointManager.FindCaptureById(id)?.DisplayName ?? "(已移除)"}）");
+            return ok ? 0 : 1;
+        }
+        default:
+            Console.Error.WriteLine("--mic-route 子命令: list | default | set <id|名称> | restore");
+            return 2;
+    }
+}
+
+// --mic-record <wav> [秒]：从「配对录音端点」录 PCM16 WAV（E2E 断言/故障诊断；无需连接手机）
+if (argsList.Contains("--mic-record"))
+{
+    var idx = argsList.IndexOf("--mic-record");
+    if (idx + 1 >= argsList.Count) { Console.Error.WriteLine("--mic-record 需要输出 WAV 路径"); return 2; }
+    var wavPath = argsList[idx + 1];
+    var seconds = idx + 2 < argsList.Count && int.TryParse(argsList[idx + 2], out var s) ? Math.Clamp(s, 1, 60) : 5;
+    argsList.RemoveAt(idx + 1);
+    if (idx + 1 < argsList.Count && int.TryParse(argsList[idx + 1], out _)) argsList.RemoveAt(idx + 1);
+    argsList.RemoveAt(idx);
+
+    var cfgDir = Path.Combine(AppContext.BaseDirectory, "config");
+    var settings = AgentSettings.LoadOrCreate(Path.Combine(cfgDir, "settings.json"));
+    var (pair, reason) = MicStreamService.ResolveEndpoints(settings.MicRenderDeviceId, settings.MicCaptureDeviceId);
+    if (pair is null) { Console.Error.WriteLine($"麦克风端点不可用: {reason}"); return 1; }
+    Console.WriteLine($"录音端点: {pair.Capture.DisplayName} ({pair.Capture.Id})");
+    using var cap = new WasapiCaptureClient(pair.Capture.Id);
+    cap.Start();
+    var buf = new short[cap.SampleRate * cap.Channels / 5]; // 200ms
+    using var fs = File.Create(wavPath);
+    using var w = new BinaryWriter(fs);
+    var headerPos = fs.Position;
+    w.Write(new byte[44]); // 占位，结束后回填
+    var totalFrames = 0L;
+    double sumSq = 0;
+    var peak = 0;
+    var sw = Stopwatch.StartNew();
+    while (sw.Elapsed.TotalSeconds < seconds)
+    {
+        var n = cap.Read(buf, buf.Length / cap.Channels);
+        if (n <= 0) { Thread.Sleep(10); continue; }
+        var count = n * cap.Channels;
+        for (var i = 0; i < count; i++)
+        {
+            w.Write(buf[i]);
+            var v = Math.Abs((int)buf[i]);
+            if (v > peak) peak = v;
+            sumSq += (double)buf[i] * buf[i];
+        }
+        totalFrames += n;
+    }
+    var dataBytes = (int)(fs.Position - 44);
+    var rms = totalFrames > 0 && cap.Channels > 0
+        ? Math.Sqrt(sumSq / ((double)totalFrames * cap.Channels))
+        : 0;
+    fs.Position = headerPos;
+    w.Write("RIFF"u8.ToArray());
+    w.Write(36 + dataBytes);
+    w.Write("WAVE"u8.ToArray());
+    w.Write("fmt "u8.ToArray());
+    w.Write(16);
+    w.Write((ushort)1);
+    w.Write((ushort)cap.Channels);
+    w.Write(cap.SampleRate);
+    w.Write(cap.SampleRate * cap.Channels * 2);
+    w.Write((ushort)(cap.Channels * 2));
+    w.Write((ushort)16);
+    w.Write("data"u8.ToArray());
+    w.Write(dataBytes);
+    Console.WriteLine($"WAV: {wavPath}  {totalFrames / (double)cap.SampleRate:0.00}s  {cap.SampleRate}Hz {cap.Channels}ch");
+    Console.WriteLine($"RMS={rms:0} ({20 * Math.Log10(Math.Max(rms, 1) / short.MaxValue):0.0} dBFS)  peak={peak} ({peak * 100.0 / short.MaxValue:0.0}%FS)");
+    return 0;
+}
+
 // 设备名优先级：命令行参数 > settings.json 记忆值 > 出厂默认
 var savedDevice = AgentSettings.LoadOrCreate(Path.Combine(AppContext.BaseDirectory, "config", "settings.json")).DeviceName;
 var deviceName = argsList.FirstOrDefault(a => !a.StartsWith('-'))

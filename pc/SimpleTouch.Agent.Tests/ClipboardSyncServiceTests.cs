@@ -285,6 +285,33 @@ public class ClipboardSyncServiceTests
     }
 
     [Fact]
+    public async Task 防回环_快捷粘贴写入的图片不回推()
+    {
+        var sender = new FakeSender();
+        var service = new ClipboardSyncService(() => ClipboardSnapshot.None, sender.SendAsync);
+        try
+        {
+            service.SetPeerCaps(AllCaps);
+            var pasted = Image(9000);
+            service.NotePhonePushedContent(pasted); // 手机快捷粘贴写剪贴板前登记
+            service.OnClipboardChanged(pasted);    // 监听随后捕获到同图
+            await service.WhenIdleAsync();
+            Assert.Empty(sender.Snapshot());
+
+            // 不同图片仍正常推送（防回环不误伤）
+            service.OnClipboardChanged(Image(9001));
+            await service.WhenIdleAsync();
+            var frames = sender.Snapshot();
+            Assert.NotEmpty(frames);
+            Assert.IsType<ClipboardImageMessage>(frames[0]);
+        }
+        finally
+        {
+            await service.DisposeAsync();
+        }
+    }
+
+    [Fact]
     public async Task 未连接时不推送_连接后补推当前剪贴板()
     {
         var sender = new FakeSender();

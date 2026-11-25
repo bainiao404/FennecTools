@@ -1,4 +1,5 @@
 using System.Text.Json;
+using SimpleTouch.Core.Folders;
 
 namespace SimpleTouch.Core.Config;
 
@@ -47,12 +48,33 @@ public sealed class AgentSettings
     /// <summary>0.30.0：图片推送字节上限（KB，512/1024/2048/4096，默认 2048）。</summary>
     public int ClipboardImageMaxKb { get; set; } = 2048;
 
+    /// <summary>0.33.0：麦克风交付虚拟声卡渲染端点 id（留空=关键词自动识别）。</summary>
+    public string MicRenderDeviceId { get; set; } = "";
+
+    /// <summary>0.33.0：麦克风交付录音端点 id（留空=按渲染端点名称自动配对）。</summary>
+    public string MicCaptureDeviceId { get; set; } = "";
+
+    /// <summary>0.33.0：开麦时自动切换系统默认录音设备（默认关，首次开启需风险确认）。</summary>
+    public bool MicAutoTakeover { get; set; }
+
+    /// <summary>0.33.0：默认录音接管风险提示是否已确认（首次勾选弹窗只弹一次）。</summary>
+    public bool MicTakeoverConfirmed { get; set; }
+
+    /// <summary>
+    /// 0.36.0：手机画布可浏览的共享文件夹（最多 8 个；仅 PC 端可配置/保存，手机只读）。
+    /// 缺失键 = 空列表（旧 settings.json 零扰动）。
+    /// </summary>
+    public List<SharedFolderSetting> SharedFolders { get; set; } = [];
+
+    /// <summary>0.36.0：允许手机端 OPEN 可执行/脚本文件（默认关，降低误触/恶意文件执行风险）。</summary>
+    public bool FolderAllowOpenExecutable { get; set; }
+
     public static AgentSettings LoadOrCreate(string path)
     {
         if (!File.Exists(path))
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, "{\n  \"moveScale\": 1.0,\n  \"deviceName\": \"\",\n  \"fileSaveDir\": \"\",\n  \"audioBitrateKbps\": 128,\n  \"audioOutputMode\": \"mirror\",\n  \"audioDriverDeviceId\": \"\",\n  \"audioDriverConfirmed\": false,\n  \"navCollapsed\": false,\n  \"clipboardTextEnabled\": true,\n  \"clipboardImageEnabled\": true,\n  \"clipboardPushOnConnect\": true,\n  \"clipboardImageMaxKb\": 2048\n}");
+            File.WriteAllText(path, "{\n  \"moveScale\": 1.0,\n  \"deviceName\": \"\",\n  \"fileSaveDir\": \"\",\n  \"audioBitrateKbps\": 128,\n  \"audioOutputMode\": \"mirror\",\n  \"audioDriverDeviceId\": \"\",\n  \"audioDriverConfirmed\": false,\n  \"navCollapsed\": false,\n  \"clipboardTextEnabled\": true,\n  \"clipboardImageEnabled\": true,\n  \"clipboardPushOnConnect\": true,\n  \"clipboardImageMaxKb\": 2048,\n  \"micRenderDeviceId\": \"\",\n  \"micCaptureDeviceId\": \"\",\n  \"micAutoTakeover\": false,\n  \"micTakeoverConfirmed\": false,\n  \"sharedFolders\": [],\n  \"folderAllowOpenExecutable\": false\n}");
         }
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         var settings = new AgentSettings
@@ -86,8 +108,40 @@ public sealed class AgentSettings
             ClipboardImageMaxKb = doc.RootElement.TryGetProperty("clipboardImageMaxKb", out var clipMaxKb)
                 ? Math.Clamp(clipMaxKb.GetInt32(), 512, 4096)
                 : 2048,
+            MicRenderDeviceId = doc.RootElement.TryGetProperty("micRenderDeviceId", out var micRender)
+                ? micRender.GetString() ?? ""
+                : "",
+            MicCaptureDeviceId = doc.RootElement.TryGetProperty("micCaptureDeviceId", out var micCapture)
+                ? micCapture.GetString() ?? ""
+                : "",
+            MicAutoTakeover = doc.RootElement.TryGetProperty("micAutoTakeover", out var micTakeover)
+                && micTakeover.ValueKind == JsonValueKind.True,
+            MicTakeoverConfirmed = doc.RootElement.TryGetProperty("micTakeoverConfirmed", out var micConfirmed)
+                && micConfirmed.ValueKind == JsonValueKind.True,
+            SharedFolders = ReadSharedFolders(doc.RootElement),
+            FolderAllowOpenExecutable = doc.RootElement.TryGetProperty("folderAllowOpenExecutable", out var folderExec)
+                && folderExec.ValueKind == JsonValueKind.True,
         };
         return settings;
+    }
+
+    /// <summary>0.36.0：解析 sharedFolders 数组（缺失/畸形→空；统一清洗/去重/上限）。</summary>
+    private static List<SharedFolderSetting> ReadSharedFolders(JsonElement root)
+    {
+        if (!root.TryGetProperty("sharedFolders", out var array) || array.ValueKind != JsonValueKind.Array)
+            return [];
+        var raw = new List<SharedFolderSetting>();
+        foreach (var item in array.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.Object) continue;
+            raw.Add(new SharedFolderSetting
+            {
+                Id = item.TryGetProperty("id", out var id) ? id.GetString() ?? "" : "",
+                Name = item.TryGetProperty("name", out var name) ? name.GetString() ?? "" : "",
+                Path = item.TryGetProperty("path", out var path) ? path.GetString() ?? "" : "",
+            });
+        }
+        return FolderConfigSanitizer.Sanitize(raw);
     }
 
     /// <summary>缺失键或非 false 一律视为 true（0.30.0 默认开的开关用；旧 settings.json 升级后仍保持开启）。</summary>
@@ -111,8 +165,22 @@ public sealed class AgentSettings
             $"  \"clipboardTextEnabled\": {(ClipboardTextEnabled ? "true" : "false")},",
             $"  \"clipboardImageEnabled\": {(ClipboardImageEnabled ? "true" : "false")},",
             $"  \"clipboardPushOnConnect\": {(ClipboardPushOnConnect ? "true" : "false")},",
-            $"  \"clipboardImageMaxKb\": {ClipboardImageMaxKb}",
+            $"  \"clipboardImageMaxKb\": {ClipboardImageMaxKb},",
+            $"  \"micRenderDeviceId\": \"{Escape(MicRenderDeviceId)}\",",
+            $"  \"micCaptureDeviceId\": \"{Escape(MicCaptureDeviceId)}\",",
+            $"  \"micAutoTakeover\": {(MicAutoTakeover ? "true" : "false")},",
+            $"  \"micTakeoverConfirmed\": {(MicTakeoverConfirmed ? "true" : "false")},",
+            $"  \"sharedFolders\": {SerializeSharedFolders()},",
+            $"  \"folderAllowOpenExecutable\": {(FolderAllowOpenExecutable ? "true" : "false")}",
             "}"));
+    }
+
+    /// <summary>0.36.0：sharedFolders 数组序列化（先清洗；按配置顺序）。</summary>
+    private string SerializeSharedFolders()
+    {
+        var folders = FolderConfigSanitizer.Sanitize(SharedFolders);
+        return "[" + string.Join(",", folders.Select(f =>
+            $"{{\"id\":\"{Escape(f.Id)}\",\"name\":\"{Escape(f.Name)}\",\"path\":\"{Escape(f.Path)}\"}}")) + "]";
     }
 
     private static string Escape(string value) =>

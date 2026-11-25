@@ -4,6 +4,7 @@ import android.app.Activity
 import android.net.Uri
 import android.view.WindowManager
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -34,7 +35,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -44,6 +44,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.simpletouch.designsystem.LocalCanvasColors
+import com.simpletouch.designsystem.MiCanvasTheme
 import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.CustomHotkey
 import com.simpletouch.protocol.InputChannel
@@ -53,6 +55,9 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
+
+/** 文件夹浏览弹层请求（0.36.0）：起点 root + 该组件的文件点按动作语义。 */
+private data class FolderSheetRequest(val rootId: String, val tapAction: String)
 
 /**
  * 自定义工作台画布（0.10.0；0.18.0 瘦身为编排层；0.27.0 多页化）：触摸板与快捷键组件
@@ -67,7 +72,8 @@ import kotlin.math.roundToInt
  *   （存量单页用户零变化）；组件 id 全方案唯一，编辑寻址/摇杆按住计数跨页不歧义
  * - 运行态：触摸板槽位（app 注入 [com.simpletouch.feature.touchpad.TouchpadGestureArea]）
  *   承载手势语义；点按组件经 [TriggerSender.sendBinding] 发 HOTKEY/HOTKEY_KEYS，文本组件
- *   （trigger=null 的 Action）点按唤出 [TextInputSheet] 实时同步输入，z 序=组件列表顺序
+ *   （trigger=null 的 Action）点按唤出 [TextInputSheet] 实时同步输入，剪贴板组件
+ *   （0.35.0）点按/长按按配置打开 [ClipboardHistorySheet] 或直接粘贴最新一条，z 序=组件列表顺序
  * - 编辑态（[editing]=true，草稿由 app 层 SettingsStore.draftScheme 托管）：运行态手势停用，
  *   画布铺网格，组件可拖动/选中；保存/取消/另存为回调 app
  * - 按钮覆盖在触摸板上时（z 序在上）点按优先命中按钮——触摸板手势层 awaitFirstDown
@@ -85,13 +91,15 @@ fun WorkspaceScreen(
     customHotkeys: List<CustomHotkey>,
     touchpad: @Composable (Modifier) -> Unit,
     // 装配端口（0.18.0）：workspace 定义、app 实现（见 [WorkspacePorts]）——草稿编辑/
-    // 自定义键/音效/图标/震动/任务栏六域收拢，替代旧 18 个散装 lambda（30 参→12 参）
+    // 自定义键/音效/图标/震动/任务栏/剪贴板七域收拢，替代旧 18 个散装 lambda（30 参→13 参）
     editor: SchemeEditorPort,
     customKeys: CustomKeyPort,
     sound: SoundPort,
     icon: IconPort,
     vibe: VibePort,
     taskbar: TaskbarPort,
+    clipboard: ClipboardPort,
+    folder: FolderPort,
     // 触发反馈（0.18.0 统一）：触发发送成功后回调组件反馈（音效+震动两通道一并；
     // 总开关判断由 app 装配点在此回调内完成）
     onTriggerFeedback: (TriggerFeedback) -> Unit = { _ -> },
@@ -121,12 +129,20 @@ fun WorkspaceScreen(
 
     // 编辑态选中组件（TOUCHPAD_WIDGET_ID=触摸板，其余=组件 id）；切页/切模式清空
     var selectedId by remember { mutableStateOf<Long?>(null) }
-    LaunchedEffect(editing) { selectedId = null }
+    LaunchedEffect(editing) {
+        selectedId = null
+    }
     LaunchedEffect(settledIndex) { selectedId = null }
 
     var showAddPicker by remember { mutableStateOf(false) }
     var showSaveAs by remember { mutableStateOf(false) }
     var showTextInput by remember { mutableStateOf(false) }
+    // 剪贴板历史弹层（0.35.0）：组件点按/长按打开，仅运行态可达
+    var showClipboardSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(editing) { if (editing) showClipboardSheet = false }
+    // 文件夹浏览弹层（0.36.0）：dock/card 组件点按打开；携带该组件的点按动作语义
+    var folderSheet by remember { mutableStateOf<FolderSheetRequest?>(null) }
+    LaunchedEffect(editing) { if (editing) folderSheet = null }
     // 编辑态组件弹层（0.18.0 统一状态，替代旧六个独立弹层变量）
     var sheet by remember { mutableStateOf<WidgetSheet?>(null) }
     // 待删页下标（0.27.0：编辑态长按页点 → 二次确认）
@@ -142,7 +158,15 @@ fun WorkspaceScreen(
         editor.onDraftChange(transform(latestScheme))
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    // 0.32.0 P5.5 画布局部色板 provider（不改 MaterialTheme，弹层/其他页面保持 MIUI 主题）；
+    // 0.34.0 起 MiCanvasTheme 随应用外观提供深/浅两套画布色板
+    MiCanvasTheme {
+        val canvas = LocalCanvasColors.current
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(canvas.bg),
+        ) {
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -151,7 +175,8 @@ fun WorkspaceScreen(
                 .then(
                     if (editing) {
                         Modifier.drawBehind {
-                            val line = Color.White.copy(alpha = 0.08f)
+                            // 编辑网格：深色=白 5% / 浅色=黑 5%（色板 grid）
+                            val line = canvas.grid
                             val stepX = size.width / 10f
                             val stepY = size.height / 10f
                             for (i in 1..9) {
@@ -208,7 +233,6 @@ fun WorkspaceScreen(
                                 canvasW = canvasW,
                                 canvasH = canvasH,
                                 editing = editing,
-                                pageDotsVisible = pageCount > 1,
                                 selectedId = selectedId,
                                 caps = caps,
                                 customHotkeys = latestCustomHotkeys,
@@ -216,6 +240,12 @@ fun WorkspaceScreen(
                                 holdTracker = joystickHoldTracker,
                                 icon = icon,
                                 taskbar = taskbar,
+                                clipboard = clipboard,
+                                folder = folder,
+                                onOpenClipboard = { showClipboardSheet = true },
+                                onOpenFolderSheet = { rootId, tapAction ->
+                                    folderSheet = FolderSheetRequest(rootId, tapAction)
+                                },
                                 onTriggerFeedback = onTriggerFeedback,
                                 onEditText = { showTextInput = true },
                                 onEditCustom = customKeys::edit,
@@ -239,8 +269,8 @@ fun WorkspaceScreen(
                     },
                     onRequestDeletePage = { pendingDeletePage = it },
                     modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 2.dp),
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 16.dp, bottom = 14.dp),
                 )
             }
         }
@@ -285,6 +315,8 @@ fun WorkspaceScreen(
             onAddWheel = { addCreated(WidgetFactory.wheel(latestScheme, settledIndex)) },
             onAddJoystick = { addCreated(WidgetFactory.joystick(latestScheme, settledIndex)) },
             onAddTaskbar = { addCreated(WidgetFactory.taskbar(latestScheme, settledIndex)) },
+            onAddClipboard = { addCreated(WidgetFactory.clipboard(latestScheme, settledIndex)) },
+            onAddFolder = { addCreated(WidgetFactory.folder(latestScheme, settledIndex)) },
             onCreateCustom = {
                 showAddPicker = false
                 customKeys.create()
@@ -319,6 +351,7 @@ fun WorkspaceScreen(
     pendingDeletePage?.let { target ->
         AlertDialog(
             onDismissRequest = { pendingDeletePage = null },
+            shape = MaterialTheme.shapes.large,
             title = { Text("删除页面") },
             text = { Text("删除第 ${target + 1} 页？该页上的组件将一并删除。") },
             confirmButton = {
@@ -342,11 +375,44 @@ fun WorkspaceScreen(
         sound = sound,
         icon = icon,
         vibe = vibe,
+        folderRoots = folder.roots,
         scheme = latestScheme,
         pageIndex = settledIndex,
         onDraftChange = editor::onDraftChange,
         onDismiss = { sheet = null },
     )
+
+    // 剪贴板历史弹层（0.35.0）：运行态组件点按/长按打开；点按条目=粘贴并关闭，
+    // 进度/ACK/结果全由 ClipboardController 既有链路承担（结果 Toast 由 app 装配）
+    if (showClipboardSheet) {
+        ClipboardHistorySheet(
+            entries = clipboard.items,
+            pasting = clipboard.pasting,
+            pasteEnabled = caps.clipboardPaste,
+            thumbnail = clipboard::thumbnail,
+            onPaste = { id ->
+                clipboard.paste(id)
+                showClipboardSheet = false
+            },
+            onCancelPaste = clipboard::cancelPaste,
+            onCopyText = clipboard::copyTextToPhone,
+            onSaveImage = clipboard::saveImageToGallery,
+            onDelete = clipboard::delete,
+            onDismiss = { showClipboardSheet = false },
+        )
+    }
+
+    // 文件夹浏览弹层（0.36.0）：dock/card 点按打开；内嵌列表模式不走此弹层
+    folderSheet?.let { request ->
+        FolderBrowserSheet(
+            roots = folder.roots,
+            initialRootId = request.rootId,
+            tapAction = request.tapAction,
+            port = folder,
+            onDismiss = { folderSheet = null },
+        )
+    }
+    }
 }
 
 /**
@@ -362,7 +428,6 @@ private fun CanvasPageContent(
     canvasW: Float,
     canvasH: Float,
     editing: Boolean,
-    pageDotsVisible: Boolean,
     selectedId: Long?,
     caps: Capabilities,
     customHotkeys: List<CustomHotkey>,
@@ -370,6 +435,10 @@ private fun CanvasPageContent(
     holdTracker: JoystickHoldTracker,
     icon: IconPort,
     taskbar: TaskbarPort,
+    clipboard: ClipboardPort,
+    folder: FolderPort,
+    onOpenClipboard: () -> Unit,
+    onOpenFolderSheet: (String, String) -> Unit,
     onTriggerFeedback: (TriggerFeedback) -> Unit,
     onEditText: () -> Unit,
     onEditCustom: (CustomHotkey) -> Unit,
@@ -377,6 +446,7 @@ private fun CanvasPageContent(
     onSelect: (Long) -> Unit,
     onDraft: ((LayoutScheme) -> LayoutScheme) -> Unit,
 ) {
+    val canvas = LocalCanvasColors.current
     val tp = page.touchpad
     val tpOffset = Modifier.offset {
         IntOffset((tp.x * canvasW).roundToInt(), (tp.y * canvasH).roundToInt())
@@ -407,17 +477,17 @@ private fun CanvasPageContent(
             },
         )
     } else {
-        // 手势提示覆盖（无 pointerInput，不拦截触摸；0.20.1 触摸板改黑色拟物面，
-        // 提示文字随板面改浅色——深灰字在炭黑底上不可见）；0.27.0 页点悬于画布底部
-        // 时提示文字上抬避让
+        // 手势提示覆盖（无 pointerInput，不拦截触摸；0.34.0 起提示色随画布色板：
+        // 深色画布=白 45%，浅色画布=黑 45%）；页点已移至画布右下角
+        //（0.32.0 P5.6 对齐参考稿），提示文字不再需要上抬避让
         Box(modifier = tpOffset.then(tpSize), contentAlignment = Alignment.BottomCenter) {
             Text(
                 "单指滑动=移动 · 点按=左键 · 长按=拖拽 · 双指点按=右键 · 双指滑动=滚轮 · 三指点按=中键",
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White.copy(alpha = 0.45f),
+                color = canvas.textDim,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(bottom = if (pageDotsVisible) 26.dp else 6.dp),
+                modifier = Modifier.padding(bottom = 6.dp),
             )
         }
     }
@@ -446,6 +516,10 @@ private fun CanvasPageContent(
             onEditText = onEditText,
             onEditCustom = onEditCustom,
             taskbar = taskbar,
+            clipboard = clipboard,
+            folder = folder,
+            onOpenClipboard = onOpenClipboard,
+            onOpenFolderSheet = onOpenFolderSheet,
         )
     }
 
@@ -494,13 +568,23 @@ private fun TouchpadEditOverlay(
     onSelect: () -> Unit,
     onDrag: (Offset) -> Unit,
 ) {
+    val canvas = LocalCanvasColors.current
+    val shape = RoundedCornerShape(16.dp)
     Box(
         modifier = tpOffset
             .then(tpSize)
             .border(
                 width = 2.dp,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.5f),
-                shape = RoundedCornerShape(16.dp),
+                color = if (selected) canvas.accent else canvas.lineStrong,
+                shape = shape,
+            )
+            // 选中态：与组件同一虚线外框语言（触摸板无 clip，外框完整可见）
+            .then(
+                if (selected) {
+                    Modifier.canvasSelectionFrame(shape = shape, inset = 3.dp)
+                } else {
+                    Modifier
+                }
             )
             .combinedClickable(onClick = onSelect)
             .pointerInput(Unit) {
@@ -534,6 +618,10 @@ private fun CanvasWidgetNode(
     onEditText: () -> Unit,
     onEditCustom: (CustomHotkey) -> Unit,
     taskbar: TaskbarPort,
+    clipboard: ClipboardPort,
+    folder: FolderPort,
+    onOpenClipboard: () -> Unit,
+    onOpenFolderSheet: (String, String) -> Unit,
 ) {
     val selected = selectedId == widget.id
     val enabled = WidgetCapabilities.isEnabled(widget, caps, customHotkeys)
@@ -638,6 +726,52 @@ private fun CanvasWidgetNode(
             onSelect = onSelect,
             onDrag = onDrag,
             onAction = taskbar::sendAction,
+        )
+        // 剪贴板（0.35.0）：点按/长按按配置执行「打开历史 / 直接粘贴最新」；无历史时一律开弹层
+        is Clipboard -> ClipboardWidget(
+            widget = widget,
+            canvasW = canvasW,
+            canvasH = canvasH,
+            editing = editing,
+            selected = selected,
+            enabled = enabled,
+            items = clipboard.items,
+            pasting = clipboard.pasting != null,
+            onSelect = onSelect,
+            onDrag = onDrag,
+            onClick = {
+                if (widget.config.tapAction == ClipboardConfig.TAP_PASTE_LATEST &&
+                    clipboard.items.isNotEmpty()
+                ) {
+                    clipboard.paste(clipboard.items.first().id)
+                } else {
+                    onOpenClipboard()
+                }
+            },
+            onLongClick = {
+                if (widget.config.tapAction == ClipboardConfig.TAP_OPEN_SHEET &&
+                    clipboard.items.isNotEmpty()
+                ) {
+                    clipboard.paste(clipboard.items.first().id)
+                } else {
+                    onOpenClipboard()
+                }
+            },
+        )
+        // 文件夹（0.36.0）：四种呈现方式；dock/card 点按打开浏览弹层（携带点按动作语义）
+        is Folder -> FolderWidget(
+            widget = widget,
+            canvasW = canvasW,
+            canvasH = canvasH,
+            editing = editing,
+            selected = selected,
+            enabled = enabled,
+            supported = folder.supported,
+            roots = folder.roots,
+            port = folder,
+            onSelect = onSelect,
+            onDrag = onDrag,
+            onOpenSheet = { rootId -> onOpenFolderSheet(rootId, widget.config.tapAction) },
         )
     }
 }

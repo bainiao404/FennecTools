@@ -461,6 +461,68 @@ class SchemeOpsTest {
         assertTrue(unchanged.findWidget(1L) is Action)
     }
 
+    // ---------- 剪贴板组件（0.35.0） ----------
+
+    private fun clipboardPage() = CanvasPage(
+        touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
+        widgets = listOf(
+            presetAction(1L),
+            Clipboard(id = 2L, rect = LayoutRect(0.14f, 0.36f, 0.34f, 0.12f)),
+        ),
+    )
+
+    @Test
+    fun `withClipboardConfig 更新点按行为且不影响其他组件`() {
+        val updated = clipboardPage().withClipboardConfig(
+            2L,
+            ClipboardConfig(ClipboardConfig.TAP_PASTE_LATEST),
+        )
+        assertEquals(
+            ClipboardConfig.TAP_PASTE_LATEST,
+            (updated.findWidget(2L) as Clipboard).config.tapAction,
+        )
+        assertEquals(0.2f, updated.findWidget(1L)!!.rect.x, 1e-4f)
+    }
+
+    @Test
+    fun `withClipboardConfig 未知值归一化回默认`() {
+        val updated = clipboardPage().withClipboardConfig(2L, ClipboardConfig("bogus"))
+        assertEquals(
+            ClipboardConfig.TAP_OPEN_SHEET,
+            (updated.findWidget(2L) as Clipboard).config.tapAction,
+        )
+    }
+
+    @Test
+    fun `withClipboardConfig 对非剪贴板 id 无操作`() {
+        val unchanged = clipboardPage().withClipboardConfig(
+            1L,
+            ClipboardConfig(ClipboardConfig.TAP_PASTE_LATEST),
+        )
+        assertTrue(unchanged.findWidget(1L) is Action)
+    }
+
+    @Test
+    fun `withShape 对剪贴板生效`() {
+        val updated = clipboardPage().withShape(2L, ButtonShape.RECT)
+        assertEquals(ButtonShape.RECT, (updated.findWidget(2L) as Clipboard).shape)
+    }
+
+    @Test
+    fun `widgetTag 剪贴板含类型与组件id`() {
+        val clipboard = (clipboardPage().findWidget(2L) as Clipboard)
+        assertEquals("workspace_btn_clipboard_2", widgetTag(clipboard))
+    }
+
+    @Test
+    fun `withFeedback 对剪贴板无操作（v1 无反馈域）`() {
+        val updated = clipboardPage().withFeedback(2L) {
+            it.copy(sound = ResourceRef.Builtin("ding"))
+        }
+        assertTrue(updated.findWidget(2L) is Clipboard)
+        assertNull(updated.findWidget(2L)!!.feedbackOrNull)
+    }
+
     // ---------- 方案级 pageIndex 路由与页操作（0.27.0） ----------
 
     private fun multiPageScheme(): LayoutScheme = LayoutScheme(

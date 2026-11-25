@@ -312,6 +312,63 @@ class WorkspaceGeometryTest {
         assertEquals(1, WorkspaceGeometry.filterOrphans(widgets, emptyList()).size)
     }
 
+    // ---------- 剪贴板组件（0.35.0） ----------
+
+    private fun clipboard(id: Long = 20L, config: ClipboardConfig = ClipboardConfig.DEFAULT) = Clipboard(
+        id = id,
+        rect = LayoutRect(0.3f, 0.35f, 0.34f, 0.12f),
+        config = config,
+    )
+
+    @Test
+    fun `clampWidget 剪贴板几何钳制且点按行为归一化`() {
+        val widget = Clipboard(
+            id = 20L,
+            rect = LayoutRect(-0.2f, 0.95f, 0.9f, 0.01f),
+            config = ClipboardConfig("bogus"),
+        )
+        val clamped = WorkspaceGeometry.clampWidget(widget) as Clipboard
+        assertEquals(ClipboardConfig.TAP_OPEN_SHEET, clamped.config.tapAction)
+        assertEquals(WorkspaceGeometry.WIDGET_MAX, clamped.rect.w, 1e-4f)
+        assertEquals(WorkspaceGeometry.WIDGET_MIN, clamped.rect.h, 1e-4f)
+        assertTrue(clamped.rect.x + clamped.rect.w <= 1f)
+        assertTrue(clamped.rect.y + clamped.rect.h <= 1f)
+    }
+
+    @Test
+    fun `normalizePage 同页多个剪贴板归并为一个`() {
+        val page = CanvasPage(
+            touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f),
+            widgets = listOf(clipboard(20L), clipboard(21L)),
+        )
+        val normalized = WorkspaceGeometry.normalizePage(page)
+        assertEquals(1, normalized.widgets.count { it is Clipboard })
+        assertEquals(20L, normalized.widgets.filterIsInstance<Clipboard>().single().id)
+    }
+
+    @Test
+    fun `normalizeScheme 剪贴板跨页可各一个`() {
+        val scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            pages = listOf(
+                CanvasPage(touchpad = LayoutRect(0f, 0.55f, 1f, 0.45f), widgets = listOf(clipboard(20L))),
+                CanvasPage(touchpad = LayoutRect(0f, 0f, 1f, 0.5f), widgets = listOf(clipboard(21L))),
+            ),
+        )
+        val normalized = WorkspaceGeometry.normalizeScheme(scheme)
+        assertEquals(1, normalized.pages[0].widgets.count { it is Clipboard })
+        assertEquals(1, normalized.pages[1].widgets.count { it is Clipboard })
+    }
+
+    @Test
+    fun `WidgetFactory 剪贴板默认尺寸与智能落位避开触摸板`() {
+        val scheme = singlePageScheme(LayoutRect(0f, 0.55f, 1f, 0.45f))
+        val widget = WidgetFactory.clipboard(scheme, 0)
+        assertEquals(1L, widget.id)
+        assertTrue(widget.rect.y + widget.rect.h <= 0.55f)
+        assertEquals(ClipboardConfig.DEFAULT, widget.config)
+    }
+
     // ---------- 多页规整与跨页 id（0.27.0） ----------
 
     @Test

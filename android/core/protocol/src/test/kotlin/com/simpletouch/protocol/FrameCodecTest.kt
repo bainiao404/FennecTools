@@ -256,4 +256,117 @@ class FrameCodecTest {
         val caps = Capabilities(textInject = true, clipboard = true, macros = true, consumer = true, clipboardImage = true)
         assertEquals(0x80F, caps.toMask())
     }
+
+    // ---------- CLIPBOARD_PASTE（0.31.0，协议 v1.9） ----------
+
+    @Test
+    fun clipboardPaste往返_文本与图片() {
+        val cases = listOf(
+            StMessage.ClipboardPaste(1, ProtocolConsts.ClipboardPaste.KIND_TEXT, 6, true, "你好".toByteArray()),
+            StMessage.ClipboardPaste(2, ProtocolConsts.ClipboardPaste.KIND_TEXT, 6, false, "你".toByteArray()),
+            StMessage.ClipboardPaste(2, ProtocolConsts.ClipboardPaste.KIND_TEXT, 6, true, "好".toByteArray()),
+            StMessage.ClipboardPaste(3, ProtocolConsts.ClipboardPaste.KIND_IMAGE, 8, true, hexToBytes("89504E470D0A1A0A")),
+            StMessage.ClipboardPaste(
+                Int.MAX_VALUE, ProtocolConsts.ClipboardPaste.KIND_IMAGE,
+                ProtocolConsts.ClipboardPaste.MAX_IMAGE_BYTES, true, byteArrayOf(0x89.toByte()),
+            ),
+        )
+        cases.forEach { msg ->
+            val frame = FrameCodec.decode(FrameCodec.encode(msg, seq = 0x2B))
+            val decoded = assertIs<StMessage.ClipboardPaste>(frame.message)
+            assertEquals(msg, decoded) // equals 含 id/kind/total/fin/data
+            assertEquals(0x2B, frame.seq)
+        }
+        for (result in 0..4) {
+            val ack = FrameCodec.decode(FrameCodec.encode(StMessage.ClipboardPasteAck(7, result), 0))
+            val decoded = assertIs<StMessage.ClipboardPasteAck>(ack.message)
+            assertEquals(7, decoded.id)
+            assertEquals(result, decoded.result)
+        }
+    }
+
+    @Test
+    fun clipboardPaste向量字段断言() {
+        val single = FrameCodec.decode(hexToBytes("10003D2B01000000010600000001E4BDA0E5A5BD"))
+        val one = assertIs<StMessage.ClipboardPaste>(single.message)
+        assertEquals(1, one.id)
+        assertEquals(ProtocolConsts.ClipboardPaste.KIND_TEXT, one.kind)
+        assertEquals(6, one.total)
+        assertTrue(one.fin)
+        assertTrue(one.data.contentEquals("你好".toByteArray()))
+
+        val first = FrameCodec.decode(hexToBytes("0D003D2C02000000010600000000E4BDA0"))
+        val frag = assertIs<StMessage.ClipboardPaste>(first.message)
+        assertEquals(2, frag.id)
+        assertEquals(ProtocolConsts.ClipboardPaste.KIND_TEXT, frag.kind)
+        assertEquals(6, frag.total)
+        assertTrue(!frag.fin)
+
+        val image = FrameCodec.decode(hexToBytes("12003D2E0300000002080000000189504E470D0A1A0A"))
+        val img = assertIs<StMessage.ClipboardPaste>(image.message)
+        assertEquals(ProtocolConsts.ClipboardPaste.KIND_IMAGE, img.kind)
+        assertEquals(8, img.total)
+
+        val ack = FrameCodec.decode(hexToBytes("05003E2F0100000000"))
+        val ackMsg = assertIs<StMessage.ClipboardPasteAck>(ack.message)
+        assertEquals(1, ackMsg.id)
+        assertEquals(ProtocolConsts.ClipboardPaste.Result.OK, ackMsg.result)
+    }
+
+    @Test
+    fun clipboardPaste值域校验() {
+        // 解码：id=0 / kind=3 / total=0 / 文本 total 超 512KB
+        assertFailsWith<ProtocolException> {
+            FrameCodec.decode(hexToBytes("0B003D0000000000010600000001E4"))
+        }
+        assertFailsWith<ProtocolException> {
+            FrameCodec.decode(hexToBytes("0B003D0001000000030600000001E4"))
+        }
+        assertFailsWith<ProtocolException> {
+            FrameCodec.decode(hexToBytes("0B003D0001000000010000000001E4"))
+        }
+        assertFailsWith<ProtocolException> {
+            FrameCodec.decode(hexToBytes("0B003D0001000000010100080001E4"))
+        }
+        assertFailsWith<ProtocolException> {
+            FrameCodec.decode(hexToBytes("05003E100100000005"))
+        }
+        // 编码：id=0 / kind 越界 / total 越界 / 数据块超限 / ACK result 越界
+        assertFailsWith<IllegalStateException> {
+            FrameCodec.encode(
+                StMessage.ClipboardPaste(0, ProtocolConsts.ClipboardPaste.KIND_TEXT, 1, true, byteArrayOf(1)), 0,
+            )
+        }
+        assertFailsWith<IllegalStateException> {
+            FrameCodec.encode(StMessage.ClipboardPaste(1, 3, 1, true, byteArrayOf(1)), 0)
+        }
+        assertFailsWith<IllegalStateException> {
+            FrameCodec.encode(
+                StMessage.ClipboardPaste(
+                    1, ProtocolConsts.ClipboardPaste.KIND_TEXT,
+                    ProtocolConsts.ClipboardPaste.MAX_TEXT_BYTES + 1, true, byteArrayOf(1),
+                ), 0,
+            )
+        }
+        assertFailsWith<IllegalStateException> {
+            FrameCodec.encode(
+                StMessage.ClipboardPaste(1, ProtocolConsts.ClipboardPaste.KIND_TEXT, 1, true,
+                    ByteArray(ProtocolConsts.ClipboardPaste.MAX_CHUNK_DATA_BYTES + 1)), 0,
+            )
+        }
+        assertFailsWith<IllegalStateException> {
+            FrameCodec.encode(StMessage.ClipboardPasteAck(1, 5), 0)
+        }
+    }
+
+    @Test
+    fun capsBit12掩码往返() {
+        assertTrue(!Capabilities.fromMask(0xFFF).clipboardPaste)
+        assertTrue(Capabilities.fromMask(0x1000).clipboardPaste)
+        assertTrue(Capabilities.fromMask(0xFFFF).clipboardPaste)
+        val caps = Capabilities(
+            textInject = true, clipboard = true, macros = true, consumer = true, clipboardPaste = true,
+        )
+        assertEquals(0x100F, caps.toMask())
+    }
 }

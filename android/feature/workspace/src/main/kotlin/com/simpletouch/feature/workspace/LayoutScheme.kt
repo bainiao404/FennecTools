@@ -170,6 +170,65 @@ data class TaskbarConfig(
     }
 }
 
+/**
+ * 剪贴板组件配置（0.35.0）：[tapAction] 决定运行态**点按**行为——[TAP_OPEN_SHEET] 打开
+ * 历史弹层（默认，防误触直接粘贴），[TAP_PASTE_LATEST] 直接粘贴最新一条；长按始终执行
+ * 另一种操作。历史来源/上限由 ClipboardPort 决定（PC → 手机同步历史，最多 50 条）。
+ */
+data class ClipboardConfig(
+    val tapAction: String = TAP_OPEN_SHEET,
+) {
+    /** 未知值回退默认（settings.json 解析与编辑输入统一走此兜底）。 */
+    fun normalized(): ClipboardConfig =
+        copy(tapAction = if (tapAction == TAP_PASTE_LATEST) TAP_PASTE_LATEST else TAP_OPEN_SHEET)
+
+    companion object {
+        const val TAP_OPEN_SHEET = "sheet"
+        const val TAP_PASTE_LATEST = "latest"
+
+        /** 出厂默认：点按打开历史（安全默认），长按直接粘贴最新。 */
+        val DEFAULT = ClipboardConfig()
+    }
+}
+
+/**
+ * PC 共享文件夹组件配置（0.36.0）：
+ * - [mode]：dock（全部文件夹磁贴）/ card（单文件夹卡片）/ inline（组件内嵌列表）/
+ *   shortcut（仅磁贴，点按=PC 资源管理器打开）
+ * - [folderId]：仅 card/inline 使用（32 位小写 hex）；null=跟随 PC 配置的第一个文件夹
+ * - [tapAction]：非 shortcut 模式下的文件点按动作（open=PC 默认应用 / download / preview）；
+ *   长按菜单恒含全部动作
+ */
+data class FolderConfig(
+    val mode: String = MODE_DOCK,
+    val folderId: String? = null,
+    val tapAction: String = TAP_OPEN,
+) {
+    fun normalized(): FolderConfig = copy(
+        mode = if (mode in MODES) mode else MODE_DOCK,
+        folderId = folderId?.trim()?.lowercase()?.takeIf { id ->
+            id.length == 32 && id.all { it in '0'..'9' || it in 'a'..'f' }
+        },
+        tapAction = if (tapAction in TAP_ACTIONS) tapAction else TAP_OPEN,
+    )
+
+    companion object {
+        const val MODE_DOCK = "dock"
+        const val MODE_CARD = "card"
+        const val MODE_INLINE = "inline"
+        const val MODE_SHORTCUT = "shortcut"
+
+        const val TAP_OPEN = "open"
+        const val TAP_DOWNLOAD = "download"
+        const val TAP_PREVIEW = "preview"
+
+        val MODES = setOf(MODE_DOCK, MODE_CARD, MODE_INLINE, MODE_SHORTCUT)
+        val TAP_ACTIONS = setOf(TAP_OPEN, TAP_DOWNLOAD, TAP_PREVIEW)
+
+        val DEFAULT = FolderConfig()
+    }
+}
+
 /** 画布矩形（比例坐标）。 */
 data class LayoutRect(val x: Float, val y: Float, val w: Float, val h: Float)
 

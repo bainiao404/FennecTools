@@ -5,7 +5,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -15,10 +15,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -28,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.simpletouch.designsystem.LocalCanvasColors
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.min
@@ -78,15 +81,24 @@ internal fun WheelWidget(
     )
     val displaySteps = if (gestureActive) visualSteps else stepsAnim.value
 
+    // 0.32.0 P5.5 深色玻璃化；0.34.0 随画布色板：深色=深色圆柱光照 / 浅色=银白圆柱
+    val canvas = LocalCanvasColors.current
     val active = editing || enabled
-    val bodyColor = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant
-    val tickColor = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-    val centerColor = if (active) {
-        MaterialTheme.colorScheme.tertiary
+    val bodyBrush = if (active) {
+        val colors = listOf(canvas.wheel.bodyHi, canvas.wheel.bodyMid, canvas.wheel.bodyLo)
+        if (wheel.orientation == WheelOrientation.VERTICAL) {
+            Brush.horizontalGradient(colors)
+        } else {
+            Brush.verticalGradient(colors)
+        }
     } else {
-        MaterialTheme.colorScheme.outline.copy(alpha = 0.35f)
+        Brush.verticalGradient(
+            listOf(canvas.wheel.disabledTop, canvas.wheel.disabledBottom)
+        )
     }
-    val selectionColor = MaterialTheme.colorScheme.tertiary
+    val tickColor = if (active) canvas.wheel.tick else canvas.wheel.tickDim
+    val centerColor = if (active) canvas.accent else canvas.textDim
+    val borderColor = if (selected) canvas.accent else canvas.wheel.border
 
     Box(
         modifier = Modifier
@@ -100,6 +112,23 @@ internal fun WheelWidget(
                 enabled = enabled,
                 onSelect = onSelect,
                 onDrag = onDrag,
+            )
+            // 参考稿滚轮投影：深色 4dp / 浅色 2dp（浅底黑影不压过组件）
+            .shadow(
+                elevation = if (canvas.dark) 4.dp else 2.dp,
+                shape = RoundedCornerShape(percent = 50),
+                clip = false,
+            )
+            // 选中态：外扩 6dp 虚线胶囊框（WheelWidget 自身无 clip，不裁外框）
+            .then(
+                if (selected) {
+                    Modifier.canvasSelectionFrame(
+                        shape = RoundedCornerShape(percent = 50),
+                        inset = 6.dp,
+                    )
+                } else {
+                    Modifier
+                }
             )
             .pointerInput(editing, enabled, widget.id, wheel) {
                 if (editing || !enabled) return@pointerInput
@@ -147,40 +176,59 @@ internal fun WheelWidget(
                     orientation = wheel.orientation,
                     stepDp = wheel.stepDp,
                     displaySteps = displaySteps,
-                    bodyColor = bodyColor,
+                    bodyBrush = bodyBrush,
                     tickColor = tickColor,
                     centerColor = centerColor,
-                    selected = selected,
-                    selectionColor = selectionColor,
+                    borderColor = borderColor,
+                    edgeTopColor = canvas.wheel.edgeTop,
+                    edgeBottomColor = canvas.wheel.edgeBottom,
                 )
             },
     )
 }
 
 /**
- * 滚轮面绘制（0.19.0 抽取供 picker 预览同源复用，防视觉漂移）：胶囊条带底+仿真刻度标线带
- * （主刻度每格+半格密齿+近中心加长+随格距衰减）+中央指示线+选中描边。
+ * 滚轮面绘制（0.19.0 抽取供 picker 预览同源复用；0.32.0 P5.6 对齐参考稿）：
+ * 胶囊条带底（圆柱光照渐变 + 顶/底 1dp 内阴影 + 1dp 边框）+仿真刻度带（主刻度每格+
+ * 半格密齿+近中心加长+随格距衰减）+ Accent 中央读数线（带微光晕）。选中框由
+ * [canvasSelectionFrame] 外绘。
  * [displaySteps]=刻度带当前位置（单位=格，带符号）。
  */
 internal fun DrawScope.drawWheelFace(
     orientation: String,
     stepDp: Int,
     displaySteps: Float,
-    bodyColor: Color,
+    bodyBrush: Brush,
     tickColor: Color,
     centerColor: Color,
-    selected: Boolean,
-    selectionColor: Color,
+    borderColor: Color,
+    edgeTopColor: Color,
+    edgeBottomColor: Color,
 ) {
     // 胶囊条带背景（形状恒定：滚轮视觉自带胶囊圆角，编辑态不提供形状切换）
     val corner = minOf(size.width, size.height) / 2f
     val radius = CornerRadius(corner, corner)
-    drawRoundRect(color = bodyColor, cornerRadius = radius)
+    drawRoundRect(brush = bodyBrush, cornerRadius = radius)
+    val vertical = orientation == WheelOrientation.VERTICAL
+    // 参考稿 inset 阴影：顶部 1px 内阴影 / 底部 1px 受光（色值随深浅色板反转）
+    val inset = 1.dp.toPx()
+    val edgeWidth = 1.dp.toPx()
+    drawLine(
+        edgeTopColor,
+        Offset(corner, inset),
+        Offset(size.width - corner, inset),
+        strokeWidth = edgeWidth,
+    )
+    drawLine(
+        edgeBottomColor,
+        Offset(corner, size.height - inset),
+        Offset(size.width - corner, size.height - inset),
+        strokeWidth = edgeWidth,
+    )
     val tapePath = Path().apply {
         addRoundRect(RoundRect(rect = Rect(0f, 0f, size.width, size.height), cornerRadius = radius))
     }
     clipPath(tapePath) {
-        val vertical = orientation == WheelOrientation.VERTICAL
         val axisLen = if (vertical) size.height else size.width
         val crossLen = if (vertical) size.width else size.height
         val stepPx = stepDp.dp.toPx()
@@ -236,43 +284,60 @@ internal fun DrawScope.drawWheelFace(
             )
         }
 
-        // 中央指示线（当前位置参考线，同参考图的中心小标）
+        // 中央读数线（参考稿：强调色刻度 + 轻微外发光；先画宽而淡的光晕再画主线）
         val halfCross = crossLen * CENTER_LINE_FRACTION / 2f
+        val centerWidth = CENTER_LINE_WIDTH_DP.dp.toPx()
+        val glowWidth = centerWidth * 2.0f
+        val glowColor = centerColor.copy(alpha = centerColor.alpha * 0.28f)
+        val glowHalf = crossLen * CENTER_LINE_FRACTION * 0.56f
         if (vertical) {
+            drawLine(
+                glowColor,
+                Offset(crossMid - glowHalf, axisMid),
+                Offset(crossMid + glowHalf, axisMid),
+                strokeWidth = glowWidth,
+                cap = StrokeCap.Round,
+            )
             drawLine(
                 centerColor,
                 Offset(crossMid - halfCross, axisMid),
                 Offset(crossMid + halfCross, axisMid),
-                strokeWidth = majorWidth,
+                strokeWidth = centerWidth,
                 cap = StrokeCap.Round,
             )
         } else {
             drawLine(
+                glowColor,
+                Offset(axisMid, crossMid - glowHalf),
+                Offset(axisMid, crossMid + glowHalf),
+                strokeWidth = glowWidth,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
                 centerColor,
                 Offset(axisMid, crossMid - halfCross),
                 Offset(axisMid, crossMid + halfCross),
-                strokeWidth = majorWidth,
+                strokeWidth = centerWidth,
                 cap = StrokeCap.Round,
             )
         }
     }
-    if (selected) {
-        drawRoundRect(
-            color = selectionColor,
-            cornerRadius = radius,
-            style = Stroke(width = 2.dp.toPx()),
-        )
-    }
+    // 外描边：参考稿 1px 白 10%（选中时由调用方传 Accent）
+    drawRoundRect(
+        color = borderColor,
+        cornerRadius = radius,
+        style = Stroke(width = 1.dp.toPx()),
+    )
 }
 
-/** 主刻度长度占条带厚度比例（近中心再按 [TICK_PROXIMITY_BOOST] 加长）。 */
-private const val TICK_MAJOR_FRACTION = 0.42f
+/** 主刻度长度占条带厚度比例（近中心再按 [TICK_PROXIMITY_BOOST] 加长；参考稿 62%–82%）。 */
+private const val TICK_MAJOR_FRACTION = 0.62f
 
 /** 主刻度近中心的加长量（占条带厚度比例）。 */
-private const val TICK_PROXIMITY_BOOST = 0.18f
+private const val TICK_PROXIMITY_BOOST = 0.20f
 
 /** 半格密齿小刻度长度占条带厚度比例。 */
-private const val TICK_MINOR_FRACTION = 0.20f
+private const val TICK_MINOR_FRACTION = 0.30f
 
 /** 小刻度透明度相对主刻度衰减曲线的折减系数。 */
 private const val TICK_MINOR_FADE_FACTOR = 0.55f
@@ -286,5 +351,8 @@ private const val TICK_MINOR_WIDTH_DP = 1
 /** 刻度透明度随格距衰减范围（格）。 */
 private const val TICK_FADE_RANGE = 3f
 
-/** 中央指示线长度占条带厚度比例。 */
-private const val CENTER_LINE_FRACTION = 0.6f
+/** 中央指示线长度占条带厚度比例（参考稿读数刻度 ≈82%）。 */
+private const val CENTER_LINE_FRACTION = 0.82f
+
+/** 中央指示线宽（dp；0.32.0 P5.5 强调色读数线略粗）。 */
+private const val CENTER_LINE_WIDTH_DP = 2.4f

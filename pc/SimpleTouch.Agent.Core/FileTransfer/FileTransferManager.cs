@@ -69,6 +69,15 @@ public sealed class FileTransferManager
         _saveDirProvider = saveDirProvider;
     }
 
+    /// <summary>当前是否有传输（发送/接收任一端进行中；0.36.0 文件夹下载 BUSY 判定）。</summary>
+    public bool IsBusy
+    {
+        get
+        {
+            lock (_gate) return _sending is not null || _receiving is not null;
+        }
+    }
+
     /// <summary>会话消息入口（AgentHost.RunSessionAsync 的消息 switch 委托调用）。</summary>
     public void HandleFrame(ProtocolMessage m)
     {

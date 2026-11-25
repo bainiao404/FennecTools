@@ -36,6 +36,10 @@ object WidgetCapabilities {
                 }
             // 任务栏（0.24.0）：caps bit9 门控（PC 端 shell 枚举能力，静态位）
             is Taskbar -> caps.taskbar
+            // 剪贴板（0.35.0）：caps bit12 门控（PC 端可写剪贴板并注入 Ctrl+V，静态位）
+            is Clipboard -> caps.clipboardPaste
+            // 文件夹（0.36.0）：caps bit14 门控（PC 端目录枚举/ShellExecute/缩略图，静态位）
+            is Folder -> caps.folder
         }
 
     /** 组件画布标签（运行态渲染与灰显文案）：预置/自定义查绑定标签、文本=「文本」、手势组件=类型名。 */
@@ -45,6 +49,8 @@ object WidgetCapabilities {
         is Wheel -> "滚轮"
         is Joystick -> "摇杆"
         is Taskbar -> "任务栏"
+        is Clipboard -> "剪贴板"
+        is Folder -> "文件夹"
     }
 
     /** 方向绑定可触发（预置查 consumer/macros、自定义查 customKeys；null=未绑定不可触发）。 */

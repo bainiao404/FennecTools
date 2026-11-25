@@ -155,12 +155,14 @@ class AudioStreamController(
     // ---- 启停请求（UI 线程入口）----
 
     fun request(on: Boolean) {
+        // ★先置位（volatile）再入队：播放循环独占单线程 executor，若把 pipelineRunning=false
+        //   放在 executor 任务里会永远排队（循环只有在看到 false 后才退出）——UI「停止音频输出」
+        //   无响应的真 bug（0.32.0 P3 冒烟抓出；PC 侧 STOP/断线路径原本就在调用线程置位，故不受影响）。
+        pipelineRunning = false
         executor.execute {
             if (on) {
-                pipelineRunning = false // 停旧管线（重开场景）
                 setUi { it.copy(phase = AudioPhase.REQUESTING, message = null) }
             } else {
-                pipelineRunning = false
                 teardownQuiet()
                 setUi { it.copy(phase = AudioPhase.IDLE, message = null, cfg = null) }
             }

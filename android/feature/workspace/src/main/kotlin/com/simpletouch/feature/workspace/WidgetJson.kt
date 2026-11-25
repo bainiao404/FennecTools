@@ -9,8 +9,8 @@ import org.json.JSONObject
  * 模型字段变更时编译期即可发现 serde 缺口（修复旧版「模型在 workspace、16 个手写
  * serde 在 app SettingsStore」的跨模块劈叉）。
  *
- * - 组件多态：type 标签（action/knob/wheel/joystick）分发，逐子类一对 write/parse；
- *   畸形条目跳过、配置块缺失/畸形回退出厂默认（健壮性而非向后兼容，与 0.10.0 前例一致）
+ * - 组件多态：type 标签（action/knob/wheel/joystick/taskbar/clipboard）分发，逐子类一对
+ *   write/parse；畸形条目跳过、配置块缺失/畸形回退出厂默认（健壮性而非向后兼容，与 0.10.0 前例一致）
  * - 触发绑定对象：`{"preset":N}` / `{"custom":id}` / `{"gamepad":N}`（0.21.0 起），null=文本组件（trigger 缺省）
  * - 反馈对象：sound/soundGain/vibration/vibeGain 非空才写（空反馈不写 feedback 键）
  * - 旧 v3 settings.json 由 app SettingsStore 按版本号整体重置，本类不承担迁移
@@ -169,6 +169,21 @@ object WorkspaceJson {
                     },
                 )
             }
+            // 剪贴板（0.35.0 可加性：config 缺失=默认 sheet，v4 不 bump）
+            is Clipboard -> {
+                put("config", JSONObject().put("tap", widget.config.tapAction))
+            }
+            // 文件夹（0.36.0 可加性：config 缺失=默认 dock，v4 不 bump；folderId 仅 card/inline）
+            is Folder -> {
+                put(
+                    "config",
+                    JSONObject().apply {
+                        put("mode", widget.config.mode)
+                        widget.config.folderId?.let { put("folder", it) }
+                        put("tap", widget.config.tapAction)
+                    },
+                )
+            }
         }
     }
 
@@ -211,6 +226,18 @@ object WorkspaceJson {
                 rect = rect,
                 shape = shape,
                 config = parseTaskbarConfig(obj.optJSONObject("config")),
+            )
+            CanvasWidget.TYPE_CLIPBOARD -> Clipboard(
+                id = id,
+                rect = rect,
+                shape = shape,
+                config = parseClipboardConfig(obj.optJSONObject("config")),
+            )
+            CanvasWidget.TYPE_FOLDER -> Folder(
+                id = id,
+                rect = rect,
+                shape = shape,
+                config = parseFolderConfig(obj.optJSONObject("config")),
             )
             else -> null
         }
@@ -326,6 +353,25 @@ object WorkspaceJson {
         return TaskbarConfig(
             iconSizeDp = obj.optInt("iconSize", TaskbarConfig.DEFAULT_ICON_SIZE_DP),
             stack = obj.optBoolean("stack", TaskbarConfig.DEFAULT_STACK),
+        ).normalized()
+    }
+
+    /** 剪贴板配置解析（0.35.0 可加性：config 缺失/畸形=默认打开历史，tap 未知值回退默认）。 */
+    private fun parseClipboardConfig(obj: JSONObject?): ClipboardConfig {
+        if (obj == null) return ClipboardConfig.DEFAULT
+        return ClipboardConfig(tapAction = obj.optString("tap", ClipboardConfig.TAP_OPEN_SHEET)).normalized()
+    }
+
+    /**
+     * 文件夹配置解析（0.36.0 可加性：config 缺失/畸形=默认 dock；mode/tap 未知回退；
+     * folderId 非 32 位 hex 视为 null=跟随第一个文件夹）。
+     */
+    private fun parseFolderConfig(obj: JSONObject?): FolderConfig {
+        if (obj == null) return FolderConfig.DEFAULT
+        return FolderConfig(
+            mode = obj.optString("mode", FolderConfig.MODE_DOCK),
+            folderId = obj.optString("folder", "").takeIf { it.isNotEmpty() },
+            tapAction = obj.optString("tap", FolderConfig.TAP_OPEN),
         ).normalized()
     }
 

@@ -1,6 +1,6 @@
 namespace SimpleTouch.Core.Protocol;
 
-/// <summary>协议常量，与 docs/protocol.md v1（修订至 v1.8）对应。</summary>
+/// <summary>协议常量，与 docs/protocol.md v1（修订至 v1.10）对应。</summary>
 public static class ProtocolConsts
 {
     public const int ProtocolVersion = 1;
@@ -41,6 +41,23 @@ public static class ProtocolConsts
         public const byte AudioStop = 0x3A;
         public const byte ClipboardImage = 0x3B;
         public const byte ClipboardImageAck = 0x3C;
+        public const byte ClipboardPaste = 0x3D;
+        public const byte ClipboardPasteAck = 0x3E;
+        // 0x3F + 0x42–0x45：MIC_*（0x40/0x41 已被 PING/PONG 占用，见协议 §4 修订说明）
+        public const byte MicReq = 0x3F;
+        public const byte MicCfg = 0x42;
+        public const byte MicData = 0x43;
+        public const byte MicStat = 0x44;
+        public const byte MicStop = 0x45;
+        public const byte FolderSync = 0x46;
+        public const byte FolderListReq = 0x47;
+        public const byte FolderList = 0x48;
+        public const byte FolderAction = 0x49;
+        public const byte FolderResult = 0x4A;
+        public const byte FolderThumbReq = 0x4B;
+        public const byte FolderThumb = 0x4C;
+        public const byte FolderPreviewReq = 0x4D;
+        public const byte FolderPreview = 0x4E;
         public const byte Ping = 0x40;
         public const byte Pong = 0x41;
         public const byte Bye = 0x50;
@@ -90,6 +107,9 @@ public static class ProtocolConsts
         public const int Taskbar = 0x200;
         public const int Audio = 0x400;
         public const int ClipboardImage = 0x800;
+        public const int ClipboardPaste = 0x1000;
+        public const int Mic = 0x2000;
+        public const int Folder = 0x4000;
     }
 
     /// <summary>
@@ -113,6 +133,127 @@ public static class ProtocolConsts
             public const byte Disabled = 4;
 
             public static bool IsValid(int result) => result is >= Ok and <= Disabled;
+        }
+    }
+
+    /// <summary>
+    /// CLIPBOARD_PASTE (0x3D) / CLIPBOARD_PASTE_ACK (0x3E) 手机→PC 快捷粘贴常量
+    /// （协议 v1.9/0.31.0，docs/protocol.md §4）：文本上限 512 KiB、图片 PNG 上限 4 MiB，单帧数据 4086B。
+    /// </summary>
+    public static class ClipboardPaste
+    {
+        /// <summary>kind：文本（UTF-8，必须按码点边界分帧）。</summary>
+        public const byte KindText = 1;
+
+        /// <summary>kind：图片（PNG 原始字节）。</summary>
+        public const byte KindImage = 2;
+
+        /// <summary>文本完整字节数上限（512 KiB）。</summary>
+        public const int MaxTextBytes = 512 * 1024;
+
+        /// <summary>图片 PNG 完整字节数上限（4 MiB，与 CLIPBOARD_IMAGE 同）。</summary>
+        public const int MaxImageBytes = 4 * 1024 * 1024;
+
+        /// <summary>单帧 data 上限（payload 4096 − id 4B − kind 1B − total 4B − flags 1B）。</summary>
+        public const int MaxChunkDataBytes = MaxPayloadSize - 4 - 1 - 4 - 1;
+
+        /// <summary>kind 值域校验（编码与解码共用；越界即协议错误）。</summary>
+        public static bool IsValidKind(int kind) => kind is >= KindText and <= KindImage;
+
+        /// <summary>按 kind 取 total 上限（调用方须先校验 kind 合法）。</summary>
+        public static int MaxTotalFor(byte kind) => kind == KindText ? MaxTextBytes : MaxImageBytes;
+
+        public static class Result
+        {
+            public const byte Ok = 0;
+            public const byte WriteFailed = 1;
+            public const byte Dropped = 2;
+            public const byte DecodeFailed = 3;
+            public const byte Superseded = 4;
+
+            public static bool IsValid(int result) => result is >= Ok and <= Superseded;
+        }
+    }
+
+    /// <summary>
+    /// FOLDER_* (0x46–0x4E) PC 文件夹映射常量（协议 v1.11/0.36.0，docs/protocol.md §4）。
+    /// PC 端是唯一目录配置与数据源；手机端只读浏览/打开/下载/预览。
+    /// </summary>
+    public static class Folder
+    {
+        public const int RootIdBytes = 16;
+        public const int ThumbIdBytes = 16;
+        public const int MaxRoots = 8;
+        public const int RootNameMaxBytes = 64;
+        public const int RootPathMaxBytes = 400;
+        public const int MaxEntries = 5000;
+        public const int MaxEntriesPerFrame = 200;
+        public const int EntryNameMaxBytes = 255;
+        public const int MaxRelPathBytes = 1024;
+        public const int MaxPathDepth = 16;
+        public const int ThumbMaxBytes = 512 * 1024;
+        public const int ThumbChunkDataBytes = MaxPayloadSize - ThumbIdBytes - 1; // 4079B
+        public const int MaxPreviewTextBytes = 128 * 1024;
+        public const int MaxPreviewImageBytes = 2 * 1024 * 1024;
+        public const int PreviewChunkDataBytes = MaxPayloadSize - 2 - 1 - 4 - 1; // 4088B
+        public const int ThumbSizePx = 128;
+        public const int PreviewMaxPx = 1280;
+        public const int PreviewJpegQuality = 80;
+
+        public const byte RootFlagAvailable = 0x01;
+
+        public const byte EntryFlagDir = 0x01;
+        public const byte EntryFlagThumb = 0x02;
+        public const byte EntryFlagPreviewImage = 0x04;
+        public const byte EntryFlagPreviewText = 0x08;
+
+        public const byte ListFlagTruncated = 0x01;
+        public const byte PreviewFlagFin = 0x01;
+        public const byte PreviewFlagTruncated = 0x02;
+
+        public static class Action
+        {
+            public const byte Open = 1;
+            public const byte Reveal = 2;
+            public const byte Download = 3;
+            public const byte OpenFolder = 4;
+            /// <summary>仅用于 FOLDER_RESULT 的预览失败回执，手机不发送。</summary>
+            public const byte PreviewResult = 5;
+
+            public static bool IsValidRequest(int action) => action is >= Open and <= OpenFolder;
+            public static bool IsValidResultAction(int action) => action is >= Open and <= PreviewResult;
+        }
+
+        public static class Result
+        {
+            public const byte Ok = 0;
+            public const byte NotFound = 1;
+            public const byte Denied = 2;
+            public const byte Failed = 3;
+            public const byte Busy = 4;
+            public const byte Unsupported = 5;
+            public const byte TooLarge = 6;
+
+            public static bool IsValid(int result) => result is >= Ok and <= TooLarge;
+        }
+
+        public static class ListResult
+        {
+            public const byte Ok = 0;
+            public const byte NotFound = 1;
+            public const byte Denied = 2;
+            public const byte Failed = 3;
+            public const byte TooDeep = 4;
+
+            public static bool IsValid(int result) => result is >= Ok and <= TooDeep;
+        }
+
+        public static class PreviewKind
+        {
+            public const byte Image = 1;
+            public const byte Text = 2;
+
+            public static bool IsValid(int kind) => kind is >= Image and <= Text;
         }
     }
 
@@ -173,6 +314,38 @@ public static class ProtocolConsts
             public const byte Normal = 1;
             public const byte Failed = 2;
             public const byte Suspended = 3;
+        }
+    }
+
+    /// <summary>
+    /// MIC_* (0x3F/0x42–0x45) 手机麦克风输入常量（协议 v1.10/0.33.0，docs/protocol.md §4）。
+    /// 手机采集→MediaCodec AAC-LC 编码→RFCOMM；PC 端 MF 解码→渲染到虚拟声卡（CABLE Input）。
+    /// CFG/DATA/STAT 载荷与 AUDIO_* 同布局、方向相反（编码器在手机）。
+    /// </summary>
+    public static class Mic
+    {
+        /// <summary>编码器枚举：AAC-LC（当前唯一）。</summary>
+        public const byte CodecAacLc = 1;
+
+        /// <summary>默认编码采样率/码率（手机端回退后 CFG 通告实际值）。</summary>
+        public const int DefaultSampleRate = 48000;
+        public const int DefaultBitrateKbps = 48;
+
+        /// <summary>单帧音频数据上限（payload 4096 − flags 1B）。</summary>
+        public const int MaxDataBytes = MaxPayloadSize - 1;
+
+        /// <summary>ASC 字节数上限（48k mono = 11 88）。</summary>
+        public const int MaxAscBytes = 5;
+
+        /// <summary>REQ on 后等待 MIC_CFG 的超时。</summary>
+        public const int CfgTimeoutMs = 3000;
+
+        public static class StopReason
+        {
+            public const byte Normal = 1;
+            public const byte Failed = 2;
+            public const byte Suspended = 3; // 预留
+            public const byte Conflict = 4;  // 与音频镜像/驱动模式端点冲突（回环风险）
         }
     }
 

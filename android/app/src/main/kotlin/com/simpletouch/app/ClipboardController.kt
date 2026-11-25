@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import com.simpletouch.feature.clipboard.ClipboardHistoryOps
 import com.simpletouch.feature.clipboard.ClipboardItem
+import com.simpletouch.feature.clipboard.ClipboardPasteFrames
+import com.simpletouch.feature.clipboard.ClipboardPasting
 import com.simpletouch.feature.clipboard.ClipboardReceiving
 import com.simpletouch.feature.clipboard.ClipboardUiState
 import com.simpletouch.protocol.ProtocolConsts
@@ -21,9 +23,10 @@ import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * 剪贴板同步控制器（0.30.0，协议 v1.8 CLIPBOARD_SET / CLIPBOARD_IMAGE）。
+ * 剪贴板同步控制器（0.30.0，协议 v1.8 CLIPBOARD_SET / CLIPBOARD_IMAGE；0.31.0 增 CLIPBOARD_PASTE）。
  *
  * - **文本**：CLIPBOARD_SET 分帧累积到 FIN（自 SessionController 迁入）；仍更新
  *   [latestPcClipboard]（保持「文本」页行为零变化），并追加到剪贴板历史
@@ -34,10 +37,11 @@ import java.util.concurrent.Executors
  *   文件名与 ACK。**不要**把消息 id 直接当条目 id：文本条目本地 id 从 1 起，图片消息 id 也从 1 起，
  *   两者会撞车导致 LazyColumn key 重复崩溃（0.30.0 E2E 实测踩坑）
  * - **落盘**：clipboard-history.json（文本内联、图片记文件名+尺寸+字节数）；启动清理孤儿条目
- * - **手动动作**：点文本=复制到系统剪贴板；点图片=保存到相册（API 29+ MediaStore，
- *   API 28 走公共 Pictures 目录 + MediaScanner）
+ * - **手动动作**：点条目=快捷粘贴到 PC（0.31.0）；长按菜单=复制到手机/存相册/删除
+ * - **快捷粘贴**：CLIPBOARD_PASTE 分帧发送（专用发送线程，逐帧阻塞写=背压），进度/ACK/15s 超时；
+ *   新请求或取消会让旧发送在下一帧前中止（PC 端 latest-wins + ACK 4）
  *
- * 线程模型同 FileTransferController：帧入口在 BT 读线程；落盘走单线程 IO 执行器；
+ * 线程模型同 FileTransferController：帧入口在 BT 读线程；落盘/粘贴发送各走单线程执行器；
  * Compose 状态只经 mainHandler 更新。
  */
 class ClipboardController(
@@ -46,12 +50,20 @@ class ClipboardController(
     private val log: (String) -> Unit,
     /** 经 SessionController 的当前 RfcommServer 发送（ACK）；返回 false=链路不可用。 */
     private val send: (StMessage) -> Boolean,
+    /** 快捷粘贴门控：链路已连接且对端 caps.clipboardPaste（SessionController 注入）。 */
+    private val canPaste: () -> Boolean = { false },
 ) {
 
     companion object {
         private const val HISTORY_FILE = "clipboard-history.json"
         private const val HISTORY_VERSION = 1
         private const val IMAGE_DIR = "clipboard"
+
+        /** 全部帧发完后等待 PC ACK 的超时（大图应用侧只需毫秒级）。 */
+        private const val PASTE_ACK_TIMEOUT_MS = 15_000L
+
+        /** 粘贴进度上报步长（同 FileTransferController 32KB 节流）。 */
+        private const val PASTE_PROGRESS_STEP = 32 * 1024
     }
 
     /** 历史条目（最新在前；Compose 列表状态）。 */
@@ -63,10 +75,34 @@ class ClipboardController(
     /** 「文本」页兼容：PC 最新剪贴板文本（SessionController 原有语义，见 MainActivity）。 */
     val latestPcClipboard = mutableStateOf<String?>(null)
 
+    /** 快捷粘贴发送进度（null=空闲）。 */
+    val pasting = mutableStateOf<ClipboardPasting?>(null)
+
+    /** 快捷粘贴结果回调（主线程）：ok + 可直接 Toast 的文案（SimpleTouchApp 注入）。 */
+    var onPasteResult: ((Boolean, String) -> Unit)? = null
+
     /** 手机端同步总开关（SettingsStore 注入的读取器；关闭时段丢弃并回 ACK 4）。 */
     var enabledProvider: () -> Boolean = { true }
 
     private val ioExecutor = Executors.newSingleThreadExecutor { Thread(it, "simpletouch-clipboard-io") }
+
+    /** 快捷粘贴专用发送线程（阻塞写=背压；不占用 ioExecutor，避免大图发送阻塞历史落盘）。 */
+    private val pasteExecutor = Executors.newSingleThreadExecutor { Thread(it, "simpletouch-clipboard-paste") }
+
+    /** 粘贴请求代际（新请求/取消/断线递增；旧发送在下一帧前自行中止）。 */
+    private val pasteGeneration = AtomicInteger(0)
+
+    /** 当前等待 ACK 的粘贴 id（0=无；@Volatile 跨主线程/发送线程/BT 读线程读写）。 */
+    @Volatile
+    private var pendingPasteId = 0
+
+    /** 粘贴 id 分配器（仅主线程；正半区自增，回绕跳过 0）。 */
+    private var nextPasteId = 0
+
+    /** ACK 超时任务（主线程调度；@Volatile 因可在 ACK 线程 remove）。 */
+    @Volatile
+    private var pasteTimeout: Runnable? = null
+
     private val imageDir = File(context.filesDir, IMAGE_DIR)
 
     /** CLIPBOARD_SET 分帧累积缓冲（仅 BT 读线程访问）。 */
@@ -91,6 +127,7 @@ class ClipboardController(
         when (message) {
             is StMessage.ClipboardSet -> handleText(message)
             is StMessage.ClipboardImage -> handleImage(message)
+            is StMessage.ClipboardPasteAck -> handlePasteAck(message)
             else -> Unit
         }
     }
@@ -220,11 +257,212 @@ class ClipboardController(
         }
     }
 
-    /** 断线：丢弃文本/图片半包（防跨会话污染）。 */
+    /** 断线：丢弃文本/图片半包 + 终止进行中的快捷粘贴（防跨会话污染）。 */
     fun onDisconnected() {
         textBuffer.reset()
         recvBuffer = null
-        mainHandler.post { receiving.value = null }
+        val hadPaste = pendingPasteId != 0
+        pasteGeneration.incrementAndGet()
+        pendingPasteId = 0
+        cancelPasteTimeout()
+        mainHandler.post {
+            receiving.value = null
+            pasting.value = null
+            if (hadPaste) onPasteResult?.invoke(false, "连接断开，粘贴未完成")
+        }
+    }
+
+    // ================================================================ 快捷粘贴（0.31.0）
+
+    /**
+     * 点按历史条目 → CLIPBOARD_PASTE 分帧发送到 PC（PC 写剪贴板并注入 Ctrl+V）。
+     *
+     * 门控：链路已连接且对端 caps.clipboardPaste（[canPaste]），失败走 [onPasteResult] 提示。
+     * 新请求/取消会让旧发送在下一帧前中止（PC 端 latest-wins + ACK 4）。
+     */
+    fun pasteToPc(item: ClipboardItem) {
+        if (!canPaste()) {
+            notifyPasteResult(false, "PC 未连接或版本不支持快捷粘贴")
+            return
+        }
+        val sourceText = item.text
+        val sourceImage = item.imagePath
+        when (item.kind) {
+            ClipboardItem.Kind.TEXT -> if (sourceText.isNullOrEmpty()) {
+                notifyPasteResult(false, "文本内容为空，无法粘贴")
+                return
+            }
+            ClipboardItem.Kind.IMAGE -> if (sourceImage == null || !File(sourceImage).exists()) {
+                notifyPasteResult(false, "图片文件不存在，无法粘贴")
+                return
+            }
+        }
+
+        val id = allocatePasteId()
+        val generation = pasteGeneration.incrementAndGet()
+        pendingPasteId = id
+        cancelPasteTimeout()
+        mainHandler.post {
+            if (isCurrent(generation, id)) {
+                pasting.value = ClipboardPasting(
+                    kind = item.kind,
+                    bytesDone = 0,
+                    totalBytes = if (item.kind == ClipboardItem.Kind.IMAGE) item.byteSize else 0,
+                )
+            }
+        }
+
+        pasteExecutor.execute {
+            try {
+                val plan = when (item.kind) {
+                    ClipboardItem.Kind.TEXT -> sourceText?.let { ClipboardPasteFrames.planText(id, it) }
+                    ClipboardItem.Kind.IMAGE -> sourceImage?.let {
+                        ClipboardPasteFrames.planImage(id, File(it).readBytes())
+                    }
+                }
+                if (plan == null) {
+                    failPaste(
+                        generation, id,
+                        "内容为空或超上限（文本 512KB / 图片 4MB），无法粘贴",
+                    )
+                    return@execute
+                }
+
+                postPasteProgress(generation, id, item.kind, 0, plan.total)
+                var sent = 0
+                var lastReported = 0
+                for (frame in plan.frames) {
+                    if (!isCurrent(generation, id)) {
+                        log("快捷粘贴 id=$id 被新请求取消（已发 $sent/${plan.total}B）")
+                        return@execute
+                    }
+                    if (!send(frame)) {
+                        failPaste(generation, id, "链路不可用，粘贴发送失败")
+                        return@execute
+                    }
+                    sent += frame.data.size
+                    if (sent - lastReported >= PASTE_PROGRESS_STEP || frame.fin) {
+                        lastReported = sent
+                        postPasteProgress(generation, id, item.kind, sent, plan.total)
+                    }
+                }
+
+                log("快捷粘贴已发送 id=$id kind=${item.kind} ${plan.total}B（${plan.frames.size} 帧），等待 PC 确认")
+                mainHandler.post {
+                    if (isCurrent(generation, id)) {
+                        pasting.value = ClipboardPasting(
+                            kind = item.kind,
+                            bytesDone = plan.total,
+                            totalBytes = plan.total,
+                            waitingAck = true,
+                        )
+                        schedulePasteTimeout(generation, id)
+                    }
+                }
+            } catch (e: Exception) {
+                failPaste(generation, id, "读取/发送内容失败: ${e.message}")
+            }
+        }
+    }
+
+    /** 取消进行中的快捷粘贴（发送阶段；已全部发出等待 ACK 时 UI 不提供取消）。 */
+    fun cancelPaste() {
+        val id = pendingPasteId
+        if (id == 0) return
+        pasteGeneration.incrementAndGet()
+        pendingPasteId = 0
+        cancelPasteTimeout()
+        mainHandler.post { pasting.value = null }
+        log("已取消快捷粘贴 id=$id")
+    }
+
+    private fun handlePasteAck(message: StMessage.ClipboardPasteAck) {
+        if (message.id != pendingPasteId) {
+            log("忽略过期 CLIPBOARD_PASTE_ACK id=${message.id} result=${message.result}（当前 $pendingPasteId）")
+            return
+        }
+        pendingPasteId = 0
+        cancelPasteTimeout()
+        val ok = message.result == ProtocolConsts.ClipboardPaste.Result.OK
+        val detail = pasteResultText(message.result)
+        log("PC 快捷粘贴结果 id=${message.id} result=${message.result}（$detail）")
+        mainHandler.post {
+            pasting.value = null
+            onPasteResult?.invoke(ok, detail)
+        }
+    }
+
+    private fun pasteResultText(result: Int): String = when (result) {
+        ProtocolConsts.ClipboardPaste.Result.OK -> "已粘贴到 PC 光标处"
+        ProtocolConsts.ClipboardPaste.Result.WRITE_FAILED -> "PC 剪贴板写入或按键注入失败"
+        ProtocolConsts.ClipboardPaste.Result.DROPPED -> "PC 端丢弃（长度/上限校验失败）"
+        ProtocolConsts.ClipboardPaste.Result.DECODE_FAILED -> "PC 端图片解码失败"
+        ProtocolConsts.ClipboardPaste.Result.SUPERSEDED -> "已被新的粘贴请求取代"
+        else -> "PC 返回未知结果 $result"
+    }
+
+    private fun notifyPasteResult(ok: Boolean, message: String) {
+        log("快捷粘贴: $message")
+        mainHandler.post { onPasteResult?.invoke(ok, message) }
+    }
+
+    private fun failPaste(generation: Int, id: Int, message: String) {
+        if (!isCurrent(generation, id)) {
+            log("快捷粘贴 id=$id 失败但已被新请求取代，不提示（$message）")
+            return
+        }
+        pendingPasteId = 0
+        cancelPasteTimeout()
+        log("快捷粘贴失败 id=$id: $message")
+        mainHandler.post {
+            if (pasteGeneration.get() == generation) pasting.value = null
+            onPasteResult?.invoke(false, message)
+        }
+    }
+
+    private fun postPasteProgress(
+        generation: Int,
+        id: Int,
+        kind: ClipboardItem.Kind,
+        done: Int,
+        total: Int,
+    ) {
+        mainHandler.post {
+            if (isCurrent(generation, id)) {
+                pasting.value = ClipboardPasting(kind = kind, bytesDone = done, totalBytes = total)
+            }
+        }
+    }
+
+    private fun schedulePasteTimeout(generation: Int, id: Int) {
+        cancelPasteTimeout()
+        val task = Runnable {
+            pasteTimeout = null
+            if (!isCurrent(generation, id)) return@Runnable
+            pendingPasteId = 0
+            pasting.value = null
+            log("快捷粘贴超时（PC 未回 ACK）id=$id")
+            onPasteResult?.invoke(false, "PC 未确认粘贴（超时）")
+        }
+        pasteTimeout = task
+        mainHandler.postDelayed(task, PASTE_ACK_TIMEOUT_MS)
+    }
+
+    private fun cancelPasteTimeout() {
+        val task = pasteTimeout ?: return
+        pasteTimeout = null
+        mainHandler.removeCallbacks(task)
+    }
+
+    private fun isCurrent(generation: Int, id: Int): Boolean =
+        pasteGeneration.get() == generation && pendingPasteId == id
+
+    /** 粘贴 id 分配（仅主线程）：正半区自增，回绕跳过 0。 */
+    private fun allocatePasteId(): Int {
+        var id = nextPasteId + 1
+        if (id <= 0) id = 1
+        nextPasteId = id
+        return id
     }
 
     // ================================================================ 历史与落盘
@@ -382,16 +620,19 @@ class ClipboardController(
         return list.mapIndexed { index, item -> item.copy(id = (n - index).toLong()) }
     }
 
-    /** 组装页面状态快照（MainActivity 组合期读取）。 */
+    /**
+     * 组装页面状态快照（MainActivity 组合期读取）。
+     * 对端能力/连接状态由 MainActivity 按 peerCaps + channel 覆盖（此处给本机侧默认值）。
+     */
     fun uiState(): ClipboardUiState {
         val enabled = enabledProvider()
         return ClipboardUiState(
             items = items.toList(),
             receiving = receiving.value,
             enabled = enabled,
-            // 对端能力由 MainActivity 侧按 peerCaps 传入；此处只给本机侧默认值
             peerTextSupported = true,
             peerImageSupported = true,
+            pasting = pasting.value,
         )
     }
 

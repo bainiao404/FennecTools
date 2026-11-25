@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -17,11 +16,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import com.simpletouch.designsystem.LocalCanvasColors
 import kotlin.math.roundToInt
 
 /** 缩放手柄 testTag（androidTest 定位）。 */
@@ -30,8 +32,8 @@ const val RESIZE_HANDLE_TAG = "workspace_resize_handle"
 /** 手柄触摸目标（≥48dp 可点区）。 */
 private val HANDLE_SIZE_DP = 48.dp
 
-/** 手柄视觉圆点直径（居中于触摸目标内）。 */
-private val DOT_SIZE_DP = 14.dp
+/** 手柄视觉圆点直径（居中于触摸目标内；参考稿 16px）。 */
+private val DOT_SIZE_DP = 16.dp
 
 /**
  * 画布缩放手柄（0.19.0）：编辑态选中对象矩形右下角的拖拽手柄，直接操纵宽高——
@@ -53,10 +55,13 @@ internal fun ResizeHandleOverlay(
     onResize: (dxF: Float, dyF: Float) -> Unit,
 ) {
     val density = LocalDensity.current
+    val canvas = LocalCanvasColors.current
     val handlePx = with(density) { HANDLE_SIZE_DP.toPx() }
-    val centerX = ((rect.x + rect.w) * canvasW - handlePx / 2f)
+    // 参考稿手柄中心落在右下角外 3px（right/bottom:-11px + 16px 圆）
+    val outwardPx = with(density) { 3.dp.toPx() }
+    val centerX = ((rect.x + rect.w) * canvasW - handlePx / 2f + outwardPx)
         .coerceIn(0f, (canvasW - handlePx).coerceAtLeast(0f))
-    val centerY = ((rect.y + rect.h) * canvasH - handlePx / 2f)
+    val centerY = ((rect.y + rect.h) * canvasH - handlePx / 2f + outwardPx)
         .coerceIn(0f, (canvasH - handlePx).coerceAtLeast(0f))
     var dragging by remember { mutableStateOf(false) }
     val latestOnResize by rememberUpdatedState(onResize)
@@ -78,19 +83,15 @@ internal fun ResizeHandleOverlay(
             },
         contentAlignment = Alignment.Center,
     ) {
-        // 视觉圆点：tertiary 与选中描边同色系，surface 描边保证叠在组件上可见
+        // 视觉圆点（0.32.0 P5.5；0.34.0 深浅画布通用）：白底 + Accent 2.5dp 边 + 轻阴影，
+        // 与选中描边同一强调色系（参考稿手柄样式）
         Box(
             modifier = Modifier
                 .size(DOT_SIZE_DP)
+                .shadow(elevation = 4.dp, shape = CircleShape, clip = false)
                 .clip(CircleShape)
-                .background(
-                    if (dragging) {
-                        MaterialTheme.colorScheme.tertiary
-                    } else {
-                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.85f)
-                    }
-                )
-                .border(2.dp, MaterialTheme.colorScheme.surface, CircleShape),
+                .background(if (dragging) Color.White else Color.White.copy(alpha = 0.92f))
+                .border(2.5.dp, canvas.accent, CircleShape),
         )
     }
 }

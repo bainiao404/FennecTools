@@ -58,6 +58,17 @@ public sealed class AudioStreamService : IDisposable
     /// <summary>路由状态（UI 设置页展示接管状态/失败原因）。</summary>
     public AudioOutputRouter Router => _router;
 
+    /// <summary>0.33.0：当前流送实际采集的端点 id（麦克风回环防护用；未流送 null）。</summary>
+    public string? CurrentCaptureEndpointId => _currentCaptureEndpointId;
+
+    private volatile string? _currentCaptureEndpointId;
+
+    /// <summary>
+    /// 0.33.0 麦克风回环防护（AgentHost 装配）：给定本流将采集的端点 id，返回 true 表示
+    /// 麦克风正在写入同一虚拟声卡（继续会形成回环啸叫）→ 拒绝开流。
+    /// </summary>
+    public Func<string?, bool>? MicConflictChecker { get; set; }
+
     /// <summary>当前输出模式。</summary>
     public AudioOutputMode OutputMode => _mode;
 
@@ -203,6 +214,10 @@ public sealed class AudioStreamService : IDisposable
         _streamCts.Cancel();
         _streamCts = null; // 流送循环 finally 以 token 自检退出，状态以 _streamCts 为唯一事实
         LastFrameRate = 0;
+        // 0.33.0 修复：显式停流时循环 finally 因 _streamCts 已置 null 而 isCurrent=false，
+        // 原实现只靠 finally 还原 → 驱动模式「停止音频」不还原默认输出（E2E 麦克风冲突场景抓出）。
+        // 这里同步还原（幂等：循环 finally 若判定异常退出也会再试一次）。
+        if (restoreRoute) _router.Restore();
     }
 
     private void SendStop(byte reason)
@@ -288,6 +303,7 @@ public sealed class AudioStreamService : IDisposable
                               || (_mode == AudioOutputMode.Driver && _router.IsApplied && !_fileBusy));
                 if (isCurrent) _restoreRouteOnExit = false;
                 LastFrameRate = 0;
+                _currentCaptureEndpointId = null;
             }
             // 驱动模式接管过默认输出 → 流结束即还原（互传挂起路径已在 StopStream 置 false）
             if (restore) _router.Restore();
@@ -296,8 +312,20 @@ public sealed class AudioStreamService : IDisposable
 
     private async Task StreamCoreAsync(ProtocolSession session, CancellationToken token)
     {
+        // 0.33.0 回环防护（先于路由接管判定，避免切了默认输出才发现冲突）：
+        // 麦克风写入的虚拟声卡若正是本流将采集的端点 → 手机听到自己的麦克风
+        var conflictProbe = _mode == AudioOutputMode.Driver
+            ? AudioEndpointManager.SelectVirtualEndpoint(
+                AudioEndpointManager.ListRenderEndpoints(), _preferredVirtualId)?.Id
+            : AudioEndpointManager.GetDefaultRenderId();
+        if (conflictProbe is not null && MicConflictChecker?.Invoke(conflictProbe) == true)
+        {
+            throw new AudioRouteException("麦克风正在使用该虚拟声卡，继续采集会形成回环；请先停止手机麦克风");
+        }
+
         // 0.28.0：先按模式应用路由（驱动模式可能切换系统默认输出），再决定采集哪个端点
         var endpointId = _router.Apply(_mode, _preferredVirtualId);
+        _currentCaptureEndpointId = endpointId ?? AudioEndpointManager.GetDefaultRenderId();
         using var capture = new WasapiLoopbackCapture(endpointId);
         using var encoder = new AacEncoder(capture.SampleRate, capture.Channels, BitrateKbps);
         var asc = AacEncoder.BuildAsc(capture.SampleRate, capture.Channels);

@@ -60,14 +60,18 @@ private fun CanvasWidget.withRect(rect: LayoutRect): CanvasWidget = when (this) 
     is Wheel -> copy(rect = rect)
     is Joystick -> copy(rect = rect)
     is Taskbar -> copy(rect = rect)
+    is Clipboard -> copy(rect = rect)
+    is Folder -> copy(rect = rect)
 }
 
-/** 切换组件形状（点按语义组件与任务栏条；手势组件视觉自带形状、触摸板无形状概念）。 */
+/** 切换组件形状（点按语义组件、任务栏条与剪贴板卡；手势组件视觉自带形状、触摸板无形状概念）。 */
 fun CanvasPage.withShape(id: Long, shape: String): CanvasPage = copy(
     widgets = widgets.map {
         when {
             it.id == id && it is Action -> it.copy(shape = shape)
             it.id == id && it is Taskbar -> it.copy(shape = shape)
+            it.id == id && it is Clipboard -> it.copy(shape = shape)
+            it.id == id && it is Folder -> it.copy(shape = shape)
             else -> it
         }
     }
@@ -111,6 +115,20 @@ fun CanvasPage.withTaskbarConfig(id: Long, taskbar: TaskbarConfig): CanvasPage =
     }
 )
 
+/** 更新剪贴板组件配置（0.35.0：点按行为；仅对 Clipboard 生效，经 [ClipboardConfig.normalized] 钳制）。 */
+fun CanvasPage.withClipboardConfig(id: Long, clipboard: ClipboardConfig): CanvasPage = copy(
+    widgets = widgets.map {
+        if (it.id == id && it is Clipboard) it.copy(config = clipboard.normalized()) else it
+    }
+)
+
+/** 更新文件夹组件配置（0.36.0：模式/绑定/点按动作；仅对 Folder 生效，经 [FolderConfig.normalized] 钳制）。 */
+fun CanvasPage.withFolderConfig(id: Long, folder: FolderConfig): CanvasPage = copy(
+    widgets = widgets.map {
+        if (it.id == id && it is Folder) it.copy(config = folder.normalized()) else it
+    }
+)
+
 /**
  * 设置组件触发反馈（音效/震动通道统一入口，0.18.0 收敛替代 withWidgetSound/withWidgetVibration
  * 与三张域表双写）：对支持反馈的组件（Action/Knob/Wheel——[CanvasWidget.feedbackOrNull] 域）
@@ -125,6 +143,8 @@ fun CanvasPage.withFeedback(id: Long, transform: (TriggerFeedback) -> TriggerFee
                 is Wheel -> it.copy(feedback = transform(it.feedback).normalized())
                 is Joystick -> it
                 is Taskbar -> it
+                is Clipboard -> it
+                is Folder -> it
             }
         } else {
             it
@@ -205,6 +225,14 @@ fun LayoutScheme.withJoystickConfig(pageIndex: Int, id: Long, joystick: Joystick
 fun LayoutScheme.withTaskbarConfig(pageIndex: Int, id: Long, taskbar: TaskbarConfig): LayoutScheme =
     updatePage(pageIndex) { it.withTaskbarConfig(id, taskbar) }
 
+/** 更新剪贴板组件配置（页内）。 */
+fun LayoutScheme.withClipboardConfig(pageIndex: Int, id: Long, clipboard: ClipboardConfig): LayoutScheme =
+    updatePage(pageIndex) { it.withClipboardConfig(id, clipboard) }
+
+/** 更新文件夹组件配置（页内）。 */
+fun LayoutScheme.withFolderConfig(pageIndex: Int, id: Long, folder: FolderConfig): LayoutScheme =
+    updatePage(pageIndex) { it.withFolderConfig(id, folder) }
+
 /** 设置组件触发反馈（页内）。 */
 fun LayoutScheme.withFeedback(
     pageIndex: Int,
@@ -269,4 +297,6 @@ fun widgetTag(widget: CanvasWidget): String = when (widget) {
     is Wheel -> "workspace_btn_${CanvasWidget.TYPE_WHEEL}_${widget.id}"
     is Joystick -> "workspace_btn_${CanvasWidget.TYPE_JOYSTICK}_${widget.id}"
     is Taskbar -> "workspace_btn_${CanvasWidget.TYPE_TASKBAR}_${widget.id}"
+    is Clipboard -> "workspace_btn_${CanvasWidget.TYPE_CLIPBOARD}_${widget.id}"
+    is Folder -> "workspace_btn_${CanvasWidget.TYPE_FOLDER}_${widget.id}"
 }

@@ -75,6 +75,9 @@ data class Capabilities(
     val taskbar: Boolean = false, // v1.6 bit9：任务栏镜像（静态位，旧 PC 握手无此位 → 置 0）
     val audio: Boolean = false, // v1.7 bit10：音频镜像（动态位，PC 端无 MF AAC 编码器 → 置 0）
     val clipboardImage: Boolean = false, // v1.8 bit11：剪贴板图片同步（静态位，旧 PC 握手无此位 → 置 0）
+    val clipboardPaste: Boolean = false, // v1.9 bit12：手机→PC 快捷粘贴（静态位，旧 PC 握手无此位 → 置 0）
+    val mic: Boolean = false, // v1.10 bit13：手机麦克风输入（动态位，PC 无 MF 解码器/无虚拟声卡 → 置 0）
+    val folder: Boolean = false, // v1.11 bit14：PC 文件夹映射（静态位，旧 PC 握手无此位 → 置 0）
 ) {
     fun toMask(): Int {
         var mask = 0
@@ -90,6 +93,9 @@ data class Capabilities(
         if (taskbar) mask = mask or ProtocolConsts.CapsBits.TASKBAR
         if (audio) mask = mask or ProtocolConsts.CapsBits.AUDIO
         if (clipboardImage) mask = mask or ProtocolConsts.CapsBits.CLIPBOARD_IMAGE
+        if (clipboardPaste) mask = mask or ProtocolConsts.CapsBits.CLIPBOARD_PASTE
+        if (mic) mask = mask or ProtocolConsts.CapsBits.MIC
+        if (folder) mask = mask or ProtocolConsts.CapsBits.FOLDER
         return mask
     }
 
@@ -107,6 +113,9 @@ data class Capabilities(
             taskbar = mask and ProtocolConsts.CapsBits.TASKBAR != 0,
             audio = mask and ProtocolConsts.CapsBits.AUDIO != 0,
             clipboardImage = mask and ProtocolConsts.CapsBits.CLIPBOARD_IMAGE != 0,
+            clipboardPaste = mask and ProtocolConsts.CapsBits.CLIPBOARD_PASTE != 0,
+            mic = mask and ProtocolConsts.CapsBits.MIC != 0,
+            folder = mask and ProtocolConsts.CapsBits.FOLDER != 0,
         )
     }
 }

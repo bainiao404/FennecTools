@@ -1,12 +1,20 @@
 package com.simpletouch.app
 
 import android.app.Application
+import android.widget.Toast
+import com.simpletouch.designsystem.MiThemeMode
+import com.simpletouch.designsystem.MiThemeModeProvider
 import com.simpletouch.protocol.InputEvent
+import com.simpletouch.protocol.ProtocolConsts
 
 /**
  * 进程级托管：MainActivity 与 SimpleTouchIme（IME 服务）同进程，共用一个 SessionController。
  */
-class SimpleTouchApp : Application() {
+class SimpleTouchApp : Application(), MiThemeModeProvider {
+
+    /** 外观模式转发（0.32.0 P6）：自研输入法经 [MiThemeModeProvider] 读取同一份偏好。 */
+    override val themeMode: MiThemeMode
+        get() = settingsStore.themeMode
 
     lateinit var session: SessionController
         private set
@@ -29,12 +37,24 @@ class SimpleTouchApp : Application() {
     lateinit var taskbarIcons: TaskbarIconStore
         private set
 
+    /** 文件夹缩略图仓库（0.36.0）：进程级单例，thumbId PNG 磁盘缓存（文件变化即新键）。 */
+    lateinit var folderThumbs: FolderThumbStore
+        private set
+
     override fun onCreate() {
         super.onCreate()
         session = SessionController(this)
         settingsStore = SettingsStore(this)
         // 0.30.0：剪贴板总开关由设置注入（关=丢弃 PC 推送，图片回 ACK 4）
         session.clipboard.enabledProvider = { settingsStore.clipboardEnabled }
+        // 0.31.0：快捷粘贴结果 Toast（控制器保证回调在主线程；Application context 可在页面外提示）
+        session.clipboard.onPasteResult = { ok, message ->
+            Toast.makeText(
+                this,
+                message,
+                if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
+            ).show()
+        }
         soundPlayer = SoundEffectPlayer(this)
         iconStore = IconStore(this)
         vibrationPlayer = VibrationPlayer(this)
@@ -46,5 +66,32 @@ class SimpleTouchApp : Application() {
         }
         // 图标到货接线：SessionController 分帧累积到 FIN 后交付仓库落盘解码
         session.onTaskbarIcon = { iconId, png -> taskbarIcons.onIconReceived(iconId, png) }
+
+        folderThumbs = FolderThumbStore(this) { thumbId ->
+            if (session.peerCaps.value.folder) session.folder.requestThumb(thumbId)
+        }
+        session.onFolderThumb = { thumbId, png -> folderThumbs.onThumbReceived(thumbId, png) }
+        session.folder.onActionResult = { action, result -> showFolderActionResult(action, result) }
+    }
+
+    /** 文件夹动作结果 Toast（0.36.0；控制器回调保证主线程）。 */
+    private fun showFolderActionResult(action: Int, result: Int) {
+        val text = when (result) {
+            ProtocolConsts.Folder.Result.OK -> when (action) {
+                ProtocolConsts.Folder.Action.DOWNLOAD -> "开始下载到手机（进度见文件页/文件夹弹层）"
+                ProtocolConsts.Folder.Action.REVEAL -> "已在 PC 资源管理器中定位"
+                ProtocolConsts.Folder.Action.OPEN_FOLDER -> "已在 PC 上打开文件夹"
+                else -> "已在 PC 上打开"
+            }
+            ProtocolConsts.Folder.Result.NOT_FOUND -> "文件已不存在"
+            ProtocolConsts.Folder.Result.DENIED -> "PC 拒绝访问（路径越界或可执行文件被禁）"
+            ProtocolConsts.Folder.Result.FAILED -> "操作失败"
+            ProtocolConsts.Folder.Result.BUSY -> "PC 正在传输其他文件，请稍后重试"
+            ProtocolConsts.Folder.Result.UNSUPPORTED -> "不支持此操作"
+            ProtocolConsts.Folder.Result.TOO_LARGE -> "文件过大"
+            else -> "PC 未响应"
+        }
+        val ok = result == ProtocolConsts.Folder.Result.OK
+        Toast.makeText(this, text, if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG).show()
     }
 }

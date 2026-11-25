@@ -45,9 +45,12 @@ data class ClipboardReceiving(
  *
  * @param items 历史条目（最新在前）
  * @param receiving 图片接收进度；null=空闲
- * @param enabled 手机端「剪贴板同步」总开关（关=丢弃 PC 推送并回 ACK 4）
+ * @param enabled 手机端「剪贴板同步」总开关（关=丢弃 PC 推送并回 ACK 4；不阻止手动快捷粘贴）
  * @param peerTextSupported 对端（PC）声明文本同步（caps.CLIPBOARD）
- * @param peerImageSupported 对端声明图片同步（caps.CLIPBOARD_IMAGE，v1.8）
+ * @param peerImageSupported 对端（PC）声明图片同步（caps.CLIPBOARD_IMAGE，v1.8）
+ * @param connected PC 链路已建立（快捷粘贴需要）
+ * @param peerPasteSupported 对端（PC）声明快捷粘贴（caps.CLIPBOARD_PASTE，v1.9）
+ * @param pasting 正在发送到 PC 的粘贴进度；null=空闲
  */
 data class ClipboardUiState(
     val items: List<ClipboardItem>,
@@ -55,4 +58,20 @@ data class ClipboardUiState(
     val enabled: Boolean,
     val peerTextSupported: Boolean,
     val peerImageSupported: Boolean,
+    val connected: Boolean = false,
+    val peerPasteSupported: Boolean = false,
+    val pasting: ClipboardPasting? = null,
 )
+
+/** 快捷粘贴发送进度（列表顶部进度条；[totalBytes]==0 表示文本总字节尚未算出）。 */
+data class ClipboardPasting(
+    val kind: ClipboardItem.Kind,
+    val bytesDone: Int,
+    val totalBytes: Int,
+    /** true=帧已全部发出，等待 PC 回 ACK。 */
+    val waitingAck: Boolean = false,
+) {
+    /** 0..1；total 未知时返回 null（进度条改为 indeterminate）。 */
+    val fraction: Float?
+        get() = if (totalBytes > 0) (bytesDone.toFloat() / totalBytes).coerceIn(0f, 1f) else null
+}

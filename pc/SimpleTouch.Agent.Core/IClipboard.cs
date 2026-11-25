@@ -23,15 +23,30 @@ public sealed record ClipboardSnapshot(ClipboardKind Kind, string? Text, byte[]?
     public static readonly ClipboardSnapshot None = new(ClipboardKind.None, null, null);
 }
 
+/// <summary>图片写剪贴板结果（0.31.0 快捷粘贴：区分“PNG 无法解码”与“系统剪贴板写入失败”）。</summary>
+public enum ClipboardImageWriteResult
+{
+    Ok = 0,
+    DecodeFailed = 1,
+    WriteFailed = 2,
+}
+
 /// <summary>
 /// 剪贴板抽象（方案文档 §6）：Windows 原生实现；macOS/Linux 后续各加实现。
 /// 文本以 UTF-16 字符串传递，分帧由协议层负责（CLIPBOARD_SET，TextFrameSplitter）。
 /// 0.30.0：监听事件由「文本变更」升级为「内容快照变更」（含图片），并暴露监听方式供 UI 展示。
+/// 0.31.0：新增 <see cref="SetImage"/>（手机快捷粘贴把历史图片写回 PC 剪贴板）。
 /// </summary>
 public interface IClipboard
 {
     /// <summary>写入文本剪贴板（阻塞，内部自旋等待剪贴板可用）。</summary>
     void SetText(string text);
+
+    /// <summary>
+    /// 写入图片剪贴板（PNG 字节，阻塞）。成功返回 <see cref="ClipboardImageWriteResult.Ok"/>；
+    /// PNG 无法解码返回 DecodeFailed；系统剪贴板被占用/写入失败返回 WriteFailed（不抛异常）。
+    /// </summary>
+    ClipboardImageWriteResult SetImage(byte[] png);
 
     /// <summary>读取文本剪贴板；剪贴板非文本内容时返回 null。</summary>
     string? GetText();

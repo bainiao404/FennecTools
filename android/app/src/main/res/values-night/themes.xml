@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 0.32.0 P6：系统深色模式下启动窗口底色用深色，避免首帧闪白。
+         手动深色（系统浅色）由 MainActivity.applyThemeSystemBars 运行时设置窗口底色。 -->
+    <style name="Theme.SimpleTouch" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#101114</item>
+    </style>
+</resources>

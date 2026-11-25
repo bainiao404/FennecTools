@@ -1,0 +1,259 @@
+/* ============================================================
+   SimpleTouch 安卓端 MIUI 风格改版 · 设计令牌（唯一事实来源）
+   改样式先改这里；组件与屏幕只消费令牌与工具类。
+   ============================================================ */
+
+:root {
+  /* --- 强调色（MIUI 蓝 · 实心色块反馈） --- */
+  --accent: #3482ff;
+  --accent-strong: #1c66e8;
+  --accent-tint: rgba(52, 130, 255, 0.1);
+  --accent-tint-strong: rgba(52, 130, 255, 0.22);
+  --on-accent: #ffffff;
+
+  /* --- 语义色（solid = 实心块/扎实反馈；tint 仅留给极小角标） --- */
+  --ok: #35c759;
+  --ok-solid: #2ecc5c;
+  --ok-tint: rgba(53, 199, 89, 0.14);
+  --warn: #ff9f0a;
+  --warn-tint: rgba(255, 159, 10, 0.16);
+  --danger: #ff3b30;
+  --danger-tint: rgba(255, 59, 48, 0.12);
+
+  /* --- 浅色主题表面 --- */
+  --bg: #f3f4f7;
+  --bg-deep: #ebeef3;
+  --card: #ffffff;
+  --card-2: #f6f7fa;
+  --track: rgba(17, 19, 24, 0.14);
+  --text-1: rgba(17, 19, 24, 0.92);
+  --text-2: rgba(17, 19, 24, 0.55);
+  --text-3: rgba(17, 19, 24, 0.34);
+  --divider: rgba(17, 19, 24, 0.07);
+  --glass: rgba(255, 255, 255, 0.8);
+  --scrim: rgba(10, 12, 16, 0.35);
+
+  /* --- 圆角体系 --- */
+  --r-card: 22px;   /* 卡片 */
+  --r-sheet: 26px;  /* 弹层/抽屉 */
+  --r-row: 16px;    /* 行内块 */
+  --r-inner: 12px;  /* 缩略图/小格 */
+  --r-pill: 999px;  /* 胶囊 */
+
+  /* --- 字号体系 --- */
+  --f-title: 26px;  /* 页大标题 */
+  --f-h2: 18px;     /* 区块标题 */
+  --f-body: 15px;
+  --f-sub: 13px;
+  --f-cap: 12px;
+
+  /* --- 阴影 --- */
+  --shadow-card: 0 1px 2px rgba(17, 19, 24, 0.04), 0 8px 24px rgba(17, 19, 24, 0.05);
+  --shadow-float: 0 12px 40px rgba(17, 19, 24, 0.18);
+
+  /* --- 工作台画布：恒定深色（触摸板 0.20.1 定值语义，不随主题） --- */
+  --canvas-bg: #17181c;
+  --canvas-card: #212226;
+  --canvas-card-hi: #2a2c31;
+  --canvas-line: rgba(255, 255, 255, 0.08);
+  --canvas-text: rgba(255, 255, 255, 0.86);
+  --canvas-text-dim: rgba(255, 255, 255, 0.45);
+}
+
+.dark {
+  --bg: #101114;
+  --bg-deep: #0c0d10;
+  --card: #1d1f24;
+  --card-2: #26282e;
+  --track: rgba(255, 255, 255, 0.16);
+  --text-1: rgba(255, 255, 255, 0.92);
+  --text-2: rgba(255, 255, 255, 0.55);
+  --text-3: rgba(255, 255, 255, 0.34);
+  --divider: rgba(255, 255, 255, 0.08);
+  --glass: rgba(24, 26, 31, 0.8);
+  --scrim: rgba(0, 0, 0, 0.55);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 8px 24px rgba(0, 0, 0, 0.28);
+  --shadow-float: 0 12px 40px rgba(0, 0, 0, 0.5);
+}
+
+/* ============ 基础 ============ */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body { height: 100%; }
+
+body {
+  font-family: "MiSans", "MiSans VF", "HarmonyOS Sans SC", "PingFang SC",
+    "Microsoft YaHei UI", "Microsoft YaHei", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--text-1);
+  background: var(--bg-deep);
+  -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { background: var(--track); border-radius: 999px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ============ 排版工具类 ============ */
+.t-title { font-size: var(--f-title); font-weight: 700; letter-spacing: 0.2px; }
+.t-h2    { font-size: var(--f-h2);    font-weight: 600; }
+.t-body  { font-size: var(--f-body); }
+.t-sub   { font-size: var(--f-sub);   color: var(--text-2); }
+.t-cap   { font-size: var(--f-cap);   color: var(--text-3); }
+.t-mono  { font-family: "Cascadia Mono", Consolas, monospace; }
+
+/* ============ 卡片 / 分组行（MIUI 设置页骨架） ============ */
+.mi-card {
+  background: var(--card);
+  border-radius: var(--r-card);
+  box-shadow: var(--shadow-card);
+}
+
+/* 设置分组：组标题在卡片外（MIUI 惯例） */
+.mi-group { margin-bottom: 18px; }
+.mi-group-title {
+  font-size: var(--f-sub);
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 0 20px 8px;
+}
+
+.mi-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 18px;
+  min-height: 54px;
+  position: relative;
+}
+.mi-row + .mi-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 62px;
+  right: 18px;
+  height: 1px;
+  background: var(--divider);
+}
+
+/* 行首图标：图标自带语义色，不套彩色底盒（减少背景色干扰） */
+.mi-row-icon {
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+.mi-row-main { flex: 1; min-width: 0; }
+.mi-row-title { font-size: var(--f-body); }
+.mi-row-sub { font-size: var(--f-cap); color: var(--text-2); margin-top: 2px; }
+
+/* ============ 按钮 ============ */
+.mi-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  border: none;
+  border-radius: var(--r-pill);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: filter 0.15s, transform 0.05s;
+}
+.mi-btn:active { transform: scale(0.97); }
+
+.mi-btn-primary { background: var(--accent); color: var(--on-accent); padding: 12px 26px; }
+.mi-btn-primary:hover { filter: brightness(1.06); }
+
+/* 文字操作（MIUI「设置话费套餐」式纯蓝链接，无背景色） */
+.mi-btn-tint { background: transparent; color: var(--accent); padding: 10px 12px; font-size: 14px; }
+
+/* 次级并列操作：描边强调，扎实但不压过主按钮 */
+.mi-btn-outline {
+  background: var(--card);
+  color: var(--accent);
+  border: 1.5px solid var(--accent);
+  padding: 10.5px 22px;
+  font-size: 14px;
+}
+
+.mi-btn-ghost { background: transparent; color: var(--text-2); padding: 10px 16px; font-size: 14px; }
+
+/* 危险主操作 = 实心红块 */
+.mi-btn-danger { background: var(--danger); color: #fff; padding: 10px 20px; font-size: 14px; }
+
+/* 行内小取消 / 清空 = 纯文字红 */
+.mi-btn-ghost-danger { background: transparent; color: var(--danger); padding: 8px 12px; font-size: 13px; font-weight: 600; }
+
+.mi-btn-sm { padding: 8px 16px; font-size: 13px; }
+.mi-btn-lg { padding: 15px 30px; font-size: 16px; width: 100%; }
+
+/* ============ Chip / 徽标 ============ */
+.mi-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  border-radius: var(--r-pill);
+  background: var(--card-2);
+  color: var(--text-2);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  padding: 7px 14px;
+  cursor: pointer;
+}
+.mi-chip.on { background: var(--accent-tint); color: var(--accent); font-weight: 600; }
+
+.mi-tag {
+  display: inline-block;
+  border-radius: var(--r-pill);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  background: var(--card-2);
+  color: var(--text-2);
+}
+
+/* ============ 分段选择器（MIUI 实心色块选中） ============ */
+.mi-seg {
+  display: flex;
+  gap: 6px;
+  background: var(--card-2);
+  border-radius: var(--r-pill);
+  padding: 4px;
+}
+.mi-seg-item {
+  flex: 1;
+  border: none;
+  border-radius: var(--r-pill);
+  background: transparent;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-2);
+  padding: 11px 0;
+  cursor: pointer;
+  transition: background 0.18s;
+}
+.mi-seg-item.on { background: var(--accent); color: #fff; }
+.mi-seg-item.on.green { background: var(--ok-solid); }
+
+/* ============ 页面骨架 ============ */
+.mi-page { padding: 6px 20px 30px; }
+
+/* 设备框内的纵向页面：允许在 flex 列中收缩，滚动收敛到页面自身的 body，
+   否则内容会把整屏撑高、顶栏被一起滚走（flex 项默认 min-height:auto） */
+.settings, .clip, .txt, .files, .audio, .conn, .gallery, .spec { min-height: 0; }
+.settings .body, .clip .body, .txt .body, .files .body, .audio .body, .conn .body,
+.gallery .body, .spec .body { min-height: 0; }
+
+.mi-page-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding: 14px 2px 16px;
+}
+.mi-page-head .sub { margin-top: 4px; }

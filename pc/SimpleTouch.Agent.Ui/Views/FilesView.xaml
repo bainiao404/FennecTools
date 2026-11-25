@@ -34,14 +34,44 @@
             </StackPanel>
         </Border>
 
-        <!-- 保存目录 + 历史 -->
+        <!-- 共享文件夹 + 保存目录 + 历史 -->
         <Grid Grid.Row="3" Margin="0,12,0,0">
             <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
+            <!-- 0.36.0 共享文件夹（PC 唯一配置源；手机画布只读） -->
             <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}">
+                <StackPanel>
+                    <TextBlock Text="共享文件夹" Style="{StaticResource SectionTitleStyle}" />
+                    <TextBlock Text="这些目录只保存在 PC；手机端可浏览、在 PC 打开、下载到手机、预览图片/文本。最多 8 个。"
+                               Style="{StaticResource HintTextStyle}" Margin="0,4,0,8" />
+                    <DataGrid Height="132" ItemsSource="{Binding SharedFolders}"
+                              SelectedItem="{Binding SelectedSharedFolder, Mode=TwoWay}"
+                              AutoGenerateColumns="False" CanUserAddRows="False" IsReadOnly="True"
+                              SelectionMode="Single" HeadersVisibility="Column">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="名称" Binding="{Binding Name}" Width="150" />
+                            <DataGridTextColumn Header="路径" Binding="{Binding Path}" Width="*" />
+                            <DataGridTextColumn Header="状态" Binding="{Binding Status}" Width="90" />
+                        </DataGrid.Columns>
+                    </DataGrid>
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="添加文件夹…" Command="{Binding AddSharedFolderCommand}"
+                                Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,8,0" />
+                        <Button Content="重命名…" Command="{Binding RenameSharedFolderCommand}" Margin="0,0,8,0" />
+                        <Button Content="移除" Command="{Binding RemoveSharedFolderCommand}" Margin="0,0,8,0" />
+                        <Button Content="在资源管理器中打开" Command="{Binding OpenSharedFolderCommand}" Margin="0,0,8,0" />
+                        <Button Content="刷新" Command="{Binding RefreshSharedFoldersCommand}" />
+                    </WrapPanel>
+                    <CheckBox Content="允许手机端打开可执行/脚本文件（风险：等同在 PC 上双击运行）"
+                              IsChecked="{Binding FolderAllowOpenExecutable, Mode=TwoWay}" Margin="0,10,0,0" />
+                </StackPanel>
+            </Border>
+
+            <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Margin="0,12,0,0">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />
@@ -58,7 +88,7 @@
                 </Grid>
             </Border>
 
-            <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Margin="0,12,0,0">
+            <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Margin="0,12,0,0">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />

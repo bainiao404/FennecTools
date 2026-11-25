@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -25,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import com.simpletouch.designsystem.MiDimens
 
 /** KEY 退格的 HID 用法码（与 SimpleTouchIme 触摸条 ⌫ 同值）。 */
 const val HID_BACKSPACE_USAGE = 0x2A
@@ -48,12 +51,17 @@ internal fun TextInputSheet(
     var value by remember { mutableStateOf(TextFieldValue("")) }
     // 本轮弹层内已同步到 PC 的提交文本（弹层关闭即重置，重开从空镜像开始）
     var synced by remember { mutableStateOf("") }
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(topStart = MiDimens.RSheet, topEnd = MiDimens.RSheet),
+        containerColor = MaterialTheme.colorScheme.surface,
+        dragHandle = { BottomSheetDefaults.DragHandle() },
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
-                .padding(16.dp),
+                .padding(horizontal = MiDimens.PageHorizontal, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text("实时输入到 PC 焦点窗口", style = MaterialTheme.typography.titleMedium)
@@ -75,6 +83,7 @@ internal fun TextInputSheet(
                     .fillMaxWidth()
                     .height(120.dp)
                     .testTag(TEXT_INPUT_FIELD_TAG),
+                shape = MaterialTheme.shapes.medium,
                 placeholder = { Text("在此打字，逐字同步到 PC（含中文）…") },
             )
             Text(

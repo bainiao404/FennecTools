@@ -1,8 +1,9 @@
 ﻿<UserControl x:Class="SimpleTouch.Agent.Ui.Views.ClipboardView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- 剪贴板页（0.30.0）：状态行 + 开关卡 + 立即推送 + 推送记录表。
-         PC→手机 单向同步（文本走 CLIPBOARD_SET，图片走 CLIPBOARD_IMAGE）；手机端只在「剪贴板」页展示历史。 -->
+    <!-- 剪贴板页（0.31.0）：状态行 + 开关卡 + 立即推送 + 推送记录表。
+         PC→手机 同步（文本走 CLIPBOARD_SET，图片走 CLIPBOARD_IMAGE）；
+         手机→PC 手动快捷粘贴（CLIPBOARD_PASTE：手机点历史条目 → PC 写剪贴板并注入 Ctrl+V）。 -->
     <Grid Margin="28,24,28,28">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -89,7 +90,7 @@
         </Border>
 
         <TextBlock Grid.Row="4"
-                   Text="手机端在「剪贴板」页查看历史：点文本条目复制到系统剪贴板、点图片条目保存到相册（不做自动写入，避免覆盖手机端自己的剪贴板）。"
+                   Text="手机端「剪贴板」页：点按历史条目 = 快捷粘贴到 PC 当前光标处（需本 Agent ≥ 0.31.0；手机不切换 PC 前台窗口）；长按条目可复制到手机剪贴板 / 图片存相册 / 删除。"
                    Style="{StaticResource HintTextStyle}" Margin="0,10,0,0" TextWrapping="Wrap" />
     </Grid>
 </UserControl>

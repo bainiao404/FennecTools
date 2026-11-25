@@ -1,6 +1,8 @@
 package com.simpletouch.feature.keyboard
 
 import android.content.Context
+import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Color
 import android.inputmethodservice.InputMethodService
 import android.view.MotionEvent
@@ -9,6 +11,12 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import androidx.compose.ui.graphics.toArgb
+import com.simpletouch.designsystem.MiThemeMode
+import com.simpletouch.designsystem.MiThemeModeProvider
+import com.simpletouch.designsystem.MiTokens
+import com.simpletouch.designsystem.isSystemDarkMode
+import com.simpletouch.designsystem.resolveDark
 import com.simpletouch.protocol.InputChannel
 import com.simpletouch.protocol.InputEvent
 import com.simpletouch.protocol.ProtocolConsts
@@ -36,12 +44,30 @@ class SimpleTouchIme : InputMethodService() {
     private lateinit var modeButton: Button
     private val modButtons = mutableMapOf<String, Button>()
 
+    /** 当前输入视图构建时的主题（P6）：系统深色/手动覆盖切换后下次弹出时重建。 */
+    private var builtDark: Boolean? = null
+
+    /** 键帽配色（P6，随主题在 [onCreateInputView] 内解析；[buildKeyRow] 消费）。 */
+    private var keyBgColor = LIGHT_KEY
+    private var keyTextColor = Color.BLACK
+
     override fun onCreateInputView(): View {
         val ctx = this
         val density = resources.displayMetrics.density
+        // 0.32.0 P6：输入法跟随主题模式（手动覆盖经 MiThemeModeProvider 与 App 同源），
+        // 颜色取设计系统深/浅令牌，避免深色主题下键盘仍是浅色渐变
+        val dark = resolveDarkMode()
+        builtDark = dark
+        val bgColor = if (dark) MiTokens.DarkBg.toArgb() else LIGHT_BG
+        val keyColor = if (dark) MiTokens.DarkCard.toArgb() else LIGHT_KEY
+        val barColor = if (dark) MiTokens.DarkCard2.toArgb() else LIGHT_BAR
+        val textColor = if (dark) MiTokens.DarkText1.toArgb() else Color.BLACK
+        val accentColor = MiTokens.Accent.toArgb()
+        keyBgColor = keyColor
+        keyTextColor = textColor
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.rgb(232, 236, 242))
+            setBackgroundColor(bgColor)
         }
 
         root.addView(buildTouchStrip(ctx))
@@ -49,7 +75,7 @@ class SimpleTouchIme : InputMethodService() {
         val statusRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
         statusView = TextView(ctx).apply {
             setPadding((16 * density).toInt(), (12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt())
-            setTextColor(Color.BLACK)
+            setTextColor(textColor)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         modeButton = Button(ctx).apply {
@@ -57,6 +83,8 @@ class SimpleTouchIme : InputMethodService() {
                 mode = if (mode == Mode.PASSTHROUGH) Mode.DIRECT_INJECT else Mode.PASSTHROUGH
                 refreshStatus()
             }
+            setTextColor(accentColor)
+            backgroundTintList = ColorStateList.valueOf(barColor)
         }
         statusRow.addView(statusView)
         statusRow.addView(modeButton)
@@ -92,7 +120,21 @@ class SimpleTouchIme : InputMethodService() {
 
     override fun onStartInputView(info: android.view.inputmethod.EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        // 0.32.0 P6：键盘隐藏期间主题被切换（设置页手动模式/系统深色）→ 重建视图配色
+        if (builtDark != null && builtDark != resolveDarkMode()) setInputView(onCreateInputView())
         refreshStatus()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 系统深色/旋转等配置变化：已构建视图按新配置重建（未构建则等框架首次 onCreateInputView）
+        if (builtDark != null) setInputView(onCreateInputView())
+    }
+
+    /** 最终深色：手动模式优先（经 SimpleTouchApp 的 MiThemeModeProvider），System 跟随系统。 */
+    private fun resolveDarkMode(): Boolean {
+        val mode = (applicationContext as? MiThemeModeProvider)?.themeMode ?: MiThemeMode.System
+        return mode.resolveDark(resources.configuration.isSystemDarkMode())
     }
 
     // ---- UI 构建 ----
@@ -124,6 +166,8 @@ class SimpleTouchIme : InputMethodService() {
                 text = key.label
                 layoutParams = LinearLayout.LayoutParams(0, (52 * density).toInt(), 1f)
                     .apply { setMargins(2, 2, 2, 2) }
+                setTextColor(keyTextColor)
+                backgroundTintList = ColorStateList.valueOf(keyBgColor)
                 setOnClickListener { onKeyPressed(key) }
             }
             if (key.isMod) modButtons[key.label] = button
@@ -205,6 +249,13 @@ class SimpleTouchIme : InputMethodService() {
         val ch = KeyboardChannelHolder.channel
         if (ch == null) Toast.makeText(this, "SimpleTouch 未连接", Toast.LENGTH_SHORT).show()
         return ch
+    }
+
+    private companion object {
+        // 浅色键帽沿用 0.32.0 P6 前的视觉（深色走 MiTokens.Dark*）
+        val LIGHT_BG = Color.rgb(232, 236, 242)
+        val LIGHT_KEY = Color.WHITE
+        val LIGHT_BAR = Color.rgb(221, 226, 234)
     }
 }
 

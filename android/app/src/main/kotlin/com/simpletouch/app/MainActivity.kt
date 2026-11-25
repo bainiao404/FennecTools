@@ -1,55 +1,41 @@
 package com.simpletouch.app
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.util.LruCache
 import android.widget.Toast
 import android.os.Bundle
-import android.os.PowerManager
-import android.provider.Settings
+import android.graphics.drawable.ColorDrawable
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
@@ -63,13 +49,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
+import androidx.core.view.WindowCompat
+import com.simpletouch.designsystem.LocalCanvasColors
+import com.simpletouch.designsystem.MiExt
+import com.simpletouch.designsystem.MiIcon
+import com.simpletouch.designsystem.MiIcons
+import com.simpletouch.designsystem.MiTheme
+import com.simpletouch.designsystem.MiTokens
+import com.simpletouch.designsystem.isSystemDarkMode
+import com.simpletouch.designsystem.resolveDark
+import com.simpletouch.designsystem.components.MiBadge
+import com.simpletouch.designsystem.components.MiBadgeTone
+import com.simpletouch.designsystem.components.MiButton
+import com.simpletouch.designsystem.components.MiButtonKind
+import com.simpletouch.designsystem.components.MiChip
+import com.simpletouch.designsystem.components.MiChipTone
+import com.simpletouch.designsystem.components.MiTopBar
 import com.simpletouch.feature.workspace.CustomKeyPort
+import com.simpletouch.feature.workspace.ClipboardEntry
+import com.simpletouch.feature.workspace.ClipboardEntryKind
+import com.simpletouch.feature.workspace.ClipboardPasteInfo
+import com.simpletouch.feature.workspace.ClipboardPort
+import com.simpletouch.feature.workspace.FolderDownloadInfo
+import com.simpletouch.feature.workspace.FolderListing
+import com.simpletouch.feature.workspace.FolderPort
 import com.simpletouch.feature.workspace.HotkeyEditorDialog
 import com.simpletouch.feature.workspace.IconPort
 import com.simpletouch.feature.workspace.SchemeEditorPort
@@ -80,8 +93,12 @@ import com.simpletouch.feature.workspace.VibePort
 import com.simpletouch.feature.workspace.VibeSegment
 import com.simpletouch.feature.workspace.SchemeManagementSheet
 import com.simpletouch.feature.files.FileTransferScreen
+import com.simpletouch.feature.files.FileTransferUi
 import com.simpletouch.feature.audio.AudioStreamScreen
+import com.simpletouch.feature.audio.MicPhase
+import com.simpletouch.feature.clipboard.ClipboardItem
 import com.simpletouch.feature.clipboard.ClipboardScreen
+import com.simpletouch.feature.clipboard.ThumbnailLoader
 import com.simpletouch.feature.keyboard.TextInjectScreen
 import com.simpletouch.feature.touchpad.TouchpadGestureArea
 import com.simpletouch.feature.workspace.DefaultSchemes
@@ -90,7 +107,6 @@ import com.simpletouch.feature.workspace.SchemeOrientation
 import com.simpletouch.feature.workspace.WorkspaceScreen
 import com.simpletouch.protocol.CustomHotkey
 import com.simpletouch.protocol.InputEvent
-import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -101,6 +117,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var iconStore: IconStore
     private lateinit var vibrationPlayer: VibrationPlayer
     private lateinit var taskbarIcons: TaskbarIconStore
+    private lateinit var folderThumbs: FolderThumbStore
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -128,6 +145,35 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+    // 0.33.0 麦克风权限（运行时 RECORD_AUDIO；拒绝不影响其余功能；永久拒绝引导去系统设置）
+    private val micPermissionGranted = mutableStateOf(false)
+    private val micPermissionBlocked = mutableStateOf(false)
+    private var pendingMicStart = false
+    private val micPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            val want = pendingMicStart
+            pendingMicStart = false
+            if (granted) {
+                micPermissionGranted.value = true
+                micPermissionBlocked.value = false
+                if (want) startMic()
+            } else {
+                micPermissionGranted.value = false
+                micPermissionBlocked.value =
+                    !shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+                toastOnMain(false, "未授予麦克风权限，无法使用手机麦克风")
+            }
+        }
+
+    override fun onResume() {
+        super.onResume()
+        // 0.33.0：从系统设置授予麦克风权限后返回 App，立即刷新权限门控（否则权限卡/禁用按钮残留）
+        val granted = ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        micPermissionGranted.value = granted
+        if (granted) micPermissionBlocked.value = false
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // session/settings 由进程级 SimpleTouchApp 托管（IME 服务同进程共享）
@@ -137,6 +183,7 @@ class MainActivity : ComponentActivity() {
         iconStore = (application as SimpleTouchApp).iconStore
         vibrationPlayer = (application as SimpleTouchApp).vibrationPlayer
         taskbarIcons = (application as SimpleTouchApp).taskbarIcons
+        folderThumbs = (application as SimpleTouchApp).folderThumbs
         // 调试/自动化入口：-e auto_touchpad true → 连接建立后自动进入触摸板页；
         // -e auto_send <uri> → 连接+caps 就绪后自动发送该文件（绕过 SAF picker：
         // MIUI documentsui 不响应 adb 注入点按，实测 0.8.0 踩坑，同 auto_touchpad 先例）
@@ -144,8 +191,27 @@ class MainActivity : ComponentActivity() {
         val autoSend = intent?.getStringExtra("auto_send")
         // 0.26.0 音频自动化入口：-e auto_audio on|off → 连接建立后自动开/关音频镜像（同 auto_send 先例）
         val autoAudio = intent?.getStringExtra("auto_audio")
+        // 0.33.0 麦克风自动化入口：-e auto_mic on + 可选 -e auto_mic_tone true →
+        // 连接建立后自动开麦（需 adb 预先 pm grant RECORD_AUDIO），tone 用于 PC 侧录音闭环断言。
+        // ⚠️ adb -e 传字符串（--ez 才是布尔）：两种形态都接受
+        val autoMic = intent?.getStringExtra("auto_mic")
+        val autoMicTone = intent?.getBooleanExtra("auto_mic_tone", false) == true ||
+            intent?.getStringExtra("auto_mic_tone") == "true"
+        micPermissionGranted.value =
+            ActivityCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+        // 0.32.0 P6：首帧前预置系统栏与窗口底色，避免手动深色模式下闪浅色
+        applyThemeSystemBars(
+            dark = settingsStore.themeMode.resolveDark(resources.configuration.isSystemDarkMode()),
+            workspace = false,
+            drawerOpen = false,
+        )
         setContent {
-            MaterialTheme {
+            // 0.32.0 P6：外观模式解析——手动 Light/Dark 优先，System 跟随系统深色
+            val darkTheme = settingsStore.themeMode.resolveDark(isSystemInDarkTheme())
+            // 0.32.0 UI 改版 P0/P6：MIUI 令牌主题（浅色 + 深色两套色板）
+            // 0.34.0：MiTheme 内部同时提供画布色板（浅色外观=浅色画布），顶栏/根背景/组件同源
+            MiTheme(darkTheme = darkTheme) {
                 // 必须 remember：否则每次重组都会重置页面状态，点击导航永远失效
                 var page by remember { mutableStateOf(if (autoTouchpad) "touchpad" else "connection") }
                 // 自定义快捷键编辑弹窗状态（0.7.0）：target=null 表示新建
@@ -170,6 +236,10 @@ class MainActivity : ComponentActivity() {
                 // 0.30.0 说明：剪贴板页**不在**回落列表——历史是本地持久化数据，断线后仍应可查看/复制/存相册
                 val effectivePage =
                     if ((page == "touchpad" || page == "text" || page == "files" || page == "audio") && channel == null) "connection" else page
+                // 0.32.0 P5.5 深色沉浸画布（docs/workspace-canvas-visual-plan.md §5.1）：
+                // 仅「触摸板页且已连接」时整屏切换 CanvasBg；断线时 effectivePage 已回落
+                // connection → 自动恢复浅色主题
+                val workspaceActive = effectivePage == "touchpad" && channel != null
 
                 // 0.26.0 音频自动化入口执行体：轮询等链路建立（≤30s）后自动开/关
                 if (autoAudio != null) {
@@ -181,6 +251,51 @@ class MainActivity : ComponentActivity() {
                             waited += 500
                         }
                         session.audio.request(on)
+                    }
+                }
+                // 0.33.0 麦克风自动化入口执行体：等链路建立后自动开麦（权限需 adb 预先授予）
+                if (autoMic != null) {
+                    LaunchedEffect(Unit) {
+                        var waited = 0
+                        while (session.channel.value == null && waited < 30_000) {
+                            kotlinx.coroutines.delay(500)
+                            waited += 500
+                        }
+                        if (autoMic == "on") {
+                            // 等对端 HELLO/caps 与 PC 事件循环就绪（MIC_REQ 落在握手中会被丢弃——E2E 实测）
+                            var capWait = 0
+                            while (!session.peerCaps.value.mic && capWait < 5_000) {
+                                kotlinx.coroutines.delay(100)
+                                capWait += 100
+                            }
+                            if (capWait >= 5_000) {
+                                toastOnMain(false, "auto_mic：PC 未声明 caps.mic")
+                            } else if (!micPermissionGranted.value) {
+                                toastOnMain(false, "auto_mic：未授予 RECORD_AUDIO（adb pm grant 后重试）")
+                            } else {
+                                kotlinx.coroutines.delay(500) // PC 握手后事件循环启动余量
+                                android.util.Log.i("SimpleTouchMic", "auto_mic request(true)")
+                                session.mic.request(true)
+                                ConnectionService.setMicActive(this@MainActivity, true)
+                            }
+                        } else {
+                            session.mic.request(false)
+                            ConnectionService.setMicActive(this@MainActivity, false)
+                        }
+                    }
+                }
+                // E2E 自动化：auto_mic_tone=true 时在麦克风真正 ACTIVE 后播放 3s 1kHz（仅测试路径）
+                var autoMicTonePlayed by remember { mutableStateOf(false) }
+                LaunchedEffect(autoMicTone, session.mic.ui.value.phase) {
+                    if (autoMicTone && !autoMicTonePlayed && session.mic.ui.value.phase == MicPhase.ACTIVE) {
+                        autoMicTonePlayed = true
+                        MicTonePlayer.playAsync()
+                    }
+                }
+                // 断线时移除前台服务的 microphone 类型（会话断开 = 采集已停；服务仍在监听）
+                LaunchedEffect(channel) {
+                    if (channel == null && session.listening.value) {
+                        ConnectionService.setMicActive(this@MainActivity, false)
                     }
                 }
                 // 0.10.0 方案绑定朝向：触摸板页锁定到激活方案朝向，离页恢复自由旋转
@@ -200,8 +315,23 @@ class MainActivity : ComponentActivity() {
                 }
                 val drawerState = rememberDrawerState(DrawerValue.Closed)
                 val scope = rememberCoroutineScope()
+                // 0.32.0 P5.5/P6：系统栏由「主题 + 工作台沉浸 + 抽屉」三态统一驱动：
+                // 浅色=白底深图标 / 深色=深底浅图标 / 画布沉浸=CanvasBg 浅图标 /
+                // 画布上开抽屉=抽屉面板色（浅色白底深图标，深色深底浅图标）
+                val drawerOpen = drawerState.isOpen
+                LaunchedEffect(workspaceActive, drawerOpen, darkTheme) {
+                    applyThemeSystemBars(darkTheme, workspaceActive, drawerOpen)
+                }
 
-                ModalNavigationDrawer(
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            if (workspaceActive) LocalCanvasColors.current.bg
+                            else MaterialTheme.colorScheme.background
+                        ),
+                ) {
+                    ModalNavigationDrawer(
                     drawerState = drawerState,
                     // ★触摸板工作台页禁用左缘滑出：抽屉手势会劫持触摸板左边缘的单指移动（0.9.0 关键决策）
                     gesturesEnabled = !(page == "touchpad" && channel != null),
@@ -220,37 +350,86 @@ class MainActivity : ComponentActivity() {
                         // 0.10.2 触摸板页顶栏右侧（原方案行退役上移）：方案切换 chip + 编辑布局入口；编辑态=提示文本
                         val scheme = settingsStore.schemeLibrary.activeScheme
                         val editing = settingsStore.schemeLibrary.draftScheme != null
-                        AppTopBar(
+                        // 0.32.0 P1：手写顶栏退役，换设计系统 MiTopBar（40dp 圆形 ≡ + 角标紧随标题 + actions 槽）
+                        MiTopBar(
                             title = pageTitle(effectivePage),
                             onOpenDrawer = { scope.launch { drawerState.open() } },
-                            statusText = session.status.value,
-                            connected = channel != null,
-                            listening = session.listening.value,
+                            // 0.32.0 P5.5：工作台沉浸态=无底/无分隔线的透明顶栏（白 86% 前景）
+                            transparent = workspaceActive,
+                            badge = {
+                                val statusText = session.status.value
+                                if (statusText.isNotEmpty()) {
+                                    MiBadge(
+                                        text = statusText,
+                                        tone = when {
+                                            channel != null -> MiBadgeTone.Ok
+                                            session.listening.value -> MiBadgeTone.Warn
+                                            else -> MiBadgeTone.Off
+                                        },
+                                    )
+                                }
+                            },
                             actions = {
                                 if (effectivePage == "touchpad" && channel != null) {
                                     if (editing) {
                                         Text(
                                             "正在编辑「${scheme.name}」",
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontSize = 13.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                            ),
+                                            // 参考稿 .editing-hint：画布上用强调色
+                                            color = MiTokens.Accent,
                                             modifier = Modifier.padding(end = 4.dp),
                                         )
                                     } else {
-                                        TextButton(onClick = { schemeSheetVisible = true }) {
-                                            Text(
-                                                "${scheme.name} · ${
-                                                    if (scheme.orientation == SchemeOrientation.LANDSCAPE) "横屏" else "竖屏"
-                                                } ▾"
-                                            )
-                                        }
-                                        TextButton(onClick = { settingsStore.schemeLibrary.startEdit() }) { Text("编辑布局") }
+                                        MiChip(
+                                            text = "${scheme.name} · ${
+                                                if (scheme.orientation == SchemeOrientation.LANDSCAPE) "横屏" else "竖屏"
+                                            }",
+                                            selected = false,
+                                            onClick = { schemeSheetVisible = true },
+                                            // 0.32.0 P5.5：画布上的玻璃 chip（0.34.0 浅色画布改用 Light tone）
+                                            tone = if (LocalCanvasColors.current.dark) MiChipTone.Dark else MiChipTone.Light,
+                                            trailing = {
+                                                MiIcon(
+                                                    icon = MiIcons.ChevronDown,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = LocalCanvasColors.current.textDim,
+                                                )
+                                            },
+                                        )
+                                        MiButton(
+                                            text = "编辑布局",
+                                            onClick = { settingsStore.schemeLibrary.startEdit() },
+                                            // D2 已确认：参考稿 .edit-btn 实心蓝（画布上更醒目）；
+                                            // P5.6 对齐参考稿：edit 图标 + 紧凑规格（13sp）
+                                            iconRes = MiIcons.Edit,
+                                            kind = MiButtonKind.Primary,
+                                            compact = true,
+                                        )
                                     }
                                 }
                             },
                         )
-                        Box(modifier = Modifier.weight(1f)) {
+                        // 0.32.0 P1：页面底统一 MIUI 背景（顶层着色，各页只负责自身内容排布）
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                // 工作台沉浸态：内容区透明，露出根 Box 的 CanvasBg；
+                                // 其他页面保持 MIUI 浅色底（0.32.0 P5.5）
+                                .background(
+                                    if (workspaceActive) Color.Transparent
+                                    else MaterialTheme.colorScheme.background
+                                ),
+                        ) {
                             when {
                                 // 自定义工作台（0.10.0）：画布满高（0.10.2 方案行退役，入口上移顶栏）
                                 page == "touchpad" && channel != null -> {
+                                    // 0.35.0：剪贴板组件缩略图 LRU（key=id:receivedAt:byteSize，防 id 复用旧图）
+                                    val clipboardThumbCache = remember { LruCache<String, ImageBitmap>(64) }
                                     WorkspaceScreen(
                                         channel = channel,
                                         caps = session.peerCaps.value,
@@ -265,7 +444,7 @@ class MainActivity : ComponentActivity() {
                                                 modifier = mod,
                                             )
                                         },
-                                        // 装配端口（0.18.0）：五域收拢为端口对象——草稿/自定义键/音效/图标/震动
+                                        // 装配端口（0.18.0）：七域收拢为端口对象——草稿/自定义键/音效/图标/震动/任务栏/剪贴板
                                         editor = object : SchemeEditorPort {
                                             override fun onDraftChange(scheme: LayoutScheme) = settingsStore.schemeLibrary.updateDraft(scheme)
                                             override fun save() = settingsStore.schemeLibrary.saveDraft()
@@ -359,6 +538,129 @@ class MainActivity : ComponentActivity() {
                                                 channel?.send(InputEvent.TaskbarAction(id, action))
                                             }
                                         },
+                                        // 剪贴板端口（0.35.0）：历史只读投影 + 快捷粘贴/复制/存相册/删除；
+                                        // 状态读 ClipboardController 的 SnapshotStateList/Compose 状态即驱动重组
+                                        clipboard = object : ClipboardPort {
+                                            override val items: List<ClipboardEntry>
+                                                get() = session.clipboard.items.map { item ->
+                                                    val image = item.kind == ClipboardItem.Kind.IMAGE
+                                                    ClipboardEntry(
+                                                        id = item.id,
+                                                        kind = if (image) ClipboardEntryKind.IMAGE else ClipboardEntryKind.TEXT,
+                                                        preview = if (image) {
+                                                            "图片 ${item.width}×${item.height}"
+                                                        } else {
+                                                            item.preview(160)
+                                                        },
+                                                        charCount = item.text?.length ?: 0,
+                                                        width = item.width,
+                                                        height = item.height,
+                                                        byteSize = item.byteSize,
+                                                        receivedAtMs = item.receivedAtMs,
+                                                    )
+                                                }
+
+                                            override val pasting: ClipboardPasteInfo?
+                                                get() = session.clipboard.pasting.value?.let {
+                                                    ClipboardPasteInfo(waitingAck = it.waitingAck, fraction = it.fraction)
+                                                }
+
+                                            override fun thumbnail(entry: ClipboardEntry): ImageBitmap? {
+                                                val key = "${entry.id}:${entry.receivedAtMs}:${entry.byteSize}"
+                                                clipboardThumbCache.get(key)?.let { return it }
+                                                val item = session.clipboard.items.firstOrNull { it.id == entry.id }
+                                                    ?: return null
+                                                val bitmap = ThumbnailLoader.load(item.imagePath, 96) ?: return null
+                                                return bitmap.asImageBitmap().also { clipboardThumbCache.put(key, it) }
+                                            }
+
+                                            override fun paste(id: Long) {
+                                                val item = session.clipboard.items.firstOrNull { it.id == id }
+                                                if (item == null) {
+                                                    // 并发淘汰兜底（弹层打开期间历史被裁剪）
+                                                    session.clipboard.onPasteResult?.invoke(false, "该条目已被删除")
+                                                } else {
+                                                    session.clipboard.pasteToPc(item)
+                                                }
+                                            }
+
+                                            override fun cancelPaste() = session.clipboard.cancelPaste()
+
+                                            override fun copyTextToPhone(id: Long) {
+                                                val item = session.clipboard.items.firstOrNull { it.id == id } ?: return
+                                                session.clipboard.copyTextToClipboard(item)
+                                                Toast.makeText(
+                                                    this@MainActivity,
+                                                    "已复制到手机剪贴板",
+                                                    Toast.LENGTH_SHORT,
+                                                ).show()
+                                            }
+
+                                            override fun saveImageToGallery(id: Long) {
+                                                val item = session.clipboard.items.firstOrNull { it.id == id } ?: return
+                                                requestSaveClipboardImage(session.clipboard, item)
+                                            }
+
+                                            override fun delete(id: Long) = session.clipboard.delete(id)
+                                        },
+                                        // 文件夹端口（0.36.0）：PC 根快照/列表状态/缩略图/动作/预览；
+                                        // 缩略图读 FolderThumbStore revision 订阅到货，下载进度读互传 RECEIVE 状态
+                                        folder = object : FolderPort {
+                                            override val roots
+                                                get() = session.folder.roots.value
+                                            override val supported
+                                                get() = channel != null && session.peerCaps.value.folder
+
+                                            override fun listing(rootId: String, path: String): FolderListing? =
+                                                session.folder.listing(rootId, path)
+
+                                            override fun ensureListing(
+                                                rootId: String,
+                                                path: String,
+                                                startIndex: Int,
+                                                refresh: Boolean,
+                                            ) = session.folder.ensureListing(rootId, path, startIndex, refresh)
+
+                                            override fun resolveThumb(thumbId: String): ImageBitmap? {
+                                                folderThumbs.revision
+                                                return folderThumbs.resolveThumb(thumbId)
+                                            }
+
+                                            override fun openOnPc(rootId: String, path: String) =
+                                                session.folder.openOnPc(rootId, path)
+
+                                            override fun revealOnPc(rootId: String, path: String) =
+                                                session.folder.revealOnPc(rootId, path)
+
+                                            override fun openFolderOnPc(rootId: String, path: String) =
+                                                session.folder.openFolderOnPc(rootId, path)
+
+                                            override fun download(rootId: String, path: String) =
+                                                session.folder.download(rootId, path)
+
+                                            override fun cancelDownload() = session.fileTransfers.cancelTransfer()
+
+                                            override val download: FolderDownloadInfo?
+                                                get() {
+                                                    val ui = session.fileTransfers.transfer.value ?: return null
+                                                    if (ui.direction != FileTransferUi.Direction.RECEIVE || !ui.busy) {
+                                                        return null
+                                                    }
+                                                    return FolderDownloadInfo(
+                                                        name = ui.fileName,
+                                                        done = ui.bytesDone,
+                                                        total = ui.totalBytes,
+                                                        state = ui.state.name,
+                                                    )
+                                                }
+
+                                            override fun requestPreview(rootId: String, path: String, kind: Int) =
+                                                session.folder.requestPreview(rootId, path, kind)
+
+                                            override fun cancelPreview() = session.folder.cancelPreview()
+
+                                            override val preview get() = session.folder.preview.value
+                                        },
                                     )
                                     if (editorVisible) {
                                         HotkeyEditorDialog(
@@ -426,21 +728,51 @@ class MainActivity : ComponentActivity() {
                                         connected = true,
                                         ui = session.audio.ui.value,
                                         onToggle = { session.audio.request(it) },
+                                        micUi = session.mic.ui.value,
+                                        hasMicPermission = micPermissionGranted.value,
+                                        micPermissionBlocked = micPermissionBlocked.value,
+                                        onMicToggle = { on ->
+                                            if (on) {
+                                                if (micPermissionGranted.value) startMic()
+                                                else {
+                                                    pendingMicStart = true
+                                                    micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                }
+                                            } else {
+                                                stopMic()
+                                            }
+                                        },
+                                        onRequestMicPermission = {
+                                            pendingMicStart = true
+                                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                        },
+                                        onOpenMicSettings = {
+                                            startActivity(
+                                                android.content.Intent(
+                                                    android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                                    Uri.parse("package:$packageName"),
+                                                ),
+                                            )
+                                        },
                                     )
                                 page == "clipboard" -> {
                                     // 0.30.0 剪贴板页：**不要求连接**——历史本地持久化，断线仍可查看/复制/存相册。
-                                    // 对端能力取自 peerCaps（未连接时全 false → 页面显示降级说明）。
+                                    // 0.31.0：点按=快捷粘贴到 PC（需已连接且 caps.clipboardPaste），复制/存相册移到长按菜单。
                                     val caps = session.peerCaps.value
                                     val controller = session.clipboard
                                     ClipboardScreen(
                                         ui = controller.uiState().copy(
                                             peerTextSupported = caps.clipboard,
                                             peerImageSupported = caps.clipboardImage,
+                                            connected = channel != null,
+                                            peerPasteSupported = caps.clipboardPaste,
                                         ),
                                         onCopyText = { controller.copyTextToClipboard(it) },
                                         onSaveImage = { item -> requestSaveClipboardImage(controller, item) },
                                         onDelete = { controller.delete(it.id) },
                                         onClearAll = { controller.clearAll() },
+                                        onPasteToPc = { controller.pasteToPc(it) },
+                                        onCancelPaste = { controller.cancelPaste() },
                                     )
                                 }
                                 page == "settings" ->
@@ -458,13 +790,13 @@ class MainActivity : ComponentActivity() {
                                     onOpenTouchpad = { page = "touchpad" },
                                     onOpenText = { page = "text" },
                                     onOpenFiles = { page = "files" },
-                                    onOpenSettings = { page = "settings" },
                                 )
                             }
                             // 0.10.0 编辑态系统返回：保存/放弃草稿确认（点弹窗外=继续编辑）
                             if (showExitEditConfirm) {
                                 AlertDialog(
                                     onDismissRequest = { showExitEditConfirm = false },
+                                    shape = MaterialTheme.shapes.large,
                                     title = { Text("退出编辑") },
                                     text = { Text("布局草稿尚未保存") },
                                     confirmButton = {
@@ -493,9 +825,51 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                }
             }
         }
         maybeStart()
+    }
+
+    /**
+     * 系统栏统一驱动（0.32.0 P5.5/P6；0.34.0 画布随外观切浅色）：浅/深主题 + 工作台沉浸 + 抽屉三态。
+     *
+     * - 普通页面：状态栏 = 顶栏 surface（白 / [MiTokens.DarkCard]），导航栏 = 页面 background
+     * - 画布沉浸：状态栏/导航栏 = 当前画布底色（深色外观 [MiTokens.CanvasBg] / 浅色外观
+     *   [MiTokens.CanvasBgLight]），图标随外观反色（浅色画布=深图标）
+     * - 画布上开抽屉：抽屉面板盖住状态栏 → 状态栏跟随抽屉 surface（浅色白底深图标 /
+     *   深色深底浅图标），否则白图标会在浅色抽屉上「消失」（P1 截图已证）
+     * - 同时把窗口底色设为页面背景：首帧/圆角外露区域不闪另一种主题色
+     */
+    @Suppress("DEPRECATION")
+    private fun applyThemeSystemBars(dark: Boolean, workspace: Boolean, drawerOpen: Boolean) {
+        val surface = if (dark) MiTokens.DarkCard else MiTokens.Card
+        val background = if (dark) MiTokens.DarkBg else MiTokens.Bg
+        val canvasBg = if (dark) MiTokens.CanvasBg else MiTokens.CanvasBgLight
+        val immersive = workspace && !drawerOpen
+        val statusBar = if (immersive) canvasBg else surface
+        val navigationBar = when {
+            immersive -> canvasBg
+            drawerOpen -> surface
+            else -> background
+        }
+        // 浅色外观=深图标；深色外观=白图标（画布与 App 外观同源，抽屉分支同规则）
+        val lightIcons = !dark
+        applySystemBars(statusBar.toArgb(), navigationBar.toArgb(), lightIcons, lightIcons)
+        // 工作台整屏画布底色；其他页面保持页面背景（首帧/圆角外露不闪色）
+        window.setBackgroundDrawable(
+            ColorDrawable((if (workspace) canvasBg else background).toArgb())
+        )
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applySystemBars(statusBar: Int, navigationBar: Int, lightStatus: Boolean, lightNavigation: Boolean) {
+        val w = window
+        val controller = WindowCompat.getInsetsController(w, w.decorView)
+        w.statusBarColor = statusBar
+        w.navigationBarColor = navigationBar
+        controller.isAppearanceLightStatusBars = lightStatus
+        controller.isAppearanceLightNavigationBars = lightNavigation
     }
 
     private fun copyToPhoneClipboard(text: String) {
@@ -529,6 +903,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 0.33.0：已获权限时启动麦克风（采集线程 + 前台服务动态追加 microphone 类型）。 */
+    private fun startMic() {
+        if (!session.listening.value) return
+        session.mic.request(true)
+        ConnectionService.setMicActive(this, true)
+    }
+
+    /** 0.33.0：停止麦克风并移除前台服务 microphone 类型（服务仍在监听时）。 */
+    private fun stopMic() {
+        session.mic.request(false)
+        if (session.listening.value) ConnectionService.setMicActive(this, false)
+    }
+
     private fun startListening() {
         session.start()
         // M4：前台服务保活——监听转入后台/息屏后仍持续（配合电池优化白名单）
@@ -556,128 +943,10 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@Composable
-private fun ConnectionScreen(
-    session: SessionController,
-    onStart: () -> Unit,
-    onStop: () -> Unit,
-    touchpadEnabled: Boolean,
-    textEnabled: Boolean,
-    filesEnabled: Boolean,
-    onOpenTouchpad: () -> Unit,
-    onOpenText: () -> Unit,
-    onOpenFiles: () -> Unit,
-    onOpenSettings: () -> Unit,
-) {
-    val status = session.status
-    val listening = session.listening
-    val logs = session.logs
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text("SimpleTouch", style = MaterialTheme.typography.headlineMedium)
-        Text(status.value, style = MaterialTheme.typography.bodyMedium)
-
-        // M4：启动/停止切换——监听常驻（断线自动等重连），用户可主动停止
-        Button(
-            onClick = { if (listening.value) onStop() else onStart() },
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(if (listening.value) "停止监听" else "启动监听")
-        }
-
-        BatteryOptimizationHint()
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Button(
-                onClick = onOpenTouchpad,
-                enabled = touchpadEnabled,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(if (touchpadEnabled) "触摸板" else "触摸板（连接后可用）")
-            }
-            Button(
-                onClick = onOpenText,
-                enabled = textEnabled,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text(if (textEnabled) "文本" else "文本（连接后可用）")
-            }
-        }
-
-        // 快捷键网格已并入触摸板工作台右半区（0.6.0），连接页不再单设入口
-        Button(
-            onClick = onOpenFiles,
-            enabled = filesEnabled,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text(if (filesEnabled) "文件互传" else "文件互传（连接后可用）")
-        }
-
-        Button(
-            onClick = onOpenSettings,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Text("设置")
-        }
-
-        Text("日志", style = MaterialTheme.typography.titleSmall)
-        LazyColumn(modifier = Modifier.weight(1f)) {
-            items(logs.toList()) { line ->
-                Text(line, style = MaterialTheme.typography.bodySmall)
-            }
-        }
-    }
-}
-
 /**
- * 0.9.0 全局顶栏：≡ 呼出抽屉 + 页面标题 + 连接状态角标（自触摸板工作台上移，状态显示单一来源）。
- * 0.10.2 重排：状态角标紧随页面标题（不再独占行尾）；新增 [actions] 槽位承载页面级行尾操作
- * （触摸板页=方案切换 chip + 编辑布局入口，编辑态=提示文本）。
- * 全工程无 Scaffold 惯例下手写 Row；≡ 用 Unicode 字符避免引入 icons 依赖。
- */
-@Composable
-private fun AppTopBar(
-    title: String,
-    onOpenDrawer: () -> Unit,
-    statusText: String,
-    connected: Boolean,
-    listening: Boolean,
-    actions: @Composable RowScope.() -> Unit = {},
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Box(
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .clickable(onClick = onOpenDrawer),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text("≡", style = MaterialTheme.typography.titleLarge)
-        }
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        StatusBadge(statusText, connected, listening)
-        Spacer(modifier = Modifier.weight(1f))
-        actions()
-    }
-}
-
-/**
- * 0.9.0 全局抽屉菜单：纯文字 NavigationDrawerItem（零图标依赖，沿用项目惯例）。
- * [channelReady] 门控触摸板/文本/文件互传三项（未连接灰显）；点击回调导航并关闭抽屉。
+ * 0.32.0 P1 全局抽屉（MIUI 风格）：品牌头 + 7 项彩色图标 + 280dp 面板 + 右侧 26dp 圆角。
+ * [channelReady] 门控触摸板/文本/文件互传/音频四项（未连接降透明 + 「连接后可用」角标）；
+ * 连接/剪贴板/设置恒可用。导航语义与 0.9.0 一致：点击回调切页并关抽屉。
  */
 @Composable
 private fun AppDrawerContent(selectedPage: String, channelReady: Boolean, onSelect: (String) -> Unit) {
@@ -685,32 +954,70 @@ private fun AppDrawerContent(selectedPage: String, channelReady: Boolean, onSele
     val versionName = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
     }
-    ModalDrawerSheet {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+    // API 30 无真实模糊：不透明 surface + 右侧 26dp 圆角降级（方案 §5.1）
+    ModalDrawerSheet(
+        modifier = Modifier.width(280.dp),
+        drawerShape = RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp),
+        drawerContainerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // 品牌头：蓝渐变方块 logo + 应用名 + 连接说明
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Brush.linearGradient(listOf(MiTokens.Accent, MiTokens.AccentLight))),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MiIcon(
+                        icon = MiIcons.Touch,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                        tint = Color.White,
+                    )
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Column {
+                    Text(
+                        "SimpleTouch",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                    )
+                    Text(
+                        if (channelReady) "蓝牙外设 · 已连接" else "蓝牙外设 · 未连接",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(horizontal = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                AppDrawerItem("连接", "connection", MiIcons.Link, MiTokens.IconAccent, selectedPage, true, onSelect)
+                AppDrawerItem("触摸板", "touchpad", MiIcons.Touch, MiTokens.IconAccent, selectedPage, channelReady, onSelect)
+                AppDrawerItem("文本", "text", MiIcons.Text, MiTokens.IconText, selectedPage, channelReady, onSelect)
+                AppDrawerItem("文件互传", "files", MiIcons.Folder, MiTokens.IconFile, selectedPage, channelReady, onSelect)
+                AppDrawerItem("音频", "audio", MiIcons.Audio, MiTokens.IconAudio, selectedPage, channelReady, onSelect)
+                AppDrawerItem("剪贴板", "clipboard", MiIcons.Clipboard, MiTokens.IconClip, selectedPage, true, onSelect)
+                AppDrawerItem("设置", "settings", MiIcons.Settings, MiExt.textTertiary, selectedPage, true, onSelect)
+            }
             Text(
-                "SimpleTouch",
-                style = MaterialTheme.typography.headlineSmall,
-                modifier = Modifier.padding(start = 12.dp, top = 16.dp, bottom = 8.dp),
-            )
-            AppDrawerItem("连接", "connection", selectedPage, onSelect, enabled = true)
-            AppDrawerItem("触摸板", "touchpad", selectedPage, onSelect, enabled = channelReady)
-            AppDrawerItem("文本", "text", selectedPage, onSelect, enabled = channelReady)
-            AppDrawerItem("文件互传", "files", selectedPage, onSelect, enabled = channelReady)
-            AppDrawerItem("音频输出", "audio", selectedPage, onSelect, enabled = channelReady)
-            // 0.30.0 剪贴板：历史本地持久化，断线也可查看 → 不受 channelReady 限制
-            AppDrawerItem("剪贴板", "clipboard", selectedPage, onSelect, enabled = true)
-            AppDrawerItem("设置", "settings", selectedPage, onSelect, enabled = true)
-            Spacer(modifier = Modifier.weight(1f))
-            Text(
-                "v$versionName",
+                "SimpleTouch · v$versionName",
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(start = 12.dp, bottom = 12.dp),
+                color = MiExt.textTertiary,
+                modifier = Modifier.padding(start = 22.dp, bottom = 16.dp),
             )
         }
     }
@@ -720,20 +1027,53 @@ private fun AppDrawerContent(selectedPage: String, channelReady: Boolean, onSele
 private fun AppDrawerItem(
     label: String,
     target: String,
+    icon: Int,
+    iconTint: Color,
     selectedPage: String,
-    onSelect: (String) -> Unit,
     enabled: Boolean = true,
+    onSelect: (String) -> Unit,
 ) {
-    // material3 1.3.1 无 enabled 参数：未连接项手动降饱和 + 点击无操作 + 尾部提示角标
-    val dimColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
-    NavigationDrawerItem(
-        label = { Text(label, color = if (enabled) LocalContentColor.current else dimColor) },
-        selected = selectedPage == target,
-        onClick = { if (enabled) onSelect(target) },
-        badge = if (!enabled) {
-            { Text("连接后可用", style = MaterialTheme.typography.labelSmall, color = dimColor) }
-        } else null,
-    )
+    val selected = selectedPage == target
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+            .clickable { if (enabled) onSelect(target) }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MiIcon(
+            icon = icon,
+            contentDescription = null,
+            modifier = Modifier.size(20.dp),
+            tint = if (enabled) iconTint else iconTint.copy(alpha = 0.38f),
+        )
+        Spacer(modifier = Modifier.width(14.dp))
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            ),
+            color = when {
+                selected -> MaterialTheme.colorScheme.primary
+                !enabled -> MiExt.textTertiary
+                else -> MaterialTheme.colorScheme.onSurface
+            },
+        )
+        if (!enabled) {
+            Text(
+                text = "连接后可用",
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .padding(horizontal = 8.dp, vertical = 3.dp),
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = MiExt.textTertiary,
+            )
+        }
+    }
 }
 
 /** 页面路由 → 顶栏标题（与抽屉菜单文案一致）。 */
@@ -741,70 +1081,8 @@ private fun pageTitle(page: String): String = when (page) {
     "touchpad" -> "触摸板"
     "text" -> "文本"
     "files" -> "文件互传"
-    "audio" -> "音频输出"
+    "audio" -> "音频"
     "clipboard" -> "剪贴板"
     "settings" -> "设置"
     else -> "连接"
-}
-
-/** 连接状态角标：pill 形 Surface + 语义色圆点 + 状态文本；statusText 为空时不渲染。（0.9.0 自触摸板工作台上移） */
-@Composable
-private fun StatusBadge(statusText: String, connected: Boolean, listening: Boolean) {
-    if (statusText.isEmpty()) return
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 2.dp,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(
-                        when {
-                            connected -> Color(0xFF4CAF50)   // 绿=已连接
-                            listening -> Color(0xFFFFB300)   // 琥珀=监听中/断线待重连
-                            else -> Color(0xFF9E9E9E)        // 灰=未启动/已停止
-                        }
-                    ),
-            )
-            Text(statusText, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-/**
- * M4 后台保活引导：未加白名单时显示——电池优化白名单一键申请 + MIUI 手动权限提示。
- * 息屏/后台被杀是 M0 已知断连主因（执行文档 §10 风险表「后台被杀」行）。
- */
-@Composable
-private fun BatteryOptimizationHint() {
-    val context = LocalContext.current
-    val powerManager = remember { context.getSystemService(Context.POWER_SERVICE) as PowerManager }
-    var whitelisted = remember { powerManager.isIgnoringBatteryOptimizations(context.packageName) }
-    if (whitelisted) return
-    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("后台保活提示", style = MaterialTheme.typography.titleSmall)
-        Text(
-            "为避免息屏/后台断连：① 点下方按钮加入电池优化白名单；" +
-                "② MIUI 设备请在「系统设置→应用管理→SimpleTouch」中开启「自启动」「后台弹出界面」",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Button(onClick = {
-            @SuppressLint("BatteryLife")
-            val intent = Intent(
-                Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                Uri.parse("package:${context.packageName}"),
-            )
-            context.startActivity(intent)
-            whitelisted = true // 乐观置已处理；用户若拒绝，下次冷启动会再次提示
-        }) {
-            Text("加入电池优化白名单")
-        }
-    }
 }

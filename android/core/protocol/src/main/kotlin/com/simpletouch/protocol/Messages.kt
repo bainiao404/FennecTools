@@ -122,6 +122,138 @@ sealed class StMessage {
     /** 音频流结束（0x3A，PC→手机）：reason 用 ProtocolConsts.Audio.StopReason（1=正常 2=失败 3=挂起）。 */
     data class AudioStop(val reason: Int) : StMessage()
 
+    /** 手机麦克风启停请求（0x3F，手机→PC，协议 v1.10/0.33.0）：on=1 开启 / 0 关闭。 */
+    data class MicReq(val on: Boolean) : StMessage()
+
+    /**
+     * 麦克风流参数通告（0x42，手机→PC）：手机启动编码器后、首帧 MIC_DATA 前发送。
+     * [codec] 用 [ProtocolConsts.Mic]（1=AAC-LC）；[asc] 为编码器产出的 AudioSpecificConfig
+     * （≤5B，48k mono=11 88），PC 作 MF 解码器 MF_MT_USER_DATA 尾部；[bitrateKbps] 仅展示。
+     */
+    data class MicCfg(
+        val codec: Int,
+        val sampleRate: Int,
+        val channels: Int,
+        val bitrateKbps: Int,
+        val asc: ByteArray,
+    ) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is MicCfg && other.codec == codec && other.sampleRate == sampleRate &&
+                other.channels == channels && other.bitrateKbps == bitrateKbps && other.asc.contentEquals(asc)
+        override fun hashCode(): Int =
+            codec * 31 + sampleRate * 31 + channels * 31 + bitrateKbps * 31 + asc.contentHashCode()
+    }
+
+    /** AAC 麦克风帧（0x43，手机→PC）：连续流（flags 保留恒 0），一帧=1024 样本。 */
+    data class MicData(val data: ByteArray) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is MicData && other.data.contentEquals(data)
+        override fun hashCode(): Int = data.contentHashCode()
+    }
+
+    /** PC 渲染侧状态回报（0x44，PC→手机）：每秒一次，仅诊断（手机 UI 展示，不参与流控）。 */
+    data class MicStat(val bufferedMs: Int, val underrunCount: Int, val droppedFrames: Int) : StMessage()
+
+    /** 麦克风流结束（0x45，PC→手机）：reason 用 ProtocolConsts.Mic.StopReason（1=正常 2=失败 3=挂起 4=端点冲突）。 */
+    data class MicStop(val reason: Int) : StMessage()
+
+    /**
+     * PC 文件夹映射消息族（协议 v1.11/0.36.0，docs/protocol.md §4 FOLDER_*）。
+     * PC 端是唯一目录配置/数据源；手机端只读浏览/打开/下载/预览。
+     */
+
+    /** 共享文件夹快照条目：[id] 32 位小写 hex（MD5(规范化小写完整路径) 前 16B）；[itemCount] 可见直接子项数。 */
+    data class FolderRoot(
+        val id: String,
+        val available: Boolean,
+        val name: String,
+        val path: String,
+        val itemCount: Int,
+    )
+
+    /** 共享文件夹快照（0x46，PC→手机）：**全量替换语义**；空列表也会发送。 */
+    data class FolderSync(val roots: List<FolderRoot>) : StMessage()
+
+    /** 目录列表请求（0x47，手机→PC）：path 为 root 内相对路径（"/" 分隔，空=root）。 */
+    data class FolderListRequest(
+        val reqId: Int,
+        val rootId: String,
+        val startIndex: Int,
+        val path: String,
+    ) : StMessage()
+
+    /** 目录条目：[flags] 见 ProtocolConsts.Folder.ENTRY_FLAG_*；[thumbId] 无缩略图时全 0。 */
+    data class FolderEntry(
+        val name: String,
+        val flags: Int,
+        val size: Long,
+        val mtimeSec: Long,
+        val thumbId: String,
+    )
+
+    /** 目录列表（0x48，PC→手机）：total 为可显示条目总数（>5000 截断，flags bit0=TRUNCATED）。 */
+    data class FolderList(
+        val reqId: Int,
+        val rootId: String,
+        val startIndex: Int,
+        val total: Int,
+        val result: Int,
+        val flags: Int,
+        val entries: List<FolderEntry>,
+    ) : StMessage()
+
+    /** 文件/文件夹动作（0x49，手机→PC）：action 用 ProtocolConsts.Folder.Action（1..4）。 */
+    data class FolderAction(
+        val reqId: Int,
+        val rootId: String,
+        val action: Int,
+        val path: String,
+    ) : StMessage()
+
+    /** 动作结果回执（0x4A，PC→手机）：result 用 ProtocolConsts.Folder.Result（0..6）。 */
+    data class FolderResult(val reqId: Int, val action: Int, val result: Int) : StMessage()
+
+    /** 缩略图请求（0x4B，手机→PC）：thumbId 32 位小写 hex。 */
+    data class FolderThumbRequest(val thumbId: String) : StMessage()
+
+    /** 缩略图数据（0x4C，PC→手机）：PNG 分帧，flags bit0=FIN。 */
+    data class FolderThumb(val thumbId: String, val fin: Boolean, val data: ByteArray) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is FolderThumb && other.thumbId == thumbId && other.fin == fin && other.data.contentEquals(data)
+
+        override fun hashCode(): Int = thumbId.hashCode() * 31 + fin.hashCode() * 31 + data.contentHashCode()
+    }
+
+    /** 预览请求（0x4D，手机→PC）：kind 用 ProtocolConsts.Folder.PreviewKind（1=IMAGE 2=TEXT）。 */
+    data class FolderPreviewRequest(
+        val reqId: Int,
+        val rootId: String,
+        val kind: Int,
+        val path: String,
+    ) : StMessage()
+
+    /**
+     * 预览内容（0x4E，PC→手机）：IMAGE=JPEG、TEXT=UTF-8；total=完整字节数；
+     * flags bit0=FIN、bit1=TRUNCATED（仅末帧）。
+     */
+    data class FolderPreview(
+        val reqId: Int,
+        val kind: Int,
+        val total: Int,
+        val fin: Boolean,
+        val truncated: Boolean,
+        val data: ByteArray,
+    ) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is FolderPreview && other.reqId == reqId && other.kind == kind &&
+                other.total == total && other.fin == fin && other.truncated == truncated &&
+                other.data.contentEquals(data)
+
+        override fun hashCode(): Int =
+            reqId * 31 + kind * 31 + total * 31 + fin.hashCode() * 31 + truncated.hashCode() * 31 +
+                data.contentHashCode()
+    }
+
     /**
      * 剪贴板图片（0x3B，PC→手机，协议 v1.8/0.30.0）：[id:u32][total:u32][flags:u8][data]。
      * id 会话内自增；total=PNG 完整字节数（1..4MiB）；flags bit0=FIN。同一 id 的分帧不交错，
@@ -136,6 +268,28 @@ sealed class StMessage {
 
     /** 图片同步结果回报（0x3C，手机→PC）：result 用 ProtocolConsts.ClipboardImage.Result（0..4）。 */
     data class ClipboardImageAck(val id: Int, val result: Int) : StMessage()
+
+    /**
+     * 快捷粘贴（0x3D，手机→PC，协议 v1.9/0.31.0）：[id:u32][kind:u8][total:u32][flags:u8][data]。
+     * kind 用 ProtocolConsts.ClipboardPaste（1=文本 UTF-8 / 2=图片 PNG）；total=完整字节数；
+     * flags bit0=FIN。同一 id 的分帧顺序发送，不与其他 id 交错。
+     */
+    data class ClipboardPaste(
+        val id: Int,
+        val kind: Int,
+        val total: Int,
+        val fin: Boolean,
+        val data: ByteArray,
+    ) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is ClipboardPaste && other.id == id && other.kind == kind &&
+                other.total == total && other.fin == fin && other.data.contentEquals(data)
+        override fun hashCode(): Int =
+            id * 31 + kind * 31 + total * 31 + fin.hashCode() * 31 + data.contentHashCode()
+    }
+
+    /** 快捷粘贴结果回报（0x3E，PC→手机）：result 用 ProtocolConsts.ClipboardPaste.Result（0..4）。 */
+    data class ClipboardPasteAck(val id: Int, val result: Int) : StMessage()
 
     data class Ping(val timestamp: Long) : StMessage()
     data class Pong(val timestamp: Long) : StMessage()

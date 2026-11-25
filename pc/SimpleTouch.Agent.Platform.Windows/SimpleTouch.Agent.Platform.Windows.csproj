@@ -17,6 +17,8 @@
     <!-- 0.26.0 音频镜像：internal 互操作类对测试工程开放（AudioStreamServiceTests 真跑 MF 编码） -->
     <InternalsVisibleTo Include="SimpleTouch.Agent.Tests" />
     <InternalsVisibleTo Include="mf_probe" />
+    <InternalsVisibleTo Include="mic_probe" />
+    <InternalsVisibleTo Include="SimpleTouch.Agent" />
   </ItemGroup>
 
 </Project>

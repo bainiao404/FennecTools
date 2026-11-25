@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -36,14 +37,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.simpletouch.designsystem.LocalCanvasColors
 import com.simpletouch.protocol.ProtocolConsts
 
 /** 任务栏图标格子 testTag 前缀（androidTest 定位，完整 tag=前缀+组下标）。 */
@@ -99,7 +110,21 @@ internal fun TaskbarWidget(
     var listTarget by remember(widget.id) { mutableStateOf<TaskbarGroup?>(null) }
     var listWithClose by remember(widget.id) { mutableStateOf(false) }
 
-    Box(modifier = Modifier.canvasNode(widget, canvasW, canvasH, editing, enabled, onSelect, onDrag)) {
+    Box(
+        modifier = Modifier
+            .canvasNode(widget, canvasW, canvasH, editing, enabled, onSelect, onDrag)
+            // 编辑态选中：外扩 3dp 虚线框（与 Action/手势组件同一选中语言）
+            .then(
+                if (editing && selected) {
+                    Modifier.canvasSelectionFrame(
+                        shape = taskbarShape(widget.shape),
+                        inset = 3.dp,
+                    )
+                } else {
+                    Modifier
+                }
+            ),
+    ) {
         when {
             editing -> TaskbarEditPlaceholder(widget.shape, selected)
             !enabled -> TaskbarHint("PC 不支持")
@@ -146,6 +171,7 @@ internal fun TaskbarWidget(
     closeTarget?.let { target ->
         AlertDialog(
             onDismissRequest = { closeTarget = null },
+            shape = MaterialTheme.shapes.large,
             title = { Text("关闭窗口") },
             text = {
                 Text(
@@ -185,11 +211,16 @@ private fun TaskbarDock(
     onStackRequest: (TaskbarGroup, Boolean) -> Unit,
 ) {
     val groups = remember(items, config.stack) { groupTaskbarItems(items, config.stack) }
+    val dockShape = taskbarShape(shape)
+    // dock 玻璃底 + 1dp 边 + 轻阴影：深色=CanvasGlassStrong+白 8% / 浅色=白 72%+黑 10%
+    val canvas = LocalCanvasColors.current
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .clip(taskbarShape(shape))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            .shadow(elevation = if (canvas.dark) 6.dp else 3.dp, shape = dockShape, clip = false)
+            .clip(dockShape)
+            .background(canvas.glassStrong)
+            .border(1.dp, canvas.line, dockShape),
     ) {
         val cell = config.iconSizeDp.dp
         val rowHeight = cell + CELL_EXTRA
@@ -261,6 +292,14 @@ private fun TaskbarGroupCell(
     val iconArea = cell - 6.dp
     val bitmap = resolveIcon(group.iconId)
     val dimmed = group.aggregateState == ProtocolConsts.Taskbar.ItemState.MINIMIZED
+    val foreground = group.aggregateState == ProtocolConsts.Taskbar.ItemState.FOREGROUND
+    // 0.32.0 P5.5：非前台图标 alpha 0.78（最小化 0.5），前台 1
+    val iconAlpha = when {
+        dimmed -> 0.5f
+        foreground -> 1f
+        else -> 0.78f
+    }
+    val canvas = LocalCanvasColors.current
     Column(
         modifier = Modifier
             .width(cell)
@@ -288,7 +327,10 @@ private fun TaskbarGroupCell(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Box(
-            modifier = Modifier.size(iconArea),
+            modifier = Modifier
+                .size(iconArea)
+                // 固定但未运行项：虚线强描边（深色=白 30% / 浅色=黑 30%）
+                .then(if (!isWindow) Modifier.pinnedDashedBorder(canvas.lineStrong) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             if (bitmap != null) {
@@ -299,7 +341,7 @@ private fun TaskbarGroupCell(
                     contentScale = ContentScale.Fit,
                     modifier = Modifier
                         .fillMaxSize()
-                        .alpha(if (dimmed) 0.5f else 1f),
+                        .alpha(iconAlpha),
                 )
             } else {
                 // 占位：圆底+标题首字（app 层 REQ 到货后重组替换）
@@ -307,36 +349,45 @@ private fun TaskbarGroupCell(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)),
+                        .background(canvas.placeholder),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
                         group.members[0].title.trim().take(1).ifEmpty { "?" },
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = canvas.textDim,
                         maxLines = 1,
                     )
                 }
             }
             // 堆叠计数角标（0.25.0）：右上角圆徽=组内窗口数
             if (group.stacked) {
+                // 参考稿：15px 计数角标 + 2px 描边环（外 19dp 画布底色圆环），
+                // 位置右上外溢 4dp（top:-5/right:-4 语义）
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .testTag(TASKBAR_BADGE_TAG_PREFIX + index),
+                        .offset(x = 4.dp, y = (-4).dp)
+                        .testTag(TASKBAR_BADGE_TAG_PREFIX + index)
+                        .size(19.dp)
+                        .clip(CircleShape)
+                        .background(canvas.bg),
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(14.dp)
+                            .size(15.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary),
+                            .background(canvas.accent),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             group.members.size.toString(),
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                            color = MaterialTheme.colorScheme.onPrimary,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = Color.White,
                             maxLines = 1,
                         )
                     }
@@ -346,9 +397,9 @@ private fun TaskbarGroupCell(
         // 任务栏指示条（组聚合）：前台=实色、后台=淡色、最小化=更淡；纯固定项组无指示条
         if (isWindow) {
             val indicatorColor = when (group.aggregateState) {
-                ProtocolConsts.Taskbar.ItemState.FOREGROUND -> MaterialTheme.colorScheme.primary
-                ProtocolConsts.Taskbar.ItemState.MINIMIZED -> MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                else -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+                ProtocolConsts.Taskbar.ItemState.FOREGROUND -> canvas.accent
+                ProtocolConsts.Taskbar.ItemState.MINIMIZED -> canvas.accent.copy(alpha = 0.25f)
+                else -> canvas.accent.copy(alpha = 0.55f)
             }
             Spacer(modifier = Modifier.height(2.dp))
             Box(
@@ -379,6 +430,7 @@ private fun TaskbarWindowListDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
         title = { Text("窗口列表（${group.members.size}）") },
         text = {
             Column(
@@ -435,16 +487,13 @@ private fun memberStateLabel(state: Int) = when (state) {
 /** 编辑态占位（纯边框+标签，不读实时数据——0.20.x 触摸板编辑态先例）。 */
 @Composable
 private fun TaskbarEditPlaceholder(shape: String, selected: Boolean) {
+    val canvas = LocalCanvasColors.current
     Box(
         modifier = Modifier
             .fillMaxSize()
             .border(
                 width = 2.dp,
-                color = if (selected) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
-                },
+                color = if (selected) canvas.accent else canvas.lineStrong,
                 shape = taskbarShape(shape),
             ),
         contentAlignment = Alignment.Center,
@@ -452,38 +501,66 @@ private fun TaskbarEditPlaceholder(shape: String, selected: Boolean) {
         Text(
             "任务栏",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = canvas.textDim,
         )
     }
 }
 
-/** 空态/不支持提示（居中灰字）。 */
+/** 空态/不支持提示（居中灰字，画布玻璃 dock 底）。 */
 @Composable
 private fun TaskbarHint(text: String) {
+    val canvas = LocalCanvasColors.current
+    val shape = taskbarShape(ButtonShape.PILL)
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .clip(taskbarShape(ButtonShape.PILL))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            .clip(shape)
+            .background(canvas.glassStrong)
+            .border(1.dp, canvas.line, shape),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text,
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = canvas.textDim,
         )
     }
 }
 
-/** dock 外形：胶囊=圆角 16dp、方角=小圆角 6dp（与 buttonChrome 语义对齐）。 */
+/** dock 外形：胶囊=18dp 圆角（0.32.0 P5.5 玻璃 dock）、方角=小圆角 6dp。 */
 private fun taskbarShape(shape: String) =
-    if (shape == ButtonShape.RECT) RoundedCornerShape(6.dp) else RoundedCornerShape(16.dp)
+    if (shape == ButtonShape.RECT) RoundedCornerShape(6.dp) else RoundedCornerShape(18.dp)
 
-private val HORIZONTAL_PADDING = 6.dp
-private val VERTICAL_PADDING = 4.dp
+/** 固定未运行项虚线边框（色值由画布色板传入：深色白 30% / 浅色黑 30%）。 */
+private fun Modifier.pinnedDashedBorder(color: Color): Modifier = drawBehind {
+    val stroke = 1.4.dp.toPx()
+    val corner = CornerRadius(8.dp.toPx(), 8.dp.toPx())
+    val path = Path().apply {
+        addRoundRect(
+            RoundRect(
+                left = stroke,
+                top = stroke,
+                right = size.width - stroke,
+                bottom = size.height - stroke,
+                cornerRadius = corner,
+            )
+        )
+    }
+    drawPath(
+        path = path,
+        color = color,
+        style = Stroke(
+            width = stroke,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx())),
+        ),
+    )
+}
 
-/** 格子列间隙（0.24.0 spacedBy(4dp) 延续，网格行列同值）。 */
-private val GRID_GAP = 4.dp
+private val HORIZONTAL_PADDING = 10.dp
+private val VERTICAL_PADDING = 7.dp
+
+/** 格子列间隙（0.32.0 P5.6 对齐参考稿 7px；网格行列同值）。 */
+private val GRID_GAP = 7.dp
 
 /** 单格内容纵向额外高度：上下 padding 3dp×2 + 指示条 3dp + 指示条上间隙 2dp（纯固定项同值）。 */
 private val CELL_EXTRA = 5.dp

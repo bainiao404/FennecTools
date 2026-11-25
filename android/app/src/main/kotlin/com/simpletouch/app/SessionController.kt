@@ -32,6 +32,9 @@ class SessionController(context: Context) {
     /** 已建立会话时可用的事件通道（触摸板等特征层的唯一发送入口）。 */
     val channel = mutableStateOf<RfcommChannel?>(null)
 
+    /** 本端观察到的会话建立时刻（0.32.0 连接页展示已连接时长；断线/停止清空）。 */
+    val connectedAtMs = mutableStateOf<Long?>(null)
+
     /** PC 端能力（HELLO.caps）——快捷键面板按此门控；未握手时全 false=按钮禁用。 */
     val peerCaps = mutableStateOf(Capabilities(textInject = false, clipboard = false, macros = false, consumer = false))
 
@@ -50,6 +53,9 @@ class SessionController(context: Context) {
 
     /** 任务栏图标到货回调（0.24.0，app 装配层接 TaskbarIconStore.onIconReceived）。 */
     var onTaskbarIcon: ((iconId: String, png: ByteArray) -> Unit)? = null
+
+    /** 文件夹缩略图到货回调（0.36.0，app 装配层接 FolderThumbStore.onThumbReceived）。 */
+    var onFolderThumb: ((thumbId: String, png: ByteArray) -> Unit)? = null
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
@@ -72,12 +78,29 @@ class SessionController(context: Context) {
         send = { msg -> audioSend(msg) },
     )
 
-    /** 0.30.0 剪贴板同步控制器（文本+图片；ACK 直走 RfcommServer 阻塞写）。 */
+    /** 0.33.0 手机麦克风输入控制器（采集/编码/阻塞发送自托管单线程；MIC_STAT/STOP 在 BT 读线程翻转）。 */
+    val mic = MicStreamController(
+        context.applicationContext,
+        mainHandler,
+        log = { msg -> log(msg) },
+        send = { msg -> micSend(msg) },
+    )
+
+    /** 0.30.0 剪贴板同步控制器（文本+图片；ACK 直走 RfcommServer 阻塞写）。
+     *  0.31.0：canPaste 门控 = 链路已建立且 PC 声明 caps.CLIPBOARD_PASTE（仅在主线程调用）。 */
     val clipboard = ClipboardController(
         context.applicationContext,
         mainHandler,
         log = { msg -> log(msg) },
         send = { msg -> clipboardSend(msg) },
+        canPaste = { channel.value != null && peerCaps.value.clipboardPaste },
+    )
+
+    /** 0.36.0 PC 共享文件夹控制器（FOLDER_*；目录列表/动作/预览状态，缩略图分帧另存回调）。 */
+    val folder = FolderController(
+        mainHandler = mainHandler,
+        log = { msg -> log(msg) },
+        send = { msg -> folderSend(msg) },
     )
 
     /** 监听重试计数（连接成功归零；驱动 2s×n 封顶 15s 的重听退避）。 */
@@ -85,6 +108,9 @@ class SessionController(context: Context) {
 
     /** TASKBAR_ICON 分帧累积缓冲（0.24.0：按 iconId 分组防多图标交错；仅读循环线程访问）。 */
     private val taskbarIconBuffers = HashMap<String, java.io.ByteArrayOutputStream>()
+
+    /** FOLDER_THUMB 分帧累积缓冲（0.36.0：按 thumbId 分组；仅读循环线程访问）。 */
+    private val folderThumbBuffers = HashMap<String, java.io.ByteArrayOutputStream>()
 
     private fun log(message: String) = mainHandler.post {
         logs.add("${timeFormat.format(Date())}  $message")
@@ -121,6 +147,18 @@ class SessionController(context: Context) {
         }
     }
 
+    /** 麦克风发送出口（MIC_REQ/CFG/DATA；阻塞写在采集线程=天然背压）。 */
+    private fun micSend(message: StMessage): Boolean {
+        val s = server ?: return false
+        return try {
+            s.send(message)
+            true
+        } catch (e: Exception) {
+            log("MIC 消息发送失败: ${e.message}")
+            false
+        }
+    }
+
     /** 剪贴板发送出口（0.30.0：CLIPBOARD_IMAGE_ACK；同 fileSend 直调阻塞写语义）。 */
     private fun clipboardSend(message: StMessage): Boolean {
         val s = server ?: return false
@@ -129,6 +167,18 @@ class SessionController(context: Context) {
             true
         } catch (e: Exception) {
             log("CLIPBOARD 消息发送失败: ${e.message}")
+            false
+        }
+    }
+
+    /** 文件夹请求出口（0.36.0：LIST_REQ/ACTION/THUMB_REQ/PREVIEW_REQ；小帧直调阻塞写）。 */
+    private fun folderSend(message: StMessage): Boolean {
+        val s = server ?: return false
+        return try {
+            s.send(message)
+            true
+        } catch (e: Exception) {
+            log("FOLDER 消息发送失败: ${e.message}")
             false
         }
     }
@@ -168,6 +218,7 @@ class SessionController(context: Context) {
                     mainHandler.post {
                         // 每个会话新建通道；旧通道已在 onDisconnected 清理
                         channel.value = ch
+                        connectedAtMs.value = System.currentTimeMillis()
                         // IME 服务与 MainActivity 同进程，经 holder 共享通道
                         KeyboardChannelHolder.channel = ch
                     }
@@ -201,6 +252,8 @@ class SessionController(context: Context) {
                     is StMessage.AudioCfg, is StMessage.AudioData, is StMessage.AudioStop ->
                         audio.handleFrame(message)
                     is StMessage.AudioReq, is StMessage.AudioStat -> Unit // 仅手机→PC 方向
+                    is StMessage.MicStat, is StMessage.MicStop -> mic.handleFrame(message)
+                    is StMessage.MicReq, is StMessage.MicCfg, is StMessage.MicData -> Unit // 仅手机→PC 方向
                     is StMessage.TaskbarSync -> {
                         // 全量快照语义：整体替换（0.24.0）；PC 端 diff 变化才发，本侧无脑替换
                         mainHandler.post {
@@ -222,7 +275,31 @@ class SessionController(context: Context) {
                         }
                     }
                     is StMessage.TaskbarAction, is StMessage.TaskbarIconRequest -> Unit // 仅手机→PC 方向
+                    is StMessage.FolderSync, is StMessage.FolderList, is StMessage.FolderResult,
+                    is StMessage.FolderPreview -> folder.handleFrame(message)
+                    is StMessage.FolderThumb -> {
+                        // 缩略图分帧累积到 FIN（同 TASKBAR_ICON；按 thumbId 分组）；超 512KB 丢弃
+                        val buffer = folderThumbBuffers.getOrPut(message.thumbId) { java.io.ByteArrayOutputStream() }
+                        if (buffer.size() + message.data.size > ProtocolConsts.Folder.THUMB_MAX_BYTES) {
+                            folderThumbBuffers.remove(message.thumbId)
+                            log("FOLDER_THUMB 超限丢弃 id=${message.thumbId.take(8)}…")
+                        } else {
+                            buffer.write(message.data)
+                            if (message.fin) {
+                                folderThumbBuffers.remove(message.thumbId)
+                                val png = buffer.toByteArray()
+                                mainHandler.post {
+                                    log("FOLDER_THUMB id=${message.thumbId.take(8)}… bytes=${png.size}")
+                                    onFolderThumb?.invoke(message.thumbId, png)
+                                }
+                            }
+                        }
+                    }
+                    is StMessage.FolderListRequest, is StMessage.FolderAction,
+                    is StMessage.FolderThumbRequest, is StMessage.FolderPreviewRequest -> Unit // 仅手机→PC 方向
                     is StMessage.ClipboardImageAck -> Unit // 仅手机→PC 方向（本侧发送）
+                    is StMessage.ClipboardPaste -> Unit // 仅手机→PC 方向（本侧发送）
+                    is StMessage.ClipboardPasteAck -> clipboard.handleFrame(message) // 0.31.0 快捷粘贴结果
                     is StMessage.Bye -> log("PC 优雅断开 (reason=${message.reason})")
                     is StMessage.Unknown -> Unit // 兼容规则：未知类型丢弃
                     else -> Unit
@@ -233,15 +310,21 @@ class SessionController(context: Context) {
                 log("连接断开: ${error?.message ?: "对端正常关闭"}")
                 // 半包残留清理，防止跨会话污染
                 taskbarIconBuffers.clear()
+                folderThumbBuffers.clear()
+                // 0.36.0：文件夹根/列表/预览状态随会话失效
+                folder.onDisconnected()
                 // 0.30.0：剪贴板文本/图片半包清理
                 clipboard.onDisconnected()
                 // 0.8.0：文件互传状态重置 + 半成品丢弃（协议 §4 清理规则）
                 fileTransfers.abort("连接断开")
                 // 0.26.0：音频镜像复位回落 IDLE
                 audio.onDisconnected()
+                // 0.33.0：麦克风采集/编码停止（不发帧），UI 复位
+                mic.onDisconnected()
                 mainHandler.post {
                     channel.value?.close()
                     channel.value = null
+                    connectedAtMs.value = null
                     KeyboardChannelHolder.channel = null
                     taskbarItems.value = emptyList() // 快照随会话失效（0.24.0）
                 }
@@ -281,7 +364,9 @@ class SessionController(context: Context) {
     /**
      * 协议 §5：双方各自立即发 HELLO。caps=FILE|AUDIO|CLIPBOARD_IMAGE：手机端 0.8.0 起具备文件互传能力、
      * 0.26.0 起具备音频镜像播放能力（MediaCodec AAC 全设备标配）、
-     * 0.30.0 起具备剪贴板图片接收能力（BitmapFactory 全设备标配）——PC 端据此决定是否推图。
+     * 0.30.0 起具备剪贴板图片接收能力（BitmapFactory 全设备标配）——PC 端据此决定是否推图；
+     * 0.31.0 起具备快捷粘贴发起能力（CLIPBOARD_PASTE，声明自身角色，供 PC 端展示）；
+     * 0.33.0 起具备麦克风采集/编码能力（MIC，MediaCodec AAC 编码全设备标配；运行时权限另门控）。
      */
     private fun sendHello() {
         try {
@@ -289,7 +374,8 @@ class SessionController(context: Context) {
                 StMessage.Hello(
                     ProtocolConsts.PROTOCOL_VERSION,
                     caps = ProtocolConsts.CapsBits.FILE or ProtocolConsts.CapsBits.AUDIO or
-                        ProtocolConsts.CapsBits.CLIPBOARD_IMAGE,
+                        ProtocolConsts.CapsBits.CLIPBOARD_IMAGE or ProtocolConsts.CapsBits.CLIPBOARD_PASTE or
+                        ProtocolConsts.CapsBits.MIC or ProtocolConsts.CapsBits.FOLDER,
                     name = Build.MODEL ?: "Android",
                 ),
             )
@@ -303,8 +389,12 @@ class SessionController(context: Context) {
         listening.value = false
         setStatus("已停止")
         fileTransfers.abort("已停止")
+        folder.onDisconnected()
+        folderThumbBuffers.clear()
+        taskbarIconBuffers.clear()
         channel.value?.close()
         channel.value = null
+        connectedAtMs.value = null
         KeyboardChannelHolder.channel = null
         server?.close()
         server = null

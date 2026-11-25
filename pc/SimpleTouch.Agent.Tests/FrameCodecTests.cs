@@ -457,6 +457,105 @@ public class FrameCodecTests
         Assert.Equal(0, ProtocolConsts.CapsBits.ClipboardImage & 0x7FF);
         Assert.Equal(0x800, ProtocolConsts.CapsBits.ClipboardImage & 0xFFFF);
     }
+
+    // ---------- CLIPBOARD_PASTE（0.31.0，协议 v1.9） ----------
+
+    [Fact]
+    public void ClipboardPaste_向量逐字节一致_文本分帧与图片ACK()
+    {
+        var single = FrameCodec.Encode(
+            new ClipboardPasteMessage(1u, ProtocolConsts.ClipboardPaste.KindText, 6, true, System.Text.Encoding.UTF8.GetBytes("你好")), 0x2B);
+        Assert.Equal(Convert.FromHexString("10003D2B01000000010600000001E4BDA0E5A5BD"), single);
+
+        var first = FrameCodec.Encode(
+            new ClipboardPasteMessage(2u, ProtocolConsts.ClipboardPaste.KindText, 6, false, System.Text.Encoding.UTF8.GetBytes("你")), 0x2C);
+        Assert.Equal(Convert.FromHexString("0D003D2C02000000010600000000E4BDA0"), first);
+
+        var fin = FrameCodec.Encode(
+            new ClipboardPasteMessage(2u, ProtocolConsts.ClipboardPaste.KindText, 6, true, System.Text.Encoding.UTF8.GetBytes("好")), 0x2D);
+        Assert.Equal(Convert.FromHexString("0D003D2D02000000010600000001E5A5BD"), fin);
+
+        var image = FrameCodec.Encode(
+            new ClipboardPasteMessage(3u, ProtocolConsts.ClipboardPaste.KindImage, 8, true, Convert.FromHexString("89504E470D0A1A0A")), 0x2E);
+        Assert.Equal(Convert.FromHexString("12003D2E0300000002080000000189504E470D0A1A0A"), image);
+
+        var ack = FrameCodec.Encode(new ClipboardPasteAckMessage(1u, ProtocolConsts.ClipboardPaste.Result.Ok), 0x2F);
+        Assert.Equal(Convert.FromHexString("05003E2F0100000000"), ack);
+    }
+
+    [Fact]
+    public void ClipboardPaste_往返一致_含边界值()
+    {
+        var cases = new[]
+        {
+            new ClipboardPasteMessage(1u, ProtocolConsts.ClipboardPaste.KindText, 6, true,
+                System.Text.Encoding.UTF8.GetBytes("你好")),
+            new ClipboardPasteMessage(2u, ProtocolConsts.ClipboardPaste.KindText, 6, false,
+                System.Text.Encoding.UTF8.GetBytes("你")),
+            new ClipboardPasteMessage(uint.MaxValue, ProtocolConsts.ClipboardPaste.KindText,
+                ProtocolConsts.ClipboardPaste.MaxTextBytes, true, [0x01]),
+            new ClipboardPasteMessage(3u, ProtocolConsts.ClipboardPaste.KindImage,
+                ProtocolConsts.ClipboardPaste.MaxImageBytes, true, [0x89]),
+        };
+        foreach (var msg in cases)
+        {
+            var encoded = FrameCodec.Encode(msg, 0x10);
+            var frame = FrameCodec.Decode(encoded);
+            var decoded = Assert.IsType<ClipboardPasteMessage>(frame.Message);
+            Assert.Equal(msg.Id, decoded.Id);
+            Assert.Equal(msg.Kind, decoded.Kind);
+            Assert.Equal(msg.Total, decoded.Total);
+            Assert.Equal(msg.Fin, decoded.Fin);
+            Assert.Equal(msg.Data, decoded.Data);
+            Assert.Equal(encoded, FrameCodec.Encode(decoded, frame.Seq));
+        }
+        foreach (var result in new byte[] { 0, 1, 2, 3, 4 })
+        {
+            var encoded = FrameCodec.Encode(new ClipboardPasteAckMessage(7u, result), 1);
+            var decoded = Assert.IsType<ClipboardPasteAckMessage>(FrameCodec.Decode(encoded).Message);
+            Assert.Equal(7u, decoded.Id);
+            Assert.Equal(result, decoded.Result);
+        }
+    }
+
+    [Fact]
+    public void ClipboardPaste_非法值_编码解码均抛()
+    {
+        // 编码：id=0 / kind 越界 / total 越界（按 kind）/ data 块超限
+        Assert.Throws<InvalidOperationException>(() =>
+            FrameCodec.Encode(new ClipboardPasteMessage(0u, ProtocolConsts.ClipboardPaste.KindText, 1, true, [0x01]), 1));
+        Assert.Throws<InvalidOperationException>(() =>
+            FrameCodec.Encode(new ClipboardPasteMessage(1u, 3, 1, true, [0x01]), 1));
+        Assert.Throws<InvalidOperationException>(() =>
+            FrameCodec.Encode(new ClipboardPasteMessage(1u, ProtocolConsts.ClipboardPaste.KindText, 0, true, [0x01]), 1));
+        Assert.Throws<InvalidOperationException>(() =>
+            FrameCodec.Encode(new ClipboardPasteMessage(1u, ProtocolConsts.ClipboardPaste.KindText,
+                ProtocolConsts.ClipboardPaste.MaxTextBytes + 1, true, [0x01]), 1));
+        Assert.Throws<InvalidOperationException>(() =>
+            FrameCodec.Encode(new ClipboardPasteMessage(1u, ProtocolConsts.ClipboardPaste.KindImage,
+                ProtocolConsts.ClipboardPaste.MaxImageBytes + 1, true, [0x01]), 1));
+        Assert.Throws<InvalidOperationException>(() =>
+            FrameCodec.Encode(new ClipboardPasteMessage(1u, ProtocolConsts.ClipboardPaste.KindText, 1, true,
+                new byte[ProtocolConsts.ClipboardPaste.MaxChunkDataBytes + 1]), 1));
+
+        // 解码：id=0 / kind=3 / total=0 / 文本 total 超 512KB
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("0B003D0000000000010600000001E4")));
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("0B003D0001000000030600000001E4")));
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("0B003D0001000000010000000001E4")));
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("0B003D0001000000010100080001E4")));
+        // ACK result 越界
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(Convert.FromHexString("05003E100100000005")));
+        Assert.Throws<InvalidOperationException>(() => FrameCodec.Encode(new ClipboardPasteAckMessage(1u, 5), 1));
+    }
+
+    [Fact]
+    public void CapsBit12_掩码往返()
+    {
+        Assert.Equal(0x1000, ProtocolConsts.CapsBits.ClipboardPaste);
+        // bit12 与既有位正交：0xFFF 不含，0x1000 / 0xFFFF 含
+        Assert.Equal(0, ProtocolConsts.CapsBits.ClipboardPaste & 0xFFF);
+        Assert.Equal(0x1000, ProtocolConsts.CapsBits.ClipboardPaste & 0xFFFF);
+    }
 }
 
 file static class StringRepeat

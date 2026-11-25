@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.simpletouch.designsystem.MiThemeMode
 import com.simpletouch.feature.touchpad.TouchpadConfig
 import com.simpletouch.feature.workspace.DefaultSchemes
 import com.simpletouch.feature.workspace.SchemeLibrary
@@ -57,6 +58,13 @@ class SettingsStore(context: Context) {
         private set
 
     /**
+     * 外观模式（0.32.0 P6，默认跟随系统）：System/Light/Dark。
+     * 手动模式优先于系统深色开关；settings.json 缺失/未知值回落 System（v4 可加性，不 bump）。
+     */
+    var themeMode by mutableStateOf(MiThemeMode.System)
+        private set
+
+    /**
      * 方案库（workspace SchemeLibrary 状态机）：schemes/activeSchemeId/draftScheme
      * 与全部生命周期操作；persist 经 [SchemeLibrary] 的 onPersist 回调接线。
      */
@@ -90,6 +98,8 @@ class SettingsStore(context: Context) {
                     vibrationIntensity = json.optDouble(KEY_VIBRATION_INTENSITY, 1.0).toFloat().coerceIn(0f, 1f)
                     // 0.30.0：剪贴板同步开关（缺失→默认开，v4 可加性兼容，不 bump 版本）
                     clipboardEnabled = json.optBoolean(KEY_CLIPBOARD_ENABLED, true)
+                    // 0.32.0 P6：外观模式（缺失/未知→跟随系统）
+                    themeMode = MiThemeMode.fromKey(json.optString(KEY_THEME_MODE, "system"))
                     // 方案/组件（v4）：serde 全权委托 workspace WorkspaceJson（畸形方案跳过+钳制）
                     parsedSchemes = WorkspaceJson.parseSchemes(json.optJSONArray(KEY_SCHEMES))
                         .ifEmpty { DefaultSchemes.createDefaults() }
@@ -114,6 +124,7 @@ class SettingsStore(context: Context) {
         vibrationEnabled = true
         vibrationIntensity = 1f
         clipboardEnabled = true
+        themeMode = MiThemeMode.System
         config = TouchpadConfig()
     }
 
@@ -158,6 +169,12 @@ class SettingsStore(context: Context) {
     /** 剪贴板同步开关（0.30.0）：立即生效，异步落盘。 */
     fun updateClipboardEnabled(enabled: Boolean) {
         clipboardEnabled = enabled
+        persist()
+    }
+
+    /** 外观模式（0.32.0 P6）：立即重组生效（Compose 状态），异步落盘。 */
+    fun updateThemeMode(mode: MiThemeMode) {
+        themeMode = mode
         persist()
     }
 
@@ -239,6 +256,8 @@ class SettingsStore(context: Context) {
                         put(KEY_VIBRATION_INTENSITY, vibrationIntensity.toDouble())
                         // 0.30.0：剪贴板同步开关（v4 可加性，不 bump 版本）
                         put(KEY_CLIPBOARD_ENABLED, clipboardEnabled)
+                        // 0.32.0 P6：外观模式（v4 可加性，不 bump 版本；缺失=跟随系统）
+                        put(KEY_THEME_MODE, themeMode.key)
                         put(KEY_ACTIVE_SCHEME_ID, activeId)
                         // 方案/组件（v4）：serde 全权委托 workspace WorkspaceJson
                         put(KEY_SCHEMES, WorkspaceJson.writeSchemes(schemeSnapshot))
@@ -282,6 +301,7 @@ class SettingsStore(context: Context) {
         const val KEY_VIBRATION_ENABLED = "vibrationEnabled"
         const val KEY_VIBRATION_INTENSITY = "vibrationIntensity"
         const val KEY_CLIPBOARD_ENABLED = "clipboardEnabled"
+        const val KEY_THEME_MODE = "themeMode"
         const val KEY_SCHEMES = "schemes"
         const val MIN_SENSITIVITY = 0.5f
         const val MAX_SENSITIVITY = 3f

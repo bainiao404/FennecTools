@@ -36,6 +36,22 @@ public static class FrameCodec
         AudioStopMessage => ProtocolConsts.MsgType.AudioStop,
         ClipboardImageMessage => ProtocolConsts.MsgType.ClipboardImage,
         ClipboardImageAckMessage => ProtocolConsts.MsgType.ClipboardImageAck,
+        ClipboardPasteMessage => ProtocolConsts.MsgType.ClipboardPaste,
+        ClipboardPasteAckMessage => ProtocolConsts.MsgType.ClipboardPasteAck,
+        MicReqMessage => ProtocolConsts.MsgType.MicReq,
+        MicCfgMessage => ProtocolConsts.MsgType.MicCfg,
+        MicDataMessage => ProtocolConsts.MsgType.MicData,
+        MicStatMessage => ProtocolConsts.MsgType.MicStat,
+        MicStopMessage => ProtocolConsts.MsgType.MicStop,
+        FolderSyncMessage => ProtocolConsts.MsgType.FolderSync,
+        FolderListRequestMessage => ProtocolConsts.MsgType.FolderListReq,
+        FolderListMessage => ProtocolConsts.MsgType.FolderList,
+        FolderActionMessage => ProtocolConsts.MsgType.FolderAction,
+        FolderResultMessage => ProtocolConsts.MsgType.FolderResult,
+        FolderThumbRequestMessage => ProtocolConsts.MsgType.FolderThumbReq,
+        FolderThumbMessage => ProtocolConsts.MsgType.FolderThumb,
+        FolderPreviewRequestMessage => ProtocolConsts.MsgType.FolderPreviewReq,
+        FolderPreviewMessage => ProtocolConsts.MsgType.FolderPreview,
         PingMessage => ProtocolConsts.MsgType.Ping,
         PongMessage => ProtocolConsts.MsgType.Pong,
         ByeMessage => ProtocolConsts.MsgType.Bye,
@@ -106,6 +122,22 @@ public static class FrameCodec
         AudioStopMessage s => [s.Reason],
         ClipboardImageMessage i => EncodeClipboardImage(i),
         ClipboardImageAckMessage a => EncodeClipboardImageAck(a),
+        ClipboardPasteMessage p => EncodeClipboardPaste(p),
+        ClipboardPasteAckMessage a => EncodeClipboardPasteAck(a),
+        MicReqMessage r => [(byte)(r.On ? 0x01 : 0x00)],
+        MicCfgMessage c => EncodeMicCfg(c),
+        MicDataMessage d => EncodeMicData(d),
+        MicStatMessage s => EncodeMicStat(s),
+        MicStopMessage s => [s.Reason],
+        FolderSyncMessage s => EncodeFolderSync(s),
+        FolderListRequestMessage r => EncodeFolderListRequest(r),
+        FolderListMessage l => EncodeFolderList(l),
+        FolderActionMessage a => EncodeFolderAction(a),
+        FolderResultMessage r => EncodeFolderResult(r),
+        FolderThumbRequestMessage r => HexTo16(r.ThumbId, "FOLDER_THUMB_REQ thumbId"),
+        FolderThumbMessage t => EncodeFolderThumb(t),
+        FolderPreviewRequestMessage r => EncodeFolderPreviewRequest(r),
+        FolderPreviewMessage p => EncodeFolderPreview(p),
         PingMessage p => BitConverter.GetBytes(p.Timestamp),
         PongMessage p => BitConverter.GetBytes(p.Timestamp),
         ByeMessage b => [b.Reason],
@@ -153,8 +185,29 @@ public static class FrameCodec
             BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(2)),
             BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(4)))),
         ProtocolConsts.MsgType.AudioStop => RequireLen(p, 1, new AudioStopMessage(p[0])),
+        ProtocolConsts.MsgType.MicReq => DecodeMicReq(p),
+        ProtocolConsts.MsgType.MicCfg => DecodeMicCfg(p),
+        ProtocolConsts.MsgType.MicData => DecodeMicData(p),
+        ProtocolConsts.MsgType.MicStat => RequireLen(p, 6, new MicStatMessage(
+            BinaryPrimitives.ReadUInt16LittleEndian(p),
+            BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(2)),
+            BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(4)))),
+        ProtocolConsts.MsgType.MicStop => RequireLen(p, 1, new MicStopMessage(p[0])),
+        ProtocolConsts.MsgType.FolderSync => DecodeFolderSync(p),
+        ProtocolConsts.MsgType.FolderListReq => DecodeFolderListRequest(p),
+        ProtocolConsts.MsgType.FolderList => DecodeFolderList(p),
+        ProtocolConsts.MsgType.FolderAction => DecodeFolderAction(p),
+        ProtocolConsts.MsgType.FolderResult => DecodeFolderResult(p),
+        ProtocolConsts.MsgType.FolderThumbReq => RequireLen(
+            p, ProtocolConsts.Folder.ThumbIdBytes,
+            new FolderThumbRequestMessage(BytesToHex(p))),
+        ProtocolConsts.MsgType.FolderThumb => DecodeFolderThumb(p),
+        ProtocolConsts.MsgType.FolderPreviewReq => DecodeFolderPreviewRequest(p),
+        ProtocolConsts.MsgType.FolderPreview => DecodeFolderPreview(p),
         ProtocolConsts.MsgType.ClipboardImage => DecodeClipboardImage(p),
         ProtocolConsts.MsgType.ClipboardImageAck => DecodeClipboardImageAck(p),
+        ProtocolConsts.MsgType.ClipboardPaste => DecodeClipboardPaste(p),
+        ProtocolConsts.MsgType.ClipboardPasteAck => DecodeClipboardPasteAck(p),
         ProtocolConsts.MsgType.Ping => RequireLen(p, 8, new PingMessage(BinaryPrimitives.ReadInt64LittleEndian(p))),
         ProtocolConsts.MsgType.Pong => RequireLen(p, 8, new PongMessage(BinaryPrimitives.ReadInt64LittleEndian(p))),
         ProtocolConsts.MsgType.Bye => RequireLen(p, 1, new ByeMessage(p[0])),
@@ -350,6 +403,72 @@ public static class FrameCodec
         return new ClipboardImageAckMessage(BinaryPrimitives.ReadUInt32LittleEndian(p), result);
     }
 
+    /// <summary>
+    /// CLIPBOARD_PASTE 编码：[id:u32 LE][kind:u8][total:u32 LE][flags][data ≤4086B]（协议 v1.9/0.31.0）。
+    /// id=0 / kind 越界 / total 越界 / 数据块超上限均为编码异常（与 CLIPBOARD_IMAGE 同风格）。
+    /// </summary>
+    private static byte[] EncodeClipboardPaste(ClipboardPasteMessage m)
+    {
+        if (m.Id == 0)
+            throw new InvalidOperationException("CLIPBOARD_PASTE id 不能为 0");
+        if (!ProtocolConsts.ClipboardPaste.IsValidKind(m.Kind))
+            throw new InvalidOperationException($"CLIPBOARD_PASTE kind {m.Kind} 越界（1..2）");
+        var maxTotal = ProtocolConsts.ClipboardPaste.MaxTotalFor(m.Kind);
+        if (m.Total < 1 || m.Total > maxTotal)
+            throw new InvalidOperationException(
+                $"CLIPBOARD_PASTE total {m.Total} 越界（1..{maxTotal}，kind={m.Kind}）");
+        if (m.Data.Length > ProtocolConsts.ClipboardPaste.MaxChunkDataBytes)
+            throw new InvalidOperationException(
+                $"CLIPBOARD_PASTE 数据块 {m.Data.Length} 字节超上限 {ProtocolConsts.ClipboardPaste.MaxChunkDataBytes}");
+
+        var payload = new byte[10 + m.Data.Length];
+        BinaryPrimitives.WriteUInt32LittleEndian(payload, m.Id);
+        payload[4] = m.Kind;
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(5), (uint)m.Total);
+        payload[9] = m.Fin ? (byte)0x01 : (byte)0x00;
+        m.Data.CopyTo(payload, 10);
+        return payload;
+    }
+
+    private static ClipboardPasteMessage DecodeClipboardPaste(byte[] p)
+    {
+        if (p.Length < 11) throw new InvalidDataException($"CLIPBOARD_PASTE 载荷长度 {p.Length} < 最低 11");
+        uint id = BinaryPrimitives.ReadUInt32LittleEndian(p);
+        if (id == 0) throw new InvalidDataException("CLIPBOARD_PASTE id 不能为 0");
+        byte kind = p[4];
+        if (!ProtocolConsts.ClipboardPaste.IsValidKind(kind))
+            throw new InvalidDataException($"CLIPBOARD_PASTE kind {kind} 越界（1..2）");
+        uint total = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(5));
+        var maxTotal = ProtocolConsts.ClipboardPaste.MaxTotalFor(kind);
+        if (total < 1 || total > maxTotal)
+            throw new InvalidDataException(
+                $"CLIPBOARD_PASTE total {total} 越界（1..{maxTotal}，kind={kind}）");
+        var data = p.AsSpan(10).ToArray();
+        if (data.Length > ProtocolConsts.ClipboardPaste.MaxChunkDataBytes)
+            throw new InvalidDataException(
+                $"CLIPBOARD_PASTE 数据块 {data.Length} 字节超上限 {ProtocolConsts.ClipboardPaste.MaxChunkDataBytes}");
+        return new ClipboardPasteMessage(id, kind, (int)total, (p[9] & 0x01) != 0, data);
+    }
+
+    private static byte[] EncodeClipboardPasteAck(ClipboardPasteAckMessage a)
+    {
+        if (!ProtocolConsts.ClipboardPaste.Result.IsValid(a.Result))
+            throw new InvalidOperationException($"CLIPBOARD_PASTE_ACK result {a.Result} 越界（0..4）");
+        var payload = new byte[5];
+        BinaryPrimitives.WriteUInt32LittleEndian(payload, a.Id);
+        payload[4] = a.Result;
+        return payload;
+    }
+
+    private static ClipboardPasteAckMessage DecodeClipboardPasteAck(byte[] p)
+    {
+        if (p.Length != 5) throw new InvalidDataException($"载荷长度 {p.Length} ≠ 期望 5");
+        byte result = p[4];
+        if (!ProtocolConsts.ClipboardPaste.Result.IsValid(result))
+            throw new InvalidDataException($"CLIPBOARD_PASTE_ACK result {result} 越界（0..4）");
+        return new ClipboardPasteAckMessage(BinaryPrimitives.ReadUInt32LittleEndian(p), result);
+    }
+
     /// <summary>FILE_OFFER 编码：[tid][nameLen][name UTF-8][size:u64 LE][sha256:32B]（协议 v1.2/0.8.0）。</summary>
     private static byte[] EncodeFileOffer(FileOfferMessage o)
     {
@@ -479,6 +598,502 @@ public static class FrameCodec
         BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(2), (ushort)s.UnderrunCount);
         BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(4), (ushort)s.DroppedFrames);
         return payload;
+    }
+
+    /// <summary>
+    /// MIC_CFG 编码：[codec][sampleRate:u32 LE][channels][bitrateKbps:u16 LE][ascLen][asc]
+    /// （协议 v1.10/0.33.0；布局与 AUDIO_CFG 相同、方向相反）。
+    /// </summary>
+    private static byte[] EncodeMicCfg(MicCfgMessage c)
+    {
+        if (c.Codec != ProtocolConsts.Mic.CodecAacLc)
+            throw new InvalidOperationException($"MIC_CFG codec {c.Codec} 未收录（当前仅 AAC-LC=1）");
+        if (c.Asc.Length == 0 || c.Asc.Length > ProtocolConsts.Mic.MaxAscBytes)
+            throw new InvalidOperationException($"MIC_CFG asc {c.Asc.Length} 字节越界（1..{ProtocolConsts.Mic.MaxAscBytes}）");
+        if (c.SampleRate <= 0) throw new InvalidOperationException("MIC_CFG sampleRate 必须为正");
+        if (c.Channels is < 1 or > 2)
+            throw new InvalidOperationException($"MIC_CFG channels {c.Channels} 越界（1..2）");
+        var payload = new byte[9 + c.Asc.Length];
+        payload[0] = c.Codec;
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(1), (uint)c.SampleRate);
+        payload[5] = c.Channels;
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(6), c.BitrateKbps);
+        payload[8] = (byte)c.Asc.Length;
+        c.Asc.CopyTo(payload, 9);
+        return payload;
+    }
+
+    private static MicCfgMessage DecodeMicCfg(byte[] p)
+    {
+        if (p.Length < 10) throw new InvalidDataException("MIC_CFG 载荷过短（codec+sampleRate+channels+bitrateKbps+ascLen+asc≥1B）");
+        byte codec = p[0];
+        if (codec != ProtocolConsts.Mic.CodecAacLc)
+            throw new InvalidDataException($"MIC_CFG codec {codec} 未收录（当前仅 AAC-LC=1）");
+        int ascLen = p[8];
+        if (ascLen < 1 || ascLen > ProtocolConsts.Mic.MaxAscBytes)
+            throw new InvalidDataException($"MIC_CFG ascLen {ascLen} 越界（1..{ProtocolConsts.Mic.MaxAscBytes}）");
+        if (p.Length != 9 + ascLen)
+            throw new InvalidDataException($"MIC_CFG 载荷长度 {p.Length} ≠ 期望 {9 + ascLen}");
+        byte channels = p[5];
+        if (channels is < 1 or > 2)
+            throw new InvalidDataException($"MIC_CFG channels {channels} 越界（1..2）");
+        int sampleRate = (int)BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(1));
+        if (sampleRate <= 0) throw new InvalidDataException("MIC_CFG sampleRate 必须为正");
+        var asc = new byte[ascLen];
+        Buffer.BlockCopy(p, 9, asc, 0, ascLen);
+        return new MicCfgMessage(
+            codec,
+            sampleRate,
+            channels,
+            BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(6)),
+            asc);
+    }
+
+    /// <summary>MIC_DATA 编码：[flags=0][data ≤4095B]。</summary>
+    private static byte[] EncodeMicData(MicDataMessage d)
+    {
+        if (d.Data.Length == 0 || d.Data.Length > ProtocolConsts.Mic.MaxDataBytes)
+            throw new InvalidOperationException($"MIC_DATA 数据 {d.Data.Length} 字节越界（1..{ProtocolConsts.Mic.MaxDataBytes}）");
+        var payload = new byte[1 + d.Data.Length];
+        payload[0] = 0x00;
+        d.Data.CopyTo(payload, 1);
+        return payload;
+    }
+
+    private static MicDataMessage DecodeMicData(byte[] p)
+    {
+        if (p.Length < 2) throw new InvalidDataException("MIC_DATA 载荷过短（flags+数据≥1B）");
+        if (p[0] != 0x00) throw new InvalidDataException($"MIC_DATA flags 保留位非 0: 0x{p[0]:X2}");
+        return new MicDataMessage(p.AsSpan(1).ToArray());
+    }
+
+    private static MicReqMessage DecodeMicReq(byte[] p)
+    {
+        if (p.Length != 1) throw new InvalidDataException($"载荷长度 {p.Length} ≠ 期望 1");
+        return p[0] switch
+        {
+            0x00 => new MicReqMessage(On: false),
+            0x01 => new MicReqMessage(On: true),
+            _ => throw new InvalidDataException($"MIC_REQ on 值非法: 0x{p[0]:X2}（仅 0/1）"),
+        };
+    }
+
+    private static byte[] EncodeMicStat(MicStatMessage s)
+    {
+        var payload = new byte[6];
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0), (ushort)s.BufferedMs);
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(2), (ushort)s.UnderrunCount);
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(4), (ushort)s.DroppedFrames);
+        return payload;
+    }
+
+    // ---------- FOLDER_*（协议 v1.11/0.36.0，docs/protocol.md §4） ----------
+
+    /// <summary>FOLDER_SYNC 编码：[count][root×(id:16B|flags|nameLen|name|pathLen:u16|path|itemCount:u16)]。</summary>
+    private static byte[] EncodeFolderSync(FolderSyncMessage s)
+    {
+        int count = s.Roots.Count;
+        if (count > ProtocolConsts.Folder.MaxRoots)
+            throw new InvalidOperationException($"FOLDER_SYNC 条目数 {count} 越界（≤{ProtocolConsts.Folder.MaxRoots}）");
+        using var ms = new MemoryStream();
+        ms.WriteByte((byte)count);
+        foreach (var root in s.Roots)
+        {
+            var id = HexTo16(root.Id, "FOLDER_SYNC rootId");
+            var name = System.Text.Encoding.UTF8.GetBytes(root.Name ?? "");
+            var path = System.Text.Encoding.UTF8.GetBytes(root.Path ?? "");
+            if (name.Length > ProtocolConsts.Folder.RootNameMaxBytes)
+                throw new InvalidOperationException($"FOLDER_SYNC 名称 {name.Length} 字节超上限 {ProtocolConsts.Folder.RootNameMaxBytes}");
+            if (path.Length > ProtocolConsts.Folder.RootPathMaxBytes)
+                throw new InvalidOperationException($"FOLDER_SYNC 路径 {path.Length} 字节超上限 {ProtocolConsts.Folder.RootPathMaxBytes}");
+            if (root.ItemCount is < 0 or > ushort.MaxValue)
+                throw new InvalidOperationException($"FOLDER_SYNC itemCount {root.ItemCount} 越界（0..65535）");
+            ms.Write(id);
+            ms.WriteByte(root.Available ? ProtocolConsts.Folder.RootFlagAvailable : (byte)0);
+            ms.WriteByte((byte)name.Length);
+            ms.Write(name);
+            WriteU16(ms, (ushort)path.Length);
+            ms.Write(path);
+            WriteU16(ms, (ushort)root.ItemCount);
+        }
+        return ms.ToArray();
+    }
+
+    private static FolderSyncMessage DecodeFolderSync(byte[] p)
+    {
+        if (p.Length < 1) throw new InvalidDataException("FOLDER_SYNC 载荷缺少 count");
+        int count = p[0];
+        if (count > ProtocolConsts.Folder.MaxRoots)
+            throw new InvalidDataException($"FOLDER_SYNC 条目数 {count} 越界（≤{ProtocolConsts.Folder.MaxRoots}）");
+        var roots = new List<FolderRootInfo>(count);
+        int i = 1;
+        for (int n = 0; n < count; n++)
+        {
+            if (p.Length - i < ProtocolConsts.Folder.RootIdBytes + 2)
+                throw new InvalidDataException($"FOLDER_SYNC 条目 {n} 截断（id/flags/nameLen）");
+            var id = BytesToHex(p, i, ProtocolConsts.Folder.RootIdBytes);
+            i += ProtocolConsts.Folder.RootIdBytes;
+            byte flags = p[i++];
+            if ((flags & ~ProtocolConsts.Folder.RootFlagAvailable) != 0)
+                throw new InvalidDataException($"FOLDER_SYNC 条目 {n} flags 保留位非 0: 0x{flags:X2}");
+            int nameLen = p[i++];
+            if (nameLen > ProtocolConsts.Folder.RootNameMaxBytes)
+                throw new InvalidDataException($"FOLDER_SYNC 条目 {n} nameLen {nameLen} 超上限 {ProtocolConsts.Folder.RootNameMaxBytes}");
+            if (p.Length - i < nameLen)
+                throw new InvalidDataException($"FOLDER_SYNC 条目 {n} name 截断");
+            var name = System.Text.Encoding.UTF8.GetString(p, i, nameLen);
+            i += nameLen;
+            if (p.Length - i < 2)
+                throw new InvalidDataException($"FOLDER_SYNC 条目 {n} 缺少 pathLen");
+            int pathLen = BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(i));
+            i += 2;
+            if (pathLen > ProtocolConsts.Folder.RootPathMaxBytes)
+                throw new InvalidDataException($"FOLDER_SYNC 条目 {n} pathLen {pathLen} 超上限 {ProtocolConsts.Folder.RootPathMaxBytes}");
+            if (p.Length - i < pathLen)
+                throw new InvalidDataException($"FOLDER_SYNC 条目 {n} path 截断");
+            var path = System.Text.Encoding.UTF8.GetString(p, i, pathLen);
+            i += pathLen;
+            if (p.Length - i < 2)
+                throw new InvalidDataException($"FOLDER_SYNC 条目 {n} 缺少 itemCount");
+            int itemCount = BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(i));
+            i += 2;
+            roots.Add(new FolderRootInfo(
+                id,
+                (flags & ProtocolConsts.Folder.RootFlagAvailable) != 0,
+                name, path, itemCount));
+        }
+        if (i != p.Length)
+            throw new InvalidDataException($"FOLDER_SYNC 载荷尾部多余 {p.Length - i} 字节");
+        return new FolderSyncMessage(roots);
+    }
+
+    /// <summary>FOLDER_LIST_REQ 编码：[reqId:u16][rootId:16B][startIndex:u16][pathLen:u16][relPath]。</summary>
+    private static byte[] EncodeFolderListRequest(FolderListRequestMessage r)
+    {
+        var path = EncodeRelPath(r.RelativePath, "FOLDER_LIST_REQ");
+        using var ms = new MemoryStream();
+        WriteU16(ms, r.ReqId);
+        ms.Write(HexTo16(r.RootId, "FOLDER_LIST_REQ rootId"));
+        WriteU16(ms, r.StartIndex);
+        WriteU16(ms, (ushort)path.Length);
+        ms.Write(path);
+        return ms.ToArray();
+    }
+
+    private static FolderListRequestMessage DecodeFolderListRequest(byte[] p)
+    {
+        int fixedLen = 2 + ProtocolConsts.Folder.RootIdBytes + 2 + 2;
+        if (p.Length < fixedLen) throw new InvalidDataException("FOLDER_LIST_REQ 载荷过短");
+        int pathLen = BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(2 + ProtocolConsts.Folder.RootIdBytes + 2));
+        if (pathLen > ProtocolConsts.Folder.MaxRelPathBytes)
+            throw new InvalidDataException($"FOLDER_LIST_REQ pathLen {pathLen} 超上限 {ProtocolConsts.Folder.MaxRelPathBytes}");
+        if (p.Length != fixedLen + pathLen)
+            throw new InvalidDataException($"FOLDER_LIST_REQ 载荷长度 {p.Length} ≠ 期望 {fixedLen + pathLen}");
+        return new FolderListRequestMessage(
+            BinaryPrimitives.ReadUInt16LittleEndian(p),
+            BytesToHex(p, 2, ProtocolConsts.Folder.RootIdBytes),
+            BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(2 + ProtocolConsts.Folder.RootIdBytes)),
+            System.Text.Encoding.UTF8.GetString(p, fixedLen, pathLen));
+    }
+
+    /// <summary>FOLDER_LIST 编码：26B header + entry×(nameLen|name|flags|size:u64|mtime:u32|thumbId:16B)。</summary>
+    private static byte[] EncodeFolderList(FolderListMessage l)
+    {
+        int count = l.Entries.Count;
+        if (count > ProtocolConsts.Folder.MaxEntriesPerFrame)
+            throw new InvalidOperationException($"FOLDER_LIST 条目数 {count} 超上限 {ProtocolConsts.Folder.MaxEntriesPerFrame}");
+        if (!ProtocolConsts.Folder.ListResult.IsValid(l.Result))
+            throw new InvalidOperationException($"FOLDER_LIST result {l.Result} 越界（0..4）");
+        if ((l.Flags & ~ProtocolConsts.Folder.ListFlagTruncated) != 0)
+            throw new InvalidOperationException($"FOLDER_LIST flags 保留位非 0: 0x{l.Flags:X2}");
+        if (l.Total > ProtocolConsts.Folder.MaxEntries)
+            throw new InvalidOperationException($"FOLDER_LIST total {l.Total} 超上限 {ProtocolConsts.Folder.MaxEntries}");
+        using var ms = new MemoryStream();
+        WriteU16(ms, l.ReqId);
+        ms.Write(HexTo16(l.RootId, "FOLDER_LIST rootId"));
+        WriteU16(ms, l.StartIndex);
+        WriteU16(ms, l.Total);
+        WriteU16(ms, (ushort)count);
+        ms.WriteByte(l.Result);
+        ms.WriteByte(l.Flags);
+        foreach (var entry in l.Entries)
+        {
+            var name = System.Text.Encoding.UTF8.GetBytes(entry.Name ?? "");
+            if (name.Length < 1 || name.Length > ProtocolConsts.Folder.EntryNameMaxBytes)
+                throw new InvalidOperationException($"FOLDER_LIST 名称 {name.Length} 字节越界（1..{ProtocolConsts.Folder.EntryNameMaxBytes}）");
+            if ((entry.Flags & ~(ProtocolConsts.Folder.EntryFlagDir | ProtocolConsts.Folder.EntryFlagThumb
+                                 | ProtocolConsts.Folder.EntryFlagPreviewImage | ProtocolConsts.Folder.EntryFlagPreviewText)) != 0)
+                throw new InvalidOperationException($"FOLDER_LIST 条目 flags 保留位非 0: 0x{entry.Flags:X2}");
+            ms.WriteByte((byte)name.Length);
+            ms.Write(name);
+            ms.WriteByte(entry.Flags);
+            WriteU64(ms, entry.Size);
+            WriteU32(ms, entry.Mtime);
+            ms.Write(HexTo16(entry.ThumbId, "FOLDER_LIST thumbId"));
+        }
+        var payload = ms.ToArray();
+        if (payload.Length > ProtocolConsts.MaxPayloadSize)
+            throw new InvalidOperationException($"FOLDER_LIST payload {payload.Length} 超上限 {ProtocolConsts.MaxPayloadSize}");
+        return payload;
+    }
+
+    private static FolderListMessage DecodeFolderList(byte[] p)
+    {
+        const int headerLen = 2 + ProtocolConsts.Folder.RootIdBytes + 2 + 2 + 2 + 1 + 1;
+        if (p.Length < headerLen) throw new InvalidDataException("FOLDER_LIST 载荷过短");
+        int count = BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(2 + ProtocolConsts.Folder.RootIdBytes + 2 + 2));
+        if (count > ProtocolConsts.Folder.MaxEntriesPerFrame)
+            throw new InvalidDataException($"FOLDER_LIST 条目数 {count} 超上限 {ProtocolConsts.Folder.MaxEntriesPerFrame}");
+        byte result = p[headerLen - 2];
+        byte flags = p[headerLen - 1];
+        if (!ProtocolConsts.Folder.ListResult.IsValid(result))
+            throw new InvalidDataException($"FOLDER_LIST result {result} 越界（0..4）");
+        if ((flags & ~ProtocolConsts.Folder.ListFlagTruncated) != 0)
+            throw new InvalidDataException($"FOLDER_LIST flags 保留位非 0: 0x{flags:X2}");
+        int total = BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(2 + ProtocolConsts.Folder.RootIdBytes + 2));
+        if (total > ProtocolConsts.Folder.MaxEntries)
+            throw new InvalidDataException($"FOLDER_LIST total {total} 超上限 {ProtocolConsts.Folder.MaxEntries}");
+        var entries = new List<FolderEntryInfo>(count);
+        int i = headerLen;
+        for (int n = 0; n < count; n++)
+        {
+            if (p.Length - i < 1) throw new InvalidDataException($"FOLDER_LIST 条目 {n} 缺少 nameLen");
+            int nameLen = p[i++];
+            if (nameLen < 1 || nameLen > ProtocolConsts.Folder.EntryNameMaxBytes)
+                throw new InvalidDataException(
+                    $"FOLDER_LIST 条目 {n} nameLen {nameLen} 越界（1..{ProtocolConsts.Folder.EntryNameMaxBytes}）");
+            int fixedEntry = 1 + 8 + 4 + ProtocolConsts.Folder.ThumbIdBytes;
+            if (p.Length - i < nameLen + fixedEntry)
+                throw new InvalidDataException($"FOLDER_LIST 条目 {n} 截断");
+            var name = System.Text.Encoding.UTF8.GetString(p, i, nameLen);
+            i += nameLen;
+            byte entryFlags = p[i++];
+            const byte allowed = ProtocolConsts.Folder.EntryFlagDir | ProtocolConsts.Folder.EntryFlagThumb
+                                 | ProtocolConsts.Folder.EntryFlagPreviewImage | ProtocolConsts.Folder.EntryFlagPreviewText;
+            if ((entryFlags & ~allowed) != 0)
+                throw new InvalidDataException($"FOLDER_LIST 条目 {n} flags 保留位非 0: 0x{entryFlags:X2}");
+            ulong size = BinaryPrimitives.ReadUInt64LittleEndian(p.AsSpan(i));
+            i += 8;
+            uint mtime = BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(i));
+            i += 4;
+            var thumbId = BytesToHex(p, i, ProtocolConsts.Folder.ThumbIdBytes);
+            i += ProtocolConsts.Folder.ThumbIdBytes;
+            entries.Add(new FolderEntryInfo(name, entryFlags, size, mtime, thumbId));
+        }
+        if (i != p.Length)
+            throw new InvalidDataException($"FOLDER_LIST 载荷尾部多余 {p.Length - i} 字节");
+        return new FolderListMessage(
+            BinaryPrimitives.ReadUInt16LittleEndian(p),
+            BytesToHex(p, 2, ProtocolConsts.Folder.RootIdBytes),
+            BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(2 + ProtocolConsts.Folder.RootIdBytes)),
+            (ushort)total,
+            result, flags, entries);
+    }
+
+    /// <summary>FOLDER_ACTION 编码：[reqId:u16][rootId:16B][action:u8][pathLen:u16][relPath]。</summary>
+    private static byte[] EncodeFolderAction(FolderActionMessage a)
+    {
+        if (!ProtocolConsts.Folder.Action.IsValidRequest(a.Action))
+            throw new InvalidOperationException($"FOLDER_ACTION action {a.Action} 越界（1..4）");
+        var path = EncodeRelPath(a.RelativePath, "FOLDER_ACTION");
+        using var ms = new MemoryStream();
+        WriteU16(ms, a.ReqId);
+        ms.Write(HexTo16(a.RootId, "FOLDER_ACTION rootId"));
+        ms.WriteByte(a.Action);
+        WriteU16(ms, (ushort)path.Length);
+        ms.Write(path);
+        return ms.ToArray();
+    }
+
+    private static FolderActionMessage DecodeFolderAction(byte[] p)
+    {
+        int fixedLen = 2 + ProtocolConsts.Folder.RootIdBytes + 1 + 2;
+        if (p.Length < fixedLen) throw new InvalidDataException("FOLDER_ACTION 载荷过短");
+        byte action = p[2 + ProtocolConsts.Folder.RootIdBytes];
+        if (!ProtocolConsts.Folder.Action.IsValidRequest(action))
+            throw new InvalidDataException($"FOLDER_ACTION action {action} 越界（1..4）");
+        int pathLenAt = 2 + ProtocolConsts.Folder.RootIdBytes + 1;
+        int pathLen = BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(pathLenAt));
+        if (pathLen > ProtocolConsts.Folder.MaxRelPathBytes)
+            throw new InvalidDataException(
+                $"FOLDER_ACTION pathLen {pathLen} 超上限 {ProtocolConsts.Folder.MaxRelPathBytes}");
+        if (p.Length != fixedLen + pathLen)
+            throw new InvalidDataException($"FOLDER_ACTION 载荷长度 {p.Length} ≠ 期望 {fixedLen + pathLen}");
+        return new FolderActionMessage(
+            BinaryPrimitives.ReadUInt16LittleEndian(p),
+            BytesToHex(p, 2, ProtocolConsts.Folder.RootIdBytes),
+            action,
+            System.Text.Encoding.UTF8.GetString(p, fixedLen, pathLen));
+    }
+
+    /// <summary>FOLDER_RESULT 编码：[reqId:u16][action:u8][result:u8]。</summary>
+    private static byte[] EncodeFolderResult(FolderResultMessage r)
+    {
+        if (!ProtocolConsts.Folder.Action.IsValidResultAction(r.Action))
+            throw new InvalidOperationException($"FOLDER_RESULT action {r.Action} 越界（1..5）");
+        if (!ProtocolConsts.Folder.Result.IsValid(r.Result))
+            throw new InvalidOperationException($"FOLDER_RESULT result {r.Result} 越界（0..6）");
+        return [ (byte)(r.ReqId & 0xFF), (byte)(r.ReqId >> 8), r.Action, r.Result ];
+    }
+
+    private static FolderResultMessage DecodeFolderResult(byte[] p)
+    {
+        if (p.Length != 4) throw new InvalidDataException($"FOLDER_RESULT 载荷长度 {p.Length} ≠ 期望 4");
+        byte action = p[2];
+        byte result = p[3];
+        if (!ProtocolConsts.Folder.Action.IsValidResultAction(action))
+            throw new InvalidDataException($"FOLDER_RESULT action {action} 越界（1..5）");
+        if (!ProtocolConsts.Folder.Result.IsValid(result))
+            throw new InvalidDataException($"FOLDER_RESULT result {result} 越界（0..6）");
+        return new FolderResultMessage(
+            BinaryPrimitives.ReadUInt16LittleEndian(p), action, result);
+    }
+
+    /// <summary>FOLDER_THUMB 编码：[thumbId:16B][flags][data ≤4079B]；flags bit0=FIN。</summary>
+    private static byte[] EncodeFolderThumb(FolderThumbMessage t)
+    {
+        if (t.Data.Length < 1 || t.Data.Length > ProtocolConsts.Folder.ThumbChunkDataBytes)
+            throw new InvalidOperationException(
+                $"FOLDER_THUMB 数据块 {t.Data.Length} 字节越界（1..{ProtocolConsts.Folder.ThumbChunkDataBytes}）");
+        var payload = new byte[ProtocolConsts.Folder.ThumbIdBytes + 1 + t.Data.Length];
+        HexTo16(t.ThumbId, "FOLDER_THUMB thumbId").CopyTo(payload, 0);
+        payload[ProtocolConsts.Folder.ThumbIdBytes] = t.Fin ? (byte)0x01 : (byte)0x00;
+        t.Data.CopyTo(payload, ProtocolConsts.Folder.ThumbIdBytes + 1);
+        return payload;
+    }
+
+    private static FolderThumbMessage DecodeFolderThumb(byte[] p)
+    {
+        if (p.Length < ProtocolConsts.Folder.ThumbIdBytes + 1)
+            throw new InvalidDataException("FOLDER_THUMB 载荷过短");
+        byte flags = p[ProtocolConsts.Folder.ThumbIdBytes];
+        if ((flags & ~0x01) != 0)
+            throw new InvalidDataException($"FOLDER_THUMB flags 保留位非 0: 0x{flags:X2}");
+        return new FolderThumbMessage(
+            BytesToHex(p, 0, ProtocolConsts.Folder.ThumbIdBytes),
+            (flags & 0x01) != 0,
+            p.AsSpan(ProtocolConsts.Folder.ThumbIdBytes + 1).ToArray());
+    }
+
+    /// <summary>FOLDER_PREVIEW_REQ 编码：[reqId][rootId:16B][kind:u8][pathLen:u16][relPath]。</summary>
+    private static byte[] EncodeFolderPreviewRequest(FolderPreviewRequestMessage r)
+    {
+        if (!ProtocolConsts.Folder.PreviewKind.IsValid(r.Kind))
+            throw new InvalidOperationException($"FOLDER_PREVIEW_REQ kind {r.Kind} 越界（1..2）");
+        var path = EncodeRelPath(r.RelativePath, "FOLDER_PREVIEW_REQ");
+        using var ms = new MemoryStream();
+        WriteU16(ms, r.ReqId);
+        ms.Write(HexTo16(r.RootId, "FOLDER_PREVIEW_REQ rootId"));
+        ms.WriteByte(r.Kind);
+        WriteU16(ms, (ushort)path.Length);
+        ms.Write(path);
+        return ms.ToArray();
+    }
+
+    private static FolderPreviewRequestMessage DecodeFolderPreviewRequest(byte[] p)
+    {
+        int fixedLen = 2 + ProtocolConsts.Folder.RootIdBytes + 1 + 2;
+        if (p.Length < fixedLen) throw new InvalidDataException("FOLDER_PREVIEW_REQ 载荷过短");
+        byte kind = p[2 + ProtocolConsts.Folder.RootIdBytes];
+        if (!ProtocolConsts.Folder.PreviewKind.IsValid(kind))
+            throw new InvalidDataException($"FOLDER_PREVIEW_REQ kind {kind} 越界（1..2）");
+        int pathLenAt = 2 + ProtocolConsts.Folder.RootIdBytes + 1;
+        int pathLen = BinaryPrimitives.ReadUInt16LittleEndian(p.AsSpan(pathLenAt));
+        if (pathLen > ProtocolConsts.Folder.MaxRelPathBytes)
+            throw new InvalidDataException(
+                $"FOLDER_PREVIEW_REQ pathLen {pathLen} 超上限 {ProtocolConsts.Folder.MaxRelPathBytes}");
+        if (p.Length != fixedLen + pathLen)
+            throw new InvalidDataException($"FOLDER_PREVIEW_REQ 载荷长度 {p.Length} ≠ 期望 {fixedLen + pathLen}");
+        return new FolderPreviewRequestMessage(
+            BinaryPrimitives.ReadUInt16LittleEndian(p),
+            BytesToHex(p, 2, ProtocolConsts.Folder.RootIdBytes),
+            kind,
+            System.Text.Encoding.UTF8.GetString(p, fixedLen, pathLen));
+    }
+
+    /// <summary>FOLDER_PREVIEW 编码：[reqId][kind][total:u32][flags][data ≤4088B]；flags bit0=FIN/bit1=TRUNCATED。</summary>
+    private static byte[] EncodeFolderPreview(FolderPreviewMessage m)
+    {
+        if (!ProtocolConsts.Folder.PreviewKind.IsValid(m.Kind))
+            throw new InvalidOperationException($"FOLDER_PREVIEW kind {m.Kind} 越界（1..2）");
+        int maxTotal = m.Kind == ProtocolConsts.Folder.PreviewKind.Image
+            ? ProtocolConsts.Folder.MaxPreviewImageBytes
+            : ProtocolConsts.Folder.MaxPreviewTextBytes;
+        if (m.Total < 1 || m.Total > maxTotal)
+            throw new InvalidOperationException($"FOLDER_PREVIEW total {m.Total} 越界（1..{maxTotal}）");
+        if (m.Data.Length < 1 || m.Data.Length > ProtocolConsts.Folder.PreviewChunkDataBytes)
+            throw new InvalidOperationException(
+                $"FOLDER_PREVIEW 数据块 {m.Data.Length} 字节越界（1..{ProtocolConsts.Folder.PreviewChunkDataBytes}）");
+        if (m.Data.Length > m.Total)
+            throw new InvalidOperationException($"FOLDER_PREVIEW 数据块 {m.Data.Length} > total {m.Total}");
+        byte flags = (byte)((m.Fin ? ProtocolConsts.Folder.PreviewFlagFin : 0)
+                            | (m.Truncated ? ProtocolConsts.Folder.PreviewFlagTruncated : 0));
+        var payload = new byte[8 + m.Data.Length];
+        BinaryPrimitives.WriteUInt16LittleEndian(payload.AsSpan(0), m.ReqId);
+        payload[2] = m.Kind;
+        BinaryPrimitives.WriteUInt32LittleEndian(payload.AsSpan(3), (uint)m.Total);
+        payload[7] = flags;
+        m.Data.CopyTo(payload, 8);
+        return payload;
+    }
+
+    private static FolderPreviewMessage DecodeFolderPreview(byte[] p)
+    {
+        if (p.Length < 8) throw new InvalidDataException("FOLDER_PREVIEW 载荷过短");
+        byte kind = p[2];
+        if (!ProtocolConsts.Folder.PreviewKind.IsValid(kind))
+            throw new InvalidDataException($"FOLDER_PREVIEW kind {kind} 越界（1..2）");
+        int total = (int)BinaryPrimitives.ReadUInt32LittleEndian(p.AsSpan(3));
+        int maxTotal = kind == ProtocolConsts.Folder.PreviewKind.Image
+            ? ProtocolConsts.Folder.MaxPreviewImageBytes
+            : ProtocolConsts.Folder.MaxPreviewTextBytes;
+        if (total < 1 || total > maxTotal)
+            throw new InvalidDataException($"FOLDER_PREVIEW total {total} 越界（1..{maxTotal}）");
+        byte flags = p[7];
+        if ((flags & ~(ProtocolConsts.Folder.PreviewFlagFin | ProtocolConsts.Folder.PreviewFlagTruncated)) != 0)
+            throw new InvalidDataException($"FOLDER_PREVIEW flags 保留位非 0: 0x{flags:X2}");
+        int dataLen = p.Length - 8;
+        if (dataLen < 1 || dataLen > ProtocolConsts.Folder.PreviewChunkDataBytes)
+            throw new InvalidDataException(
+                $"FOLDER_PREVIEW 数据块 {dataLen} 字节越界（1..{ProtocolConsts.Folder.PreviewChunkDataBytes}）");
+        if (dataLen > total)
+            throw new InvalidDataException($"FOLDER_PREVIEW 数据块 {dataLen} > total {total}");
+        return new FolderPreviewMessage(
+            BinaryPrimitives.ReadUInt16LittleEndian(p),
+            kind, total,
+            (flags & ProtocolConsts.Folder.PreviewFlagFin) != 0,
+            (flags & ProtocolConsts.Folder.PreviewFlagTruncated) != 0,
+            p.AsSpan(8).ToArray());
+    }
+
+    private static byte[] EncodeRelPath(string? relPath, string what)
+    {
+        var bytes = System.Text.Encoding.UTF8.GetBytes(relPath ?? "");
+        if (bytes.Length > ProtocolConsts.Folder.MaxRelPathBytes)
+            throw new InvalidOperationException(
+                $"{what} 相对路径 {bytes.Length} 字节超上限 {ProtocolConsts.Folder.MaxRelPathBytes}");
+        return bytes;
+    }
+
+    private static void WriteU16(Stream s, ushort value)
+    {
+        Span<byte> buffer = stackalloc byte[2];
+        BinaryPrimitives.WriteUInt16LittleEndian(buffer, value);
+        s.Write(buffer);
+    }
+
+    private static void WriteU32(Stream s, uint value)
+    {
+        Span<byte> buffer = stackalloc byte[4];
+        BinaryPrimitives.WriteUInt32LittleEndian(buffer, value);
+        s.Write(buffer);
+    }
+
+    private static void WriteU64(Stream s, ulong value)
+    {
+        Span<byte> buffer = stackalloc byte[8];
+        BinaryPrimitives.WriteUInt64LittleEndian(buffer, value);
+        s.Write(buffer);
     }
 
     /// <summary>

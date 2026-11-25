@@ -250,6 +250,131 @@
       "name": "clipboard_image_ack",
       "desc": "CLIPBOARD_IMAGE_ACK id=1 result=0 已入库",
       "hex": "05003C3D0100000000"
+    },
+    {
+      "name": "clipboard_paste_text_single_fin",
+      "desc": "CLIPBOARD_PASTE 文本单帧 FIN id=1 kind=TEXT total=6 data=你好",
+      "hex": "10003D2B01000000010600000001E4BDA0E5A5BD"
+    },
+    {
+      "name": "clipboard_paste_text_chunk_first",
+      "desc": "CLIPBOARD_PASTE 文本分帧第 1 帧 id=2 kind=TEXT total=6 flags=0 data=你",
+      "hex": "0D003D2C02000000010600000000E4BDA0"
+    },
+    {
+      "name": "clipboard_paste_text_chunk_fin",
+      "desc": "CLIPBOARD_PASTE 文本分帧第 2 帧 id=2 kind=TEXT total=6 flags=FIN data=好",
+      "hex": "0D003D2D02000000010600000001E5A5BD"
+    },
+    {
+      "name": "clipboard_paste_image_fin",
+      "desc": "CLIPBOARD_PASTE 图片单帧 FIN id=3 kind=IMAGE total=8 data=PNG magic 8B",
+      "hex": "12003D2E0300000002080000000189504E470D0A1A0A"
+    },
+    {
+      "name": "clipboard_paste_ack",
+      "desc": "CLIPBOARD_PASTE_ACK id=1 result=0 已写剪贴板并注入 Ctrl+V",
+      "hex": "05003E2F0100000000"
+    },
+    {
+      "name": "mic_req_on",
+      "desc": "MIC_REQ on=1 手机请求开启麦克风",
+      "hex": "01003F3001"
+    },
+    {
+      "name": "mic_req_off",
+      "desc": "MIC_REQ on=0 手机请求关闭麦克风",
+      "hex": "01003F3100"
+    },
+    {
+      "name": "mic_cfg",
+      "desc": "MIC_CFG AAC-LC 48k mono 48kbps asc=1188",
+      "hex": "0B0042320180BB0000013000021188"
+    },
+    {
+      "name": "mic_data",
+      "desc": "MIC_DATA flags=0 data=DEADBEEF",
+      "hex": "0500433300DEADBEEF"
+    },
+    {
+      "name": "mic_stat",
+      "desc": "MIC_STAT buffered=96ms underrun=1 drop=3",
+      "hex": "06004434600001000300"
+    },
+    {
+      "name": "mic_stop_failed",
+      "desc": "MIC_STOP reason=2 启动失败",
+      "hex": "0100453502"
+    },
+    {
+      "name": "mic_stop_conflict",
+      "desc": "MIC_STOP reason=4 端点冲突（回环风险）",
+      "hex": "0100453604"
+    },
+    {
+      "name": "folder_sync",
+      "desc": "FOLDER_SYNC 2 个文件夹（可用 文档 / 不可用 下载）",
+      "hex": "6000463002000102030405060708090A0B0C0D0E0F0106E69687E6A1A31B00443A5C50726F6A6563745C53696D706C65546F7563685C646F63732A00101112131415161718191A1B1C1D1E1F0006E4B88BE8BDBD0C00443A5C446F776E6C6F6164730700"
+    },
+    {
+      "name": "folder_sync_empty",
+      "desc": "FOLDER_SYNC 空列表（count=0）",
+      "hex": "0100463100"
+    },
+    {
+      "name": "folder_list_req",
+      "desc": "FOLDER_LIST_REQ req=1 root=00..0f start=0 path=src",
+      "hex": "190047320100000102030405060708090A0B0C0D0E0F00000300737263"
+    },
+    {
+      "name": "folder_list_ok",
+      "desc": "FOLDER_LIST 目录 src + 文件 logo.png（含缩略图 id）",
+      "hex": "610048330100000102030405060708090A0B0C0D0E0F00000200020000000373726301000000000000000000F1536500000000000000000000000000000000086C6F676F2E706E670640E201000000000064F15365A0A1A2A3A4A5A6A7A8A9AAABACADAEAF"
+    },
+    {
+      "name": "folder_list_not_found",
+      "desc": "FOLDER_LIST result=1 NOT_FOUND",
+      "hex": "1A0048340200000102030405060708090A0B0C0D0E0F0000000000000100"
+    },
+    {
+      "name": "folder_action_open",
+      "desc": "FOLDER_ACTION req=3 action=1 OPEN a.txt",
+      "hex": "1A0049350300000102030405060708090A0B0C0D0E0F010500612E747874"
+    },
+    {
+      "name": "folder_action_download",
+      "desc": "FOLDER_ACTION req=4 action=3 DOWNLOAD docs/logo.png",
+      "hex": "220049360400000102030405060708090A0B0C0D0E0F030D00646F63732F6C6F676F2E706E67"
+    },
+    {
+      "name": "folder_result_ok",
+      "desc": "FOLDER_RESULT req=4 action=3 DOWNLOAD result=0 OK",
+      "hex": "04004A3704000300"
+    },
+    {
+      "name": "folder_thumb_req",
+      "desc": "FOLDER_THUMB_REQ thumbId=a0..af",
+      "hex": "10004B38A0A1A2A3A4A5A6A7A8A9AAABACADAEAF"
+    },
+    {
+      "name": "folder_thumb",
+      "desc": "FOLDER_THUMB thumbId=a0..af FIN data=PNG",
+      "hex": "14004C39A0A1A2A3A4A5A6A7A8A9AAABACADAEAF01504E47"
+    },
+    {
+      "name": "folder_preview_req",
+      "desc": "FOLDER_PREVIEW_REQ req=5 kind=1 IMAGE logo.png",
+      "hex": "1D004D3A0500000102030405060708090A0B0C0D0E0F0108006C6F676F2E706E67"
+    },
+    {
+      "name": "folder_preview_image",
+      "desc": "FOLDER_PREVIEW req=5 kind=1 total=3 FIN data=JPG",
+      "hex": "0B004E3B05000103000000014A5047"
+    },
+    {
+      "name": "folder_preview_text_truncated",
+      "desc": "FOLDER_PREVIEW req=6 kind=2 total=6 FIN+TRUNCATED data=hello\n",
+      "hex": "0E004E3C060002060000000368656C6C6F0A"
     }
   ]
 }

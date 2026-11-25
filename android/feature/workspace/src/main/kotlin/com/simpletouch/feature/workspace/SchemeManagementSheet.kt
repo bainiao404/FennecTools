@@ -51,7 +51,7 @@ fun SchemeManagementSheet(
     var showNewDialog by remember { mutableStateOf(false) }
     var renameTarget by remember { mutableStateOf<LayoutScheme?>(null) }
     Dialog(onDismissRequest = onDismiss) {
-        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface) {
+        Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surface) {
             Column(
                 modifier = Modifier.fillMaxWidth()
                     .heightIn(max = CONFIG_DIALOG_MAX_HEIGHT)
@@ -152,6 +152,7 @@ private fun NewSchemeDialog(
     var copyCurrent by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
         title = { Text("新建方案") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -206,6 +207,7 @@ private fun RenameSchemeDialog(initial: String, onConfirm: (String) -> Unit, onD
     var name by remember { mutableStateOf(initial) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.large,
         title = { Text("重命名方案") },
         text = {
             OutlinedTextField(

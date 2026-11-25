@@ -8,14 +8,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,10 +29,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import com.simpletouch.designsystem.MiIcon
+import com.simpletouch.designsystem.MiTokens
+import com.simpletouch.designsystem.components.MiRadioDot
+import com.simpletouch.designsystem.components.MiSlider
 import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.CustomHotkey
 import kotlin.math.roundToInt
@@ -45,7 +51,7 @@ import kotlinx.coroutines.withContext
  * 导入 launcher×2、选项行×2）。
  */
 
-/** 居中弹层容器（配置/选择弹层统一骨架）：Surface(16dp) + 限高内部滚动列（弹层恒不出屏）。 */
+/** 居中弹层容器（配置/选择弹层统一骨架）：Surface(22dp MIUI 卡片圆角) + 限高内部滚动列（弹层恒不出屏）。 */
 @Composable
 internal fun SheetDialog(
     onDismiss: () -> Unit,
@@ -54,7 +60,7 @@ internal fun SheetDialog(
 ) {
     Dialog(onDismissRequest = onDismiss) {
         Surface(
-            shape = RoundedCornerShape(16.dp),
+            shape = MaterialTheme.shapes.large,
             color = MaterialTheme.colorScheme.surface,
             modifier = if (tag != null) Modifier.testTag(tag) else Modifier,
         ) {
@@ -83,7 +89,7 @@ internal fun QuantizedSlider(
     step: Float,
     modifier: Modifier = Modifier,
 ) {
-    Slider(
+    MiSlider(
         value = value.coerceIn(range.start, range.endInclusive),
         onValueChange = { raw ->
             onValueChange(((raw / step).roundToInt() * step).coerceIn(range.start, range.endInclusive))
@@ -94,7 +100,7 @@ internal fun QuantizedSlider(
     )
 }
 
-/** 「无（…）」清除行（三弹层共用）：◉/○ 选中标记 + 行标签；点击回调清除（不触发其余行）。 */
+/** 「无（…）」清除行（三弹层共用）：MIUI 单选圆点 + 行标签；点击回调清除（不触发其余行）。 */
 @Composable
 internal fun ClearOptionRow(
     label: String,
@@ -104,28 +110,25 @@ internal fun ClearOptionRow(
 ) {
     Row(
         modifier = Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onClear)
             .testTag(tag)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            if (selected) "◉" else "○",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        MiRadioDot(selected = selected)
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier
-                .padding(start = 8.dp)
+                .padding(start = 12.dp)
                 .weight(1f, fill = true),
         )
     }
 }
 
-/** 资源选项行（音效/震动弹层共用；图标弹层为网格布局不走本行）：选中标记+名称+试听/试震+可选编辑/删除。 */
+/** 资源选项行（音效/震动弹层共用；图标弹层为网格布局不走本行）：单选圆点+可选彩色图标+名称+试听/试震+可选编辑/删除。 */
 @Composable
 internal fun ResourceOptionRow(
     tag: String,
@@ -137,25 +140,33 @@ internal fun ResourceOptionRow(
     onEdit: (() -> Unit)? = null,
     onEditTag: String? = null,
     onDelete: (() -> Unit)? = null,
+    leadingIcon: Int? = null,
+    leadingTint: Color = MiTokens.IconNeutral,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .heightIn(min = 48.dp)
+            .clip(MaterialTheme.shapes.medium)
             .clickable(onClick = onPick)
             .testTag(tag)
-            .padding(horizontal = 8.dp, vertical = 2.dp),
+            .padding(horizontal = 10.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            if (selected) "◉" else "○",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        MiRadioDot(selected = selected)
+        if (leadingIcon != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            MiIcon(
+                icon = leadingIcon,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp),
+                tint = leadingTint,
+            )
+        }
         Text(
             label,
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier
-                .padding(start = 8.dp)
+                .padding(start = 10.dp)
                 .weight(1f, fill = true),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

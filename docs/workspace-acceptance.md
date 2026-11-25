@@ -413,3 +413,263 @@ androidTest 运行自身会卸载被测 App（AGP connectedAndroidTest 常规行
 - ①**awaitEachGesture 受限作用域的「收尾动画」形态**（#5 复发）：手势块内松手后的吸附/回弹动画（animate/Animatable 等任意 suspend）同样不能调——**收尾一律 `scope.launch { state.settle() }` 移到组合作用域**（rememberCoroutineScope 于 composed{} 内取）；手势块内只做非挂起的实时状态更新（dragTo）
 - ②**自定义翻页容器的零重组拖动渲染模式**：连续页位拆成 `pageIndex(mutableIntStateOf)+offset(mutableFloatStateOf)` 合成 position——渲染侧页对（floor/ceil）用 `derivedStateOf`（重组仅页对切换时发生），逐帧位移只在 `graphicsLayer { translationX=(i-position)*canvasW }` 层 lambda 内读（层属性阶段求值）——27 组件画布拖动帧零重组
 - ③**Read 显示截图坐标 ≠ PNG 实际坐标（#50 强化）**：显示图按宽缩放（Pad 2560→2000 ×1.28），**读像素取色/注入点一律用 PNG 实际尺寸坐标**——本轮把显示坐标当 PNG 坐标读页点颜色两度读错（读到触摸板黑底）；换算链：显示坐标 ×1.28 → PNG 坐标 → adb 注入与 PIL 取色全用 PNG 系
+
+## 0.32.0 附录：画布完整效果——深色沉浸 + 组件面深色玻璃化（纯安卓端）
+
+> 工作树分支 `feat/0.30.0-clipboard`（与 0.31.0/P0–P5 改动同工作树，本轮未单独提交）。
+> 设计依据 `docs/workspace-canvas-visual-plan.md` v1.1；用户决策 D1=改造组件面、D2=编辑按钮
+> 实心蓝、D3=API 30 直接改色；D4–D7 按推荐（全宽工具栏/预览跟随/实线选中/归入 0.32.0）。
+> **零协议 / 零 PC / 零 settings schema / 零布局几何变更；触摸板拟物面不动。**
+
+### A. 改动内容
+
+- **设计系统（`:core:designsystem`）**：`MiTokens` 新增画布色板（`CanvasCardHi`/`CanvasLine`
+  白 8%/`CanvasText` 白 86%/`CanvasTextDim` 白 45%/`CanvasGlass` 78%/`CanvasGlassStrong`
+  72%/`CanvasMetalHi`/`CanvasMetalLo`/`CanvasWheelHi·Mid·Lo`）；新 `MiCanvasTheme.kt`
+  （`MiCanvasColors` + `staticCompositionLocalOf LocalCanvasColors` + provider）——**只提供
+  画布局部色板，不改 MaterialTheme colorScheme**，其他页面/弹层保持 MIUI 浅色。
+- **壳层（MainActivity/MiTopBar/MiChip）**：`workspaceActive = effectivePage=="touchpad" &&
+  channel!=null`；根 `Box` CanvasBg；`MiTopBar(transparent=true)`（无底/无分隔线、≡/标题
+  CanvasText）；方案 chip `MiChipTone.Dark`（白 10% 玻璃底）；「编辑布局」改 `MiButton(Primary)`
+  实心蓝；编辑提示 Accent；`LaunchedEffect(workspaceActive, drawerOpen)` +
+  `applyWorkspaceSystemBars`（API 30 `statusBarColor`/`navigationBarColor` = CanvasBg +
+  `isAppearanceLight*Bars=false`；抽屉打开切白底深图标；原值快照一次，切页/断线/停止监听/
+  Activity 销毁恢复）。
+- **画布（WorkspaceScreen）**：根 `MiCanvasTheme` + CanvasBg 背景；编辑网格 alpha 0.08→0.05；
+  `TouchpadEditOverlay` 选中 Accent 2dp / 未选中白 30%；页点 pill 内边距 8×4、点间距 4dp
+  （22dp 命中区与 testTag 不变）。
+- **组件面**：
+  - `WorkspaceButton`：白 7.5%→3.5% 垂直渐变 + 白 9% 1dp 边 + **CanvasBg 基底**（picker
+    预览可读）+ 选中 Accent 2dp；内置矢量图标 Accent（灰显 CanvasTextDim）。
+  - `KnobWidget`：白 22% 刻度环 + 金属渐变盘（#33353B→#1E1F23）+ Accent 指针 + 中心白点
+    （`drawKnobFace` 入参改 `bodyBrush`/`centerDotColor`）。
+  - `WheelWidget`：朝向决定圆柱渐变轴（竖滚轮 horizontal / 横滚轮 vertical）+ 1dp 白 10% 边 +
+    内高光/阴影 + 白刻度 + Accent 2.4dp 中央读数线（`drawWheelFace` 入参改 `bodyBrush`）。
+  - `JoystickWidget`：CanvasCard 半透明盘 + 1dp 白 10% 细边 + CanvasTextDim 箭头 + Accent
+    活动态/跟随点 + hub 1dp 描边（`JoystickPalette` 新增 `hubEdge`）。
+  - `TaskbarWidget`：CanvasGlassStrong dock + 白 8% 1dp 边 + 18dp 圆角 + 阴影；固定未运行项
+    虚线白 30%；非前台图标 alpha 0.78（最小化 0.5）；前台指示条/堆叠角标 Accent。
+  - `ResizeHandle`：白底 + 2.5dp Accent 边 + 阴影。
+  - `WidgetPreview`：全部读 `LocalCanvasColors` 同源渲染（deep 预览跟随，D5）。
+
+### B. 验证
+
+- JVM：`./gradlew test --rerun` **全模块全绿**（545）。
+- 真机 androidTest（Pad 5 Pro，Android 11）：**179/179 全绿**——workspace **122/122**、
+  app **40/40**、clipboard **14/14**、touchpad **3/3**（touchpad 套件最后跑，跑完 App 被
+  卸载——#55 复现，已重装并从 `files.tar` 恢复）。
+- 真机视觉/行为 E2E（Pad 5 Pro + Win10 21H2）：
+  - 进入触摸板（已连接）：整屏 CanvasBg、透明顶栏白字、状态栏/导航栏深色白图标、方案 chip
+    深玻璃、编辑布局实心蓝；
+  - 抽屉打开：状态栏整条切白 + 深色图标（抽屉白面板可读），关闭后回深色；
+  - 切设置页：浅色主题、白色顶栏、状态栏恢复主题默认（灰底白图标）；
+  - 编辑态：网格可见、选中轮子 Accent 描边 + 白底蓝边手柄、工具栏深色条/实心蓝保存、
+    页点 pill 深色（active 蓝点）；
+  - 组件面：滚轮深色圆柱面 + 白刻度 + 蓝读数线；旋钮金属盘 + 蓝指针 + 白中心点；摇杆深玻璃
+    细边 + 白箭头 + hub；任务栏 15 项真实图标 dock（Accent 角标 2/3、前台蓝条、固定项虚线、
+    非前台 0.78 变暗、圆角 18dp）；
+  - picker：深色缩略卡（文本/旋钮/滚轮/摇杆）在浅色弹层上可读；
+  - 行为：滚轮上滑 3 格 → PC `HOTKEY presetId=1 → 音量+` ×2（adb swipe 采样略少 1 格，链路
+    正常）；停止监听 → 回连接页浅色 + 系统栏恢复；启动监听重连 → 再入触摸板恢复沉浸态并
+    可再次触发；临时加入的组件用「取消」/备份还原，未污染用户方案。
+- 截图归档：`docs/ui-redesign-shots/p55-canvas-run.png`（运行态）、`p55-canvas-edit.png`（编辑
+  网格/工具栏/页点）、`p55-canvas-selection.png`（选中/手柄）、`p55-canvas-picker.png`（深色
+  预览）、`p55-canvas-drawer.png`（抽屉 + 白系统栏）、`p55-canvas-components-edit.png` /
+  `p55-canvas-components-run.png`（旋钮/摇杆/任务栏 dock 组件面总览）。
+- 设备数据：`tools/canvas_p55_backup/`（settings.json 2748B + clipboard-history.json 3045B +
+  `files.tar`）；回归前后逐字节 diff 一致。
+
+### C. 新经验（并入 任务继承.md §5 #67）
+
+- 玻璃面（白低 alpha 渐变）叠在浅色弹层上会白字不可见——共用渲染必须在渐变下铺 CanvasBg
+  基底；任务栏预览同理。
+- Read 显示截图的缩放系数随图/工具变化（本轮 1600×1000=×1.6，非 #50 的 ×1.28）——坐标一律
+  以 uiautomator bounds/PNG 实际尺寸为准。
+- `adb push` 设备路径需 `MSYS_NO_PATHCONV=1`，否则静默落空、`run-as cp` 报路径不存在。
+- 抽屉打开时全宽状态栏切白会在右侧画布上方留下白条（API 30 全宽语义），接受。
+- library 模块 androidTest 结束后可能卸载主 App（#55 复现），收尾重装 + 整包恢复 + diff。
+
+## 0.32.0 P5.7 附录：参考稿细节对齐（纯安卓端，2026-11-25 用户指定四项）
+
+> 在 P5.5/P5.6 深色沉浸基础上，逐项对齐 `design/ui-mockup/src/components/canvas/*.vue` 与
+> `WorkspaceRun/WorkspaceEdit` 的组件细节。**零协议 / 零 PC / 零 settings schema / 零画布
+> 几何变更**（编辑工具栏外层保留 57dp 槽位，进出编辑态组件比例位置不变）。
+
+### A. 改动内容
+
+- **组件细节**
+  - Action（`WorkspaceButton`）：文字 SemiBold；玻璃面加 `0 2px 8px 黑28%` 投影（shadow 2dp）；
+    方角圆角 10→12dp；选中时组件 1dp 边框转 Accent（外框见下）。
+  - 旋钮（`KnobWidget`/`drawKnobFace`）：刻度环改参考稿**虚线内缩环**（r≈86.7%、线宽 11.7%R、
+    白 22%、dash 2.67%/8.67%R）；金属盘缩至 70%R + 白 12% 1dp 边 + 白 6% 内环（60%R）；
+    指针改短细 Accent 线段（33.3%–56.7%R、线宽 6.7%R）；中心白点 8.3%R。
+  - 摇杆（`JoystickWidget`/`drawJoystickFace`）：hub 半径 20%→**40%**、改 `#34363C→#212227`
+    渐变 + 白 16% 1dp 边 + **偏移高光**（+11.7%R,-11.7%R，半径 11.7%R；中心键按住时 Accent）；
+    箭头改 88.3%→73.3%R / 半宽 10.8%R / 白 60% + 圆头描边；盘边白 12% 1.4dp。
+  - 任务栏（`TaskbarWidget`）：堆叠角标 15dp + 2dp CanvasBg 描边环（外 19dp、右上外溢 4dp）；
+    固定项虚线 1.4dp；dock 内边距 10×7dp、格距 7dp。
+- **选中态**：全组件改参考稿**虚线外框**（新 `CanvasSelection.canvasSelectionFrame`：
+  1.6dp Accent、dash 4/3dp、形状由 `Shape.createOutline` 生成、外扩 inset 绘制在 clip 之前）——
+  Action inset 7dp、旋钮/摇杆/任务栏/触摸板 3dp、滚轮 6dp；Action/Wheel 边缘同时保留
+  Accent 1dp；缩放手柄 14→16dp、中心外落 3dp。
+- **页点**（`PageIndicator`）：从画布底部居中移到**右下角**（end 16 / bottom 14）；
+  pill 改 `rgba(28,29,34,.6)` 玻璃 + 2dp 阴影 + 8×14 内边距；点 6dp 白55% / 当前 8dp
+  Accent + 12dp 光晕；「＋」白75%；18dp 点击格 + 0 间距 → 视觉点距 12dp（testTag 不变）；
+  触摸板提示文字移除 26dp 上抬避让（页点已不在其上方）。
+- **编辑工具栏**（`EditToolbar`）：全宽深色条 → 参考稿**底部居中浮动胶囊**——外层 57dp
+  槽位（画布几何不变）、78% 玻璃底 + 白 8% 1dp 边 + 8dp 阴影；按钮 9×14 / 13sp SemiBold；
+  「添加组件」后竖分隔线；保存=实心蓝 + 勾图标（新增 `ic_mi_check`）；顶部编辑按钮改
+  `MiButton(compact=true, icon=Edit)`（新增 `ic_mi_edit`）、标题 SemiBold、编辑提示 13sp 600。
+- **设计系统**：`MiButton` 增 `compact` 参数；`MiIcons` 增 `Edit`/`Check`；`MiTopBar` 标题
+  SemiBold；`MiChip` chevron 16→14dp。
+
+### B. 验证
+
+- JVM：全模块 `./gradlew test --rerun` **全绿**（545）。
+- 真机 androidTest（Pad 5 Pro）：**179/179 全绿**——app **40/40**、workspace **122/122**、
+  clipboard **14/14**、touchpad **3/3**（顺序：app→clipboard→workspace，最后 touchpad；
+  跑完 App 被卸载，已重装并从 `files.tar` 恢复，settings/clipboard 逐字节一致）。
+- 真机视觉 E2E（截图 `docs/ui-redesign-shots/p55-canvas-*`）：
+  - 运行态：编辑按钮铅笔图标 + 紧凑蓝胶囊；滚轮刻度加长/中央 Accent 读数线；Action 文字
+    加粗 + 投影；任务栏宽间距 + 角标描边环 + 固定项虚线；页点位于右下。
+  - 编辑态：旋钮虚线刻度环/小金属盘/短指针/白心；摇杆大 hub/短箭头/偏移高光；选中滚轮/
+    Action/摇杆均为虚线外框 + Accent 边 + 白底蓝边手柄；底部居中浮动工具栏（添加/删除/
+    属性/另存为/取消/保存 + 勾图标）；右下页点 pill。
+  - 行为回归：浮动工具栏「添加组件/保存/取消」实际点击成功；保存后任务栏 13 项真实图标
+    正常渲染；取消后 settings.json 与备份逐字节一致（未污染用户方案）。
+- 截图：`p55-canvas-run.png`、`p55-canvas-edit.png`、`p55-canvas-selection.png`、
+  `p55-canvas-action-selected.png`、`p55-canvas-components-edit.png`、
+  `p55-canvas-components-run.png`（均为 P5.7 版本）。
+
+### C. 新经验
+
+- **任意形状虚线选中框**：Compose 1.7 的 `DrawScope.drawOutline` 不可用（unresolved）；
+  改为 `shape.createOutline(size, layoutDirection, density)` → `Outline.Rounded/Rectangle/
+  Generic` 转 `Path` → `drawPath(style = Stroke(pathEffect = dashPathEffect))`。外框必须画在
+  组件 `clip` **之前**（`drawWithContent` 的 modifier 放在 clip 前），否则被裁掉。
+- **视觉点距 vs 点击区**：参考稿点距 9px，但点需要独立 testTag/点击区——用 18dp 点击格 +
+  0 间距得到 12dp 视觉点距（不要用负 spacing，语义边界会重叠）。
+- **浮动工具栏保持画布几何**：外层仍占 57dp 高槽位、胶囊在其中居中，避免 overlay 导致
+  画布高度变化 → 组件比例坐标漂移。
+- **文本语义不丢**：工具栏用自定义 `Row.clickable` 时，`mergeDescendants` 仍让
+  `onNodeWithText("＋ 添加组件"/"保存")` 找到可点击节点，既有 androidTest 零改动通过。
+- **集中修改参考稿尺寸的比例换算**：mockup 880px 设备宽映射实际 1138dp，组件内部用
+  半径比例（而非绝对 dp）才能在任何组件尺寸下保持观感一致。
+
+---
+
+## 0.32.0 附录（摘要）：MIUI 视觉改版与深色主题下的工作台（2026-11-25）
+
+工作台行为/协议/settings v4 均零变更，改动全部在视觉层（详见 `docs/ui-miui-plan.md`
+P5/P5.5–P5.7/P6 与 `docs/workspace-canvas-visual-plan.md` v1.2）：
+
+- **深色沉浸外壳**：画布根 `CanvasBg` + 透明顶栏白字 + 状态栏/导航栏反色（抽屉打开时
+  跟随抽屉 surface）；`MiCanvasTheme` 局部色板，MaterialTheme 只留字体/形状。
+- **画布恒定深色**：P6 深色主题下画布区与浅色主题逐像素观感一致（`MiTokens.Canvas*`
+  不随主题）；组件面深色玻璃/金属/圆柱、触摸板黑色拟物面不动。
+- **P5.7 细节对齐**：旋钮虚线刻度环/70% 金属盘/短针、摇杆 40% hub/短箭头、Action 字重
+  600/方角 12dp、任务栏角标描边、全组件 1.6dp 虚线选中外框、页点右下、编辑工具栏浮动胶囊。
+- **回归**：workspace androidTest **122/122**、JVM workspace **230** 全绿；真机 E2E
+  （P5.7）编辑/保存/取消、翻页、触发、picker/属性面板全通；P6 浅/深两主题画布截图一致。
+- **截图**：`docs/ui-redesign-shots/p5-*.png`、`p55-*.png`、`p6-*-canvas.png`。
+
+
+
+---
+
+## 0.34.0 附录（摘要）：画布浅色模式——触摸板与组件适配应用浅色外观（2026-11-25）
+
+用户审核通过 D1–D6：画布跟随应用外观 / 触摸板银白拟物 / 组件白玻璃+浅金属 / 画布底
+`#F1F3F7` / 透明顶栏深色文字 / 深色画布保持 0.32.0 观感。零协议、零 PC、零方案数据、
+零 settings schema 变更；纯视觉层。
+
+- **主题传播**：`MiTheme` 提供 `LocalMiDarkTheme`；`MiCanvasTheme(dark=...)` 选择
+  `MiCanvasColors.of(dark)`；`MiTheme` 内部提供 provider（MainActivity 零包装），顶栏/根背景/
+  系统栏/chip 共用；
+  默认 `true` 保证独立 androidTest/预览仍为深色基线。
+- **色板**：`MiTokens` 新增 `Canvas*Light`；`MiCanvasTheme` 增 chrome/knob/wheel/joystick/
+  touchpad 色组。深色值逐字段复用 0.32.0（含 Action/旋钮/滚轮/摇杆/任务栏/工具栏/页点）。
+- **触摸板**：浅色=白色机身 + 1dp 黑 8% 边 + 黑 10% 顶缘阴影 + 黑 7% 点阵 + 黑 30% 角标；
+  深色=原炭黑拟物面零变化。
+- **组件**：Action 白玻璃、旋钮银盘、滚轮银白圆柱、摇杆白盘、任务栏白玻璃 dock；
+  picker 预览与画布同源。
+- **外壳**：网格/提示/触摸板编辑描边/工具栏/页点 palette 化；透明顶栏前景随色板；
+  浅色画布系统栏深图标。
+- **验证**：JVM **583/583**；真机 androidTest **185/185**（workspace **123** 新增 1 例
+  `lightTheme_rendersCanvasComponentFaces`（MiTheme 浅色 + 真实 TouchpadGestureArea 注入）+
+  app 40 + clipboard 14 + audio 5 + touchpad 3）；浅色运行态截图
+  `docs/ui-redesign-shots/p6.1-light-canvas-run.png`。
+
+---
+
+## 0.35.0 附录：画布剪贴板组件——历史快捷粘贴（纯安卓端，零协议/PC 变更，2026-11-26）
+
+> 设计：[docs/clipboard-widget-plan.md](clipboard-widget-plan.md) v1.0（D1–D10 用户审核通过）。
+> 复用 0.30.0 PC→手机剪贴板历史与 0.31.0 `CLIPBOARD_PASTE`；协议 v1.10 不变，PC Agent/UI、
+> manifest、settings 版本均零变更（settings v4 可加性，`type=clipboard` + `config.tap`）。
+
+### A. 落地内容
+
+- **模型**：`CanvasWidget.Clipboard`（第八种画布组件）+ `ClipboardConfig(tapAction)`；
+  `dedupKey=("clipboard",0)` 每页至多一个、跨页可各一个；支持形状切换；无反馈域（v1）。
+- **组件面** `ClipboardWidget`：玻璃面 + `MiIcons.Clipboard` +「剪贴板 · N 条」+ 最新内容预览
+  （文本两行 / 图片尺寸）；粘贴中「正在粘贴到 PC…」；灰显「PC 不支持快捷粘贴」；编辑态固定
+  占位；高 < 44dp 或宽 < 120dp 自动单行。
+- **交互**：默认点按=打开历史、长按=直接粘贴最新；属性面板可切「直接粘贴最新」（长按=开历史）。
+  无历史时两种手势均打开弹层。
+- **历史弹层** `ClipboardHistorySheet`：最新在前 +「最新」角标 + 缩略图/链接着色 + 点按=粘贴
+  并关闭 + 长按菜单（复制到手机/存相册/删除）+ 发送中/等待 ACK 横幅与取消 + 空态/不可用说明；
+  新条目到达且列表在顶部附近时自动回顶。
+- **端口**：`ClipboardPort`（历史只读投影/粘贴/复制/存相册/删除/缩略图），app 装配读
+  `ClipboardController` 的 SnapshotStateList/Compose 状态；缩略图 LRU（`ThumbnailLoader` 采样解码）。
+- **接线**：`WidgetJson`/`WorkspaceGeometry`/`SchemeOps`/`WidgetCapabilities`/`WidgetFactory`/
+  `AddWidgetPicker`/`WidgetPreview`/`WidgetPropertySheet`/`WorkspaceScreen`/`MainActivity` 全量；
+  `CanvasNode` 增加可选 `onLongClick`，顺带修复 0.19.0 `WorkspaceButton.onLongClick` 未接线
+  （自定义键长按编辑）。
+
+### B. 自动化验证
+
+| 项 | 结果 |
+| --- | --- |
+| workspace JVM | **241/241**（+11：Geometry 4 / SchemeOps 8 / WidgetCapabilities 1，含钳制/去重/配置归一化/标签） |
+| 全模块 JVM | `testDebugUnitTest` 全绿（workspace 241 + clipboard 19 + audio 15 + designsystem 11 + protocol 既有 33） |
+| 真机 androidTest | **workspace 137/137**（+14：点按/长按/配置/空态/灰显/菜单/图片/自动置顶/进度/属性/picker×2/serde/自定义键长按） |
+| App | Debug 安装 + 真机启动/E2E 通过（MainActivity `ClipboardPort` 装配、无崩溃） |
+| 编译 | `:feature:workspace:compileDebugKotlin` / `:app:compileDebugKotlin` / androidTest 编译全绿 |
+
+### C. 真机 E2E（Pad 5 Pro + Win10 Agent）
+
+| # | 项 | 证据 |
+| - | - | - |
+| ① | 文本粘贴闭环 | 组件面预览「E2E-CLIP-WIDGET-2026-11-26」→ 点按开弹层（26 条）→ 点首条 → PC 目标窗口逐字一致；Agent `CLIPBOARD_PASTE id=1 kind=TEXT 26B` + `已写 PC 剪贴板并注入 Ctrl+V` |
+| ② | 默认长按=粘贴最新 | PC 复制「E2E-LONGPRESS-2026」→ 长按组件 → 目标窗口追加该文本；Agent `CLIPBOARD_PASTE id=2 ... 18B` |
+| ③ | `tap=latest` 配置 | 属性面板切「直接粘贴最新」→ settings 落盘 `config.tap=latest`；点按组件一次即粘贴（无弹层）；长按打开历史 |
+| ④ | 图片粘贴闭环 | PC 复制 600×400 PNG（106603B/27 帧）→ 组件面「图片 600×400」→ 弹层首条（最新）→ 点按 → PC RichTextBox `hasPict=True clipboard=600x400`；Agent `kind=IMAGE 106603B` |
+| ⑤ | 保存/重启恢复 | 保存方案后 `settings.json` 含 `{"type":"clipboard","id":4,"config":{"tap":"latest"}}`；force-stop 重启组件/配置/历史恢复 |
+| ⑥ | 回归 | 触摸板/既有滚轮/文本/旋钮/任务栏渲染与运行正常；PC 无新增帧类型；触摸板并发在线 |
+
+E2E 期间抓出并修复：弹层打开中新条目 prepend 被 LazyColumn 锚定隐藏 → 自动回顶 + 回归用例
+`runMode_剪贴板弹层新条目到达自动置顶`。
+
+### D. 已知限制
+
+- 历史来源仅 PC→手机同步内容；不采集手机系统剪贴板（见设计稿 §8，后续可选）；
+- 弹层不做筛选/清空全部（剪贴板页承担完整管理）；
+- 组件级音效/震动 v1 未接入（可加性后续）；
+- 旧 Agent（<0.31.0）缺 `caps.clipboardPaste` → 组件灰显「PC 不支持快捷粘贴」，历史仍可在
+  剪贴板页查看/复制；
+- 版本号未 bump：当前 versionCode 44 / versionName 0.33.0（0.31–0.34 未提交），本特性预定
+  0.35.0，待拆分提交后统一 bump。
+
+## 0.36.0 附录：画布「文件夹」组件（PC 共享文件夹映射）
+
+- 设计/验收独立文档：[docs/folder-widget-plan.md](folder-widget-plan.md) / [docs/folder-acceptance.md](folder-acceptance.md)
+- 新增 `CanvasWidget.Folder` + `FolderConfig(mode, folderId, tapAction)`；四种呈现（dock/card/inline/shortcut）
+  由属性面板自选；settings v4 可加性 `type=folder`（不 bump）。
+- 画布层：`FolderWidget`（磁贴/卡片/内嵌列表/快捷入口）、`FolderBrowserSheet`（root chips/面包屑/
+  分页/长按菜单/下载进度）、`FolderPreviewPanel`（图片/文本，sheet pane + inline Dialog 共用）、
+  `FolderPort`（app 装配，workspace 不依赖 app）+ `CanvasNode clickable` 可选参数。
+- 关键交互修正（E2E）：内嵌列表面板边缘分体按钮收不到点按 → 表头收敛**单一命中区**
+  （标题菜单：返回上级 / 切换文件夹 / 刷新，经验 #71）。
+- 验证：workspace JVM 260 例全绿（FolderModel/FolderFormat + 既有全量）；真机 workspace androidTest
+  **144/144**（+22 文件夹用例）；全仓 androidTest **210/210**；E2E 见 folder-acceptance。
