@@ -7,33 +7,30 @@ import com.simpletouch.protocol.FrameCodec
 import com.simpletouch.protocol.FrameReader
 import com.simpletouch.protocol.ProtocolConsts
 import com.simpletouch.protocol.StMessage
+import com.simpletouch.transport.LinkConnection
+import com.simpletouch.transport.LinkKind
+import com.simpletouch.transport.LinkListener
 import java.io.IOException
+import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
-/** RFCOMM 服务端回调。M4 语义：serverSocket 常驻，[onDisconnected] 仅表示单会话结束，服务端继续监听。 */
-interface RfcommServerListener {
-    fun onClientConnected(deviceName: String)
-    fun onFrame(seq: Int, message: StMessage)
-    fun onDisconnected(error: Exception?)
-    fun onListenFailed(error: Exception)
-}
-
 /**
- * Android 侧 RFCOMM Server（方案文档 §4：ITransport 的首个实现——服务端角色）。
+ * Android 侧 RFCOMM Server（0.37.0 P1 起实现通用 [LinkListener] 抽象）：
  * - `listenUsingRfcommWithServiceRecord` 建安全 SDP 服务（要求先系统配对）
  * - M4 多会话循环：accept → 会话（阻塞至断开）→ 继续 accept；serverSocket 全程保持打开，
  *   SDP 记录持续注册，PC 断线重连时可直接重新发现服务（M0 单会话限制的正式解）
- * - 发送侧 synchronized 串行写；API 31+ 需已授予 BLUETOOTH_CONNECT（由 App 层负责）
+ * - 每个 accept 创建独立 [RfcommLink]（自带 txSeq/写锁/close），上层通过 [LinkConnection] 发送
+ * - API 31+ 需已授予 BLUETOOTH_CONNECT（由 App 层负责）
  */
 class RfcommServer(
     private val adapter: BluetoothAdapter,
-    private val listener: RfcommServerListener,
+    private val listener: LinkListener,
 ) {
     private var serverSocket: BluetoothServerSocket? = null
-    private var socket: BluetoothSocket? = null
-    private val txSeq = AtomicInteger(0)
+    @Volatile
+    private var activeLink: RfcommLink? = null
 
     @Volatile
     private var running = false
@@ -61,51 +58,73 @@ class RfcommServer(
                 } catch (e: IOException) {
                     // close() 会解除 accept 阻塞（用户停止）；蓝牙开关/适配器异常同样走这里——
                     // running 仍在时必须上报，否则上层停留在「监听中」假象
-                    if (running) listener.onListenFailed(e)
+                    if (running) listener.onTransportFailed(LinkKind.BLUETOOTH, e)
                     break
                 }
-                runSession(client)
+                val link = RfcommLink(client)
+                if (!listener.onLinkEstablished(link)) {
+                    link.close()
+                    continue
+                }
+                runSession(link)
             }
         } catch (e: IOException) {
-            if (running) listener.onListenFailed(e) else listener.onDisconnected(null)
+            if (running) listener.onTransportFailed(LinkKind.BLUETOOTH, e)
         } finally {
             try { serverSocket?.close() } catch (_: IOException) { /* 已关闭 */ }
         }
     }
 
     /** 单个会话：读循环阻塞至断开；结束后清理并回到 accept。会话之间严格串行。 */
-    private fun runSession(client: BluetoothSocket) {
-        socket = client
-        listener.onClientConnected(client.remoteDevice.name ?: client.remoteDevice.address)
+    private fun runSession(link: RfcommLink) {
+        activeLink = link
         try {
-            val reader = FrameReader(client.inputStream)
+            val reader = FrameReader(link.input)
             while (running) {
                 val frame = reader.readFrame() ?: break
-                listener.onFrame(frame.seq, frame.message)
+                listener.onFrame(link, frame.seq, frame.message)
             }
-            listener.onDisconnected(null)
+            listener.onLinkClosed(link, null)
         } catch (e: Exception) {
-            listener.onDisconnected(e)
+            listener.onLinkClosed(link, e)
         } finally {
-            try { client.close() } catch (_: IOException) { /* 已关闭 */ }
-            socket = null
-        }
-    }
-
-    /** 线程安全发送（seq 内部自增）。仅会话期间可调用。 */
-    fun send(message: StMessage) {
-        val s = socket ?: throw IOException("未连接")
-        val seq = txSeq.incrementAndGet() and 0xFF
-        val frame = FrameCodec.encode(message, seq)
-        synchronized(this) {
-            s.outputStream.write(frame)
-            s.outputStream.flush()
+            link.close()
+            if (activeLink === link) activeLink = null
         }
     }
 
     fun close() {
         running = false
-        try { socket?.close() } catch (_: IOException) { /* 已关闭 */ }
+        try { activeLink?.close() } catch (_: IOException) { /* 已关闭 */ }
         try { serverSocket?.close() } catch (_: IOException) { /* 已关闭 */ }
+        executor.shutdown()
+    }
+
+    /** 一条 RFCOMM 会话链路（字节流 + 独立 seq/写锁）。 */
+    private class RfcommLink(private val socket: BluetoothSocket) : LinkConnection {
+        override val kind = LinkKind.BLUETOOTH
+        override val peerLabel: String = socket.remoteDevice.name ?: socket.remoteDevice.address
+
+        private val txSeq = AtomicInteger(0)
+
+        @Volatile
+        private var closed = false
+
+        val input: InputStream get() = socket.inputStream
+
+        override fun send(message: StMessage) {
+            if (closed) throw IOException("链路已关闭")
+            val seq = txSeq.incrementAndGet() and 0xFF
+            val frame = FrameCodec.encode(message, seq)
+            synchronized(this) {
+                socket.outputStream.write(frame)
+                socket.outputStream.flush()
+            }
+        }
+
+        override fun close() {
+            closed = true
+            try { socket.close() } catch (_: IOException) { /* 已关闭 */ }
+        }
     }
 }

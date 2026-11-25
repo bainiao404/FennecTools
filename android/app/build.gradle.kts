@@ -70,6 +70,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
 
     implementation(project(":core:protocol"))
+    implementation(project(":core:transport"))
     implementation(project(":core:bluetooth"))
     // 0.32.0 UI 改版：设计令牌 + MIUI 壳层组件（feature/app → core 单向依赖）
     implementation(project(":core:designsystem"))

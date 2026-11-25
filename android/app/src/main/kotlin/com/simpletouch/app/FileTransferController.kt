@@ -33,8 +33,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *
  * 线程模型（与 RfcommServer 的 Executors+阻塞写惯例一致，不引入协程）：
  * - FILE_* 帧由 SessionController.onFrame 委托到 [handleFrame]（BT 读循环线程）；
- * - 发送在独立 "simpletouch-file-send" 线程：直调 RfcommServer.send（阻塞写=天然背压），
- *   **绝不走 RfcommChannel 的 UNLIMITED 事件队列**（M4 ANR 教训）；
+ * - 发送在独立 "simpletouch-file-send" 线程：直调 LinkConnection.send（阻塞写=天然背压），
+ *   **绝不走 LinkInputChannel 的 UNLIMITED 事件队列**（M4 ANR 教训）；
  * - 接收落盘在 BT 读线程内联小缓冲写（同 PC 端 FileTransferManager），准备/收尾在单线程 ioExecutor；
  * - UI 状态一律经 mainHandler 更新（Compose State），进度按 32KB 节流。
  *

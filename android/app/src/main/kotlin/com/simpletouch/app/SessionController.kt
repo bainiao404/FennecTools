@@ -7,13 +7,15 @@ import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import com.simpletouch.bluetooth.RfcommChannel
 import com.simpletouch.bluetooth.RfcommServer
-import com.simpletouch.bluetooth.RfcommServerListener
 import com.simpletouch.feature.keyboard.KeyboardChannelHolder
 import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.ProtocolConsts
 import com.simpletouch.protocol.StMessage
+import com.simpletouch.transport.LinkConnection
+import com.simpletouch.transport.LinkInputChannel
+import com.simpletouch.transport.LinkKind
+import com.simpletouch.transport.LinkListener
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -30,7 +32,7 @@ class SessionController(context: Context) {
     val logs = mutableStateListOf<String>()
 
     /** 已建立会话时可用的事件通道（触摸板等特征层的唯一发送入口）。 */
-    val channel = mutableStateOf<RfcommChannel?>(null)
+    val channel = mutableStateOf<LinkInputChannel?>(null)
 
     /** 本端观察到的会话建立时刻（0.32.0 连接页展示已连接时长；断线/停止清空）。 */
     val connectedAtMs = mutableStateOf<Long?>(null)
@@ -60,9 +62,13 @@ class SessionController(context: Context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
     private val adapter = (context.getSystemService(Context.BLUETOOTH_SERVICE) as BluetoothManager).adapter
-    private var server: RfcommServer? = null
+    private var btServer: RfcommServer? = null
 
-    /** 0.8.0 文件互传控制器（不走 RfcommChannel 事件队列；直调 RfcommServer.send 阻塞写=背压）。 */
+    /** 当前活动链路（P1 仅 RFCOMM；P2 起局域网 TCP 共用）。 */
+    @Volatile
+    private var activeLink: LinkConnection? = null
+
+    /** 0.8.0 文件互传控制器（不走 LinkInputChannel 事件队列；直调 LinkConnection.send 阻塞写=背压）。 */
     val fileTransfers = FileTransferController(
         context.applicationContext,
         mainHandler,
@@ -123,11 +129,11 @@ class SessionController(context: Context) {
         onStatusChanged?.invoke(text)
     }
 
-    /** 文件互传发送出口（server 为空或写入异常都返回 false，调用方按链路断开处理）。 */
+    /** 文件互传发送出口（链路为空或写入异常都返回 false，调用方按链路断开处理）。 */
     private fun fileSend(message: StMessage): Boolean {
-        val s = server ?: return false
+        val link = activeLink ?: return false
         return try {
-            s.send(message)
+            link.send(message)
             true
         } catch (e: Exception) {
             log("FILE 消息发送失败: ${e.message}")
@@ -137,9 +143,9 @@ class SessionController(context: Context) {
 
     /** 音频镜像发送出口（AUDIO_REQ/STAT；同 fileSend 直调阻塞写语义）。 */
     private fun audioSend(message: StMessage): Boolean {
-        val s = server ?: return false
+        val link = activeLink ?: return false
         return try {
-            s.send(message)
+            link.send(message)
             true
         } catch (e: Exception) {
             log("AUDIO 消息发送失败: ${e.message}")
@@ -149,9 +155,9 @@ class SessionController(context: Context) {
 
     /** 麦克风发送出口（MIC_REQ/CFG/DATA；阻塞写在采集线程=天然背压）。 */
     private fun micSend(message: StMessage): Boolean {
-        val s = server ?: return false
+        val link = activeLink ?: return false
         return try {
-            s.send(message)
+            link.send(message)
             true
         } catch (e: Exception) {
             log("MIC 消息发送失败: ${e.message}")
@@ -161,9 +167,9 @@ class SessionController(context: Context) {
 
     /** 剪贴板发送出口（0.30.0：CLIPBOARD_IMAGE_ACK；同 fileSend 直调阻塞写语义）。 */
     private fun clipboardSend(message: StMessage): Boolean {
-        val s = server ?: return false
+        val link = activeLink ?: return false
         return try {
-            s.send(message)
+            link.send(message)
             true
         } catch (e: Exception) {
             log("CLIPBOARD 消息发送失败: ${e.message}")
@@ -173,9 +179,9 @@ class SessionController(context: Context) {
 
     /** 文件夹请求出口（0.36.0：LIST_REQ/ACTION/THUMB_REQ/PREVIEW_REQ；小帧直调阻塞写）。 */
     private fun folderSend(message: StMessage): Boolean {
-        val s = server ?: return false
+        val link = activeLink ?: return false
         return try {
-            s.send(message)
+            link.send(message)
             true
         } catch (e: Exception) {
             log("FOLDER 消息发送失败: ${e.message}")
@@ -188,7 +194,7 @@ class SessionController(context: Context) {
     }
 
     fun start() {
-        if (server != null) return
+        if (btServer != null) return
         listenRetryAttempt = 0
         listening.value = true
         startListening()
@@ -196,7 +202,7 @@ class SessionController(context: Context) {
 
     /** 建 RFCOMM 监听；蓝牙不可用或监听失败时自动退避重试（蓝牙开关切换/适配器异常的正式解）。 */
     private fun startListening() {
-        if (server != null) return
+        if (btServer != null) return
         if (adapter == null || !adapter.isEnabled) {
             setStatus("蓝牙不可用，待蓝牙就绪后自动重试…")
             scheduleRelisten()
@@ -206,26 +212,32 @@ class SessionController(context: Context) {
         peerCaps.value = Capabilities(textInject = false, clipboard = false, macros = false, consumer = false)
 
         var s: RfcommServer? = null
-        s = RfcommServer(adapter, object : RfcommServerListener {
-            override fun onClientConnected(deviceName: String) {
-                log("PC 已连接: $deviceName")
-                listenRetryAttempt = 0
-                setStatus("已连接: $deviceName")
-                sendHello()
-                val srv = s
-                if (srv != null) {
-                    val ch = RfcommChannel(srv, Capabilities(textInject = false, clipboard = false, macros = false, consumer = false))
-                    mainHandler.post {
-                        // 每个会话新建通道；旧通道已在 onDisconnected 清理
-                        channel.value = ch
-                        connectedAtMs.value = System.currentTimeMillis()
-                        // IME 服务与 MainActivity 同进程，经 holder 共享通道
-                        KeyboardChannelHolder.channel = ch
-                    }
+        s = RfcommServer(adapter, object : LinkListener {
+            override fun onLinkEstablished(link: LinkConnection): Boolean {
+                if (activeLink != null) {
+                    log("拒绝并发链路: ${link.peerLabel}")
+                    return false
                 }
+                log("PC 已连接: ${link.peerLabel}")
+                listenRetryAttempt = 0
+                setStatus("已连接: ${link.peerLabel}")
+                activeLink = link
+                sendHello(link)
+                val ch = LinkInputChannel(
+                    link,
+                    Capabilities(textInject = false, clipboard = false, macros = false, consumer = false),
+                )
+                mainHandler.post {
+                    // 每个会话新建通道；旧通道已在 onLinkClosed 清理
+                    channel.value = ch
+                    connectedAtMs.value = System.currentTimeMillis()
+                    // IME 服务与 MainActivity 同进程，经 holder 共享通道
+                    KeyboardChannelHolder.channel = ch
+                }
+                return true
             }
 
-            override fun onFrame(seq: Int, message: StMessage) {
+            override fun onFrame(link: LinkConnection, seq: Int, message: StMessage) {
                 when (message) {
                     is StMessage.Hello -> {
                         log("HELLO: ${message.name} ver=${message.version} caps=0x${Integer.toHexString(message.caps)}")
@@ -239,7 +251,7 @@ class SessionController(context: Context) {
                     is StMessage.Ping -> {
                         // 协议 §5：PING 自动回显 PONG（PC 端以此测 RTT）
                         try {
-                            server?.send(StMessage.Pong(message.timestamp))
+                            link.send(StMessage.Pong(message.timestamp))
                         } catch (e: Exception) {
                             log("回 PONG 失败: ${e.message}")
                         }
@@ -306,7 +318,7 @@ class SessionController(context: Context) {
                 }
             }
 
-            override fun onDisconnected(error: Exception?) {
+            override fun onLinkClosed(link: LinkConnection, error: Exception?) {
                 log("连接断开: ${error?.message ?: "对端正常关闭"}")
                 // 半包残留清理，防止跨会话污染
                 taskbarIconBuffers.clear()
@@ -322,39 +334,42 @@ class SessionController(context: Context) {
                 // 0.33.0：麦克风采集/编码停止（不发帧），UI 复位
                 mic.onDisconnected()
                 mainHandler.post {
-                    channel.value?.close()
-                    channel.value = null
-                    connectedAtMs.value = null
-                    KeyboardChannelHolder.channel = null
-                    taskbarItems.value = emptyList() // 快照随会话失效（0.24.0）
+                    if (activeLink === link) {
+                        channel.value?.close()
+                        channel.value = null
+                        activeLink = null
+                        connectedAtMs.value = null
+                        KeyboardChannelHolder.channel = null
+                        taskbarItems.value = emptyList() // 快照随会话失效（0.24.0）
+                    }
                 }
                 // M4：serverSocket 常驻继续监听，等 PC 退避重连；仅用户主动停止时才算结束
                 if (!listening.value) return  // stop() 已设置最终状态
                 setStatus("连接断开，等待 PC 重连…")
             }
 
-            override fun onListenFailed(error: Exception) {
-                log("监听失败: ${error.message}")
+            override fun onTransportFailed(kind: LinkKind, error: Exception) {
+                log("${kind.name} 监听失败: ${error.message}")
                 if (!listening.value) {  // 用户主动停止：落终态
                     setStatus("监听失败")
-                    server = null
+                    btServer = null
                     return
                 }
                 // 蓝牙开关/适配器异常：退避重试，前台服务保活下自动恢复监听
                 scheduleRelisten()
             }
         })
-        server = s
+        btServer = s
         s.start()
     }
 
     /** 监听退避重试：2s×次数，15s 封顶；用户停止（listening=false）后不再触发。 */
     private fun scheduleRelisten() {
-        server = null
+        btServer = null
         listenRetryAttempt++
         val delayMs = minOf(2000L * listenRetryAttempt, 15_000L)
         mainHandler.postDelayed({
-            if (listening.value && server == null) {
+            if (listening.value && btServer == null) {
                 log("第 $listenRetryAttempt 次尝试重新监听…")
                 startListening()
             }
@@ -368,9 +383,9 @@ class SessionController(context: Context) {
      * 0.31.0 起具备快捷粘贴发起能力（CLIPBOARD_PASTE，声明自身角色，供 PC 端展示）；
      * 0.33.0 起具备麦克风采集/编码能力（MIC，MediaCodec AAC 编码全设备标配；运行时权限另门控）。
      */
-    private fun sendHello() {
+    private fun sendHello(link: LinkConnection) {
         try {
-            server?.send(
+            link.send(
                 StMessage.Hello(
                     ProtocolConsts.PROTOCOL_VERSION,
                     caps = ProtocolConsts.CapsBits.FILE or ProtocolConsts.CapsBits.AUDIO or
@@ -385,7 +400,7 @@ class SessionController(context: Context) {
     }
 
     fun stop() {
-        // 先落最终状态再关 server：onDisconnected 回调据此区分「用户停止」与「意外断开」
+        // 先落最终状态再关监听：onLinkClosed 回调据此区分「用户停止」与「意外断开」
         listening.value = false
         setStatus("已停止")
         fileTransfers.abort("已停止")
@@ -396,7 +411,9 @@ class SessionController(context: Context) {
         channel.value = null
         connectedAtMs.value = null
         KeyboardChannelHolder.channel = null
-        server?.close()
-        server = null
+        activeLink?.close()
+        activeLink = null
+        btServer?.close()
+        btServer = null
     }
 }
