@@ -18,9 +18,9 @@ object WidgetFactory {
     private const val TASKBAR_DEFAULT_W = 0.72f
     private const val TASKBAR_DEFAULT_H = 0.12f
 
-    /** 剪贴板组件新建默认尺寸（横条预览卡，画布比例；缩放手柄可再调）。 */
-    private const val CLIPBOARD_DEFAULT_W = 0.34f
-    private const val CLIPBOARD_DEFAULT_H = 0.12f
+    /** 剪贴板组件新建默认尺寸（0.38.0 内嵌列表近方形面，画布比例；缩放手柄可再调）。 */
+    private const val CLIPBOARD_DEFAULT_W = 0.40f
+    private const val CLIPBOARD_DEFAULT_H = 0.40f
 
     /** 文件夹组件新建默认尺寸（按呈现方式；缩放手柄可再调；画布组件宽高上限 0.5）。 */
     private const val FOLDER_DOCK_W = 0.50f
@@ -73,10 +73,11 @@ object WidgetFactory {
         rect = dropRect(scheme, pageIndex, TASKBAR_DEFAULT_W, TASKBAR_DEFAULT_H),
     )
 
-    /** picker 剪贴板行 → 剪贴板组件（0.35.0：历史快捷粘贴，每页至多一个由 normalize 保证）。 */
+    /** picker 剪贴板行 → 剪贴板组件（0.35.0；0.38.0 内嵌列表方角面，每页至多一个由 normalize 保证）。 */
     fun clipboard(scheme: LayoutScheme, pageIndex: Int): Clipboard = Clipboard(
         id = WorkspaceGeometry.newWidgetId(scheme),
         rect = dropRect(scheme, pageIndex, CLIPBOARD_DEFAULT_W, CLIPBOARD_DEFAULT_H),
+        shape = ButtonShape.RECT,
     )
 
     /** picker 文件夹行 → 文件夹组件（0.36.0：默认 dock 全部文件夹磁贴；属性面板可换模式/绑定）。 */

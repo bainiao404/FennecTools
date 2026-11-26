@@ -272,7 +272,7 @@ internal fun AddWidgetPicker(
                     PreviewCard(
                         tag = PICKER_CLIPBOARD_ROW_TAG,
                         name = "剪贴板",
-                        desc = "历史快捷粘贴",
+                        desc = "历史列表·点按粘贴",
                         status = clipboardStatus,
                         enabled = clipboardStatus == null,
                         onClick = onAddClipboard,

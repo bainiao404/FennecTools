@@ -121,17 +121,16 @@ data class Taskbar(
 ) : CanvasWidget
 
 /**
- * 剪贴板组件（0.35.0）：运行态快速访问 PC → 手机同步的剪贴板历史，并复用
- * `CLIPBOARD_PASTE` 把选中条目粘贴到 PC 光标处。组件面显示最新内容预览/条数/粘贴状态；
- * 点按/长按按 [ClipboardConfig.tapAction] 分别打开历史弹层或直接粘贴最新一条（另一手势
- * 执行另一种操作）。历史数据由 app 层经 [ClipboardPort] 注入（workspace 不依赖
- * feature:clipboard）；**每页至多一个**（dedupKey 哨兵，同文本/任务栏机制）。
+ * 剪贴板组件（0.35.0；0.38.0 改版内嵌列表）：运行态快速访问 PC → 手机同步的剪贴板历史，
+ * 组件面直接渲染历史列表（表头条数/粘贴状态 + 可滚动条目），点按条目复用
+ * `CLIPBOARD_PASTE` 把该条粘贴到 PC 光标处、长按条目=复制/存相册/删除菜单。
+ * 历史数据由 app 层经 [ClipboardPort] 注入（workspace 不依赖 feature:clipboard）；
+ * **每页至多一个**（dedupKey 哨兵，同文本/任务栏机制）。
  */
 data class Clipboard(
     override val id: Long,
     override val rect: LayoutRect,
-    override val shape: String = ButtonShape.PILL,
-    val config: ClipboardConfig = ClipboardConfig.DEFAULT,
+    override val shape: String = ButtonShape.RECT,
 ) : CanvasWidget
 
 /**

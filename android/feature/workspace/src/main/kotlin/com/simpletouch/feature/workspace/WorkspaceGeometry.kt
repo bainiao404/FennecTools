@@ -110,8 +110,8 @@ object WorkspaceGeometry {
         is Joystick -> widget.copy(rect = clampWidgetRect(widget.rect), config = widget.config.normalized())
         // 任务栏（0.24.0）：零配置，仅几何钳制
         is Taskbar -> widget.copy(rect = clampWidgetRect(widget.rect))
-        // 剪贴板（0.35.0）：几何钳制 + 点按行为归一化
-        is Clipboard -> widget.copy(rect = clampWidgetRect(widget.rect), config = widget.config.normalized())
+        // 剪贴板（0.35.0；0.38.0 起零配置）：仅几何钳制
+        is Clipboard -> widget.copy(rect = clampWidgetRect(widget.rect))
         // 文件夹（0.36.0）：几何钳制 + 模式/绑定/点按动作归一化
         is Folder -> widget.copy(rect = clampWidgetRect(widget.rect), config = widget.config.normalized())
     }

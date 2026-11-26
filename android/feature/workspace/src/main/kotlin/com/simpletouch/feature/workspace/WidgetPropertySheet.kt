@@ -83,10 +83,6 @@ const val JOYSTICK_OUTPUT_AXIS_CHIP_TAG = "workspace_joystick_output_axis_chip"
 const val TASKBAR_ICON_SIZE_SLIDER_TAG = "workspace_taskbar_icon_size_slider"
 const val TASKBAR_STACK_SWITCH_TAG = "workspace_taskbar_stack_switch"
 
-/** 剪贴板配置区 testTag（0.35.0：点按行为二选 chips）。 */
-const val CLIPBOARD_TAP_SHEET_CHIP_TAG = "workspace_clipboard_tap_sheet_chip"
-const val CLIPBOARD_TAP_LATEST_CHIP_TAG = "workspace_clipboard_tap_latest_chip"
-
 /** 文件夹分区 tags（0.36.0；完整 tag=前缀+模式/绑定/动作）。 */
 const val FOLDER_MODE_CHIP_PREFIX = "workspace_folder_mode_"
 const val FOLDER_BIND_CHIP_PREFIX = "workspace_folder_bind_"
@@ -639,8 +635,8 @@ private fun TaskbarSection(
 }
 
 /**
- * 剪贴板分区（0.35.0）：点按行为二选（打开历史=安全默认 / 直接粘贴最新）+ 形状切换。
- * 历史数据/粘贴动作不在属性面板（运行态弹层承担），面板只改方案侧配置。
+ * 剪贴板分区（0.35.0；0.38.0 内嵌列表改版后仅形状切换——点按行为配置已随历史弹层退役）。
+ * 历史数据/粘贴动作不在属性面板（组件面直接渲染），面板只改方案侧配置。
  */
 @Composable
 private fun ClipboardSection(
@@ -649,40 +645,9 @@ private fun ClipboardSection(
     pageIndex: Int,
     onDraftChange: (LayoutScheme) -> Unit,
 ) {
-    val config = clipboard.config
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("点按行为", style = MaterialTheme.typography.labelMedium)
-        FilterChip(
-            selected = config.tapAction == ClipboardConfig.TAP_OPEN_SHEET,
-            onClick = {
-                onDraftChange(
-                    scheme.withClipboardConfig(
-                        pageIndex, clipboard.id, config.copy(tapAction = ClipboardConfig.TAP_OPEN_SHEET),
-                    )
-                )
-            },
-            label = { Text("打开历史") },
-            modifier = Modifier.testTag(CLIPBOARD_TAP_SHEET_CHIP_TAG),
-        )
-        FilterChip(
-            selected = config.tapAction == ClipboardConfig.TAP_PASTE_LATEST,
-            onClick = {
-                onDraftChange(
-                    scheme.withClipboardConfig(
-                        pageIndex, clipboard.id, config.copy(tapAction = ClipboardConfig.TAP_PASTE_LATEST),
-                    )
-                )
-            },
-            label = { Text("直接粘贴最新") },
-            modifier = Modifier.testTag(CLIPBOARD_TAP_LATEST_CHIP_TAG),
-        )
-    }
     Text(
-        "长按组件执行另一种操作（打开历史 / 粘贴最新）；历史来自 PC 复制的文本与图片" +
-            "（最多 50 条），点按历史条目=粘贴到 PC 光标处，长按条目=复制/存相册/删除",
+        "组件面直接显示剪贴板历史列表：点按条目=粘贴到 PC 光标处，长按条目=复制/存相册/删除；" +
+            "历史来自 PC 复制的文本与图片（最多 50 条），筛选/清空在「剪贴板」页",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

@@ -73,7 +73,7 @@ private data class FolderSheetRequest(val rootId: String, val tapAction: String)
  * - 运行态：触摸板槽位（app 注入 [com.simpletouch.feature.touchpad.TouchpadGestureArea]）
  *   承载手势语义；点按组件经 [TriggerSender.sendBinding] 发 HOTKEY/HOTKEY_KEYS，文本组件
  *   （trigger=null 的 Action）点按唤出 [TextInputSheet] 实时同步输入，剪贴板组件
- *   （0.35.0）点按/长按按配置打开 [ClipboardHistorySheet] 或直接粘贴最新一条，z 序=组件列表顺序
+ *   （0.35.0；0.38.0 内嵌列表）条目行点按直接经 [ClipboardPort] 粘贴到 PC，z 序=组件列表顺序
  * - 编辑态（[editing]=true，草稿由 app 层 SettingsStore.draftScheme 托管）：运行态手势停用，
  *   画布铺网格，组件可拖动/选中；保存/取消/另存为回调 app
  * - 按钮覆盖在触摸板上时（z 序在上）点按优先命中按钮——触摸板手势层 awaitFirstDown
@@ -137,9 +137,6 @@ fun WorkspaceScreen(
     var showAddPicker by remember { mutableStateOf(false) }
     var showSaveAs by remember { mutableStateOf(false) }
     var showTextInput by remember { mutableStateOf(false) }
-    // 剪贴板历史弹层（0.35.0）：组件点按/长按打开，仅运行态可达
-    var showClipboardSheet by remember { mutableStateOf(false) }
-    LaunchedEffect(editing) { if (editing) showClipboardSheet = false }
     // 文件夹浏览弹层（0.36.0）：dock/card 组件点按打开；携带该组件的点按动作语义
     var folderSheet by remember { mutableStateOf<FolderSheetRequest?>(null) }
     LaunchedEffect(editing) { if (editing) folderSheet = null }
@@ -242,7 +239,6 @@ fun WorkspaceScreen(
                                 taskbar = taskbar,
                                 clipboard = clipboard,
                                 folder = folder,
-                                onOpenClipboard = { showClipboardSheet = true },
                                 onOpenFolderSheet = { rootId, tapAction ->
                                     folderSheet = FolderSheetRequest(rootId, tapAction)
                                 },
@@ -382,26 +378,6 @@ fun WorkspaceScreen(
         onDismiss = { sheet = null },
     )
 
-    // 剪贴板历史弹层（0.35.0）：运行态组件点按/长按打开；点按条目=粘贴并关闭，
-    // 进度/ACK/结果全由 ClipboardController 既有链路承担（结果 Toast 由 app 装配）
-    if (showClipboardSheet) {
-        ClipboardHistorySheet(
-            entries = clipboard.items,
-            pasting = clipboard.pasting,
-            pasteEnabled = caps.clipboardPaste,
-            thumbnail = clipboard::thumbnail,
-            onPaste = { id ->
-                clipboard.paste(id)
-                showClipboardSheet = false
-            },
-            onCancelPaste = clipboard::cancelPaste,
-            onCopyText = clipboard::copyTextToPhone,
-            onSaveImage = clipboard::saveImageToGallery,
-            onDelete = clipboard::delete,
-            onDismiss = { showClipboardSheet = false },
-        )
-    }
-
     // 文件夹浏览弹层（0.36.0）：dock/card 点按打开；内嵌列表模式不走此弹层
     folderSheet?.let { request ->
         FolderBrowserSheet(
@@ -437,7 +413,6 @@ private fun CanvasPageContent(
     taskbar: TaskbarPort,
     clipboard: ClipboardPort,
     folder: FolderPort,
-    onOpenClipboard: () -> Unit,
     onOpenFolderSheet: (String, String) -> Unit,
     onTriggerFeedback: (TriggerFeedback) -> Unit,
     onEditText: () -> Unit,
@@ -518,7 +493,6 @@ private fun CanvasPageContent(
             taskbar = taskbar,
             clipboard = clipboard,
             folder = folder,
-            onOpenClipboard = onOpenClipboard,
             onOpenFolderSheet = onOpenFolderSheet,
         )
     }
@@ -620,7 +594,6 @@ private fun CanvasWidgetNode(
     taskbar: TaskbarPort,
     clipboard: ClipboardPort,
     folder: FolderPort,
-    onOpenClipboard: () -> Unit,
     onOpenFolderSheet: (String, String) -> Unit,
 ) {
     val selected = selectedId == widget.id
@@ -727,7 +700,7 @@ private fun CanvasWidgetNode(
             onDrag = onDrag,
             onAction = taskbar::sendAction,
         )
-        // 剪贴板（0.35.0）：点按/长按按配置执行「打开历史 / 直接粘贴最新」；无历史时一律开弹层
+        // 剪贴板（0.35.0；0.38.0 内嵌列表）：组件面直接渲染历史，条目行自行处理点按/长按
         is Clipboard -> ClipboardWidget(
             widget = widget,
             canvasW = canvasW,
@@ -735,28 +708,9 @@ private fun CanvasWidgetNode(
             editing = editing,
             selected = selected,
             enabled = enabled,
-            items = clipboard.items,
-            pasting = clipboard.pasting != null,
+            port = clipboard,
             onSelect = onSelect,
             onDrag = onDrag,
-            onClick = {
-                if (widget.config.tapAction == ClipboardConfig.TAP_PASTE_LATEST &&
-                    clipboard.items.isNotEmpty()
-                ) {
-                    clipboard.paste(clipboard.items.first().id)
-                } else {
-                    onOpenClipboard()
-                }
-            },
-            onLongClick = {
-                if (widget.config.tapAction == ClipboardConfig.TAP_OPEN_SHEET &&
-                    clipboard.items.isNotEmpty()
-                ) {
-                    clipboard.paste(clipboard.items.first().id)
-                } else {
-                    onOpenClipboard()
-                }
-            },
         )
         // 文件夹（0.36.0）：四种呈现方式；dock/card 点按打开浏览弹层（携带点按动作语义）
         is Folder -> FolderWidget(
