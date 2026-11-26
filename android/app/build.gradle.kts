@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 46
-        versionName = "0.36.0" // PC 共享文件夹画布组件（协议 v1.11 FOLDER_*）：四种呈现/浏览/打开/下载/预览 + 真实缩略图
+        versionCode = 47
+        versionName = "0.37.0" // 局域网 TCP 直连（协议 v1.12）：配对令牌/UDP 发现/双源仲裁/防火墙
     }
 
     signingConfigs {
