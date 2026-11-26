@@ -673,3 +673,46 @@ E2E 期间抓出并修复：弹层打开中新条目 prepend 被 LazyColumn 锚�
   （标题菜单：返回上级 / 切换文件夹 / 刷新，经验 #71）。
 - 验证：workspace JVM 260 例全绿（FolderModel/FolderFormat + 既有全量）；真机 workspace androidTest
   **144/144**（+22 文件夹用例）；全仓 androidTest **210/210**；E2E 见 folder-acceptance。
+
+## 0.38.0 附录：画布剪贴板组件改版——去二级弹层 → 组件面内嵌列表
+
+- 设计修订：[docs/clipboard-widget-plan.md](clipboard-widget-plan.md) v1.1 §9（D11–D14 用户确认：
+  表头无动作 / 默认 0.40×0.40+方角 / `ClipboardConfig.tapAction` 退役 / 长按条目菜单保留）。
+- `ClipboardWidget` 重写为内嵌列表（folder inline 同款模式，经验 #71）：表头「剪贴板 · N 条」+
+  粘贴状态（进度条+取消，等待 ACK 无取消）+ 可滚动条目行（44dp 紧凑行：32dp 缩略图/图标 +
+  单行预览 + meta + 行尾「最新」角标）；点按条目=粘贴到 PC、长按=复制/存相册/删除菜单；
+  新条目自动回顶（0.35.0 E2E 修复逻辑沿用）；外层 `canvasNode(clickable = editing)`。
+- **`ClipboardHistorySheet` 删除**（二级弹层退役）；`ClipboardConfig`/`withClipboardConfig`/
+  `parseClipboardConfig`/属性面板「点按行为」chips 退役；serde 不再写 config，旧 settings 的
+  `config.tap` 读入静默忽略（v4 不 bump，旧 APK 读新文件不受影响）；存量组件保持原 rect/shape。
+- 零变更：`ClipboardPort` 接口/app 装配/feature:clipboard/core:protocol/PC/manifest。
+
+### 自动化验证
+
+| 项 | 结果 |
+| --- | --- |
+| 全模块 JVM | `testDebugUnitTest` 全绿（Geometry/SchemeOps 剪贴板用例改零配置断言） |
+| 真机 androidTest | **workspace 144/144**（13 个剪贴板用例按内嵌列表改写：渲染/点按粘贴/首条=最新/空态/灰显/长按菜单×2/自动置顶/粘贴状态+取消/等待 ACK 无取消/属性形状回写/picker×2/serde 旧格式兼容） |
+| 编译 | workspace/app 主源 + androidTest 编译全绿；`assembleDebug` 成功 |
+
+### 真机 E2E（Pad 5 Pro + Win10 Agent，LAN 通道 caps=0xffff）
+
+| # | 项 | 证据 |
+| - | - | - |
+| ① | 旧格式直载兼容 | 注入 0.35.0 格式 scheme（`config.tap=latest`）→ 组件按内嵌列表渲染、旧字段忽略、不崩溃 |
+| ② | 文本条目粘贴 | 点按「T4d」行 → PC `Get-Clipboard` = `T4d`（逐字） |
+| ③ | 图片条目粘贴 | 点按「图片 1726×1034」行 → PC 剪贴板 `IMG 1726x1034` |
+| ④ | 新条目回顶 | PC `Set-Clipboard "E2E新条目0380"` → 表头 33→34 条、首行新条目+「最新」角标，无需滚动 |
+| ⑤ | 长按菜单 | 长按文本行 → 菜单「复制到手机剪贴板/删除」；复制后菜单关闭（回调链路由 androidTest 断言） |
+| ⑥ | 删除 | 菜单删除测试条目 → 34→33 条、列表刷新 |
+| ⑦ | 滚动与裁剪 | 列表滚动显示深层条目（缩略图/链接着色正常）、表头固定、内容在组件边界裁剪（截图实证） |
+| ⑧ | 编辑态/属性 | 编辑占位「剪贴板 · 历史列表」；属性面板=新说明文案+形状 chips，点按行为 chips 已移除 |
+| ⑨ | 持久化 | 保存落盘 clipboard 组件 JSON keys=[type,id,shape,rect]（无 config）；force-stop 重启渲染/历史恢复 |
+| ⑩ | 回归 | 触摸板滑动/预置键渲染正常、App 无崩溃；PC 无新增帧类型 |
+
+### 已知限制
+
+- 粘贴中进度/取消实机不可稳定捕捉：LAN 通道 5.17 MiB/s 下 512KB 上限文本瞬时发送完成
+  （状态渲染+取消回调由 androidTest fake-state 用例覆盖；BT 通道低速场景留人工复核）；
+- 旧 Agent（缺 `caps.clipboardPaste`）灰显场景现网 Agent caps=0xffff 无法模拟（androidTest 覆盖）；
+- 存量 0.34×0.12 小面组件渲染表头+约 1 行，需手动拉大（无自动迁移，见设计稿 §9.4）。

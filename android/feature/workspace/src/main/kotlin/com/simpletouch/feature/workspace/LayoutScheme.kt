@@ -171,27 +171,6 @@ data class TaskbarConfig(
 }
 
 /**
- * 剪贴板组件配置（0.35.0）：[tapAction] 决定运行态**点按**行为——[TAP_OPEN_SHEET] 打开
- * 历史弹层（默认，防误触直接粘贴），[TAP_PASTE_LATEST] 直接粘贴最新一条；长按始终执行
- * 另一种操作。历史来源/上限由 ClipboardPort 决定（PC → 手机同步历史，最多 50 条）。
- */
-data class ClipboardConfig(
-    val tapAction: String = TAP_OPEN_SHEET,
-) {
-    /** 未知值回退默认（settings.json 解析与编辑输入统一走此兜底）。 */
-    fun normalized(): ClipboardConfig =
-        copy(tapAction = if (tapAction == TAP_PASTE_LATEST) TAP_PASTE_LATEST else TAP_OPEN_SHEET)
-
-    companion object {
-        const val TAP_OPEN_SHEET = "sheet"
-        const val TAP_PASTE_LATEST = "latest"
-
-        /** 出厂默认：点按打开历史（安全默认），长按直接粘贴最新。 */
-        val DEFAULT = ClipboardConfig()
-    }
-}
-
-/**
  * PC 共享文件夹组件配置（0.36.0）：
  * - [mode]：dock（全部文件夹磁贴）/ card（单文件夹卡片）/ inline（组件内嵌列表）/
  *   shortcut（仅磁贴，点按=PC 资源管理器打开）

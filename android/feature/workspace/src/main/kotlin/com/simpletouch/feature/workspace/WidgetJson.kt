@@ -169,10 +169,9 @@ object WorkspaceJson {
                     },
                 )
             }
-            // 剪贴板（0.35.0 可加性：config 缺失=默认 sheet，v4 不 bump）
-            is Clipboard -> {
-                put("config", JSONObject().put("tap", widget.config.tapAction))
-            }
+            // 剪贴板（0.35.0；0.38.0 内嵌列表改版后无 config——0.35.0 的 config.tap
+            // 退役：新文件不再写出，读旧文件时该字段被忽略）
+            is Clipboard -> {}
             // 文件夹（0.36.0 可加性：config 缺失=默认 dock，v4 不 bump；folderId 仅 card/inline）
             is Folder -> {
                 put(
@@ -227,11 +226,11 @@ object WorkspaceJson {
                 shape = shape,
                 config = parseTaskbarConfig(obj.optJSONObject("config")),
             )
+            // 0.38.0：无 config；0.35.0 旧文件的 config.tap 读入时忽略
             CanvasWidget.TYPE_CLIPBOARD -> Clipboard(
                 id = id,
                 rect = rect,
                 shape = shape,
-                config = parseClipboardConfig(obj.optJSONObject("config")),
             )
             CanvasWidget.TYPE_FOLDER -> Folder(
                 id = id,
@@ -354,12 +353,6 @@ object WorkspaceJson {
             iconSizeDp = obj.optInt("iconSize", TaskbarConfig.DEFAULT_ICON_SIZE_DP),
             stack = obj.optBoolean("stack", TaskbarConfig.DEFAULT_STACK),
         ).normalized()
-    }
-
-    /** 剪贴板配置解析（0.35.0 可加性：config 缺失/畸形=默认打开历史，tap 未知值回退默认）。 */
-    private fun parseClipboardConfig(obj: JSONObject?): ClipboardConfig {
-        if (obj == null) return ClipboardConfig.DEFAULT
-        return ClipboardConfig(tapAction = obj.optString("tap", ClipboardConfig.TAP_OPEN_SHEET)).normalized()
     }
 
     /**

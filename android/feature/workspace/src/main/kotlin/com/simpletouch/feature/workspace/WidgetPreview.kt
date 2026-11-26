@@ -186,36 +186,48 @@ internal fun TaskbarPreviewVisual(modifier: Modifier = Modifier) {
     }
 }
 
-/** 剪贴板预览（0.35.0：玻璃按钮示意——剪贴板图标 + 条数/最新预览两行，与画布同源外观）。 */
+/** 剪贴板预览（0.35.0；0.38.0 内嵌列表示意——表头 + 两条假行，与画布同源外观）。 */
 @Composable
 internal fun ClipboardPreviewVisual(modifier: Modifier = Modifier) {
     val canvas = LocalCanvasColors.current
-    Row(
+    Column(
         modifier = modifier
-            .buttonChrome(shape = ButtonShape.PILL, filled = true, selected = false)
-            .padding(horizontal = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .buttonChrome(shape = ButtonShape.RECT, filled = true, selected = false)
+            .padding(horizontal = 6.dp, vertical = 3.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        MiIcon(
-            icon = MiIcons.Clipboard,
-            contentDescription = null,
-            modifier = Modifier.size(16.dp),
-            tint = canvas.accent,
+        Text(
+            "剪贴板 · 3 条",
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+            color = canvas.textDim,
+            maxLines = 1,
         )
-        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                "剪贴板 · 3 条",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                color = canvas.textDim,
-                maxLines = 1,
-            )
-            Text(
-                "最新内容预览",
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
-                color = canvas.text,
-                maxLines = 1,
-            )
+        listOf("文本内容预览…", "图片 514×274").forEachIndexed { index, preview ->
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(10.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(canvas.line.copy(alpha = 0.4f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MiIcon(
+                        icon = if (index == 0) MiIcons.Text else MiIcons.Image,
+                        contentDescription = null,
+                        modifier = Modifier.size(7.dp),
+                        tint = canvas.textDim,
+                    )
+                }
+                Text(
+                    preview,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
+                    color = canvas.text,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

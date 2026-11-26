@@ -115,13 +115,6 @@ fun CanvasPage.withTaskbarConfig(id: Long, taskbar: TaskbarConfig): CanvasPage =
     }
 )
 
-/** 更新剪贴板组件配置（0.35.0：点按行为；仅对 Clipboard 生效，经 [ClipboardConfig.normalized] 钳制）。 */
-fun CanvasPage.withClipboardConfig(id: Long, clipboard: ClipboardConfig): CanvasPage = copy(
-    widgets = widgets.map {
-        if (it.id == id && it is Clipboard) it.copy(config = clipboard.normalized()) else it
-    }
-)
-
 /** 更新文件夹组件配置（0.36.0：模式/绑定/点按动作；仅对 Folder 生效，经 [FolderConfig.normalized] 钳制）。 */
 fun CanvasPage.withFolderConfig(id: Long, folder: FolderConfig): CanvasPage = copy(
     widgets = widgets.map {
@@ -224,10 +217,6 @@ fun LayoutScheme.withJoystickConfig(pageIndex: Int, id: Long, joystick: Joystick
 /** 更新任务栏组件配置（页内）。 */
 fun LayoutScheme.withTaskbarConfig(pageIndex: Int, id: Long, taskbar: TaskbarConfig): LayoutScheme =
     updatePage(pageIndex) { it.withTaskbarConfig(id, taskbar) }
-
-/** 更新剪贴板组件配置（页内）。 */
-fun LayoutScheme.withClipboardConfig(pageIndex: Int, id: Long, clipboard: ClipboardConfig): LayoutScheme =
-    updatePage(pageIndex) { it.withClipboardConfig(id, clipboard) }
 
 /** 更新文件夹组件配置（页内）。 */
 fun LayoutScheme.withFolderConfig(pageIndex: Int, id: Long, folder: FolderConfig): LayoutScheme =

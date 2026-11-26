@@ -5,12 +5,12 @@
 - 触摸板：单指移动/点按=左键、长按=拖拽锁定、双指点按=右键、双指滑动=滚轮、三指点按=中键
 - 快捷键：11 个预置键（媒体/翻页/F5/Esc/Win+D），按 PC 端能力自动门控
 - 文字输入：自研输入法「直通 KEY / 直注 TEXT」双模式 + 触摸条；直注模式支持任意 Unicode（中文无需 PC 端切换输入法）
-- 剪贴板：**PC ↔ 手机**——PC 复制文本/图片后手机「剪贴板」页出现历史；**点按历史条目 = 快捷粘贴到 PC 当前光标处**（PC 写剪贴板 + Ctrl+V），长按可复制到手机 / 存相册 / 删除；手机 → PC 文本仍可走「文本」页手动按钮
+- 剪贴板：**PC ↔ 手机**——PC 复制文本/图片后手机「剪贴板」页出现历史；**点按历史条目 = 快捷粘贴到 PC 当前光标处**（PC 写剪贴板 + Ctrl+V），长按可复制到手机 / 存相册 / 删除；手机 → PC 文本仍可走「文本」页手动按钮；画布剪贴板组件直接**内嵌历史列表**（0.38，无二级弹层）：点按条目即粘贴
 - 音频：**PC → 手机**镜像/驱动双模式（0.26/0.28）；**手机 → PC 麦克风**——手机 AAC 流写入 VB-CABLE（CABLE Input），会议软件选 CABLE Output 即用；可选自动接管默认录音设备
 - 文件夹：**PC 共享文件夹映射**（0.36）——PC「文件」页配置目录（只读、最多 8 个），手机画布组件四种呈现（文件夹坞/单卡片/内嵌列表/快捷入口）：浏览、在 PC 打开/定位、下载到手机、预览图片/文本；图片/视频真实缩略图
 - 连接：**蓝牙 RFCOMM 与局域网 TCP 双通道**——局域网优先（PC = TCP Server / 手机 = Client，配对码→设备令牌、UDP 主动发现、60 s 周期扫描），断线双端自动重试/蓝牙兜底，Android 前台服务保活
 
-当前状态：**M0–M4.5 与 0.6.0–0.37.0 全部完成**（版本 0.37.0）。路线图与验收数据见 `docs/`。
+当前状态：**M0–M4.5 与 0.6.0–0.38.0 全部完成**（版本 0.38.0）。路线图与验收数据见 `docs/`。
 
 ## 架构
 
@@ -29,7 +29,7 @@ Android (Kotlin, Gradle 多模块)              Windows (C#/.NET 10)
 PC 端两种宿主形态共用同一 AgentHost 内核：**UI 版**（托盘常驻+图形界面，日常使用推荐）与**控制台版**（CLI/自动化/联调）。
 
 - **协议**：`[len:u16][type:u8][seq:u8][payload≤4K]` 小端；HELLO 握手 → 事件流；未知类型丢弃（版本兼容）。唯一权威来源：[docs/protocol.md](docs/protocol.md)，双端同源测试向量 78 条。
-- **版本号**：双端保持一致（当前 0.37.0）；HELLO 协议版本 = 1（修订至 v1.12，均为 additive）。
+- **版本号**：双端保持一致（当前 0.38.0）；HELLO 协议版本 = 1（修订至 v1.12，均为 additive）。
 - **兼容性**：PC 端发布内置 `CETCompat=false`（Win10 21H2 + 现代 CPU 上 .NET 10 默认 apphost 会启动即闪退，见 docs/troubleshooting/cet-compat.md）。
 
 ## 使用（双端）
@@ -76,6 +76,7 @@ PC 端两种宿主形态共用同一 AgentHost 内核：**UI 版**（托盘常�
 - [docs/protocol.md](docs/protocol.md) —— 协议规范（帧格式/消息表/分帧规则/HOTKEY 枚举）
 - [docs/pairing-guide.md](docs/pairing-guide.md) —— 配对与首连指南
 - [docs/m0-acceptance.md … m4-acceptance.md](docs/) —— 各里程碑验收数据与踩坑记录
+- [docs/clipboard-widget-plan.md](docs/clipboard-widget-plan.md) —— 0.35.0 画布剪贴板组件方案 v1.1（0.38.0 内嵌列表修订 §9）
 - [docs/clipboard-acceptance.md](docs/clipboard-acceptance.md) —— 0.30.0 剪贴板同步 + 0.31.0 手机快捷粘贴验收（协议 v1.8/v1.9 / E2E / 已知限制）
 - [docs/mic-acceptance.md](docs/mic-acceptance.md) —— 0.33.0 手机麦克风输入验收（协议 v1.10 / 虚拟声卡交付 / E2E / 已知限制）
 - [docs/folder-widget-plan.md](docs/folder-widget-plan.md) —— 0.36.0 画布文件夹组件方案（协议 v1.11 / 四模式 / 安全）

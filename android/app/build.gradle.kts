@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 47
-        versionName = "0.37.0" // 局域网 TCP 直连（协议 v1.12）：配对令牌/UDP 发现/双源仲裁/防火墙
+        versionCode = 48
+        versionName = "0.38.0" // 画布剪贴板组件改版：去二级弹层 → 组件面内嵌历史列表
     }
 
     signingConfigs {
