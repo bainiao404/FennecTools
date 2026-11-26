@@ -11,7 +11,7 @@ import kotlin.math.sqrt
  * 斜推满 = 各分量 32767/√2 ≈ 23170（XInput 圆形行程下线性分量映射的天然结果）。
  *
  * 调用方（JoystickWidget 轴手势）逐 down/move 事件计算并发送，抬手/回中恒 (0,0)；
- * 通道层（RfcommChannel 轴槽位）16ms 合并限频，此处不限速。
+ * 通道层（LinkInputChannel 轴槽位）16ms 合并限频，此处不限速。
  */
 fun joystickAxis(dx: Float, dy: Float, maxRadius: Float, deadZoneRadius: Float): Pair<Int, Int> {
     if (maxRadius <= 0f || deadZoneRadius >= maxRadius) return 0 to 0

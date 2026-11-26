@@ -375,6 +375,21 @@
       "name": "folder_preview_text_truncated",
       "desc": "FOLDER_PREVIEW req=6 kind=2 total=6 FIN+TRUNCATED data=hello\n",
       "hex": "0E004E3C060002060000000368656C6C6F0A"
+    },
+    {
+      "name": "lan_info_ready",
+      "desc": "LAN_INFO 监听中+可配对（flags=0x03, port=47821, 2 地址）",
+      "hex": "2600513003cdba00112233445566778899aabbccddeeff094445534b544f502d5802c0a8010a0a000005"
+    },
+    {
+      "name": "lan_info_unavailable",
+      "desc": "LAN_INFO 未监听（flags=0, port=0, 0 地址）",
+      "hex": "1e00513100000000112233445566778899aabbccddeeff094445534b544f502d5800"
+    },
+    {
+      "name": "lan_info_req",
+      "desc": "LAN_INFO_REQ 空载荷",
+      "hex": "00005232"
     }
   ]
 }

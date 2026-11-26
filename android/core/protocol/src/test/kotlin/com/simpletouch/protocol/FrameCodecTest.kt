@@ -369,4 +369,73 @@ class FrameCodecTest {
         )
         assertEquals(0x100F, caps.toMask())
     }
+
+    @Test
+    fun lanInfo字段断言() {
+        // flags=0x03 LISTENING|PAIRING_ENABLED, port=47821, pcId, name=DESKTOP-X, 2 地址
+        val frame = FrameCodec.decode(
+            hexToBytes("2600513003CDBA00112233445566778899AABBCCDDEEFF094445534B544F502D5802C0A8010A0A000005")
+        )
+        val info = assertIs<StMessage.LanInfo>(frame.message)
+        assertEquals(0x03, info.flags)
+        assertEquals(47821, info.port)
+        assertEquals("00112233445566778899aabbccddeeff", info.pcId)
+        assertEquals("DESKTOP-X", info.name)
+        assertEquals(listOf("192.168.1.10", "10.0.0.5"), info.addresses)
+    }
+
+    @Test
+    fun lanInfo未监听空地址() {
+        val frame = FrameCodec.decode(
+            hexToBytes("1E00513100000000112233445566778899AABBCCDDEEFF094445534B544F502D5800")
+        )
+        val info = assertIs<StMessage.LanInfo>(frame.message)
+        assertEquals(0, info.flags)
+        assertEquals(0, info.port)
+        assertTrue(info.addresses.isEmpty())
+        assertEquals("DESKTOP-X", info.name)
+    }
+
+    @Test
+    fun lanInfoReq往返() {
+        val bytes = hexToBytes("00005232")
+        val frame = FrameCodec.decode(bytes)
+        assertIs<StMessage.LanInfoRequest>(frame.message)
+        assertTrue(bytes.contentEquals(FrameCodec.encode(frame.message, frame.seq)))
+    }
+
+    @Test
+    fun lanInfo编码值域校验() {
+        val pcId = "00112233445566778899aabbccddeeff"
+        // 监听中无地址 / port=0 / 地址超上限 / 未监听带地址 → 编码错误
+        assertFailsWith<IllegalStateException> {
+            FrameCodec.encode(StMessage.LanInfo(0x01, 47821, pcId, "A", emptyList()), 0)
+        }
+        assertFailsWith<IllegalStateException> {
+            FrameCodec.encode(
+                StMessage.LanInfo(0x01, 0, pcId, "A", listOf("192.168.1.10")), 0,
+            )
+        }
+        assertFailsWith<IllegalStateException> {
+            FrameCodec.encode(
+                StMessage.LanInfo(0x03, 47821, pcId, "A", List(5) { "192.168.1.10" }), 0,
+            )
+        }
+        assertFailsWith<IllegalStateException> {
+            FrameCodec.encode(
+                StMessage.LanInfo(0x00, 0, pcId, "A", listOf("192.168.1.10")), 0,
+            )
+        }
+    }
+
+    @Test
+    fun capsBit15掩码往返() {
+        assertTrue(!Capabilities.fromMask(0x7FFF).lan)
+        assertTrue(Capabilities.fromMask(0x8000).lan)
+        assertTrue(Capabilities.fromMask(0xFFFF).lan)
+        val caps = Capabilities(
+            textInject = false, clipboard = false, macros = false, consumer = false, lan = true,
+        )
+        assertEquals(0x8000, caps.toMask())
+    }
 }

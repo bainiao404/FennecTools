@@ -1,6 +1,6 @@
-# SimpleTouch —— 手机 → PC 蓝牙外设
+# SimpleTouch —— 手机 → PC 外设（蓝牙 / 局域网）
 
-把 Android 手机/平板变成 PC 的蓝牙外设：**触摸板、快捷键面板、文字输入（自研 IME）、剪贴板同步与快捷粘贴、PC 声卡/麦克风（音频双向）、PC 共享文件夹映射**。
+把 Android 手机/平板变成 PC 的外设：**触摸板、快捷键面板、文字输入（自研 IME）、剪贴板同步与快捷粘贴、PC 声卡/麦克风（音频双向）、PC 共享文件夹映射**。
 
 - 触摸板：单指移动/点按=左键、长按=拖拽锁定、双指点按=右键、双指滑动=滚轮、三指点按=中键
 - 快捷键：11 个预置键（媒体/翻页/F5/Esc/Win+D），按 PC 端能力自动门控
@@ -8,27 +8,28 @@
 - 剪贴板：**PC ↔ 手机**——PC 复制文本/图片后手机「剪贴板」页出现历史；**点按历史条目 = 快捷粘贴到 PC 当前光标处**（PC 写剪贴板 + Ctrl+V），长按可复制到手机 / 存相册 / 删除；手机 → PC 文本仍可走「文本」页手动按钮
 - 音频：**PC → 手机**镜像/驱动双模式（0.26/0.28）；**手机 → PC 麦克风**——手机 AAC 流写入 VB-CABLE（CABLE Input），会议软件选 CABLE Output 即用；可选自动接管默认录音设备
 - 文件夹：**PC 共享文件夹映射**（0.36）——PC「文件」页配置目录（只读、最多 8 个），手机画布组件四种呈现（文件夹坞/单卡片/内嵌列表/快捷入口）：浏览、在 PC 打开/定位、下载到手机、预览图片/文本；图片/视频真实缩略图
-- 连接：RFCOMM（Android 为服务端），断线双端自动退避重连，Android 前台服务保活
+- 连接：**蓝牙 RFCOMM 与局域网 TCP 双通道**——局域网优先（PC = TCP Server / 手机 = Client，配对码→设备令牌、UDP 主动发现、60 s 周期扫描），断线双端自动重试/蓝牙兜底，Android 前台服务保活
 
-当前状态：**M0–M4.5 与 0.6.0–0.36.0 全部完成**（版本 0.36.0）。路线图与验收数据见 `docs/`。
+当前状态：**M0–M4.5 与 0.6.0–0.37.0 全部完成**（版本 0.37.0）。路线图与验收数据见 `docs/`。
 
 ## 架构
 
 ```
 Android (Kotlin, Gradle 多模块)              Windows (C#/.NET 10)
 ├─ core/protocol    帧编解码/分帧(纯Kotlin)   ├─ SimpleTouch.Agent.Core            协议/会话/分帧/配置(平台无关)
-├─ core/bluetooth   RFCOMM 服务端(常驻多会话)  ├─ SimpleTouch.Agent.Platform.Windows WinRT RFCOMM/SendInput/Win32剪贴板
-├─ feature/*        触摸板/快捷键/IME(Compose) ├─ SimpleTouch.Agent.Host            AgentHost 内核(重连循环+事件处理)
-└─ app              会话控制器/前台服务         ├─ SimpleTouch.Agent                 控制台宿主(CLI: --ping/--diag/--repair)
-                    └──── RFCOMM 自定义 SPP   ├─ SimpleTouch.Agent.Ui              WPF 托盘 UI(左侧页面栏+右侧显示区，六页)
-                        UUID，协议见          └─ SimpleTouch.Agent.Tests           234 个单测(双端同源向量)
-                        docs/protocol.md ────┘
+├─ core/transport   链路抽象(LinkConnection)  ├─ SimpleTouch.Agent.Platform.Windows WinRT RFCOMM/TCP/防火墙/SendInput/剪贴板
+├─ core/bluetooth   RFCOMM 服务端(常驻多会话)  ├─ SimpleTouch.Agent.Host            AgentHost 内核(重连循环+双源仲裁+事件处理)
+├─ core/net         局域网 TCP/UDP 发现        ├─ SimpleTouch.Agent                 控制台宿主(CLI: --ping/--diag/--transport/--firewall-*)
+├─ feature/*        触摸板/快捷键/IME(Compose) ├─ SimpleTouch.Agent.Ui              WPF 托盘 UI(左侧页面栏+右侧显示区，六页)
+└─ app              会话控制器/前台服务         └─ SimpleTouch.Agent.Tests           315 个单测(双端同源向量)
+                    └──── RFCOMM / TCP ──────┘
+                        docs/protocol.md
 ```
 
 PC 端两种宿主形态共用同一 AgentHost 内核：**UI 版**（托盘常驻+图形界面，日常使用推荐）与**控制台版**（CLI/自动化/联调）。
 
-- **协议**：`[len:u16][type:u8][seq:u8][payload≤4K]` 小端；HELLO 握手 → 事件流；未知类型丢弃（版本兼容）。唯一权威来源：[docs/protocol.md](docs/protocol.md)，双端同源测试向量 75 条。
-- **版本号**：双端保持一致（当前 0.36.0）；HELLO 协议版本 = 1（修订至 v1.11，均为 additive）。
+- **协议**：`[len:u16][type:u8][seq:u8][payload≤4K]` 小端；HELLO 握手 → 事件流；未知类型丢弃（版本兼容）。唯一权威来源：[docs/protocol.md](docs/protocol.md)，双端同源测试向量 78 条。
+- **版本号**：双端保持一致（当前 0.37.0）；HELLO 协议版本 = 1（修订至 v1.12，均为 additive）。
 - **兼容性**：PC 端发布内置 `CETCompat=false`（Win10 21H2 + 现代 CPU 上 .NET 10 默认 apphost 会启动即闪退，见 docs/troubleshooting/cet-compat.md）。
 
 ## 使用（双端）
@@ -79,10 +80,13 @@ PC 端两种宿主形态共用同一 AgentHost 内核：**UI 版**（托盘常�
 - [docs/mic-acceptance.md](docs/mic-acceptance.md) —— 0.33.0 手机麦克风输入验收（协议 v1.10 / 虚拟声卡交付 / E2E / 已知限制）
 - [docs/folder-widget-plan.md](docs/folder-widget-plan.md) —— 0.36.0 画布文件夹组件方案（协议 v1.11 / 四模式 / 安全）
 - [docs/folder-acceptance.md](docs/folder-acceptance.md) —— 0.36.0 文件夹组件验收（E2E / 缩略图/预览/下载数据 / 经验 #71）
+- [docs/lan-channel-plan.md](docs/lan-channel-plan.md) —— 0.37.0 局域网（TCP）直连方案（配对令牌/UDP 发现/双源仲裁/阶段 D1–D10）
+- [docs/lan-acceptance.md](docs/lan-acceptance.md) —— 0.37.0 局域网通道验收（E1–E13 / 吞吐 5.17 MiB/s / 遗留项）
 
 ## 已知限制
 
+- 局域网通道需 PC 防火墙放行 TCP 47821 + UDP 47820（PC UI 可一键添加；规则仅 private/domain）；公共网络需在 Windows 中切换网络类型
 - 自定义 SPP 服务依赖配对时机：若配对发生在 App 未监听时，PC 端会发现不了服务——重新配对（手机端发起）或运行 `SimpleTouch.Agent.exe --repair`
 - Windows 端仅支持 x64（Win10 1903+/Win11）；macOS/Linux 预留（Agent 分层已抽象）
-- 多设备同控、iOS 端为非目标
+- 多设备同控、iOS 端为非目标；多 PC 发现（E13）尚未在双 PC 环境实测
 - 文件夹映射：仅 Windows；最多 8 个目录/单目录 5000 项；只读（无上传/删除/重命名）；视频仅缩略图不流播；OPEN 可执行文件默认禁止（PC 可显式放开）；PC 配置位于 exe 同级 `config/settings.json`

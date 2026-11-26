@@ -1,6 +1,6 @@
 namespace SimpleTouch.Core.Protocol;
 
-/// <summary>协议常量，与 docs/protocol.md v1（修订至 v1.10）对应。</summary>
+/// <summary>协议常量，与 docs/protocol.md v1（修订至 v1.12）对应。</summary>
 public static class ProtocolConsts
 {
     public const int ProtocolVersion = 1;
@@ -61,6 +61,8 @@ public static class ProtocolConsts
         public const byte Ping = 0x40;
         public const byte Pong = 0x41;
         public const byte Bye = 0x50;
+        public const byte LanInfo = 0x51;
+        public const byte LanInfoReq = 0x52;
     }
 
     public static class MouseButton
@@ -91,6 +93,7 @@ public static class ProtocolConsts
         public const byte SessionReplaced = 2;
         public const byte VersionMismatch = 3;
         public const byte ProtocolError = 4;
+        public const byte TransportSwitch = 5;
     }
 
     public static class CapsBits
@@ -110,6 +113,50 @@ public static class ProtocolConsts
         public const int ClipboardPaste = 0x1000;
         public const int Mic = 0x2000;
         public const int Folder = 0x4000;
+        public const int Lan = 0x8000;
+    }
+
+
+    /// <summary>
+    /// 局域网 TCP 通道常量（协议 v1.12/0.37.0，docs/protocol.md §1.1/§1.2/§4）。
+    /// PC = TCP Server（47821），Android = TCP Client；UDP 主动发现 47820。
+    /// </summary>
+    public static class Lan
+    {
+        public const int TcpPort = 47821;
+        public const int DiscoveryPort = 47820;
+        public const int PcIdBytes = 16;
+        public const int DeviceIdBytes = 16;
+        public const int MaxNameBytes = 64;
+        public const int MaxAddresses = 4;
+        public const byte FlagListening = 0x01;
+        public const byte FlagPairingEnabled = 0x02;
+        public const byte FlagClientKnown = 0x04;
+        public const byte DiscoveryFlagsMask = FlagListening | FlagPairingEnabled | FlagClientKnown;
+        public const byte DiscoveryVersion = 1;
+
+        public const string InfoMagic = "STL1";
+        public const string ErrorMagic = "STL0";
+        public const string DiscoveryMagic = "STD1";
+        public const byte PrefaceVersion = 1;
+        public const int PairingPbkdf2Iterations = 120000;
+        public const byte ModeToken = 1;
+        public const byte ModePairing = 2;
+
+        public static class AuthError
+        {
+            public const byte AuthFailed = 1;
+            public const byte PairingDisabled = 2;
+            public const byte RateLimited = 3;
+            public const byte Busy = 4;
+            public const byte Protocol = 5;
+        }
+
+        public static class DiscoveryType
+        {
+            public const byte Query = 1;
+            public const byte Reply = 2;
+        }
     }
 
     /// <summary>

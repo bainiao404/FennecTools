@@ -89,6 +89,54 @@ public class FrameCodecTests
     }
 
     [Fact]
+    public void LanInfo_字段断言()
+    {
+        // flags=0x03 LISTENING|PAIRING_ENABLED, port=47821, pcId=0011…eeff,
+        // name=DESKTOP-X, addresses=192.168.1.10 / 10.0.0.5（协议 v1.12/0.37.0）
+        var frame = FrameCodec.Decode(Convert.FromHexString(
+            "2600513003CDBA00112233445566778899AABBCCDDEEFF094445534B544F502D5802C0A8010A0A000005"));
+        var info = Assert.IsType<LanInfoMessage>(frame.Message);
+        Assert.Equal(0x03, info.Flags);
+        Assert.Equal((ushort)47821, info.Port);
+        Assert.Equal("00112233445566778899aabbccddeeff", info.PcId);
+        Assert.Equal("DESKTOP-X", info.Name);
+        Assert.Equal(new[] { "192.168.1.10", "10.0.0.5" }, info.Addresses);
+    }
+
+    [Fact]
+    public void LanInfo_未监听_空地址()
+    {
+        var frame = FrameCodec.Decode(Convert.FromHexString(
+            "1E00513100000000112233445566778899AABBCCDDEEFF094445534B544F502D5800"));
+        var info = Assert.IsType<LanInfoMessage>(frame.Message);
+        Assert.Equal(0, info.Flags);
+        Assert.Equal((ushort)0, info.Port);
+        Assert.Empty(info.Addresses);
+        Assert.Equal("DESKTOP-X", info.Name);
+    }
+
+    [Fact]
+    public void LanInfoReq_空载荷可重编码()
+    {
+        var bytes = Convert.FromHexString("00005232");
+        var frame = FrameCodec.Decode(bytes);
+        Assert.IsType<LanInfoRequestMessage>(frame.Message);
+        Assert.Equal(bytes, FrameCodec.Encode(frame.Message, frame.Seq));
+    }
+
+    [Fact]
+    public void LanInfo_监听中无地址_抛InvalidData()
+    {
+        // flags=0x01, port=47821, pcId, nameLen=1, name=A, addrCount=0
+        var payload = Convert.FromHexString("01CDBA00112233445566778899AABBCCDDEEFF014100");
+        var bytes = new byte[4 + payload.Length];
+        bytes[0] = (byte)(payload.Length & 0xFF); bytes[1] = (byte)(payload.Length >> 8);
+        bytes[2] = 0x51; bytes[3] = 0x01;
+        payload.CopyTo(bytes, 4);
+        Assert.Throws<InvalidDataException>(() => FrameCodec.Decode(bytes));
+    }
+
+    [Fact]
     public void 未知类型_解码为Unknown且可重编码()
     {
         // type=0x7F（规范未定义）payload=2A

@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
  *
  * 线程模型（与 AudioStreamController/FileTransferController 惯例一致，不引入协程）：
  * - 单线程 "simpletouch-mic" 跑完整采集→编码→发送管线：AudioRecord.read(10ms) →
- *   MediaCodec AAC-LC 编码 → 逐帧**阻塞** `send`（RfcommServer.send 阻塞写=天然背压）；
+ *   MediaCodec AAC-LC 编码 → 逐帧**阻塞** `send`（LinkConnection.send 阻塞写=天然背压）；
  * - MIC_STAT/MIC_STOP 在 BT 读线程只做状态翻转（不阻塞读循环），UI 经 mainHandler 更新；
  * - 停止由 `running=false` 驱动（read 分块 10ms，最迟 10ms 退出）；finally 发 MIC_REQ(0)、
  *   释放 AudioRecord/MediaCodec 并按失败原因回落 UI。

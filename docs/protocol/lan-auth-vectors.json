@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "notes": "SimpleTouch 局域网 TCP 认证前导测试向量（docs/protocol.md §1.1）。HMAC-SHA256/PBKDF2-HMAC-SHA256/AES-256-GCM；所有字段 hex。",
+  "vectors": [
+    {
+      "name": "token_auth",
+      "desc": "已配对设备令牌认证：proofC=HMAC(token, 'ST-AUTH-C'||nonceS||nonceC||deviceId)",
+      "mode": 1,
+      "pcIdHex": "00112233445566778899aabbccddeeff",
+      "deviceIdHex": "ffeeddccbbaa99887766554433221100",
+      "nonceSHex": "000102030405060708090a0b0c0d0e0f",
+      "nonceCHex": "0f0e0d0c0b0a09080706050403020100",
+      "clientName": "Xiaomi Pad 5 Pro",
+      "serverName": "DESKTOP-X",
+      "tokenHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "proofClientHex": "91477e219f7b493ecccd9d958a4eaca863bf92a7268be34ea29719f55dcaf209",
+      "proofServerHex": "82e0dd63140a2c1801818f853b19e705b456e351c8e6b6fbaf01c79d18882834"
+    },
+    {
+      "name": "pairing",
+      "desc": "首次配对：pairKey=PBKDF2-HMAC-SHA256(UTF8(code), nonceS||nonceC, 120000, 32)；AES-256-GCM 封装令牌",
+      "mode": 2,
+      "code": "AB12CD34",
+      "pbkdf2Iterations": 120000,
+      "pcIdHex": "00112233445566778899aabbccddeeff",
+      "deviceIdHex": "ffeeddccbbaa99887766554433221100",
+      "nonceSHex": "000102030405060708090a0b0c0d0e0f",
+      "nonceCHex": "0f0e0d0c0b0a09080706050403020100",
+      "clientName": "Xiaomi Pad 5 Pro",
+      "serverName": "DESKTOP-X",
+      "pairKeyHex": "0d93472659863042e83938083b1dedea87caebae07ca72363a36165ea7461271",
+      "proofClientHex": "829c94681e7681735ef0e4fcb02425085eeea6b3d74f82e0d795be0ba7a332de",
+      "proofServerHex": "6649b9beed84f954917ee0a91ae80ccf2af78f042889bfc924ec1d789c66ff67",
+      "tokenKeyHex": "bd074acf5435d781d96c8c0f3b062159303b737881dc89319d1ec5364fbd2269",
+      "issuedTokenHex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "gcmNonceHex": "000102030405060708090a0b",
+      "aadHex": "53542d544f4b454e00112233445566778899aabbccddeeffffeeddccbbaa99887766554433221100000102030405060708090a0b0c0d0e0f0f0e0d0c0b0a09080706050403020100",
+      "wrappedTokenHex": "57a69100a8f453495fa01e71beb67d1aaf9ff3c9f7b668044ff10ba17f66c63a28b947baaa23ec82a1930789dd4fde55"
+    }
+  ]
+}

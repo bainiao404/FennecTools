@@ -1,4 +1,4 @@
-package com.simpletouch.bluetooth
+package com.simpletouch.transport
 
 import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.InputChannel
@@ -16,7 +16,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 /**
- * InputChannel 的第一个实现（方案文档 §4 耦合控制）：语义事件 → 协议消息 → RFCOMM。
+ * InputChannel 的统一链路实现（0.37.0 P1 自 RfcommChannel 平移）：
+ * 语义事件 → 协议消息 → [LinkConnection]（RFCOMM / 局域网 TCP 共用）。
  *
  * 线程模型：
  * - [send] 非阻塞，可在手势回调/主线程直接调用；
@@ -25,8 +26,8 @@ import kotlinx.coroutines.launch
  *   仅保留最新值、与上次已发值相同则跳过——丢旧保新，多摇杆组件并发安全）；
  * - 其余事件进内部队列，由单消费者协程按序发送（保证 down→up 等顺序）。
  */
-class RfcommChannel(
-    private val server: RfcommServer,
+class LinkInputChannel(
+    private val link: LinkConnection,
     override val capabilities: Capabilities,
 ) : InputChannel {
 
@@ -73,7 +74,7 @@ class RfcommChannel(
                     }
                 }
                 if (axis != null && (axis.first != lastAxisX || axis.second != lastAxisY)) {
-                    val ok = runCatching { server.send(StMessage.GamepadAxis(axis.first, axis.second)) }
+                    val ok = runCatching { link.send(StMessage.GamepadAxis(axis.first, axis.second)) }
                     if (ok.isFailure) {
                         running = false
                     } else {
@@ -126,31 +127,31 @@ class RfcommChannel(
                     lastDownButton = event.button
                     lastDownDispatchNanos = System.nanoTime()
                 }
-                server.send(
+                link.send(
                     StMessage.MouseButton(
                         event.button,
                         if (event.down) ProtocolConsts.PressAction.DOWN else ProtocolConsts.PressAction.UP,
                     )
                 )
             }
-            is InputEvent.PointerScroll -> server.send(
+            is InputEvent.PointerScroll -> link.send(
                 StMessage.MouseScroll(
                     event.dx.coerceIn(-127, 127).toByte(),
                     event.dy.coerceIn(-127, 127).toByte(),
                 )
             )
-            is InputEvent.KeyPress -> server.send(
+            is InputEvent.KeyPress -> link.send(
                 StMessage.Key(
                     event.hidUsage,
                     if (event.down) ProtocolConsts.PressAction.DOWN else ProtocolConsts.PressAction.UP,
                     event.mods,
                 )
             )
-            is InputEvent.HotkeyTrigger -> server.send(StMessage.Hotkey(event.presetId))
-            is InputEvent.ConsumerAction -> server.send(StMessage.Hotkey(event.presetId))
-            is InputEvent.HotkeyKeys -> server.send(StMessage.HotkeyKeys(event.steps))
-            is InputEvent.GamepadTap -> server.send(StMessage.GamepadTap(event.buttonId))
-            is InputEvent.GamepadBtn -> server.send(
+            is InputEvent.HotkeyTrigger -> link.send(StMessage.Hotkey(event.presetId))
+            is InputEvent.ConsumerAction -> link.send(StMessage.Hotkey(event.presetId))
+            is InputEvent.HotkeyKeys -> link.send(StMessage.HotkeyKeys(event.steps))
+            is InputEvent.GamepadTap -> link.send(StMessage.GamepadTap(event.buttonId))
+            is InputEvent.GamepadBtn -> link.send(
                 StMessage.GamepadBtn(event.buttonId, event.down),
             )
             is InputEvent.GamepadAxis -> Unit // 走合并槽位路径，不会入队
@@ -158,8 +159,8 @@ class RfcommChannel(
             is InputEvent.ClipboardSet -> sendClipboard(event.text)
             is InputEvent.PointerMove -> Unit // 走合并路径，不会入队
             // 0.24.0 任务栏镜像：动作/图标请求低频点击语义，直入 UNLIMITED FIFO（与点按同路径）
-            is InputEvent.TaskbarAction -> server.send(StMessage.TaskbarAction(event.id, event.action))
-            is InputEvent.TaskbarIconRequest -> server.send(StMessage.TaskbarIconRequest(event.iconIdHex))
+            is InputEvent.TaskbarAction -> link.send(StMessage.TaskbarAction(event.id, event.action))
+            is InputEvent.TaskbarIconRequest -> link.send(StMessage.TaskbarIconRequest(event.iconIdHex))
         }
     }
 
@@ -167,7 +168,7 @@ class RfcommChannel(
     private suspend fun sendText(text: String) {
         val frames = TextFrameSplitter.split(text)
         frames.forEachIndexed { index, chunk ->
-            server.send(StMessage.Text(fin = index == frames.lastIndex, chunk))
+            link.send(StMessage.Text(fin = index == frames.lastIndex, chunk))
         }
     }
 
@@ -175,12 +176,12 @@ class RfcommChannel(
     private suspend fun sendClipboard(text: String) {
         val frames = TextFrameSplitter.split(text)
         frames.forEachIndexed { index, chunk ->
-            server.send(StMessage.ClipboardSet(fin = index == frames.lastIndex, chunk))
+            link.send(StMessage.ClipboardSet(fin = index == frames.lastIndex, chunk))
         }
     }
 
     private fun sendMove(dx: Float, dy: Float) {
-        server.send(
+        link.send(
             StMessage.MouseMove(
                 clampToShort(dx).toShort(),
                 clampToShort(dy).toShort(),

@@ -113,6 +113,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var session: SessionController
     private lateinit var settingsStore: SettingsStore
+    private lateinit var lan: LanController
     private lateinit var soundPlayer: SoundEffectPlayer
     private lateinit var iconStore: IconStore
     private lateinit var vibrationPlayer: VibrationPlayer
@@ -179,6 +180,7 @@ class MainActivity : ComponentActivity() {
         // session/settings 由进程级 SimpleTouchApp 托管（IME 服务同进程共享）
         session = (application as SimpleTouchApp).session
         settingsStore = (application as SimpleTouchApp).settingsStore
+        lan = (application as SimpleTouchApp).lan
         soundPlayer = (application as SimpleTouchApp).soundPlayer
         iconStore = (application as SimpleTouchApp).iconStore
         vibrationPlayer = (application as SimpleTouchApp).vibrationPlayer
@@ -779,8 +781,11 @@ class MainActivity : ComponentActivity() {
                                     SettingsScreen(store = settingsStore)
                                 else -> ConnectionScreen(
                                     session = session,
+                                    settings = settingsStore,
+                                    lan = lan,
                                     onStart = { maybeStart() },
                                     onStop = {
+                                        lan.stopAutoConnect()
                                         session.stop()
                                         ConnectionService.stop(this@MainActivity)
                                     },
@@ -918,6 +923,8 @@ class MainActivity : ComponentActivity() {
 
     private fun startListening() {
         session.start()
+        // 0.37.0 P5：重新开始监听时再走一次局域网优先
+        lan.startAutoConnect()
         // M4：前台服务保活——监听转入后台/息屏后仍持续（配合电池优化白名单）
         ConnectionService.start(this)
     }

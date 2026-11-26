@@ -27,4 +27,6 @@ rootProject.name = "SimpleTouch"
 // 0.26.0 加入 feature-audio（音频镜像 UI：状态卡+开关，播放管线在 :app）；
 // 0.30.0 加入 feature-clipboard（剪贴板同步 UI：历史列表，接收/落盘在 :app）；
 // 0.32.0 加入 core-designsystem（MIUI 设计令牌 + 壳层组件，feature/app → core 单向依赖）
-include(":app", ":core:protocol", ":core:bluetooth", ":core:designsystem", ":feature:touchpad", ":feature:keyboard", ":feature:files", ":feature:workspace", ":feature:audio", ":feature:clipboard")
+// 0.37.0 加入 core-transport（链路抽象 LinkConnection/LinkListener/LinkInputChannel，RFCOMM/TCP 共用）
+// 0.37.0 加入 core-net（局域网 TCP 客户端/认证；P4 主动发现）
+include(":app", ":core:protocol", ":core:transport", ":core:net", ":core:bluetooth", ":core:designsystem", ":feature:touchpad", ":feature:keyboard", ":feature:files", ":feature:workspace", ":feature:audio", ":feature:clipboard")

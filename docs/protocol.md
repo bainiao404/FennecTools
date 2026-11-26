@@ -1,17 +1,80 @@
 # SimpleTouch 通信协议规范
 
-> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 修订 v1.4（0.22.0）：新增 GAMEPAD_BTN(0x25) 与 caps bit7 GAMEPAD_BTN（按住式手柄键），向后兼容 ｜ 修订 v1.5（0.23.0）：新增 GAMEPAD_AXIS(0x26) 与 caps bit8 GAMEPAD_AXIS（虚拟手柄摇杆轴），向后兼容 ｜ 修订 v1.6（0.24.0）：新增 TASKBAR_* 任务栏镜像家族(0x27–0x2A) 与 caps bit9 TASKBAR，向后兼容 ｜ 修订 v1.7（0.26.0）：新增 AUDIO_* 音频镜像家族(0x36–0x3A) 与 caps bit10 AUDIO，向后兼容 ｜ 修订 v1.8（0.30.0）：新增 CLIPBOARD_IMAGE(0x3B)/CLIPBOARD_IMAGE_ACK(0x3C) 剪贴板图片同步与 caps bit11 CLIPBOARD_IMAGE，向后兼容 ｜ 修订 v1.9（0.31.0）：新增 CLIPBOARD_PASTE(0x3D)/CLIPBOARD_PASTE_ACK(0x3E) 手机→PC 快捷粘贴与 caps bit12 CLIPBOARD_PASTE，向后兼容 ｜ 修订 v1.10（0.33.0）：新增 MIC_* 手机麦克风输入家族(0x3F/0x42–0x45) 与 caps bit13 MIC（手机→PC 音频上行，PC 经虚拟声卡交付给应用），向后兼容 ｜ 修订 v1.11（0.36.0）：新增 FOLDER_* PC 文件夹映射家族(0x46–0x4E) 与 caps bit14 FOLDER（只读浏览/打开/下载/预览，PC 端配置目录），向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
+> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 修订 v1.4（0.22.0）：新增 GAMEPAD_BTN(0x25) 与 caps bit7 GAMEPAD_BTN（按住式手柄键），向后兼容 ｜ 修订 v1.5（0.23.0）：新增 GAMEPAD_AXIS(0x26) 与 caps bit8 GAMEPAD_AXIS（虚拟手柄摇杆轴），向后兼容 ｜ 修订 v1.6（0.24.0）：新增 TASKBAR_* 任务栏镜像家族(0x27–0x2A) 与 caps bit9 TASKBAR，向后兼容 ｜ 修订 v1.7（0.26.0）：新增 AUDIO_* 音频镜像家族(0x36–0x3A) 与 caps bit10 AUDIO，向后兼容 ｜ 修订 v1.8（0.30.0）：新增 CLIPBOARD_IMAGE(0x3B)/CLIPBOARD_IMAGE_ACK(0x3C) 剪贴板图片同步与 caps bit11 CLIPBOARD_IMAGE，向后兼容 ｜ 修订 v1.9（0.31.0）：新增 CLIPBOARD_PASTE(0x3D)/CLIPBOARD_PASTE_ACK(0x3E) 手机→PC 快捷粘贴与 caps bit12 CLIPBOARD_PASTE，向后兼容 ｜ 修订 v1.10（0.33.0）：新增 MIC_* 手机麦克风输入家族(0x3F/0x42–0x45) 与 caps bit13 MIC（手机→PC 音频上行，PC 经虚拟声卡交付给应用），向后兼容 ｜ 修订 v1.11（0.36.0）：新增 FOLDER_* PC 文件夹映射家族(0x46–0x4E) 与 caps bit14 FOLDER（只读浏览/打开/下载/预览，PC 端配置目录），向后兼容 ｜ 修订 v1.12（0.37.0）：新增局域网 TCP 通道（PC Server/Android Client，认证前导 + UDP 主动发现）、LAN_INFO(0x51)/LAN_INFO_REQ(0x52) 与 caps bit15 LAN、BYE(5) 传输切换，向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
 > 本文件是协议的**唯一权威来源**。任何变更必须先改本文件与 `test-vectors.json`，再动双端实现（三同步原则）。
 > 双端编解码单测必须加载同一份 `docs/protocol/test-vectors.json`。
 
 ## 1. 传输层
 
-- 通道：经典蓝牙 RFCOMM（SPP 语义），可靠有序字节流
-- 服务 UUID：`8b6d7c1a-2f4e-4c9b-9a3d-5e1f0a2b3c4d`
-- 服务名：`SimpleTouch`
-- 连接方向：**Android 为 Server**（`listenUsingRfcommWithServiceRecord`），Windows Agent 为 Client（WinRT `RfcommDeviceService` + `StreamSocket`）
-- 前提：两端已完成系统级蓝牙配对（安全 RFCOMM）
-- 预留：WiFi(TCP) 通道后续以 `ITransport` 新实现接入，帧格式与消息层完全复用
+SimpleTouch 有两条传输，**帧格式（§2）与消息层（§3/§4）完全复用**：
+
+- **蓝牙 RFCOMM**（SPP 语义，可靠有序字节流）
+  - 服务 UUID：`8b6d7c1a-2f4e-4c9b-9a3d-5e1f0a2b3c4d`
+  - 服务名：`SimpleTouch`
+  - 连接方向：**Android 为 Server**（`listenUsingRfcommWithServiceRecord`），Windows Agent 为 Client（WinRT `RfcommDeviceService` + `StreamSocket`）
+  - 前提：两端已完成系统级蓝牙配对（安全 RFCOMM）
+- **局域网 TCP**（v1.12/0.37.0 起）
+  - 连接方向：**PC 为 Server**（`TcpListener`，默认端口 **47821**），**Android 为 Client**
+  - 前提：两端可互相路由（同一 WiFi/以太网/手机热点）；帧格式与消息层不变
+  - 认证：TCP 建连后先走**认证前导**（§1.1），通过后才进入 §2 帧流
+  - 发现：手机主动 UDP 广播查询 / PC 单播应答（§1.2）；蓝牙 `LAN_INFO` 与手动输入地址为辅助
+  - 说明：蓝牙方向不变（PC→手机 RFCOMM）；Android 不能主动发起 RFCOMM
+
+### 1.1 TCP 认证前导（传输层，不进帧流）
+
+TCP 连接建立后、任何 SimpleTouch 帧之前：
+
+**① ServerHello（S→C）**
+
+```text
+"STL1"(4B) | ver:u8=1 | flags:u8 | pcId:16B | nonceS:16B | nameLen:u8 | name:UTF-8
+flags bit0 = PAIRING_ENABLED（PC 已设置配对码）
+```
+
+**② ClientAuth（C→S）**
+
+```text
+"STL1"(4B) | mode:u8 | nonceC:16B | deviceId:16B | nameLen:u8 | name:UTF-8 | proof:32B
+mode: 1=令牌认证；2=配对
+令牌: proof = HMAC-SHA256(token, "ST-AUTH-C" || nonceS || nonceC || deviceId)
+配对: pairKey = PBKDF2-HMAC-SHA256(UTF8(code), salt=nonceS||nonceC, iterations=120000, 32B)
+      proof = HMAC-SHA256(pairKey, "ST-PAIR-C" || nonceS || nonceC || deviceId)
+```
+
+**③ ServerResult（S→C）**
+
+```text
+成功: "STL1"(4B) | flags:u8 | proofS:32B | [配对时] gcmNonce:12B | wrappedToken:48B
+      令牌: proofS = HMAC-SHA256(token, "ST-AUTH-S" || nonceS || nonceC || deviceId)
+      配对: proofS = HMAC-SHA256(pairKey, "ST-PAIR-S" || nonceS || nonceC || deviceId)
+      flags bit0 = TOKEN_ISSUED（仅配对成功）
+      wrappedToken = AES-256-GCM(
+          key  = HMAC-SHA256(pairKey, "ST-TOKEN-KEY" || nonceS || nonceC),
+          iv   = gcmNonce(12B),
+          aad  = "ST-TOKEN" || pcId || deviceId || nonceS || nonceC,
+          pt   = token(32B))          // 32B 密文 + 16B tag
+失败: "STL0"(4B) | code:u8             // 随后关闭
+      code: 1=认证失败 2=配对未启用 3=配对尝试过多 4=PC 忙 5=协议/版本错误
+```
+
+- 双端互认证：手机验 `pcId` + `proofS`；PC 验 `deviceId` + `proof`；`Constant-Time` 比较；每次连接新 16B nonce 防重放。
+- 令牌 32B 随机；配对成功时用配对码派生密钥 AES-256-GCM 封装下发；后续只用令牌 HMAC 认证，不再输入配对码。
+- 手机对已配对 PC 先校验 ServerHello 的 `pcId`，不一致不得发送令牌证明（提示重新配对）。
+- 配对码仅在本机 UI 显示；日志只记指纹（`SHA-256(token)` 前 4B），不记令牌/配对码原文。
+- 限流：配对失败 5 次/10 min → 锁 10 min（code 3）；并发认证 ≤2；活动会话单实例。
+- 整个前导超时 5 s；失败即关闭；PC 记录原因，手机按 code 提示。
+- 测试向量：`docs/protocol/lan-auth-vectors.json`（令牌/配对、proof、pairKey、AES-GCM 封装）。
+
+### 1.2 局域网主动发现（UDP，非帧流）
+
+- 端口：UDP **47820**（与 TCP 47821 分开）；仅 IPv4。
+- 查询（手机→广播）：`"STD1"(4B) | ver:u8=1 | type:u8=1 | deviceId:16B | nameLen:u8 | name:UTF-8(≤64B)`
+- 应答（PC→单播）：`"STD1"(4B) | ver:u8=1 | type:u8=2 | pcId:16B | tcpPort:u16 | flags:u8 | nameLen:u8 | name:UTF-8(≤64B)`
+  - flags bit0=LISTENING（TCP 服务已绑定）、bit1=PAIRING_ENABLED（配对码已设置）、bit2=CLIENT_KNOWN（PC 设备簿含查询 deviceId）。
+- 手机对每个 WiFi/以太网网络的 IPv4 子网广播地址 + `255.255.255.255` 发查询，监听约 1.2 s；应答源 IP 即 PC 可达地址。
+- 手机默认每 60 s 周期扫描（可关），面板打开/配对/连接失败时即时扫描；按 pcId 去重，只更新地址/列表，不改变已建立连接方式。
+- PC 应答器随局域网服务启停，可单独关闭；每来源 ≤5 次/s、全局 ≤50 次/s；发现层**不认证**，配对码/令牌/会话认证仍在 §1.1。
+- 测试向量：`docs/protocol/lan-discovery-vectors.json`（查询/应答/畸形样本）。
 
 ## 2. 帧格式（所有多字节字段均为小端 LE）
 
@@ -82,6 +145,8 @@
 | 0x40 | PING | 双向 | 8 | RTT 测量 |
 | 0x41 | PONG | 双向 | 8 | 原样回显 PING 的 payload |
 | 0x50 | BYE | 双向 | 1 | 优雅断开 |
+| 0x51 | LAN_INFO | PC→手机 | 21 + nameLen + 4×n | 局域网端点与配对状态（v1.12/0.37.0，见 §4） |
+| 0x52 | LAN_INFO_REQ | 手机→PC | 0 | 请求刷新 LAN_INFO（v1.12/0.37.0） |
 
 ## 4. 载荷字段定义
 
@@ -113,6 +178,7 @@
 | 12 | CLIPBOARD_PASTE (0x1000) | 支持快捷粘贴（CLIPBOARD_PASTE 0x3D / ACK 0x3E，v1.9/0.31.0 起；静态位——PC 端写剪贴板 + SendInput Ctrl+V 无外部依赖；PC 声明“可接收并执行”，手机声明“可发起”） |
 | 13 | MIC (0x2000) | 支持手机麦克风输入（MIC_* 家族 0x3F/0x42–0x45，v1.10/0.33.0 起；**动态位**——仅当 PC 端 MF AAC 解码器可用且能解析出「虚拟声卡渲染端点 + 对应录音端点」时置位；手机端置位表示具备采集/编码能力） |
 | 14 | FOLDER (0x4000) | 支持 PC 文件夹映射（FOLDER_* 家族 0x46–0x4E，v1.11/0.36.0 起；**静态位**——目录枚举/ShellExecute/Shell 缩略图无外部依赖，PC 端无条件置位；手机端置位表示具备浏览/预览能力） |
+| 15 | LAN (0x8000) | 支持局域网 TCP 通道（v1.12/0.37.0 起；**静态位**——PC=可提供 TCP 监听，手机=具备 TCP 客户端与配对能力；当前是否可用由 `LAN_INFO.flags` 动态告知） |
 
 ### MOUSE_MOVE (0x10)：`dx:i16, dy:i16`（已含加速度的最终增量）
 
@@ -557,9 +623,28 @@ PC 端把用户配置的**共享文件夹**（最多 8 个，配置只存在于 
 - 安全：所有路径必须经 PC `FolderPathPolicy` 校验（root 前缀 + 拒绝 `..`/绝对路径/ADS/reparse）；
   目录枚举跳过 hidden/system/reparse；仅读；下载不执行；OPEN 可执行文件默认拒（PC 设置可开）。
 
+### LAN_INFO (0x51) / LAN_INFO_REQ (0x52)：局域网端点（v1.12/0.37.0 新增）
+
+```text
+LAN_INFO (PC→手机):
+[flags:u8][port:u16 LE][pcId:16B][nameLen:u8][name:UTF-8][addrCount:u8][ipv4:4B × n]
+
+LAN_INFO_REQ (手机→PC): 空载荷
+```
+
+- flags：bit0 `LISTENING`（TCP 服务已绑定）；bit1 `PAIRING_ENABLED`（配对码已设置）；
+  其余位保留必须为 0。`LISTENING=0` 时 `port=0` 且 `addrCount=0`；`LISTENING=1` 时 `port≠0`、
+  `addrCount=1..4`。
+- pcId：PC 稳定随机 16B（32 位小写 hex 表示），首启生成；设置重置后变化 → 手机视为新 PC。
+- name：PC 机器名，UTF-8 ≤64B（按码点边界截断）。
+- addr：PC 的局域网 IPv4，4B × n；排除回环/169.254/VPN；按 WiFi/以太网优先排序。
+- 方向/触发：PC 在蓝牙握手完成后（对端声明 `caps.LAN`）发送；收到 `LAN_INFO_REQ` 后回复；
+  PC 地址/端口/监听状态变化且蓝牙会话存在时主动重发。手机在局域网会话内收到即忽略。
+- 兼容：旧端按未知 type 丢弃；旧端忽略 caps bit15；主版本仍为 1。
+
 ### PING (0x40) / PONG (0x41)：`ts:u64`（发送方毫秒时间戳）。PONG 必须逐字节回显 payload
 
-### BYE (0x50)：`reason:u8`：`0`=正常，`1`=应用退出，`2`=会话被替换，`3`=版本不兼容，`4`=协议错误
+### BYE (0x50)：`reason:u8`：`0`=正常，`1`=应用退出，`2`=会话被替换，`3`=版本不兼容，`4`=协议错误，`5`=传输切换（PC 因局域网会话建立而关闭蓝牙会话）
 
 ## 5. 连接时序
 
@@ -572,11 +657,23 @@ PC 端把用户配置的**共享文件夹**（最多 8 个，配置只存在于 
   → 断线：PC 端退避重连；BYE 为优雅退出
 ```
 
+局域网 TCP（v1.12/0.37.0）：
+
+```text
+手机主动连 PC:47821 → §1.1 认证前导（令牌或配对码）
+  → 双方 HELLO/READY（帧流同 RFCOMM）
+  → PC 在蓝牙会话内下发 LAN_INFO（地址/端口/pcId）
+  → PC 收到局域网链路认证成功：对蓝牙会话发 BYE(5) 并关闭，暂停蓝牙重连
+  → 局域网断线：双端心跳 15s 发现；PC 恢复蓝牙连接兜底；手机不回切（手动切换除外）
+```
+
 ## 6. 兼容规则
 
 - 未知 type：**丢弃该帧**（len 前置保证流不脱同步），记录日志
 - 未知字段/扩展位：容忍（新版本可加 caps 位与 payload 尾部字段）
 - caps 中未知 bit 置 0 处理
+- 旧端收到 `LAN_INFO`/`LAN_INFO_REQ` 按未知 type 丢弃；`LAN_INFO` 仅在双方声明 `caps.LAN` 后发送；
+  TCP 认证前导与 UDP 发现报文不是帧，旧端不感知
 
 ## 7. 测试向量
 
@@ -588,4 +685,6 @@ PC 端把用户配置的**共享文件夹**（最多 8 个，配置只存在于 
 
 - hex 为**完整帧**（含帧头）的十六进制串
 - 双端单测要求：① 解码字段断言正确；② 以相同 seq 重新编码后与向量逐字节一致
-- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、CLIPBOARD_IMAGE×4（单帧 FIN / 两帧非 FIN+FIN / ACK 已入库）、CLIPBOARD_PASTE×4（文本单帧 FIN / 文本两帧非 FIN+FIN / 图片 FIN）、CLIPBOARD_PASTE_ACK（已执行）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、MIC×7（REQ 开启/关闭、CFG 48k mono 48kbps asc=1188、DATA、STAT、STOP 失败/端点冲突）、FOLDER×13（SYNC 双 root/空、LIST_REQ、LIST OK/错误、ACTION 打开/下载、RESULT、THUMB_REQ/THUMB、PREVIEW_REQ/图片/文本截断）、PING/PONG、BYE
+- 局域网 TCP 认证前导：`lan-auth-vectors.json`（令牌/配对 proof、pairKey、AES-GCM 封装）
+- 局域网 UDP 发现：`lan-discovery-vectors.json`（查询/应答/畸形样本）
+- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、CLIPBOARD_IMAGE×4（单帧 FIN / 两帧非 FIN+FIN / ACK 已入库）、CLIPBOARD_PASTE×4（文本单帧 FIN / 文本两帧非 FIN+FIN / 图片 FIN）、CLIPBOARD_PASTE_ACK（已执行）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、MIC×7（REQ 开启/关闭、CFG 48k mono 48kbps asc=1188、DATA、STAT、STOP 失败/端点冲突）、FOLDER×13（SYNC 双 root/空、LIST_REQ、LIST OK/错误、ACTION 打开/下载、RESULT、THUMB_REQ/THUMB、PREVIEW_REQ/图片/文本截断）、PING/PONG、BYE、LAN_INFO×2（监听中/未监听）+ LAN_INFO_REQ

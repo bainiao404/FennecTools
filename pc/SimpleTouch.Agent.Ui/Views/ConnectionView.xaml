@@ -23,6 +23,11 @@
                         <Button Grid.Column="1" Content="刷新设备" Margin="8,0,0,0"
                                 Command="{Binding RefreshDevicesCommand}" />
                     </Grid>
+                    <TextBlock Text="连接方式" Style="{StaticResource LabelTextStyle}" Margin="0,12,0,0" />
+                    <ComboBox ItemsSource="{Binding ConnectionModes}" DisplayMemberPath="Label"
+                              SelectedItem="{Binding SelectedConnectionMode}" Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding ConnectionModeHint}" Style="{StaticResource HintTextStyle}"
+                               TextWrapping="Wrap" Margin="0,4,0,0" />
                 </StackPanel>
             </Border>
 
@@ -65,6 +70,100 @@
                 <Button Content="重新配对…" Command="{Binding RepairCommand}"
                         ToolTip="删除配对后由平板端重新发起（需在平板蓝牙设置页确认）" />
             </WrapPanel>
+
+            <!-- 0.37.0 局域网直连（PC = TCP Server） -->
+            <Border Style="{StaticResource CardBorderStyle}" Margin="0,12,0,0">
+                <StackPanel>
+                    <TextBlock Text="局域网直连（PC 作为服务端）" Style="{StaticResource SectionTitleStyle}" />
+                    <TextBlock Text="手机与 PC 处于同一局域网。首次配对在手机端输入下方配对码，成功后双端保存设备令牌。"
+                               Style="{StaticResource HintTextStyle}" Margin="0,4,0,0" TextWrapping="Wrap" />
+
+                    <CheckBox Content="启用局域网直连" IsChecked="{Binding LanServerEnabled}"
+                              Margin="0,10,0,0" />
+                    <CheckBox Content="允许附近设备发现（UDP 47820）" IsChecked="{Binding LanDiscoveryEnabled}"
+                              Margin="0,4,0,0" />
+                    <TextBlock Text="{Binding LanDiscoveryStatusText}" Style="{StaticResource HintTextStyle}"
+                               Margin="0,2,0,0" />
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="配对码" Style="{StaticResource LabelTextStyle}"
+                                   VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1" Text="{Binding LanPairCodeEdit, UpdateSourceTrigger=PropertyChanged}"
+                                 Margin="8,0,0,0" VerticalContentAlignment="Center" />
+                        <Button Grid.Column="2" Content="保存" Command="{Binding SaveLanPairCodeCommand}"
+                                Margin="8,0,0,0" />
+                        <Button Grid.Column="3" Content="随机生成" Command="{Binding RegenerateLanPairCodeCommand}"
+                                Margin="8,0,0,0" />
+                    </Grid>
+
+                    <Grid Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="监听端口" Style="{StaticResource LabelTextStyle}"
+                                   VerticalAlignment="Center" />
+                        <TextBox Grid.Column="1" Text="{Binding LanPortEdit}" Margin="8,0,0,0"
+                                 VerticalContentAlignment="Center" />
+                        <Button Grid.Column="2" Content="应用" Command="{Binding ApplyLanPortCommand}"
+                                Margin="8,0,0,0" />
+                    </Grid>
+
+                    <TextBlock Text="{Binding LanStatusText}" FontSize="13" Margin="0,8,0,0" />
+                    <TextBlock Text="{Binding LanAddressesText}" Style="{StaticResource HintTextStyle}"
+                               TextWrapping="Wrap" Margin="0,2,0,0" />
+
+                    <TextBlock Text="Windows 防火墙（TCP 47821 / UDP 47820）"
+                               Style="{StaticResource SectionTitleStyle}" Margin="0,12,0,0" />
+                    <TextBlock Text="{Binding FirewallStatusText}" Style="{StaticResource HintTextStyle}"
+                               TextWrapping="Wrap" Margin="0,4,0,0" />
+                    <TextBlock Text="规则仅对「专用/域」网络生效；当前网络为「公用」时请在 Windows 设置中切换。"
+                               Style="{StaticResource HintTextStyle}" TextWrapping="Wrap" Margin="0,2,0,0" />
+                    <WrapPanel Margin="0,6,0,0">
+                        <Button Content="添加防火墙规则" Command="{Binding AddFirewallRuleCommand}" />
+                        <Button Content="移除规则" Command="{Binding RemoveFirewallRuleCommand}" Margin="8,0,0,0" />
+                        <Button Content="刷新状态" Command="{Binding RefreshFirewallCommand}" Margin="8,0,0,0" />
+                        <Button Content="复制手动命令" Command="{Binding CopyFirewallCommandsCommand}" Margin="8,0,0,0" />
+                    </WrapPanel>
+
+                    <TextBlock Text="已配对设备" Style="{StaticResource SectionTitleStyle}" Margin="0,12,0,0" />
+                    <ListBox ItemsSource="{Binding LanPairedDevices}" SelectedItem="{Binding SelectedLanDevice}"
+                             Height="104" Margin="0,4,0,0">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="2*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="{Binding Name}" FontWeight="SemiBold"
+                                               TextTrimming="CharacterEllipsis" />
+                                    <TextBlock Grid.Column="1" Text="{Binding DeviceId}" FontSize="11"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               TextTrimming="CharacterEllipsis" Margin="8,0" />
+                                    <TextBlock Grid.Column="2" Text="{Binding LastSeen}" FontSize="11"
+                                               Foreground="{StaticResource TextSecondaryBrush}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button Content="移除选中" Command="{Binding ForgetLanDeviceCommand}" />
+                        <Button Content="重置全部配对" Command="{Binding ResetLanPairedDevicesCommand}"
+                                Margin="8,0,0,0" />
+                    </WrapPanel>
+                    <TextBlock Text="{Binding LanHintText}" Style="{StaticResource HintTextStyle}"
+                               TextWrapping="Wrap" Margin="0,8,0,0" />
+                </StackPanel>
+            </Border>
 
             <TextBlock Text="手机端会保持监听等待重连，无需手动操作。"
                        Style="{StaticResource HintTextStyle}" Margin="0,14,0,0" />

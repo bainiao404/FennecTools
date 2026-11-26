@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
  * 手势（语义不变）：单指滑动=指针移动；单指点按=左键；单指长按=拖拽锁定（按住左键移动，抬起释放）；
  * 双指点按=右键；双指滑动=滚轮（方向随 [TouchpadConfig.naturalScroll]）；三指点按=中键。
  * 灵敏度/滚动阈值来自 [TouchpadConfig]（设置页可调，JSON 持久化）。
- * 事件统一走 [InputChannel]（特征层零传输依赖）；点按 down/up 间隙由 RfcommChannel 消费侧保证。
+ * 事件统一走 [InputChannel]（特征层零传输依赖）；点按 down/up 间隙由 LinkInputChannel 消费侧保证。
  */
 @Composable
 fun TouchpadGestureArea(

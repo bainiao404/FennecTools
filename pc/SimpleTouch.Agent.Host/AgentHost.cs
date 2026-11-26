@@ -3,6 +3,7 @@ using SimpleTouch.Core.Clipboard;
 using SimpleTouch.Core.Config;
 using SimpleTouch.Core.FileTransfer;
 using SimpleTouch.Core.Folders;
+using SimpleTouch.Core.Net;
 using SimpleTouch.Core.Protocol;
 using SimpleTouch.Platform.Windows;
 using SimpleTouch.Platform.Windows.Audio;
@@ -31,14 +32,15 @@ public sealed record PeerInfo(string Name, int Version, int Caps);
 public sealed class AgentHost : IAsyncDisposable
 {
     /// <summary>基础握手 caps（--ping/--send 模式与事件循环共用，无手柄位；0.24.0 起含 TASKBAR 静态位；
-    /// 0.30.0 起含 CLIPBOARD_IMAGE 静态位；0.31.0 起含 CLIPBOARD_PASTE 静态位）。</summary>
+    /// 0.30.0 起含 CLIPBOARD_IMAGE 静态位；0.31.0 起含 CLIPBOARD_PASTE 静态位；0.37.0 起含 LAN 静态位）。</summary>
     public const int BaseHandshakeCaps = ProtocolConsts.CapsBits.TextInject | ProtocolConsts.CapsBits.Clipboard
                                        | ProtocolConsts.CapsBits.Macros | ProtocolConsts.CapsBits.Consumer
                                        | ProtocolConsts.CapsBits.CustomKeys | ProtocolConsts.CapsBits.File
                                        | ProtocolConsts.CapsBits.Taskbar
                                        | ProtocolConsts.CapsBits.ClipboardImage
                                        | ProtocolConsts.CapsBits.ClipboardPaste
-                                       | ProtocolConsts.CapsBits.Folder;
+                                       | ProtocolConsts.CapsBits.Folder
+                                       | ProtocolConsts.CapsBits.Lan;
 
     /// <summary>
     /// 本机握手 caps：基础位 + GAMEPAD/GAMEPAD_BTN/GAMEPAD_AXIS 位（0.21.0/0.22.0/0.23.0）
@@ -93,11 +95,34 @@ public sealed class AgentHost : IAsyncDisposable
     private volatile Dictionary<ushort, HotkeyPresetDef> _hotkeys;
     private ProtocolSession? _currentSession;
 
+    // ---------- 0.37.0 P5：双源会话仲裁 ----------
+    private readonly object _sessionLock = new();
+    private readonly SessionArbiter _arbiter = new();
+    private readonly SemaphoreSlim _lanSessionGate = new(1, 1);
+    private CancellationTokenSource? _btSessionCts;
+    private TaskCompletionSource _btAttemptEnded = CompletedTcs();
+    private CancellationTokenSource? _lanSessionCts;
+    private object? _lanSessionGeneration;
+    private bool _btPaused;
+    private SessionLinkKind? _currentKind;
+    private CancellationToken _runToken = CancellationToken.None;
+
     /// <summary>volatile：当前会话的文件互传状态机（随会话重建，防跨会话污染）。</summary>
     private volatile FileTransferManager? _currentFileTransfer;
 
     /// <summary>volatile：当前会话的共享文件夹服务（0.36.0；随会话重建，worker 随会话结束释放）。</summary>
     private volatile WindowsFolderService? _currentFolders;
+
+    // ---------- 0.37.0 局域网 TCP 服务（P3：配对/设备簿；P5 接会话仲裁） ----------
+    private readonly LanDeviceBook _lanDevices;
+    private readonly LanAuthLimiter _lanLimiter = new();
+    private readonly object _lanGate = new();
+    private LanServer? _lanServer;
+    private string? _lanError;
+    private LanDiscoveryResponder? _lanDiscovery;
+    private string? _lanDiscoveryError;
+    private readonly object _lanDiscoveryLogGate = new();
+    private readonly Dictionary<string, string> _lanDiscoveryLogged = new(StringComparer.Ordinal);
 
     public string DeviceName { get; }
     public AgentSettings Settings { get; }
@@ -121,6 +146,28 @@ public sealed class AgentHost : IAsyncDisposable
     /// <summary>0.30.0 剪贴板推送服务（UI 剪贴板页读 Records/开关）。</summary>
     public ClipboardSyncService ClipboardSync => _clipboardSync;
 
+    /// <summary>0.37.0：局域网服务状态/配对簿/配对码变化（UI 刷新；线程由触发方决定）。</summary>
+    public event Action? LanChanged;
+
+    public bool LanServerEnabled => Settings.LanServerEnabled;
+    public int LanPort => Settings.LanPort;
+    public string LanPairCode => Settings.LanPairCode;
+    public bool LanListening => _lanServer?.IsListening == true;
+    public string? LanError => _lanError;
+    public string LanStatusText => LanListening ? $"监听中 :{LanPort}" : _lanError ?? "未启动";
+    public bool LanConnected { get { lock (_sessionLock) return _arbiter.LanActive; } }
+    public string? LanConnectedDeviceId { get { lock (_sessionLock) return _arbiter.LanDeviceId; } }
+    public bool LanDiscoveryEnabled => Settings.LanDiscoveryEnabled;
+    public bool LanDiscoveryListening => _lanDiscovery?.IsListening == true;
+    public string? LanDiscoveryError => _lanDiscoveryError;
+    public string LanDiscoveryStatusText => LanDiscoveryListening
+        ? $"监听中 :{ProtocolConsts.Lan.DiscoveryPort}"
+        : !Settings.LanDiscoveryEnabled
+            ? "已关闭"
+            : _lanDiscoveryError ?? "未启动";
+    public IReadOnlyList<LanPairedDevice> LanPairedDevices => _lanDevices.Snapshot();
+    public IReadOnlyList<string> LanIpAddresses => SimpleTouch.Core.Net.LanAddresses.GetLanIpv4();
+
     /// <summary>剪贴板监听方式："event"/"poll"/"off"（UI 展示）。</summary>
     public string ClipboardMonitorMode => _clipboard.MonitorMode;
 
@@ -134,6 +181,11 @@ public sealed class AgentHost : IAsyncDisposable
         _micRouteStatePath = Path.Combine(dir, "mic-route-state.json");
         Settings = AgentSettings.LoadOrCreate(_settingsPath);
         _hotkeys = HotkeyMap.LoadOrCreate(HotkeysPath);
+        _lanDevices = new LanDeviceBook(Settings.LanPairedDevices);
+        _lanServer = CreateLanServer();
+        Log.Info($"局域网服务: 端口 {Settings.LanPort}，" +
+                 $"配对码 {(LanPairingCode.IsValid(Settings.LanPairCode) ? "已设置" : "未设置")}，" +
+                 $"已配对 {_lanDevices.Count}");
         _audio = new AudioStreamService(_routeStatePath);
         _mic = new MicStreamService(_micRouteStatePath);
         _mic.PreferredRenderId = Settings.MicRenderDeviceId;
@@ -234,80 +286,377 @@ public sealed class AgentHost : IAsyncDisposable
         };
     }
 
-    /// <summary>持久重连循环：断开/失败按退避重试，握手成功归零；Stop 或取消后返回。</summary>
+    // ---------- 0.37.0 局域网服务（P3：配对/设备簿/LAN_INFO；P5 接会话仲裁） ----------
+
+    private LanServer CreateLanServer()
+    {
+        var options = new LanAuthServerOptions(
+            Convert.FromHexString(Settings.LanPcId),
+            Environment.MachineName,
+            () => Settings.LanPairCode,
+            _lanDevices,
+            () => { lock (_sessionLock) return _arbiter.LanActive ? _arbiter.LanDeviceId : null; },
+            _lanLimiter);
+        var server = new LanServer(Settings.LanPort, options);
+        server.LinkAuthenticated += OnLanLinkAuthenticated;
+        server.StatusChanged += status =>
+        {
+            _lanError = status.Listening ? null : status.Error;
+            LanChanged?.Invoke();
+            SendLanInfoIfSession();
+        };
+        return server;
+    }
+
+    private LanDiscoveryResponder CreateLanDiscovery()
+    {
+        var responder = new LanDiscoveryResponder(
+            Convert.FromHexString(Settings.LanPcId),
+            Environment.MachineName,
+            () => new LanDiscoveryResponderState(
+                _lanServer?.IsListening == true,
+                LanPairingCode.IsValid(Settings.LanPairCode),
+                (ushort)(_lanServer?.Port ?? Settings.LanPort)),
+            deviceId => _lanDevices.TryGet(deviceId) is not null);
+        responder.Answered += OnLanDiscoveryAnswered;
+        return responder;
+    }
+
+    /// <summary>发现查询日志节流：同来源同配对状态只记一次，避免 60s 周期扫描刷屏。</summary>
+    private void OnLanDiscoveryAnswered(LanDiscoveryAnswer answer)
+    {
+        var source = answer.Source.ToString();
+        var state = answer.ClientKnown ? "已配对" : "未配对";
+        lock (_lanDiscoveryLogGate)
+        {
+            if (_lanDiscoveryLogged.TryGetValue(source, out var previous) && previous == state) return;
+            _lanDiscoveryLogged[source] = state;
+        }
+        Log.Info($"发现查询 ← {source}（{answer.DeviceName}，{state}）→ 已应答");
+    }
+
+    private void StartLanDiscoveryResponder()
+    {
+        if (!Settings.LanDiscoveryEnabled || Settings.ConnectionMode == "bt") return;
+        if (_lanServer?.IsListening != true) return;
+        try
+        {
+            _lanDiscovery ??= CreateLanDiscovery();
+            if (!_lanDiscovery.IsListening) _lanDiscovery.Start();
+            _lanDiscoveryError = null;
+            Log.Info($"局域网发现服务: 监听 0.0.0.0:{_lanDiscovery.Port}");
+        }
+        catch (Exception ex)
+        {
+            _lanDiscoveryError = ex.Message;
+            Log.Error($"局域网发现服务启动失败: {ex.Message}");
+        }
+    }
+
+    private void StopLanDiscoveryResponder()
+    {
+        try { _lanDiscovery?.Stop(); }
+        catch (Exception ex) { Log.Warn($"局域网发现服务停止失败: {ex.Message}"); }
+        _lanDiscovery = null;
+        _lanDiscoveryError = null;
+    }
+
+    private void StartLanServer()
+    {
+        if (!Settings.LanServerEnabled || Settings.ConnectionMode == "bt") return;
+        try
+        {
+            _lanServer ??= CreateLanServer();
+            if (!_lanServer.IsListening) _lanServer.Start();
+            _lanError = null;
+            StartLanDiscoveryResponder();
+        }
+        catch (Exception ex)
+        {
+            _lanError = ex.Message;
+            Log.Error($"局域网服务启动失败: {ex.Message}");
+        }
+        LanChanged?.Invoke();
+        SendLanInfoIfSession();
+    }
+
+    private void StopLanServer()
+    {
+        StopLanDiscoveryResponder();
+        try { _lanServer?.Stop(); }
+        catch (Exception ex) { Log.Warn($"局域网服务停止失败: {ex.Message}"); }
+        _lanError = null;
+        LanChanged?.Invoke();
+        SendLanInfoIfSession();
+    }
+
+    /// <summary>
+    /// 局域网链路认证成功：写设备簿后交给 P5 双源仲裁（局域网抢占蓝牙）。
+    /// </summary>
+    private void OnLanLinkAuthenticated(LanSessionLink link)
+    {
+        SaveLanDevices();
+        Log.Info($"局域网链路认证: device={link.DeviceName} id={link.DeviceId[..8]}… " +
+                 $"mode={(link.Pairing ? "pairing" : "token")}");
+        if (link.Pairing)
+        {
+            // 首次配对=仅认证（手机 LanClient.authenticate 随后关闭）；业务会话由后续 token 连接建立
+            Log.Info("局域网配对完成（仅认证，不进入业务会话）");
+            _ = link.Transport.DisposeAsync();
+            return;
+        }
+        var token = _runToken;
+        if (_stopCts.IsCancellationRequested || token.IsCancellationRequested)
+        {
+            _ = link.Transport.DisposeAsync();
+            return;
+        }
+        _ = HandleLanLinkAsync(link, token);
+    }
+
+    private void SaveLanDevices()
+    {
+        lock (_lanGate)
+        {
+            Settings.LanPairedDevices = _lanDevices.Snapshot().ToList();
+            Settings.Save(_settingsPath);
+        }
+        LanChanged?.Invoke();
+    }
+
+    /// <summary>蓝牙会话内下发 LAN_INFO（地址/端口/pcId/配对状态；对端无 caps.LAN 时跳过）。</summary>
+    private void SendLanInfo(ProtocolSession session)
+    {
+        if ((session.PeerCaps & ProtocolConsts.CapsBits.Lan) == 0) return;
+        var listening = _lanServer?.IsListening == true;
+        var addresses = listening
+            ? SimpleTouch.Core.Net.LanAddresses.GetLanIpv4()
+            : Array.Empty<string>();
+        if (addresses.Count == 0) listening = false;
+        var pairing = LanPairingCode.IsValid(Settings.LanPairCode);
+        var flags = (byte)(listening
+            ? ProtocolConsts.Lan.FlagListening | (pairing ? ProtocolConsts.Lan.FlagPairingEnabled : 0)
+            : 0);
+        var port = (ushort)(listening ? _lanServer!.Port : 0);
+        var message = new LanInfoMessage(
+            flags, port, Settings.LanPcId, Environment.MachineName,
+            listening ? addresses : Array.Empty<string>());
+        _ = session.SendAsync(message, CancellationToken.None);
+    }
+
+    private void SendLanInfoIfSession()
+    {
+        var session = _currentSession;
+        if (session is null) return;
+        try { SendLanInfo(session); }
+        catch (Exception ex) { Log.Warn($"LAN_INFO 发送失败: {ex.Message}"); }
+    }
+
+    public void SetLanServerEnabled(bool enabled)
+    {
+        if (Settings.LanServerEnabled == enabled) return;
+        Settings.LanServerEnabled = enabled;
+        lock (_lanGate) Settings.Save(_settingsPath);
+        if (enabled) StartLanServer(); else StopLanServer();
+        LanChanged?.Invoke();
+        Log.Info($"局域网服务: {(enabled ? "已启用" : "已关闭")}");
+    }
+
+    public bool SetLanPort(int port)
+    {
+        port = Math.Clamp(port, 1, 65535);
+        if (port == Settings.LanPort) return true;
+        Settings.LanPort = port;
+        lock (_lanGate) Settings.Save(_settingsPath);
+
+        var wasListening = _lanServer?.IsListening == true;
+        var old = _lanServer;
+        StopLanDiscoveryResponder();
+        _lanServer = null;
+        if (old is not null)
+        {
+            try { old.Stop(); } catch { /* 已停止 */ }
+            _ = old.DisposeAsync();
+        }
+        _lanServer = CreateLanServer();
+        if (wasListening) StartLanServer();
+        LanChanged?.Invoke();
+        Log.Info($"局域网端口调整为 {port}");
+        return true;
+    }
+
+    public bool SetLanPairCode(string code)
+    {
+        if (!LanPairingCode.IsValid(code)) return false;
+        if (code == Settings.LanPairCode) return true;
+        Settings.LanPairCode = code;
+        lock (_lanGate) Settings.Save(_settingsPath);
+        LanChanged?.Invoke();
+        SendLanInfoIfSession();
+        Log.Info("局域网配对码已更新");
+        return true;
+    }
+
+    public string RegenerateLanPairCode()
+    {
+        var code = LanPairingCode.Generate();
+        SetLanPairCode(code);
+        return code;
+    }
+
+    public bool ForgetLanDevice(string deviceId)
+    {
+        var removed = _lanDevices.Remove(deviceId);
+        if (removed)
+        {
+            SaveLanDevices();
+            Log.Info($"局域网配对已移除: {deviceId}");
+        }
+        return removed;
+    }
+
+    public void ResetLanPairedDevices()
+    {
+        _lanDevices.Clear();
+        SaveLanDevices();
+        Log.Info("局域网配对已全部重置");
+    }
+
+    /// <summary>连接方式（auto/bt/lan）：只落盘，下次 RunAsync 启动时生效。</summary>
+    public bool SetConnectionMode(string mode)
+    {
+        if (mode is not ("auto" or "bt" or "lan")) return false;
+        if (Settings.ConnectionMode == mode) return true;
+        Settings.ConnectionMode = mode;
+        lock (_lanGate) Settings.Save(_settingsPath);
+        LanChanged?.Invoke();
+        Log.Info($"连接方式已设为 {mode}（下次启动生效）");
+        return true;
+    }
+
+    public void SetLanDiscoveryEnabled(bool enabled)
+    {
+        if (Settings.LanDiscoveryEnabled == enabled) return;
+        Settings.LanDiscoveryEnabled = enabled;
+        lock (_lanGate) Settings.Save(_settingsPath);
+        if (enabled)
+        {
+            if (_lanServer?.IsListening == true) StartLanDiscoveryResponder();
+        }
+        else
+        {
+            StopLanDiscoveryResponder();
+        }
+        LanChanged?.Invoke();
+        Log.Info($"局域网主动发现: {(enabled ? "已启用" : "已关闭")}");
+    }
+
+    /// <summary>持久重连循环：蓝牙连接/退避 + 局域网已认证链路（P5 双源仲裁）。</summary>
     public async Task RunAsync(CancellationToken ct)
     {
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _stopCts.Token);
         var token = linked.Token;
+        _runToken = token;
         var attempt = 0;
+        StartLanServer();
         try
         {
+            if (Settings.ConnectionMode == "lan")
+            {
+                // 仅局域网模式：不启动蓝牙循环；State 保持 Busy 让 UI「断开」可用
+                SetState(AgentState.Connecting,
+                    $"局域网监听中 :{Settings.LanPort}，等待手机连接…");
+                await Task.Delay(Timeout.InfiniteTimeSpan, token);
+            }
             while (!token.IsCancellationRequested)
             {
+                if (IsLanActive() || IsBtPaused())
+                {
+                    await Task.Delay(250, token);
+                    continue;
+                }
+
+                var attemptEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                _btAttemptEnded = attemptEnded;
+                var btCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                _btSessionCts = btCts;
+                var began = false;
                 try
                 {
                     SetState(attempt == 0 ? AgentState.Connecting : AgentState.Reconnecting,
                         attempt == 0 ? $"正在连接 {DeviceName}…" : $"第 {attempt + 1} 次尝试连接 {DeviceName}…");
 
-                    await using var transport = await WinRfcommTransport.ConnectAsync(DeviceName, ProtocolConsts.RfcommServiceUuid, token);
+                    await using var transport = await WinRfcommTransport.ConnectAsync(
+                        DeviceName, ProtocolConsts.RfcommServiceUuid, btCts.Token);
                     await using var session = new ProtocolSession(transport);
                     await transport.StartReceivingAsync();
                     session.Disconnected += ex => Log.Warn($"连接断开: {ex?.Message ?? "对端正常关闭"}");
 
-                    if (!await session.HandshakeAsync("SimpleTouch.PC", HandshakeCaps, sendReady: true, token))
+                    if (!await session.HandshakeAsync("SimpleTouch.PC", HandshakeCaps, sendReady: true, btCts.Token))
                         throw new InvalidOperationException("握手失败（版本不兼容或 5s 内未收到对端 HELLO）");
+
+                    bool becameActive;
+                    lock (_sessionLock)
+                    {
+                        becameActive = !_btPaused && _arbiter.TryBeginBluetooth();
+                        if (becameActive)
+                        {
+                            began = true;
+                            _currentKind = SessionLinkKind.Bluetooth;
+                        }
+                    }
+                    if (!becameActive)
+                    {
+                        Log.Info("蓝牙会话建立前检测到局域网优先，放弃本次蓝牙会话");
+                        continue;
+                    }
 
                     Log.Info($"握手完成: peer={session.PeerName} ver={session.PeerVersion} caps=0x{session.PeerCaps:X}" +
                              (attempt > 0 ? "（断线重连成功）" : ""));
                     attempt = 0;
                     Attempt = 0;
-                    Peer = new PeerInfo(session.PeerName ?? "?", session.PeerVersion, session.PeerCaps);
-                    PeerChanged?.Invoke(Peer);
-                    SetState(AgentState.Connected, $"已连接: {Peer.Name}");
-                    _currentSession = session;
-                    // 0.24.0 任务栏：会话建立即清 diff 基线 → 下轮轮询强制全量重发（断线期间变化不丢）
-                    _taskbar.OnSessionStarted();
-                    // 0.30.0 剪贴板：记录对端 caps，并按设置补推当前 PC 剪贴板（0.29.x 及以前无此行为）
-                    _clipboardSync.OnSessionStarted(session.PeerCaps);
-                    // 0.26.0 音频：会话建立（断线自动停流，重连后手机重新发 REQ 开启——会话级开关不持久）
-                    _audio.OnSessionStarted(session);
-                    // 0.33.0 麦克风：会话建立（断线自动停流并还原默认录音；重连不自动开麦）
-                    _mic.OnSessionStarted(session);
-                    await RunSessionAsync(session, token);
+                    await RunActiveSessionAsync(session, SessionLinkKind.Bluetooth, btCts.Token);
                 }
                 catch (OperationCanceledException) when (token.IsCancellationRequested)
                 {
                     throw;
                 }
+                catch (OperationCanceledException)
+                {
+                    Log.Info("蓝牙尝试/会话被局域网切换取消");
+                }
                 catch (Exception ex)
                 {
-                    attempt++;
-                    Attempt = attempt;
                     // SocketException 等异常 Message 可能为空串，补类型名保证日志可读
                     var reason = string.IsNullOrWhiteSpace(ex.Message) ? ex.GetType().Name : ex.Message;
-                    Log.Error($"连接失败: {reason}");
-                    var delayMs = BackoffDelayMs(attempt);
-                    SetState(AgentState.Reconnecting, $"连接失败（{reason}）；{delayMs / 1000.0:0.#}s 后第 {attempt + 1} 次重试");
-                    Log.Info($"{delayMs / 1000.0:0.#}s 后自动重试（Ctrl+C 退出）");
-                    await Task.Delay(delayMs, token);
+                    if (IsLanActive() || IsBtPaused())
+                    {
+                        Log.Info($"蓝牙连接失败（局域网优先中）: {reason}");
+                    }
+                    else
+                    {
+                        attempt++;
+                        Attempt = attempt;
+                        Log.Error($"连接失败: {reason}");
+                        var delayMs = BackoffDelayMs(attempt);
+                        SetState(AgentState.Reconnecting, $"连接失败（{reason}）；{delayMs / 1000.0:0.#}s 后第 {attempt + 1} 次重试");
+                        Log.Info($"{delayMs / 1000.0:0.#}s 后自动重试（Ctrl+C 退出）");
+                        await Task.Delay(delayMs, token);
+                    }
                 }
                 finally
                 {
-                    _currentSession = null;
-                    // 0.8.0：断线重置文件互传状态并清理半成品（协议 §4 FILE_* 清理规则）
-                    _currentFileTransfer?.Abort("连接断开");
-                    _currentFileTransfer = null;
-                    // 0.36.0：文件夹 worker 停止、缩略图身份映射释放
-                    _currentFolders?.OnSessionEnded();
-                    _currentFolders = null;
-                    // 0.24.0：任务栏快照基线与 id 目标表清空（重连强制重发，陈旧 hwnd 不可动作）
-                    _taskbar.OnSessionEnded();
-                    // 0.26.0：音频流停止（不发 STOP 帧——链路已断；重连后由手机重新 REQ）
-                    _audio.OnSessionEnded();
-                    // 0.33.0：麦克风流停止 + 还原默认录音（不发帧）
-                    _mic.OnSessionEnded();
-                    // 0.30.0：剪贴板待发队列清空，未完成图片推送记为失败
-                    _clipboardSync.OnSessionEnded();
+                    if (began)
+                    {
+                        lock (_sessionLock)
+                        {
+                            _arbiter.End(SessionLinkKind.Bluetooth);
+                            if (_currentKind == SessionLinkKind.Bluetooth) _currentKind = null;
+                        }
+                    }
+                    _btSessionCts = null;
+                    attemptEnded.TrySetResult();
+                    btCts.Dispose();
                 }
             }
         }
@@ -315,7 +664,321 @@ public sealed class AgentHost : IAsyncDisposable
         {
             // Stop()/外部取消：正常退出路径
         }
+        finally
+        {
+            _runToken = CancellationToken.None;
+        }
         SetState(AgentState.Stopped, "已停止");
+    }
+
+    private bool IsLanActive()
+    {
+        lock (_sessionLock) return _arbiter.LanActive;
+    }
+
+    private bool IsBtPaused()
+    {
+        lock (_sessionLock) return _btPaused;
+    }
+
+    /// <summary>
+    /// 局域网已认证链路接入（P5）：预占仲裁 → 向蓝牙会话发 BYE(5) 并取消 →
+    /// 等待蓝牙清理（≤2 s）→ 串行运行局域网会话；新链路可替换旧局域网会话。
+    /// </summary>
+    private async Task HandleLanLinkAsync(LanSessionLink link, CancellationToken token)
+    {
+        var generation = new object();
+        CancellationTokenSource? oldLanCts;
+        CancellationTokenSource? btCts;
+        ProtocolSession? btSession;
+        TaskCompletionSource? btEnded;
+        lock (_sessionLock)
+        {
+            _arbiter.BeginLan(link.DeviceId);
+            _btPaused = true;
+            _lanSessionGeneration = generation;
+            oldLanCts = _lanSessionCts;
+            _lanSessionCts = null;
+            btCts = _btSessionCts;
+            btSession = _currentKind == SessionLinkKind.Bluetooth ? _currentSession : null;
+            btEnded = _currentKind == SessionLinkKind.Bluetooth ? _btAttemptEnded : null;
+        }
+
+        oldLanCts?.Cancel();
+        if (btCts is not null)
+        {
+            if (btSession is not null)
+            {
+                try
+                {
+                    await btSession.SendAsync(
+                        new ByeMessage(ProtocolConsts.ByeReason.TransportSwitch),
+                        CancellationToken.None);
+                    Log.Info("已向蓝牙会话发送 BYE(5)（局域网切换）");
+                }
+                catch { /* 链路可能已断开 */ }
+            }
+            btCts.Cancel();
+        }
+        if (btEnded is not null && !btEnded.Task.IsCompleted)
+        {
+            try
+            {
+                await btEnded.Task.WaitAsync(TimeSpan.FromSeconds(2), token);
+            }
+            catch (TimeoutException)
+            {
+                Log.Warn("等待蓝牙会话结束超时（2s），继续局域网会话");
+            }
+        }
+
+        var cts = CancellationTokenSource.CreateLinkedTokenSource(token);
+        var gateEntered = false;
+        var linkOwned = true;
+        try
+        {
+            await _lanSessionGate.WaitAsync(token);
+            gateEntered = true;
+            lock (_sessionLock)
+            {
+                if (_lanSessionGeneration == generation) _lanSessionCts = cts;
+            }
+            if (cts.IsCancellationRequested)
+            {
+                Log.Info("局域网链路已被更新的连接替换");
+                return;
+            }
+            linkOwned = false; // RunLanSessionAsync 的 await using 负责释放
+            await RunLanSessionAsync(link, generation, cts, token);
+        }
+        catch (OperationCanceledException)
+        {
+            Log.Info("局域网接入等待被取消");
+        }
+        catch (Exception ex)
+        {
+            Log.Error($"局域网会话异常: {ex}");
+        }
+        finally
+        {
+            if (linkOwned)
+            {
+                try { await link.Transport.DisposeAsync(); } catch { /* 已关闭 */ }
+            }
+            if (gateEntered) _lanSessionGate.Release();
+            bool currentGeneration;
+            lock (_sessionLock)
+            {
+                currentGeneration = _lanSessionGeneration == generation;
+                if (currentGeneration)
+                {
+                    if (ReferenceEquals(_lanSessionCts, cts)) _lanSessionCts = null;
+                    _arbiter.End(SessionLinkKind.Lan);
+                    if (_currentKind == SessionLinkKind.Lan) _currentKind = null;
+                    _btPaused = false;
+                }
+            }
+            cts.Dispose();
+            if (currentGeneration && !token.IsCancellationRequested)
+            {
+                Log.Info("回退蓝牙（局域网会话结束，恢复 PC→手机 RFCOMM 重连）");
+                if (State == AgentState.Connected)
+                    SetState(AgentState.Reconnecting, "局域网断开，等待局域网重连/蓝牙兜底…");
+            }
+        }
+    }
+
+    /// <summary>运行一条已认证局域网链路的协议会话（握手→心跳→业务循环）。</summary>
+    private async Task RunLanSessionAsync(
+        LanSessionLink link,
+        object generation,
+        CancellationTokenSource sessionCts,
+        CancellationToken token)
+    {
+        await using var transport = link.Transport;
+        await using var session = new ProtocolSession(transport);
+        await transport.StartReceivingAsync();
+        session.Disconnected += ex => Log.Warn($"局域网连接断开: {ex?.Message ?? "对端正常关闭"}");
+
+        try
+        {
+            if (!await session.HandshakeAsync("SimpleTouch.PC", HandshakeCaps, sendReady: true, sessionCts.Token))
+            {
+                Log.Warn("局域网握手失败（版本不兼容或 5s 超时）");
+                return;
+            }
+            lock (_sessionLock)
+            {
+                if (_lanSessionGeneration != generation)
+                {
+                    Log.Info("局域网链路已被更新的连接替换（握手后）");
+                    return;
+                }
+                _currentKind = SessionLinkKind.Lan;
+            }
+            Log.Info($"局域网握手完成: peer={session.PeerName} ver={session.PeerVersion} caps=0x{session.PeerCaps:X}");
+
+            using var heartbeatCts = CancellationTokenSource.CreateLinkedTokenSource(sessionCts.Token);
+            var heartbeat = RunLanHeartbeatAsync(session, heartbeatCts.Token, sessionCts);
+            try
+            {
+                await RunActiveSessionAsync(session, SessionLinkKind.Lan, sessionCts.Token);
+            }
+            finally
+            {
+                heartbeatCts.Cancel();
+                try { await heartbeat; } catch { /* 正常取消 */ }
+            }
+            Log.Info("局域网会话结束");
+        }
+        catch (OperationCanceledException)
+        {
+            Log.Info("局域网会话已取消");
+        }
+    }
+
+    /// <summary>
+    /// 局域网心跳（协议 §6.4）：每 5 s PING，任意入站刷新；&gt;15 s 无入站关闭会话。
+    /// PONG 时间戳用于 RTT 汇总（每 6 次 ≈30 s 记一行）。
+    /// </summary>
+    private async Task RunLanHeartbeatAsync(
+        ProtocolSession session,
+        CancellationToken ct,
+        CancellationTokenSource sessionCts)
+    {
+        long lastRx = Environment.TickCount64;
+        var rtts = new List<long>();
+        session.MessageReceived += message =>
+        {
+            Interlocked.Exchange(ref lastRx, Environment.TickCount64);
+            if (message is PongMessage pong)
+            {
+                var rtt = Environment.TickCount64 - pong.Timestamp;
+                if (rtt is >= 0 and <= 60_000)
+                {
+                    lock (rtts) rtts.Add(rtt);
+                }
+            }
+        };
+
+        try
+        {
+            while (!ct.IsCancellationRequested)
+            {
+                await Task.Delay(5000, ct);
+                var now = Environment.TickCount64;
+                if (now - Interlocked.Read(ref lastRx) > 15_000)
+                {
+                    Log.Warn("局域网心跳超时（>15s 无入站），关闭会话");
+                    sessionCts.Cancel();
+                    break;
+                }
+                try
+                {
+                    await session.SendAsync(new PingMessage(now), ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    Log.Warn($"局域网心跳发送失败: {ex.Message}");
+                }
+
+                long[] samples;
+                lock (rtts)
+                {
+                    if (rtts.Count < 6) continue;
+                    samples = rtts.ToArray();
+                    rtts.Clear();
+                }
+                Log.Info($"局域网心跳 RTT avg={samples.Average():F0}ms " +
+                         $"min={samples.Min()}ms max={samples.Max()}ms（{samples.Length} 次）");
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 会话结束/服务停止
+        }
+    }
+
+    /// <summary>会话建立后的公共装配（BT/LAN 共用）：Peer/状态/业务钩子/事件循环/清理。</summary>
+    private async Task RunActiveSessionAsync(
+        ProtocolSession session,
+        SessionLinkKind kind,
+        CancellationToken ct)
+    {
+        lock (_sessionLock)
+        {
+            _currentSession = session;
+            _currentKind = kind;
+        }
+        Peer = new PeerInfo(session.PeerName ?? "?", session.PeerVersion, session.PeerCaps);
+        PeerChanged?.Invoke(Peer);
+        var transportLabel = kind == SessionLinkKind.Lan ? "局域网" : "蓝牙";
+        Log.Info($"连接通道:{transportLabel}");
+        SetState(AgentState.Connected, kind == SessionLinkKind.Lan
+            ? $"已连接: {Peer.Name}（局域网）"
+            : $"已连接: {Peer.Name}");
+        if (kind == SessionLinkKind.Bluetooth) SendLanInfo(session);
+        // 0.24.0 任务栏：会话建立即清 diff 基线 → 下轮轮询强制全量重发（断线期间变化不丢）
+        _taskbar.OnSessionStarted();
+        // 0.30.0 剪贴板：记录对端 caps，并按设置补推当前 PC 剪贴板
+        _clipboardSync.OnSessionStarted(session.PeerCaps);
+        // 0.26.0 音频：会话建立（断线自动停流，重连后手机重新发 REQ 开启——会话级开关不持久）
+        _audio.OnSessionStarted(session);
+        // 0.33.0 麦克风：会话建立（断线自动停流并还原默认录音；重连不自动开麦）
+        _mic.OnSessionStarted(session);
+        try
+        {
+            await RunSessionAsync(session, ct);
+        }
+        finally
+        {
+            EndSessionHooks(session);
+        }
+    }
+
+    /// <summary>会话结束清理（一次一个活动会话；由仲裁保证串行）。</summary>
+    private void EndSessionHooks(ProtocolSession session)
+    {
+        bool current;
+        lock (_sessionLock)
+        {
+            current = ReferenceEquals(_currentSession, session);
+            if (current)
+            {
+                _currentSession = null;
+                _currentKind = null;
+            }
+        }
+        // 0.8.0：断线重置文件互传状态并清理半成品（协议 §4 FILE_* 清理规则）
+        _currentFileTransfer?.Abort("连接断开");
+        _currentFileTransfer = null;
+        // 0.36.0：文件夹 worker 停止、缩略图身份映射释放
+        _currentFolders?.OnSessionEnded();
+        _currentFolders = null;
+        // 0.24.0：任务栏快照基线与 id 目标表清空（重连强制重发，陈旧 hwnd 不可动作）
+        _taskbar.OnSessionEnded();
+        // 0.26.0：音频流停止（不发 STOP 帧——链路已断；重连后由手机重新 REQ）
+        _audio.OnSessionEnded();
+        // 0.33.0：麦克风流停止 + 还原默认录音（不发帧）
+        _mic.OnSessionEnded();
+        // 0.30.0：剪贴板待发队列清空，未完成图片推送记为失败
+        _clipboardSync.OnSessionEnded();
+        if (current)
+        {
+            Peer = null;
+            PeerChanged?.Invoke(null);
+        }
+    }
+
+    private static TaskCompletionSource CompletedTcs()
+    {
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        tcs.SetResult();
+        return tcs;
     }
 
     /// <summary>停止重连循环（幂等）。宿主实例随之不可复用。</summary>
@@ -775,6 +1438,13 @@ public sealed class AgentHost : IAsyncDisposable
                 case ByeMessage:
                     exitTcs.TrySetResult();
                     break;
+                case LanInfoRequestMessage:
+                    // 0.37.0 手机请求刷新局域网端点（PC 仅经 Bluetooth 会话应答）
+                    SendLanInfo(session);
+                    break;
+                case LanInfoMessage:
+                    // 仅 PC→手机方向（本侧发送），收到即忽略
+                    break;
                 case FolderListRequestMessage fl:
                     folders.HandleListRequest(fl);
                     break;
@@ -808,9 +1478,18 @@ public sealed class AgentHost : IAsyncDisposable
         });
         await exitTcs.Task.WaitAsync(ct);
         Log.Info("会话结束");
-        Peer = null;
-        PeerChanged?.Invoke(null);
-        try { await session.SendAsync(new ByeMessage(ProtocolConsts.ByeReason.Normal), CancellationToken.None); } catch { /* 传输已断开 */ }
+        bool stillCurrent;
+        lock (_sessionLock) stillCurrent = ReferenceEquals(_currentSession, session);
+        if (stillCurrent)
+        {
+            try
+            {
+                await session.SendAsync(
+                    new ByeMessage(ProtocolConsts.ByeReason.Normal),
+                    CancellationToken.None);
+            }
+            catch { /* 传输已断开 */ }
+        }
     }
 
     /// <summary>TASKBAR_ICON 分帧发送（0.24.0）：[iconId 16B][flags][data ≤4079B]，末帧 FIN；顺序发送不交错。</summary>
@@ -859,6 +1538,8 @@ public sealed class AgentHost : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _stopCts.Cancel();
+        try { _btSessionCts?.Cancel(); } catch (ObjectDisposedException) { }
+        try { _lanSessionCts?.Cancel(); } catch (ObjectDisposedException) { }
         _clipboard.Dispose();
         await _clipboardSync.DisposeAsync();
         _currentFolders?.OnSessionEnded();
@@ -866,6 +1547,13 @@ public sealed class AgentHost : IAsyncDisposable
         _taskbar.Dispose();
         _audio.Dispose();
         _mic.Dispose();
+        StopLanDiscoveryResponder();
+        var lan = _lanServer;
+        _lanServer = null;
+        if (lan is not null)
+        {
+            try { await lan.DisposeAsync(); } catch { /* 停止路径 */ }
+        }
         _stopCts.Dispose();
     }
 

@@ -291,6 +291,22 @@ sealed class StMessage {
     /** 快捷粘贴结果回报（0x3E，PC→手机）：result 用 ProtocolConsts.ClipboardPaste.Result（0..4）。 */
     data class ClipboardPasteAck(val id: Int, val result: Int) : StMessage()
 
+    /**
+     * 局域网端点（0x51，PC→手机，协议 v1.12/0.37.0）：[flags][port:u16][pcId:16B][nameLen][name]
+     * [addrCount][ipv4 4B × n]。pcId 用 32 位小写 hex；addresses 用点分 IPv4；
+     * flags 见 ProtocolConsts.Lan.FLAG_*（LISTENING/PAIRING_ENABLED）。
+     */
+    data class LanInfo(
+        val flags: Int,
+        val port: Int,
+        val pcId: String,
+        val name: String,
+        val addresses: List<String>,
+    ) : StMessage()
+
+    /** 局域网端点刷新请求（0x52，手机→PC）：空载荷。 */
+    data object LanInfoRequest : StMessage()
+
     data class Ping(val timestamp: Long) : StMessage()
     data class Pong(val timestamp: Long) : StMessage()
     data class Bye(val reason: Int) : StMessage()

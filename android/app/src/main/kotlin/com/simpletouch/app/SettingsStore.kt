@@ -16,6 +16,8 @@ import com.simpletouch.protocol.MAX_HOTKEY_STEPS
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.SecureRandom
+import java.util.Base64
 import java.util.concurrent.Executors
 
 /**
@@ -64,6 +66,32 @@ class SettingsStore(context: Context) {
     var themeMode by mutableStateOf(MiThemeMode.System)
         private set
 
+    // ---------- 0.37.0 局域网直连（客户端侧） ----------
+
+    /** 允许局域网连接（关闭后 P5 不自动连接；P3 仅影响 UI/未来）。 */
+    var lanClientEnabled by mutableStateOf(true)
+        private set
+
+    /** 启动时自动尝试局域网（P5 生效）。 */
+    var lanAutoConnect by mutableStateOf(true)
+        private set
+
+    /** 后台周期发现（P4 生效）。 */
+    var lanDiscoveryPeriodic by mutableStateOf(true)
+        private set
+
+    /** 本机稳定随机身份 16B（32 位小写 hex）。 */
+    var lanDeviceId by mutableStateOf("")
+        private set
+
+    /** 上次使用的已配对 PC（pcId）。 */
+    var lastPcId by mutableStateOf<String?>(null)
+        private set
+
+    /** 已配对 PC 列表（最多 4；settings.json lanPairs[]）。 */
+    var lanPairs by mutableStateOf<List<LanPair>>(emptyList())
+        private set
+
     /**
      * 方案库（workspace SchemeLibrary 状态机）：schemes/activeSchemeId/draftScheme
      * 与全部生命周期操作；persist 经 [SchemeLibrary] 的 onPersist 回调接线。
@@ -100,6 +128,13 @@ class SettingsStore(context: Context) {
                     clipboardEnabled = json.optBoolean(KEY_CLIPBOARD_ENABLED, true)
                     // 0.32.0 P6：外观模式（缺失/未知→跟随系统）
                     themeMode = MiThemeMode.fromKey(json.optString(KEY_THEME_MODE, "system"))
+                    // 0.37.0：局域网客户端设置（v4 可加性，不 bump 版本）
+                    lanClientEnabled = json.optBoolean(KEY_LAN_CLIENT_ENABLED, true)
+                    lanAutoConnect = json.optBoolean(KEY_LAN_AUTO_CONNECT, true)
+                    lanDiscoveryPeriodic = json.optBoolean(KEY_LAN_DISCOVERY_PERIODIC, true)
+                    lanDeviceId = json.optString(KEY_LAN_DEVICE_ID, "").let { if (isHex32(it)) it else "" }
+                    lastPcId = json.optString(KEY_LAST_PC_ID, "").takeIf { isHex32(it) }
+                    lanPairs = parseLanPairs(json.optJSONArray(KEY_LAN_PAIRS))
                     // 方案/组件（v4）：serde 全权委托 workspace WorkspaceJson（畸形方案跳过+钳制）
                     parsedSchemes = WorkspaceJson.parseSchemes(json.optJSONArray(KEY_SCHEMES))
                         .ifEmpty { DefaultSchemes.createDefaults() }
@@ -114,6 +149,10 @@ class SettingsStore(context: Context) {
             android.util.Log.w("SettingsStore", "settings.json 读取失败，使用默认值", it)
         }
         schemeLibrary = SchemeLibrary(parsedSchemes, parsedActiveId, onPersist = { persist() })
+        if (!isHex32(lanDeviceId)) {
+            lanDeviceId = generateLanDeviceId()
+            persist()
+        }
     }
 
     /** 版本不符/解析失败：非方案字段恢复出厂（方案库在 init 末尾以出厂默认构造=重置语义）。 */
@@ -125,6 +164,12 @@ class SettingsStore(context: Context) {
         vibrationIntensity = 1f
         clipboardEnabled = true
         themeMode = MiThemeMode.System
+        lanClientEnabled = true
+        lanAutoConnect = true
+        lanDiscoveryPeriodic = true
+        lanDeviceId = ""
+        lastPcId = null
+        lanPairs = emptyList()
         config = TouchpadConfig()
     }
 
@@ -184,6 +229,133 @@ class SettingsStore(context: Context) {
         persist()
     }
 
+    // ---------- 0.37.0 局域网直连（客户端） ----------
+
+    fun updateLanClientEnabled(enabled: Boolean) {
+        lanClientEnabled = enabled
+        persist()
+    }
+
+    fun updateLanAutoConnect(enabled: Boolean) {
+        lanAutoConnect = enabled
+        persist()
+    }
+
+    fun updateLanDiscoveryPeriodic(enabled: Boolean) {
+        lanDiscoveryPeriodic = enabled
+        persist()
+    }
+
+    /** 新增/更新已配对 PC（按 pcId 匹配；上限 4，满时淘汰 lastUsedAt 最小者）。 */
+    fun upsertLanPair(pair: LanPair) {
+        val next = if (lanPairs.any { it.pcId == pair.pcId }) {
+            lanPairs.map { if (it.pcId == pair.pcId) pair else it }
+        } else {
+            val trimmed = if (lanPairs.size >= MAX_LAN_PAIRS) {
+                lanPairs.sortedBy { it.lastUsedAt }.drop(1)
+            } else {
+                lanPairs
+            }
+            trimmed + pair
+        }
+        lanPairs = next
+        persist()
+    }
+
+    fun removeLanPair(pcId: String) {
+        lanPairs = lanPairs.filterNot { it.pcId == pcId }
+        if (lastPcId == pcId) lastPcId = lanPairs.firstOrNull()?.pcId
+        persist()
+    }
+
+    fun updateLastPcId(pcId: String?) {
+        lastPcId = pcId?.takeIf { isHex32(it) }
+        persist()
+    }
+
+    /** 更新上次成功连接方式（P5 断线同方式优先/UI 展示）。 */
+    fun updateLanPairLastUsed(pcId: String, transport: String, nowMs: Long) {
+        val normalized = if (transport == "bt") "bt" else "lan"
+        lanPairs = lanPairs.map {
+            if (it.pcId == pcId) it.copy(lastTransport = normalized, lastUsedAt = nowMs) else it
+        }
+        persist()
+    }
+
+    private fun parseLanPairs(array: JSONArray?): List<LanPair> {
+        if (array == null) return emptyList()
+        val parsed = mutableListOf<LanPair>()
+        for (i in 0 until array.length()) {
+            val obj = array.optJSONObject(i) ?: continue
+            val pcId = obj.optString("pcId", "").lowercase()
+            if (!isHex32(pcId)) continue
+            val token = try {
+                Base64.getDecoder().decode(obj.optString("token", ""))
+            } catch (_: IllegalArgumentException) {
+                null
+            } ?: continue
+            if (token.size != 32) continue
+            val port = obj.optInt("port", 47821)
+            if (port !in 1..65535) continue
+            val addresses = obj.optJSONArray("addresses")?.let { arr ->
+                (0 until arr.length()).mapNotNull { j ->
+                    arr.optString(j, "").takeIf { isIpv4(it) }
+                }
+            } ?: emptyList()
+            val name = obj.optString("name", "").ifBlank { "PC" }
+            val lastTransport = obj.optString("lastTransport", "lan").takeIf { it == "lan" || it == "bt" } ?: "lan"
+            parsed.add(
+                LanPair(
+                    pcId = pcId,
+                    name = name,
+                    addresses = addresses.take(MAX_LAN_PAIR_ADDRESSES),
+                    port = port,
+                    token = token,
+                    lastTransport = lastTransport,
+                    lastUsedAt = obj.optLong("lastUsedAt", 0L),
+                )
+            )
+            if (parsed.size >= MAX_LAN_PAIRS) break
+        }
+        return parsed
+    }
+
+    private fun writeLanPairs(pairs: List<LanPair>): JSONArray = JSONArray().apply {
+        pairs.forEach { pair ->
+            put(
+                JSONObject().apply {
+                    put("pcId", pair.pcId)
+                    put("name", pair.name)
+                    put(
+                        "addresses",
+                        JSONArray().apply { pair.addresses.forEach { address -> put(address) } },
+                    )
+                    put("port", pair.port)
+                    put("token", Base64.getEncoder().encodeToString(pair.token))
+                    put("lastTransport", pair.lastTransport)
+                    put("lastUsedAt", pair.lastUsedAt)
+                }
+            )
+        }
+    }
+
+    private fun generateLanDeviceId(): String {
+        val bytes = ByteArray(16)
+        SecureRandom().nextBytes(bytes)
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+
+    private fun isHex32(value: String): Boolean =
+        value.length == 32 && value.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+
+    private fun isIpv4(value: String): Boolean {
+        val parts = value.split('.')
+        return parts.size == 4 && parts.all { part ->
+            part.isNotEmpty() && part.length <= 3 && part.all { it in '0'..'9' } &&
+                part.toIntOrNull()?.let { it in 0..255 } == true
+        }
+    }
+
     // ---------- 自定义快捷键 ----------
 
     /** 新增或更新自定义快捷键（按 id 匹配）；到上限时替换仍允许、新增忽略。 */
@@ -211,6 +383,12 @@ class SettingsStore(context: Context) {
         val hotkeys = customHotkeys
         val schemeSnapshot = schemeLibrary.schemes
         val activeId = schemeLibrary.activeSchemeId
+        val lanPairsSnapshot = lanPairs
+        val lanClientEnabledSnapshot = lanClientEnabled
+        val lanAutoConnectSnapshot = lanAutoConnect
+        val lanDiscoveryPeriodicSnapshot = lanDiscoveryPeriodic
+        val lanDeviceIdSnapshot = lanDeviceId
+        val lastPcIdSnapshot = lastPcId
         executor.execute {
             runCatching {
                 file.writeText(
@@ -258,6 +436,13 @@ class SettingsStore(context: Context) {
                         put(KEY_CLIPBOARD_ENABLED, clipboardEnabled)
                         // 0.32.0 P6：外观模式（v4 可加性，不 bump 版本；缺失=跟随系统）
                         put(KEY_THEME_MODE, themeMode.key)
+                        // 0.37.0 局域网客户端（v4 可加性，不 bump 版本）
+                        put(KEY_LAN_CLIENT_ENABLED, lanClientEnabledSnapshot)
+                        put(KEY_LAN_AUTO_CONNECT, lanAutoConnectSnapshot)
+                        put(KEY_LAN_DISCOVERY_PERIODIC, lanDiscoveryPeriodicSnapshot)
+                        put(KEY_LAN_DEVICE_ID, lanDeviceIdSnapshot)
+                        put(KEY_LAST_PC_ID, lastPcIdSnapshot ?: "")
+                        put(KEY_LAN_PAIRS, writeLanPairs(lanPairsSnapshot))
                         put(KEY_ACTIVE_SCHEME_ID, activeId)
                         // 方案/组件（v4）：serde 全权委托 workspace WorkspaceJson
                         put(KEY_SCHEMES, WorkspaceJson.writeSchemes(schemeSnapshot))
@@ -303,6 +488,14 @@ class SettingsStore(context: Context) {
         const val KEY_CLIPBOARD_ENABLED = "clipboardEnabled"
         const val KEY_THEME_MODE = "themeMode"
         const val KEY_SCHEMES = "schemes"
+        const val KEY_LAN_CLIENT_ENABLED = "lanClientEnabled"
+        const val KEY_LAN_AUTO_CONNECT = "lanAutoConnect"
+        const val KEY_LAN_DISCOVERY_PERIODIC = "lanDiscoveryPeriodic"
+        const val KEY_LAN_DEVICE_ID = "lanDeviceId"
+        const val KEY_LAST_PC_ID = "lastPcId"
+        const val KEY_LAN_PAIRS = "lanPairs"
+        const val MAX_LAN_PAIRS = 4
+        const val MAX_LAN_PAIR_ADDRESSES = 4
         const val MIN_SENSITIVITY = 0.5f
         const val MAX_SENSITIVITY = 3f
         const val MIN_THRESHOLD = 8f
