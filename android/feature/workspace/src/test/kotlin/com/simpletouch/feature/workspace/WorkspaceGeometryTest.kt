@@ -312,23 +312,20 @@ class WorkspaceGeometryTest {
         assertEquals(1, WorkspaceGeometry.filterOrphans(widgets, emptyList()).size)
     }
 
-    // ---------- 剪贴板组件（0.35.0） ----------
+    // ---------- 剪贴板组件（0.35.0；0.38.0 起零配置内嵌列表） ----------
 
-    private fun clipboard(id: Long = 20L, config: ClipboardConfig = ClipboardConfig.DEFAULT) = Clipboard(
+    private fun clipboard(id: Long = 20L) = Clipboard(
         id = id,
         rect = LayoutRect(0.3f, 0.35f, 0.34f, 0.12f),
-        config = config,
     )
 
     @Test
-    fun `clampWidget 剪贴板几何钳制且点按行为归一化`() {
+    fun `clampWidget 剪贴板几何钳制`() {
         val widget = Clipboard(
             id = 20L,
             rect = LayoutRect(-0.2f, 0.95f, 0.9f, 0.01f),
-            config = ClipboardConfig("bogus"),
         )
         val clamped = WorkspaceGeometry.clampWidget(widget) as Clipboard
-        assertEquals(ClipboardConfig.TAP_OPEN_SHEET, clamped.config.tapAction)
         assertEquals(WorkspaceGeometry.WIDGET_MAX, clamped.rect.w, 1e-4f)
         assertEquals(WorkspaceGeometry.WIDGET_MIN, clamped.rect.h, 1e-4f)
         assertTrue(clamped.rect.x + clamped.rect.w <= 1f)
@@ -366,7 +363,7 @@ class WorkspaceGeometryTest {
         val widget = WidgetFactory.clipboard(scheme, 0)
         assertEquals(1L, widget.id)
         assertTrue(widget.rect.y + widget.rect.h <= 0.55f)
-        assertEquals(ClipboardConfig.DEFAULT, widget.config)
+        assertEquals(ButtonShape.RECT, widget.shape)
     }
 
     // ---------- 多页规整与跨页 id（0.27.0） ----------

@@ -188,6 +188,7 @@ class WorkspaceScreenTest {
         clipboardCopies: CopyOnWriteArrayList<Long>? = null,
         clipboardSaves: CopyOnWriteArrayList<Long>? = null,
         clipboardDeletes: CopyOnWriteArrayList<Long>? = null,
+        clipboardCancels: CopyOnWriteArrayList<Boolean>? = null,
         // 0.36.0 文件夹：根快照/列表/缩略图/动作/预览
         folderRoots: List<FolderRoot> = emptyList(),
         folderSupported: Boolean = false,
@@ -299,7 +300,9 @@ class WorkspaceScreenTest {
                                 clipboardPastes?.add(id)
                             }
 
-                            override fun cancelPaste() {}
+                            override fun cancelPaste() {
+                                clipboardCancels?.add(true)
+                            }
                             override fun copyTextToPhone(id: Long) {
                                 clipboardCopies?.add(id)
                             }
@@ -2381,14 +2384,12 @@ class WorkspaceScreenTest {
         assertEquals(TaskbarConfig.ICON_SIZE_MAX_DP, over.config.iconSizeDp)
         assertFalse(over.config.stack)
     }
-    // ---------- 剪贴板组件（0.35.0 历史快捷粘贴） ----------
+    // ---------- 剪贴板组件（0.35.0；0.38.0 内嵌列表——组件面直接渲染历史，无二级弹层） ----------
 
     private fun clipboardWidget(
         id: Long = 20L,
-        x: Float = 0.3f,
-        y: Float = 0.35f,
-        config: ClipboardConfig = ClipboardConfig.DEFAULT,
-    ) = Clipboard(id = id, rect = LayoutRect(x, y, 0.34f, 0.12f), config = config)
+        rect: LayoutRect = LayoutRect(0.3f, 0.05f, 0.4f, 0.4f),
+    ) = Clipboard(id = id, rect = rect)
 
     private fun clipboardScheme(c: Clipboard) = scheme().copyPage0(scheme().pages[0].widgets + c)
 
@@ -2415,7 +2416,7 @@ class WorkspaceScreenTest {
     )
 
     @Test
-    fun runMode_剪贴板点按开历史_点按条目粘贴并关闭() {
+    fun runMode_剪贴板渲染历史列表_点按条目直接粘贴() {
         val pastes = CopyOnWriteArrayList<Long>()
         setContent(
             RecordingChannel(), CAPS_CLIPBOARD,
@@ -2423,60 +2424,35 @@ class WorkspaceScreenTest {
             clipboardEntries = listOf(clipboardTextEntry(5L), clipboardTextEntry(4L, "旧内容")),
             clipboardPastes = pastes,
         )
-        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertExists()
         composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "5").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(5L), pastes.toList())
-        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertDoesNotExist()
+        composeRule.onNodeWithText("剪贴板 · 2 条").assertExists()
     }
 
     @Test
-    fun runMode_剪贴板默认长按直接粘贴最新() {
+    fun runMode_剪贴板点按首条_即粘贴最新一条() {
         val pastes = CopyOnWriteArrayList<Long>()
         setContent(
             RecordingChannel(), CAPS_CLIPBOARD,
             scheme = clipboardScheme(clipboardWidget()),
-            clipboardEntries = listOf(clipboardTextEntry(5L), clipboardTextEntry(4L, "旧内容")),
+            clipboardEntries = listOf(clipboardTextEntry(5L, "最新"), clipboardTextEntry(4L, "旧内容")),
             clipboardPastes = pastes,
         )
-        composeRule.onNodeWithTag(clipboardTag(20L)).performTouchInput { longClick() }
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "5").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(5L), pastes.toList())
-        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertDoesNotExist()
     }
 
     @Test
-    fun runMode_剪贴板配置直接粘贴最新_点按粘贴_长按开历史() {
-        val pastes = CopyOnWriteArrayList<Long>()
-        setContent(
-            RecordingChannel(), CAPS_CLIPBOARD,
-            scheme = clipboardScheme(clipboardWidget(config = ClipboardConfig(ClipboardConfig.TAP_PASTE_LATEST))),
-            clipboardEntries = listOf(clipboardTextEntry(5L)),
-            clipboardPastes = pastes,
-        )
-        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
-        composeRule.waitForIdle()
-        assertEquals(listOf(5L), pastes.toList())
-        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertDoesNotExist()
-        composeRule.onNodeWithTag(clipboardTag(20L)).performTouchInput { longClick() }
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertExists()
-    }
-
-    @Test
-    fun runMode_剪贴板空历史_点按开弹层空态() {
+    fun runMode_剪贴板空历史_空态() {
         setContent(
             RecordingChannel(), CAPS_CLIPBOARD,
             scheme = clipboardScheme(clipboardWidget()),
             clipboardEntries = emptyList(),
         )
-        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertExists()
         composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_EMPTY_TAG).assertExists()
-        composeRule.onNodeWithText("暂无剪贴板内容", substring = true).assertExists()
+        composeRule.onNodeWithText("暂无内容", substring = true).assertExists()
     }
 
     @Test
@@ -2488,12 +2464,11 @@ class WorkspaceScreenTest {
             clipboardEntries = listOf(clipboardTextEntry(5L)),
             clipboardPastes = pastes,
         )
-        composeRule.onNodeWithTag(clipboardTag(20L)).assertIsNotEnabled()
         composeRule.onNodeWithText("PC 不支持快捷粘贴").assertExists()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "5").assertDoesNotExist()
         composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
         composeRule.waitForIdle()
         assertEquals("灰显不应粘贴", emptyList<Long>(), pastes.toList())
-        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertDoesNotExist()
     }
 
     @Test
@@ -2506,20 +2481,17 @@ class WorkspaceScreenTest {
             clipboardEntries = listOf(clipboardTextEntry(5L)),
             clipboardCopies = copies, clipboardDeletes = deletes,
         )
-        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
-        composeRule.waitForIdle()
         composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "5").performTouchInput { longClick() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_MENU_COPY_PREFIX + "5").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(5L), copies.toList())
-        // 删除（菜单再次打开；删除回调后弹层保持）
+        // 删除（菜单再次打开；假端口不真删条目）
         composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "5").performTouchInput { longClick() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_MENU_DELETE_PREFIX + "5").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(5L), deletes.toList())
-        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_SHEET_TAG).assertExists()
     }
 
     @Test
@@ -2531,8 +2503,6 @@ class WorkspaceScreenTest {
             clipboardEntries = listOf(clipboardImageEntry(6L)),
             clipboardSaves = saves,
         )
-        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
-        composeRule.waitForIdle()
         composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "6").performTouchInput { longClick() }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_MENU_SAVE_PREFIX + "6").performClick()
@@ -2541,18 +2511,17 @@ class WorkspaceScreenTest {
     }
 
     @Test
-    fun runMode_剪贴板弹层新条目到达自动置顶() {
-        // E2E 回归：LazyColumn 按旧首项 key 锚定会把 prepend 的新条目藏在视口上方；
-        // 列表在顶部附近时应自动回顶（8 条填满 420dp 列表，新图条目必须在首行可见）
+    fun runMode_剪贴板新条目到达自动置顶() {
+        // E2E 回归（0.35.0 弹层用例适配组件内列表）：LazyColumn 按旧首项 key 锚定会把
+        // prepend 的新条目藏在视口上方；列表在顶部附近时应自动回顶
         val entries = mutableStateListOf<ClipboardEntry>().apply {
-            repeat(8) { add(clipboardTextEntry((100 + it).toLong(), "旧内容 $it")) }
+            repeat(20) { add(clipboardTextEntry((100 + it).toLong(), "旧内容 $it")) }
         }
         setContent(
             RecordingChannel(), CAPS_CLIPBOARD,
-            scheme = clipboardScheme(clipboardWidget()),
+            scheme = clipboardScheme(clipboardWidget(rect = LayoutRect(0.02f, 0.02f, 0.5f, 0.5f))),
             clipboardEntries = entries,
         )
-        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "100").assertIsDisplayed()
         entries.add(0, clipboardImageEntry(6L))
@@ -2561,21 +2530,35 @@ class WorkspaceScreenTest {
     }
 
     @Test
-    fun runMode_剪贴板粘贴进度横幅与取消() {
+    fun runMode_剪贴板粘贴状态与取消() {
+        val cancels = CopyOnWriteArrayList<Boolean>()
         setContent(
             RecordingChannel(), CAPS_CLIPBOARD,
             scheme = clipboardScheme(clipboardWidget()),
             clipboardEntries = listOf(clipboardImageEntry(6L)),
             clipboardPasting = ClipboardPasteInfo(waitingAck = false, fraction = 0.4f),
+            clipboardCancels = cancels,
         )
-        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
-        composeRule.waitForIdle()
         composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_PASTING_TAG).assertExists()
-        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_CANCEL_TAG).assertExists()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_CANCEL_TAG).performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(true), cancels.toList())
     }
 
     @Test
-    fun editMode_剪贴板属性点按行为回写草稿() {
+    fun runMode_剪贴板等待ACK_不显示取消() {
+        setContent(
+            RecordingChannel(), CAPS_CLIPBOARD,
+            scheme = clipboardScheme(clipboardWidget()),
+            clipboardEntries = listOf(clipboardImageEntry(6L)),
+            clipboardPasting = ClipboardPasteInfo(waitingAck = true, fraction = null),
+        )
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_PASTING_TAG).assertExists()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_CANCEL_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun editMode_剪贴板属性面板形状回写草稿() {
         val drafts = CopyOnWriteArrayList<LayoutScheme>()
         setContent(
             RecordingChannel(), CAPS_CLIPBOARD, editing = true, drafts = drafts,
@@ -2584,13 +2567,10 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
         composeRule.onNodeWithText("属性").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag(CLIPBOARD_TAP_LATEST_CHIP_TAG).performClick()
+        composeRule.onNodeWithText("胶囊").performClick()
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("属性面板改动应产生草稿更新")
-        assertEquals(
-            ClipboardConfig.TAP_PASTE_LATEST,
-            (last.findWidget(20L) as Clipboard).config.tapAction,
-        )
+        assertEquals(ButtonShape.PILL, (last.findWidget(20L) as Clipboard).shape)
     }
 
     @Test
@@ -2605,7 +2585,7 @@ class WorkspaceScreenTest {
         val clipboard = last.pages[0].widgets.filterIsInstance<Clipboard>().firstOrNull()
             ?: error("草稿应包含剪贴板组件")
         assertTrue("新组件 id 恒为正", clipboard.id > 0L)
-        assertEquals(ClipboardConfig.DEFAULT, clipboard.config)
+        assertEquals("新放置默认方角", ButtonShape.RECT, clipboard.shape)
         // 再开 picker：已放置 → 剪贴板行灰显（dedupKey 哨兵，每页至多一个）
         composeRule.onNodeWithText("＋ 添加组件").performClick()
         composeRule.waitForIdle()
@@ -2621,23 +2601,26 @@ class WorkspaceScreenTest {
     }
 
     @Test
-    fun settings_剪贴板serde往返与默认配置() {
+    fun settings_剪贴板serde往返与旧格式兼容() {
         val widget = Clipboard(
-            id = 7L, rect = LayoutRect(0.2f, 0.3f, 0.34f, 0.12f),
+            id = 7L, rect = LayoutRect(0.2f, 0.3f, 0.4f, 0.4f),
             shape = ButtonShape.RECT,
-            config = ClipboardConfig(ClipboardConfig.TAP_PASTE_LATEST),
         )
         assertEquals(widget, WorkspaceJson.parseWidget(WorkspaceJson.writeWidget(widget)))
-        // config 缺失（可加性，settings v4 不 bump）=出厂默认打开历史
-        val old = WorkspaceJson.parseWidget(
-            JSONObject("""{"type":"clipboard","id":9,"rect":{"x":0.1,"y":0.1,"w":0.34,"h":0.12}}"""),
+        // 0.35.0 旧文件含 config.tap（0.38.0 退役）：读入忽略，不破坏解析
+        val legacy = WorkspaceJson.parseWidget(
+            JSONObject(
+                """{"type":"clipboard","id":9,"rect":{"x":0.1,"y":0.1,"w":0.4,"h":0.4},""" +
+                    """"shape":"pill","config":{"tap":"latest"}}""",
+            ),
         ) as Clipboard
-        assertEquals(ClipboardConfig.DEFAULT, old.config)
-        // tap 未知值回退默认
-        val bogus = WorkspaceJson.parseWidget(
-            JSONObject("""{"type":"clipboard","id":9,"rect":{"x":0.1,"y":0.1,"w":0.34,"h":0.12},"config":{"tap":"bogus"}}"""),
-        ) as Clipboard
-        assertEquals(ClipboardConfig.TAP_OPEN_SHEET, bogus.config.tapAction)
+        assertEquals(9L, legacy.id)
+        assertEquals(ButtonShape.PILL, legacy.shape)
+        // config 缺失（可加性）同样正常
+        val plain = WorkspaceJson.parseWidget(
+            JSONObject("""{"type":"clipboard","id":9,"rect":{"x":0.1,"y":0.1,"w":0.4,"h":0.4}}"""),
+        )
+        assertEquals(legacy, plain)
     }
 
     @Test
