@@ -94,7 +94,7 @@ M1–M7 hardening complete. GA pending the blockers listed in `docs/m7-report.md
   reconnect (QtBluetooth/WinRT). Reuse of one `QBluetoothSocket` crashes on the second
   connect — reverted. This blocks the GA handle-growth gate.
 - Portable package: `out/SimpleTouchAgent-0.39.0-win64.zip` (12.6 MB), SHA-256
-  `C3366425…15BB`; clean-PATH `--version` and `--smoke 8` both PASS, including a real
+  `D51157B6…D4F0`; clean-PATH `--version` and `--smoke 8` both PASS, including a real
   phone connection.
 - Security: PBKDF2/HMAC/AES-GCM/constant-time/rate limiting/path sandbox verified;
   token plaintext, unsigned binary, missing firewall UI and missing DPAPI documented.
