@@ -1,0 +1,29 @@
+# Third-party notices
+
+SimpleTouch Agent (Qt/C++ PC client) dynamically links the following components.
+
+## Qt 6.8.3 — LGPL-3.0
+
+- Modules used: QtCore, QtGui, QtWidgets, QtNetwork, QtBluetooth, QtSvg.
+- License: GNU Lesser General Public License v3.0. The full text is in
+  `LICENSES/LGPL-3.0.txt`.
+- Qt is used as dynamically linked shared libraries. No static linking.
+- Qt source code: https://download.qt.io/official_releases/qt/6.8/6.8.3/submodules/
+  (or written offer on request). Replaceable Qt DLLs are shipped in the application
+  directory.
+
+## ViGEmClient — MIT
+
+- File: `ViGEmClient.dll`, used for the virtual Xbox 360 controller.
+- License text: `LICENSES/ViGEmClient.txt`.
+- The ViGEmBus kernel driver is **not** bundled; users install it separately and its
+  license applies.
+
+## Windows Media Foundation AAC
+
+- AAC-LC encode/decode uses the built-in Windows Media Foundation transforms. No
+  third-party codec binaries are redistributed.
+
+## doctest
+
+- Test-only, not shipped in the release package (v2.4.11, MIT).

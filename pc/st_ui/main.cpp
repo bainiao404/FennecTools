@@ -1,0 +1,123 @@
+#include <QApplication>
+#include <QDir>
+#include <QFileInfo>
+#include <QLocalServer>
+#include <QLocalSocket>
+#include <QStringList>
+#include <QTimer>
+
+#include <cstdio>
+#include <memory>
+
+#include "gate_window.h"
+#include "st/host/app_controller.h"
+
+#ifndef ST_APP_VERSION
+#define ST_APP_VERSION "0.39.0-dev"
+#endif
+
+int main(int argc, char** argv) {
+    QApplication app(argc, argv);
+    const QStringList args = app.arguments();
+    if (args.contains(QStringLiteral("--version"))) {
+        std::printf("SimpleTouch Agent %s (Qt %s, protocol v1.12)\n", ST_APP_VERSION,
+                    qVersion());
+        return 0;
+    }
+    const bool gate_mode = args.contains(QStringLiteral("--gate"));
+    const QString mode = gate_mode ? QStringLiteral("Gate") : QStringLiteral("Agent");
+
+    const QString server_name = QStringLiteral("SimpleTouchAgentQt-") + mode +
+                                QStringLiteral("-") +
+                                qEnvironmentVariable("USERNAME", QStringLiteral("user"));
+    QLocalSocket probe;
+    probe.connectToServer(server_name);
+    if (probe.waitForConnected(200)) {
+        probe.write("activate");
+        probe.waitForBytesWritten(200);
+        std::printf("%s: secondary instance activated the primary window\n",
+                    mode.toUtf8().constData());
+        return 0;
+    }
+
+    QLocalServer::removeServer(server_name);
+    QLocalServer server;
+    const bool listening = server.listen(server_name);
+    if (!listening) {
+        std::printf("%s: QLocalServer listen failed (%s); continuing\n",
+                    mode.toUtf8().constData(),
+                    server.errorString().toUtf8().constData());
+    }
+
+    QString config_dir;
+    const int config_index = args.indexOf(QStringLiteral("--config-dir"));
+    if (config_index >= 0 && config_index + 1 < args.size()) {
+        config_dir = args.at(config_index + 1);
+    }
+
+    std::unique_ptr<st::host::AppController> controller;
+    if (!gate_mode) {
+        controller = std::make_unique<st::host::AppController>(config_dir);
+        QObject::connect(&app, &QCoreApplication::aboutToQuit, controller.get(),
+                         &st::host::AppController::shutdown);
+    }
+
+    st::ui::GateWindow window(controller.get());
+    QObject::connect(&server, &QLocalServer::newConnection, &window, [&]() {
+        while (auto* connection = server.nextPendingConnection()) {
+            connection->readAll();
+            connection->deleteLater();
+            window.showNormal();
+            window.raise();
+            window.activateWindow();
+        }
+    });
+
+    window.show();
+    std::printf("%s: window ready title='%s' trayAvailable=%d singleInstance=%d\n",
+                mode.toUtf8().constData(), window.windowTitle().toUtf8().constData(),
+                window.trayAvailable() ? 1 : 0, listening ? 1 : 0);
+    std::fflush(stdout);
+
+    const bool autostart = args.contains(QStringLiteral("--autostart"));
+    if (autostart && controller != nullptr) {
+        QTimer::singleShot(900, &window, [&window]() { window.startConnection(); });
+    }
+
+    const int send_index = args.indexOf(QStringLiteral("--send-file"));
+    if (send_index >= 0 && send_index + 1 < args.size() && controller != nullptr) {
+        const QString path = args.at(send_index + 1);
+        QTimer::singleShot(6500, controller.get(), [controller = controller.get(), path]() {
+            QString error;
+            controller->sendFileToPhone(path, &error);
+            std::printf("agent: send-file %s -> %s\n", path.toUtf8().constData(),
+                        error.isEmpty() ? "QUEUED" : error.toUtf8().constData());
+            std::fflush(stdout);
+        });
+    }
+
+    const int grab_index = args.indexOf(QStringLiteral("--grab"));
+    if (grab_index >= 0 && grab_index + 1 < args.size()) {
+        const QString path = args.at(grab_index + 1);
+        QTimer::singleShot(1200, &window, [&window, path]() {
+            QDir().mkpath(QFileInfo(path).absolutePath());
+            const bool ok = window.grab().save(path);
+            std::printf("%s: grab %s -> %s\n",
+                        window.hasController() ? "agent" : "gate", ok ? "PASS" : "FAIL",
+                        path.toUtf8().constData());
+            std::fflush(stdout);
+            QCoreApplication::quit();
+        });
+    } else {
+        const int smoke_index = args.indexOf(QStringLiteral("--smoke"));
+        if (smoke_index >= 0 && smoke_index + 1 < args.size()) {
+            bool ok = false;
+            const int seconds = args.at(smoke_index + 1).toInt(&ok);
+            if (ok && seconds > 0) {
+                QTimer::singleShot(seconds * 1000, &app, []() { QCoreApplication::quit(); });
+            }
+        }
+    }
+
+    return app.exec();
+}

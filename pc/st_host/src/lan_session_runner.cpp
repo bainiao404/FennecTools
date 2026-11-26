@@ -1,0 +1,330 @@
+#include "st/host/lan_session_runner.h"
+
+#include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QMetaObject>
+#include <QThread>
+
+#include <chrono>
+#include <utility>
+
+#include "st/domain/session.h"
+#include "st/transport/frame_writer.h"
+#include "st/transport/lan/tcp_transport.h"
+
+namespace st::host {
+namespace {
+
+using namespace std::chrono_literals;
+
+bool wait_until_open(st::transport::TcpTransport* transport, int timeout_ms) {
+    QElapsedTimer timer;
+    timer.start();
+    while (!transport->isOpen() && timer.elapsed() < timeout_ms) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        QThread::msleep(1);
+    }
+    return transport->isOpen();
+}
+
+bool wait_writer_idle(st::transport::FrameWriter* writer, int timeout_ms) {
+    if (writer == nullptr) return true;
+    QElapsedTimer timer;
+    timer.start();
+    while (!writer->isIdle() && timer.elapsed() < timeout_ms) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        QThread::msleep(1);
+    }
+    return writer->isIdle();
+}
+
+}  // namespace
+
+LanSessionRunner::LanSessionRunner(st::domain::CoreExecutor& core,
+                                   st::domain::InjectWorker& injection,
+                                   const st::domain::HotkeyMap& hotkeys,
+                                   st::domain::IClipboardPort* clipboard,
+                                   const st::domain::IGamepad* gamepad,
+                                   st::domain::ITaskbarPort* taskbar,
+                                   st::domain::IAudioStreamPort* audio,
+                                   st::domain::IMicStreamPort* mic,
+                                   st::domain::FolderHost folder_host,
+                                   std::function<void(st::transport::TcpTransport*)>
+                                       dispose_transport,
+                                   QObject* parent)
+    : QObject(parent),
+      core_(core),
+      injection_(injection),
+      hotkeys_(hotkeys),
+      clipboard_(clipboard),
+      gamepad_(gamepad),
+      taskbar_(taskbar),
+      audio_(audio),
+      mic_(mic),
+      folder_host_(std::move(folder_host)),
+      dispose_transport_(std::move(dispose_transport)) {}
+
+LanSessionRunner::~LanSessionRunner() {
+    if (active_) finalize(true, QStringLiteral("runner destroyed"),
+                          st::protocol::bye_reason::Normal, false);
+}
+
+bool LanSessionRunner::start(st::transport::TcpTransport* transport, QString device_id,
+                             QString device_name, double move_scale) {
+    if (transport == nullptr || active_ || session_) return false;
+
+    transport_ = transport;
+    device_id_ = std::move(device_id);
+    device_name_ = std::move(device_name);
+    active_ = true;
+    starting_ = true;
+    session_started_ = false;
+    end_scheduled_ = false;
+    finalizing_ = false;
+    pending_end_reason_.clear();
+    pending_frames_.clear();
+    ++generation_;
+    const std::uint64_t generation = generation_;
+
+    writer_ = std::make_unique<st::transport::FrameWriter>();
+    writer_->start(*transport_);
+    session_ = std::make_unique<st::domain::Session>(
+        core_, *writer_, injection_, &hotkeys_, clipboard_, gamepad_, taskbar_, audio_,
+        mic_, folder_host_);
+    session_->setMoveScale(move_scale);
+    session_->setHeartbeat(true);
+    session_->setClipboardSettings(clipboard_text_enabled_, clipboard_push_on_connect_,
+                                   clipboard_image_enabled_, clipboard_image_max_kb_);
+    session_->setFileSaveDirectory(file_save_dir_);
+
+    connect(transport_, &st::transport::TcpTransport::frameReceived, this,
+            [this, generation](st::protocol::ParsedFrame frame) {
+                if (generation != generation_ || !active_) return;
+                onFrame(std::move(frame));
+            });
+    connect(transport_, &st::transport::TcpTransport::error, this,
+            [this, generation](const QString& message) {
+                if (generation != generation_ || !active_) return;
+                scheduleEnd(message);
+            });
+    connect(transport_, &st::transport::TcpTransport::disconnected, this,
+            [this, generation](const QString& reason) {
+                if (generation != generation_ || !active_) return;
+                scheduleEnd(QStringLiteral("lan disconnected: %1").arg(reason));
+            });
+    connect(session_.get(), &st::domain::Session::handshakeCompleted, this,
+            [this, generation](const QString& peer, std::uint16_t version,
+                               std::uint32_t caps) {
+                if (generation != generation_ || !active_) return;
+                onHandshake(peer, version, caps);
+            });
+    connect(session_.get(), &st::domain::Session::closed, this,
+            [this, generation](const QString& reason) {
+                if (generation != generation_ || !active_) return;
+                onSessionClosed(reason);
+            });
+    connect(session_.get(), &st::domain::Session::fileTransferProgress, this,
+            &LanSessionRunner::fileTransferProgress, Qt::QueuedConnection);
+    connect(session_.get(), &st::domain::Session::clipboardPushStarted, this,
+            &LanSessionRunner::clipboardPushStarted, Qt::QueuedConnection);
+    connect(session_.get(), &st::domain::Session::clipboardPushFinished, this,
+            &LanSessionRunner::clipboardPushFinished, Qt::QueuedConnection);
+    connect(session_.get(), &st::domain::Session::clipboardPasteApplied, this,
+            &LanSessionRunner::clipboardPasteApplied, Qt::QueuedConnection);
+
+    QMetaObject::invokeMethod(transport_, [transport]() { transport->start(); },
+                              Qt::QueuedConnection);
+    if (!wait_until_open(transport_, 1500)) {
+        starting_ = false;
+        qWarning() << "[lan-session] authenticated transport did not open";
+        finalize(false,
+                 pending_end_reason_.isEmpty() ? QStringLiteral("transport not open")
+                                               : pending_end_reason_,
+                 st::protocol::bye_reason::Normal, false);
+        return false;
+    }
+    if (end_scheduled_) {
+        starting_ = false;
+        finalize(false, pending_end_reason_, st::protocol::bye_reason::Normal, false);
+        return false;
+    }
+
+    // Session starts before any queued inbound frames are forwarded, so the peer HELLO
+    // cannot be dropped during the transport-open handoff.
+    session_started_ = true;
+    core_.post([this, generation]() {
+        if (generation != generation_ || !session_) return;
+        session_->start();
+    });
+    for (auto& frame : pending_frames_) {
+        core_.post([this, generation, frame = std::move(frame)]() mutable {
+            if (generation != generation_ || !session_) return;
+            session_->handleFrame(std::move(frame));
+        });
+    }
+    pending_frames_.clear();
+    starting_ = false;
+    qInfo().noquote() << "[lan-session] started for" << device_name_ << device_id_;
+    return true;
+}
+
+void LanSessionRunner::setClipboardSettings(bool text_enabled, bool push_on_connect,
+                                            bool image_enabled, int image_max_kb) {
+    clipboard_text_enabled_ = text_enabled;
+    clipboard_push_on_connect_ = push_on_connect;
+    clipboard_image_enabled_ = image_enabled;
+    clipboard_image_max_kb_ = image_max_kb;
+    if (!session_) return;
+    const auto generation = generation_;
+    core_.post([this, generation, text_enabled, push_on_connect, image_enabled,
+                image_max_kb]() {
+        if (generation != generation_ || !session_) return;
+        session_->setClipboardSettings(text_enabled, push_on_connect, image_enabled,
+                                       image_max_kb);
+    });
+}
+
+void LanSessionRunner::setFileSaveDirectory(const QString& directory) {
+    file_save_dir_ = directory;
+    if (!session_) return;
+    const auto generation = generation_;
+    core_.post([this, generation, directory]() {
+        if (generation != generation_ || !session_) return;
+        session_->setFileSaveDirectory(directory);
+    });
+}
+
+void LanSessionRunner::pushClipboardNow() {
+    if (!session_) return;
+    const auto generation = generation_;
+    core_.post([this, generation]() {
+        if (generation != generation_ || !session_) return;
+        session_->pushClipboardNow();
+    });
+}
+
+void LanSessionRunner::sendFile(const QString& path) {
+    if (!session_) return;
+    const auto generation = generation_;
+    core_.post([this, generation, path]() {
+        if (generation != generation_ || !session_) return;
+        if (!session_->sendFile(path)) {
+            qWarning() << "[lan-session] send file rejected:" << path;
+        }
+    });
+}
+
+void LanSessionRunner::cancelFileTransfer() {
+    if (!session_) return;
+    const auto generation = generation_;
+    core_.post([this, generation]() {
+        if (generation != generation_ || !session_) return;
+        session_->cancelFileTransfer();
+    });
+}
+
+void LanSessionRunner::notifyFolderRootsChanged() {
+    if (!session_) return;
+    const auto generation = generation_;
+    core_.post([this, generation]() {
+        if (generation != generation_ || !session_) return;
+        session_->notifyFolderRootsChanged();
+    });
+}
+
+void LanSessionRunner::stop(std::uint8_t bye_reason) {
+    if (!active_) return;
+    finalize(true, QStringLiteral("local stop"), bye_reason);
+}
+
+st::transport::FrameWriterStats LanSessionRunner::writerStats() const {
+    return writer_ ? writer_->stats() : st::transport::FrameWriterStats{};
+}
+
+void LanSessionRunner::onFrame(st::protocol::ParsedFrame frame) {
+    if (!session_) return;
+    if (!session_started_) {
+        pending_frames_.push_back(std::move(frame));
+        return;
+    }
+    const std::uint64_t generation = generation_;
+    core_.post([this, generation, frame = std::move(frame)]() mutable {
+        if (generation != generation_ || !session_) return;
+        session_->handleFrame(std::move(frame));
+    });
+}
+
+void LanSessionRunner::onHandshake(const QString& peer, std::uint16_t version,
+                                   std::uint32_t caps) {
+    qInfo().noquote() << "[lan-session] handshake with" << peer;
+    emit connected(peer, version, caps);
+}
+
+void LanSessionRunner::onSessionClosed(const QString& reason) {
+    if (finalizing_) return;
+    active_ = false;
+    scheduleEnd(reason);
+}
+
+void LanSessionRunner::scheduleEnd(const QString& reason) {
+    if (end_scheduled_ || finalizing_) return;
+    end_scheduled_ = true;
+    pending_end_reason_ = reason;
+    qWarning().noquote() << "[lan-session] closing:" << reason;
+    // start() owns cleanup while it is still opening the transport; finalizing here
+    // would null transport_/session_ under its feet.
+    if (starting_) return;
+    QMetaObject::invokeMethod(
+        this, [this, reason]() { runEnd(reason); }, Qt::QueuedConnection);
+}
+
+void LanSessionRunner::runEnd(const QString& reason) {
+    end_scheduled_ = false;
+    if (finalizing_) return;
+    if (!active_ && !session_ && !writer_) return;
+    finalize(false, reason, st::protocol::bye_reason::Normal);
+}
+
+void LanSessionRunner::finalize(bool graceful, const QString& reason,
+                                std::uint8_t bye_reason, bool notify) {
+    if (finalizing_) return;
+    finalizing_ = true;
+    active_ = false;
+    const std::uint64_t generation = generation_;
+    const bool had_session = session_ != nullptr;
+
+    if (session_) {
+        if (graceful) {
+            core_.post([this, generation, bye_reason]() {
+                if (generation != generation_ || !session_) return;
+                session_->stop(bye_reason);
+            });
+        } else {
+            core_.post([this, generation, reason]() {
+                if (generation != generation_ || !session_) return;
+                session_->handleDisconnected(reason);
+            });
+        }
+        core_.flush(1500ms);
+        if (graceful) wait_writer_idle(writer_.get(), 500);
+    }
+
+    ++generation_;  // invalidate callbacks still queued from this session
+    core_.flush(500ms);
+
+    if (writer_) writer_->stop();
+    st::transport::TcpTransport* disposed = transport_;
+    if (transport_) transport_->stopAsync();
+    core_.flush(300ms);
+
+    session_.reset();
+    writer_.reset();
+    transport_ = nullptr;
+    pending_frames_.clear();
+    finalizing_ = false;
+
+    if (disposed != nullptr && dispose_transport_) dispose_transport_(disposed);
+    if (had_session && notify) emit closed(reason);
+}
+
+}  // namespace st::host

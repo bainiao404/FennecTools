@@ -1,0 +1,223 @@
+cmake_minimum_required(VERSION 3.25)
+
+project(SimpleTouchAgent VERSION 0.39.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network Bluetooth)
+qt_standard_project_setup()
+
+if(MSVC)
+    add_compile_options(/utf-8 /permissive- /Zc:__cplusplus)
+endif()
+
+add_library(st_protocol STATIC
+    st_protocol/src/codec.cpp
+    st_protocol/src/frame_reader.cpp
+    st_protocol/src/text_splitter.cpp
+)
+target_include_directories(st_protocol PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/st_protocol/include")
+target_compile_features(st_protocol PUBLIC cxx_std_20)
+if(MSVC)
+    target_compile_options(st_protocol PRIVATE /W4 /WX)
+endif()
+
+add_library(st_transport STATIC
+    st_transport/src/rfcomm_transport.cpp
+    st_transport/src/frame_writer.cpp
+    st_transport/src/lan/lan_discovery_codec.cpp
+    st_transport/src/lan/lan_discovery_limiter.cpp
+    st_transport/src/lan/lan_pairing_code.cpp
+    st_transport/src/lan/lan_device_book.cpp
+    st_transport/src/lan/lan_auth_limiter.cpp
+    st_transport/src/lan/lan_addresses.cpp
+    st_transport/src/lan/tcp_transport.cpp
+    st_transport/include/st/transport/rfcomm_transport.h
+    st_transport/include/st/transport/frame_writer.h
+    st_transport/include/st/transport/lan/lan_discovery_codec.h
+    st_transport/include/st/transport/lan/lan_discovery_limiter.h
+    st_transport/include/st/transport/lan/lan_pairing_code.h
+    st_transport/include/st/transport/lan/lan_device_book.h
+    st_transport/include/st/transport/lan/lan_auth_limiter.h
+    st_transport/include/st/transport/lan/lan_addresses.h
+    st_transport/include/st/transport/lan/tcp_transport.h
+)
+target_include_directories(st_transport PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/st_transport/include")
+target_link_libraries(st_transport PUBLIC st_protocol Qt6::Core Qt6::Bluetooth Qt6::Network)
+target_compile_features(st_transport PUBLIC cxx_std_20)
+if(MSVC)
+    target_compile_options(st_transport PRIVATE /W4 /WX)
+endif()
+
+add_library(st_domain STATIC
+    st_domain/src/session.cpp
+    st_domain/src/core_executor.cpp
+    st_domain/src/inject_worker.cpp
+    st_domain/src/hotkey_map.cpp
+    st_domain/src/app_paths.cpp
+    st_domain/src/agent_settings.cpp
+    st_domain/src/taskbar/taskbar_model.cpp
+    st_domain/src/files/file_transfer_manager.cpp
+    st_domain/src/folders/folder_session.cpp
+    st_domain/include/st/domain/session.h
+    st_domain/include/st/domain/core_executor.h
+    st_domain/include/st/domain/inject_worker.h
+    st_domain/include/st/domain/config/hotkey_map.h
+    st_domain/include/st/domain/config/app_paths.h
+    st_domain/include/st/domain/config/agent_settings.h
+)
+target_include_directories(st_domain PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/st_domain/include")
+target_link_libraries(st_domain PUBLIC st_transport st_protocol Qt6::Core)
+target_compile_features(st_domain PUBLIC cxx_std_20)
+if(MSVC)
+    target_compile_options(st_domain PRIVATE /W4 /WX)
+endif()
+
+add_library(st_platform STATIC
+    st_platform/src/windows_input_injector.cpp
+    st_platform/src/clipboard_image.cpp
+    st_platform/src/windows_clipboard.cpp
+    st_platform/include/st/platform/windows_clipboard.h
+    st_platform/src/taskbar_probe.cpp
+    st_platform/include/st/platform/taskbar_probe.h
+    st_platform/src/audio_probe.cpp
+    st_platform/include/st/platform/audio_probe.h
+    st_platform/src/audio_endpoints.cpp
+    st_platform/include/st/platform/audio_endpoints.h
+    st_platform/src/audio_route.cpp
+    st_platform/include/st/platform/audio_route.h
+    st_platform/src/audio_decode.cpp
+    st_platform/src/audio_capture.cpp
+    st_platform/include/st/platform/audio_capture.h
+    st_platform/src/audio_mic.cpp
+    st_platform/include/st/platform/audio_mic.h
+    st_platform/src/lan_crypto.cpp
+    st_platform/include/st/platform/audio_decode.h
+    st_platform/src/input_probe.cpp
+    st_platform/include/st/platform/input_probe.h
+    st_platform/src/windows_clipboard_port.cpp
+    st_platform/include/st/platform/windows_clipboard_port.h
+    st_platform/src/windows_taskbar_service.cpp
+    st_platform/include/st/platform/windows_taskbar_service.h
+    st_platform/src/folder_shell.cpp
+    st_platform/include/st/platform/folder_shell.h
+    st_platform/src/vigem_gamepad.cpp
+    st_platform/include/st/platform/vigem_gamepad.h
+)
+target_include_directories(st_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/st_platform/include")
+target_link_libraries(st_platform PUBLIC st_domain Qt6::Gui shell32 dwmapi ole32 propsys user32 gdi32
+    mfplat mf mfuuid bcrypt)
+target_compile_definitions(st_platform PRIVATE WIN32_LEAN_AND_MEAN)
+target_compile_features(st_platform PUBLIC cxx_std_20)
+if(MSVC)
+    target_compile_options(st_platform PRIVATE /W4 /WX)
+endif()
+
+add_library(st_host STATIC
+    st_host/src/link_runner.cpp
+    st_host/src/app_controller.cpp
+    st_host/src/lan_auth.cpp
+    st_host/src/lan_server.cpp
+    st_host/src/lan_discovery_responder.cpp
+    st_host/src/lan_session_runner.cpp
+    st_host/src/audio_stream_service.cpp
+    st_host/src/mic_stream_service.cpp
+    st_host/include/st/host/link_runner.h
+    st_host/include/st/host/app_controller.h
+    st_host/include/st/host/audio_stream_service.h
+    st_host/include/st/host/mic_stream_service.h
+    st_host/include/st/host/lan_auth.h
+    st_host/include/st/host/lan_server.h
+    st_host/include/st/host/lan_discovery_responder.h
+    st_host/include/st/host/lan_session_runner.h
+)
+target_include_directories(st_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/st_host/include")
+target_link_libraries(st_host PUBLIC st_domain st_transport st_platform Qt6::Core Qt6::Bluetooth)
+target_compile_features(st_host PUBLIC cxx_std_20)
+if(MSVC)
+    target_compile_options(st_host PRIVATE /W4 /WX)
+endif()
+
+add_executable(st_agent st_cli/main.cpp)
+target_link_libraries(st_agent PRIVATE st_host st_platform st_domain st_transport Qt6::Core Qt6::Bluetooth xinput)
+add_custom_command(TARGET st_agent POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/third_party/vigem/ViGEmClient.dll"
+        "$<TARGET_FILE_DIR:st_agent>/ViGEmClient.dll")
+target_compile_definitions(st_agent PRIVATE ST_APP_VERSION="${PROJECT_VERSION}")
+if(MSVC)
+    target_compile_options(st_agent PRIVATE /W4 /WX)
+endif()
+
+add_executable(st_agent_ui
+    st_ui/main.cpp
+    st_ui/gate_window.cpp
+    st_ui/gate_window.h
+    st_ui/agent.rc
+    st_ui/SimpleTouchAgent.manifest
+)
+target_link_libraries(st_agent_ui PRIVATE st_host st_platform st_domain st_transport Qt6::Widgets Qt6::Gui Qt6::Core Qt6::Network user32)
+target_compile_features(st_agent_ui PRIVATE cxx_std_20)
+target_compile_definitions(st_agent_ui PRIVATE ST_APP_VERSION="${PROJECT_VERSION}")
+if(MSVC)
+    target_compile_options(st_agent_ui PRIVATE /W4 /WX)
+endif()
+
+add_executable(st_tests
+    st_tests/main.cpp
+    st_tests/test_vectors.cpp
+    st_tests/platform_clipboard_test.cpp
+    st_tests/core_executor_test.cpp
+    st_tests/frame_writer_test.cpp
+    st_tests/inject_worker_test.cpp
+    st_tests/session_test.cpp
+    st_tests/hotkey_map_test.cpp
+    st_tests/link_runner_test.cpp
+    st_tests/agent_settings_test.cpp
+    st_tests/lan_crypto_test.cpp
+    st_tests/lan_models_test.cpp
+    st_tests/lan_auth_test.cpp
+    st_tests/taskbar_model_test.cpp
+    st_tests/file_transfer_test.cpp
+    st_tests/folder_session_test.cpp
+    st_tests/audio_endpoints_test.cpp
+    st_tests/fuzz_test.cpp
+    st_tests/soak_test.cpp
+    st_tests/test_support.h
+)
+target_include_directories(st_tests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party"
+    "${CMAKE_CURRENT_SOURCE_DIR}/st_tests"
+)
+target_link_libraries(st_tests PRIVATE st_protocol st_platform st_domain st_host Qt6::Core Qt6::Gui psapi)
+target_compile_definitions(st_tests PRIVATE
+    ST_VECTORS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../docs/protocol/test-vectors.json"
+    ST_LAN_AUTH_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../docs/protocol/lan-auth-vectors.json"
+    ST_LAN_DISCOVERY_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../docs/protocol/lan-discovery-vectors.json"
+)
+if(MSVC)
+    # doctest/Qt headers are third-party; keep warnings visible but do not fail the build.
+    target_compile_options(st_tests PRIVATE /W4)
+endif()
+
+enable_testing()
+add_test(NAME protocol_tests COMMAND st_tests)
+set_tests_properties(protocol_tests PROPERTIES LABELS "unit;protocol")
+
+# CTest runs without the developer's PATH: prepend the Qt DLL directory explicitly.
+get_target_property(_qt_core_location Qt6::Core IMPORTED_LOCATION_RELEASE)
+if(NOT _qt_core_location)
+    get_target_property(_qt_core_location Qt6::Core IMPORTED_LOCATION)
+endif()
+if(_qt_core_location)
+    get_filename_component(_qt_bin_dir "${_qt_core_location}" DIRECTORY)
+    get_filename_component(_qt_root_dir "${_qt_bin_dir}" DIRECTORY)
+    set(_qt_plugins_dir "${_qt_root_dir}/plugins")
+    set_tests_properties(protocol_tests PROPERTIES
+        ENVIRONMENT_MODIFICATION
+        "PATH=path_list_prepend:${_qt_bin_dir};QT_PLUGIN_PATH=path_list_prepend:${_qt_plugins_dir}")
+endif()
