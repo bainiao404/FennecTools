@@ -1,6 +1,7 @@
 # 0.35.0 画布剪贴板组件（含历史，快速粘贴）设计稿
 
-> 状态：**v1.0 已批准并实施**（设计 2026-11-25 用户审核通过；实施/验收 2026-11-26）
+> 状态：**v1.1 已批准并实施**（v1.0 设计 2026-11-25 用户审核通过；实施/验收 2026-11-26；
+> **v1.1 修订 2026-11-26（0.38.0）：组件面去二级弹层 → 内嵌列表**，用户确认 D11–D14，见 §9）
 > 目标版本：**0.35.0（仅安卓端）**；协议 **零变更**（复用 v1.9 `CLIPBOARD_PASTE`）；PC Agent / UI 零变更
 > 前置说明：当前工作树含 0.31.0 + 0.32.0 P0–P7 + 0.33.0 + 0.34.0 未提交改动。建议先按
 > `任务继承.md` 拆分提交、合 main 并打 tag，再从 main 拉 `feature/0.35.0-clipboard-widget`
@@ -430,3 +431,67 @@ PC 复制 → CLIPBOARD_SET/IMAGE → ClipboardController.items（已有）
    `onTriggerFeedback`（发送成功即反馈），属可加性改动。
 4. **弹层筛选/清空**：若历史条数经常打满 50 条，可在弹层加「全部/文本/图片」chips 与清空入口。
 5. **多条历史平铺 dock**：组件面直接在画布上展示最近 3–5 条（大尺寸组件），与「每页一个」互斥，需重新评审。
+
+---
+
+## 9. v1.1 修订（0.38.0）：去二级弹层 → 组件面内嵌列表（已实施）
+
+> 用户需求：剪贴板组件**不使用二级界面**（`ClipboardHistorySheet` 底部弹层退役），
+> 改为**单界面列表型组件**——历史列表直接渲染在组件面内。兑现 §8.5「多条历史平铺」方向。
+> 实现复用 0.36.0 文件夹组件 inline 内嵌列表既有模式（`FolderWidget.kt` MODE_INLINE +
+> 经验 #71 表头单一命中区），`ClipboardPort`/app 装配/协议/PC/manifest 全零变更。
+
+### 9.1 决策（D11–D14，2026-11-26 用户确认）
+
+| # | 决策 | 结论 |
+| - | ---- | ---- |
+| D11 | 表头点按行为 | **无动作**——表头只做「剪贴板 · N 条」+ 粘贴状态展示（含进度/取消），点按交互全部落在条目行 |
+| D12 | 默认尺寸/形状 | **0.40×0.40 + 方角（RECT）**——仅影响新放置组件；存量组件保持原 rect/shape |
+| D13 | `ClipboardConfig.tapAction` | **退役**——列表点按条目=粘贴该条（点首条=粘最新），覆盖原两种语义；删除 `ClipboardConfig`，serde 不再写 config，旧 settings 的 `config.tap` 读入时静默忽略（v4 不 bump） |
+| D14 | 长按条目菜单 | **保留**——DropdownMenu：文本=复制到手机剪贴板/删除、图片=保存到相册/删除；筛选/清空全部仍归「剪贴板」页 |
+
+### 9.2 组件面规格（替代 §3.2–§3.4）
+
+```
+┌──────────────────────────────────┐
+│ 剪贴板 · 12 条      （粘贴状态区）│ ← 表头 28dp：10sp 标题；粘贴中右侧「正在粘贴…/等待 PC 确认…」
+│ ┌──────────────────────────────┐ │   + 2dp LinearProgressIndicator + 取消（等待 ACK 无取消）
+│ │ [缩略图] 文本预览一行…   最新 │ │ ← 行 44dp：图片=32dp 缩略图（port.thumbnail LRU）/文本=图标
+│ │          21 字符 · 14:03:11  │ │   （链接蓝着色）；预览 11sp 单行 + meta 9sp；「最新」角标行尾
+│ ├──────────────────────────────┤ │
+│ │ [缩略图] 图片 514×274        │ │
+│ └──────────────────────────────┘ │
+└──────────────────────────────────┘
+```
+
+- 状态机：编辑态=固定「剪贴板 · 历史列表」占位（不读实时数据）→ `!enabled`=灰显
+  「PC 不支持快捷粘贴」（不渲染列表）→ 空历史=「暂无内容/在 PC 上复制后自动同步」→ 列表；
+- 条目 LazyColumn key=`"${kind}_${id}"`，**新条目到达自动回顶**（v1.0 §3.3 E2E 修复逻辑原样沿用）；
+- 点按条目=`clipboard.paste(id)`（结果 Toast 由 app 装配既有通道承担）；
+- 交互走 folder inline 同款：外层 `canvasNode(clickable = editing)`，运行态由行自处理
+  点按/长按；组件内纵滚与画布横滑翻页零冲突（页滑手势命中测试排除组件矩形）；
+- 紧凑降级：宽 < 120dp 隐藏 meta 行；
+- testTag：`workspace_clipboard_item_<id>` 行、`workspace_clipboard_empty` 空态、
+  `workspace_clipboard_pasting`/`workspace_clipboard_cancel_paste` 粘贴状态、
+  `workspace_clipboard_menu_copy_/save_/delete_<id>` 长按菜单（沿 v1.0 命名）。
+
+### 9.3 文件级改动（0.38.0）
+
+| 文件 | 改动 |
+| ---- | ---- |
+| `ClipboardWidget.kt` | 重写为内嵌列表（表头+LazyColumn+行+长按菜单+状态机），签名改传 `port: ClipboardPort` |
+| `ClipboardHistorySheet.kt` | **删除**（tag 常量迁移至 ClipboardWidget.kt） |
+| `CanvasWidget.kt` / `LayoutScheme.kt` | `Clipboard` 去 `config` 字段；删 `ClipboardConfig` |
+| `SchemeOps.kt` / `WorkspaceGeometry.kt` | 删 `withClipboardConfig` 两级 / clampWidget 仅几何钳制 |
+| `WidgetJson.kt` | write 不写 config；parse 忽略旧 config；删 `parseClipboardConfig` |
+| `WidgetFactory.kt` | 默认 0.40×0.40 + RECT |
+| `WorkspaceScreen.kt` | 删 `showClipboardSheet`/`onOpenClipboard` 参数链/弹层挂载；Clipboard 分支传 port |
+| `WidgetPropertySheet.kt` | ClipboardSection 删「点按行为」chips，保留形状+说明 |
+| `WidgetPreview.kt` / `AddWidgetPicker.kt` | 预览卡改迷你列表视觉；desc 改「历史列表·点按粘贴」 |
+| `WorkspaceScreenTest.kt` 等 | 13 个剪贴板用例按内嵌列表改写；serde 改旧格式兼容断言 |
+
+### 9.4 兼容性
+
+- settings.json **v4 不 bump**：新文件无 `config` 字段；旧 APK（0.35–0.37）读新文件
+  → config 缺失=默认 sheet（预览卡+弹层行为照旧）；新 APK 读旧文件 → `config.tap` 被忽略；
+- 存量已放置的剪贴板组件保持原 rect/shape（0.34×0.12 小面渲染表头+约 1 行，可手动拉大）。
