@@ -99,4 +99,4 @@ cd android && ./gradlew test connectedDebugAndroidTest
 - 安卓 `versionCode 44 / versionName 0.33.0`；PC `SimpleTouch.Agent` `<Version>0.33.0</Version>`。
 - 协议 `docs/protocol.md` v1.10 + `docs/protocol/test-vectors.json` 62 条（双端同源）。
 - 新增 `docs/mic-input-plan.md`（方案 v1.1）与本文。
-- `任务继承.md` / `功能建议表.md` / `docs/ui-drawer-acceptance.md`（音频页标题）已同步。
+- `任务继承.md` / `docs/archive/feature-proposals-0.8.x.md` / `docs/ui-drawer-acceptance.md`（音频页标题）已同步。

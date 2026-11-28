@@ -7,7 +7,7 @@ set "ROOT=%~dp0"
 set "QTDIR=D:\Qt\6.8.3\msvc2022_64"
 set "SRC=%ROOT%out\build\release\bin"
 set "STAGE=%ROOT%out\package\SimpleTouchAgent"
-set "ZIP=%ROOT%out\SimpleTouchAgent-0.39.0-win64.zip"
+set "ZIP=%ROOT%out\SimpleTouchAgent-0.41.0-win64.zip"
 set "ORIG_PATH=%PATH%"
 
 if not exist "%SRC%\st_agent_ui.exe" (
@@ -42,6 +42,13 @@ for %%F in ("%STAGE%\translations\qt_*.qm") do (
   if /I not "%%~nxF"=="qt_zh_CN.qm" if /I not "%%~nxF"=="qt_en.qm" del /q "%%F"
 )
 
+rem Keep only the SQLite driver (messages.db); drop unused SQL backends.
+if exist "%STAGE%\sqldrivers" (
+  for %%F in ("%STAGE%\sqldrivers\*.dll") do (
+    if /I not "%%~nxF"=="qsqlite.dll" del /q "%%F"
+  )
+)
+
 rem Dependency manifest (DLL list without full file hashes; release checklist artifact).
 > "%STAGE%\DLL-MANIFEST.txt" (
   for %%F in ("%STAGE%\*.dll") do echo %%~nxF
@@ -73,7 +80,7 @@ if errorlevel 1 (
   echo ZIP creation failed
   exit /b 1
 )
-powershell -NoProfile -Command "(Get-FileHash '%ZIP%' -Algorithm SHA256).Hash + '  SimpleTouchAgent-0.39.0-win64.zip' | Set-Content '%ZIP%.sha256'"
+powershell -NoProfile -Command "(Get-FileHash '%ZIP%' -Algorithm SHA256).Hash + '  SimpleTouchAgent-0.41.0-win64.zip' | Set-Content '%ZIP%.sha256'"
 if errorlevel 1 exit /b 1
 
 for %%F in ("%ZIP%") do echo package: %%~fF (%%~zF bytes)

@@ -37,21 +37,74 @@ sealed class StMessage {
         override fun hashCode(): Int = fin.hashCode() * 31 + data.contentHashCode()
     }
 
-    /** 文件互传消息族（协议 v1.2/0.8.0，docs/protocol.md §4 FILE_*）。tid=传输 id，发起方分配。 */
-    data class FileOffer(val tid: Int, val name: String, val size: Long, val sha256: ByteArray) : StMessage() {
+    /**
+     * 消息中心文本分帧（0x60，协议 v2.0/0.40.0）：同一消息的所有分片共享
+     * id/total/sentAtMs，且连续发送；total=完整 UTF-8 字节数；flags bit0=FIN。
+     */
+    data class MsgText(
+        val id: Long,
+        val sentAtMs: Long,
+        val total: Int,
+        val fin: Boolean,
+        val data: ByteArray,
+    ) : StMessage() {
         override fun equals(other: Any?): Boolean =
-            other is FileOffer && other.tid == tid && other.name == name &&
-                other.size == size && other.sha256.contentEquals(sha256)
-        override fun hashCode(): Int = tid * 31 + name.hashCode() * 31 + size.hashCode() + sha256.contentHashCode()
+            other is MsgText && other.id == id && other.sentAtMs == sentAtMs &&
+                other.total == total && other.fin == fin && other.data.contentEquals(data)
+
+        override fun hashCode(): Int =
+            id.hashCode() * 31 + sentAtMs.hashCode() * 31 + total * 31 + fin.hashCode() * 31 +
+                data.contentHashCode()
     }
-    data class FileAccept(val tid: Int, val result: Int) : StMessage()
-    data class FileData(val tid: Int, val data: ByteArray) : StMessage() {
+
+    /** 批量送达回执（0x61，双向）：1..32 个消息 id；无已读回执。 */
+    data class MsgDelivered(val ids: List<Long>) : StMessage()
+
+    /**
+     * 附件元数据（0x62，发起→接收）：单帧包含全部字段。messageId 为聊天消息 id
+     * （共享文件夹下载=0）；tid 为发送端自增 u32；purpose 见 ProtocolConsts.Attachment。
+     */
+    data class MsgFileOffer(
+        val messageId: Long,
+        val tid: Int,
+        val sentAtMs: Long,
+        val purpose: Int,
+        val name: String,
+        val size: Long,
+        val sha256: ByteArray,
+        val caption: String,
+    ) : StMessage() {
         override fun equals(other: Any?): Boolean =
-            other is FileData && other.tid == tid && other.data.contentEquals(data)
+            other is MsgFileOffer && other.messageId == messageId && other.tid == tid &&
+                other.sentAtMs == sentAtMs && other.purpose == purpose && other.name == name &&
+                other.size == size && other.sha256.contentEquals(sha256) &&
+                other.caption == caption
+
+        override fun hashCode(): Int =
+            messageId.hashCode() * 31 + tid * 31 + sentAtMs.hashCode() * 31 + purpose * 31 +
+                name.hashCode() * 31 + size.hashCode() * 31 + sha256.contentHashCode() * 31 +
+                caption.hashCode()
+    }
+
+    /** 接收应答（0x63）：result 见 ProtocolConsts.Attachment.AcceptResult。 */
+    data class MsgFileAccept(val tid: Int, val result: Int) : StMessage()
+
+    /** 附件数据块（0x64）：data ≤4092B。 */
+    data class MsgFileData(val tid: Int, val data: ByteArray) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is MsgFileData && other.tid == tid && other.data.contentEquals(data)
+
         override fun hashCode(): Int = tid * 31 + data.contentHashCode()
     }
-    data class FileCancel(val tid: Int, val reason: Int) : StMessage()
-    data class FileResult(val tid: Int, val result: Int) : StMessage()
+
+    /** 取消（0x65）：reason 见 ProtocolConsts.Attachment.CancelReason。 */
+    data class MsgFileCancel(val tid: Int, val reason: Int) : StMessage()
+
+    /** 终态回执（0x66）：result 见 ProtocolConsts.Attachment.ResultCode。 */
+    data class MsgFileResult(val tid: Int, val result: Int) : StMessage()
+
+    /** 输入中提示（0x67，预留）：当前不发送，收到后忽略。 */
+    data class MsgTyping(val typing: Boolean) : StMessage()
 
     /**
      * 任务栏镜像消息族（协议 v1.6/0.24.0，docs/protocol.md §4 TASKBAR_*）。
@@ -169,6 +222,10 @@ sealed class StMessage {
         val name: String,
         val path: String,
         val itemCount: Int,
+        /** v2.1：PC 已允许该根手机写入（FOLDER_SYNC root flags bit1）。 */
+        val writable: Boolean = false,
+        /** v2.1：同步服务可用（root flags bit2）。 */
+        val syncReady: Boolean = false,
     )
 
     /** 共享文件夹快照（0x46，PC→手机）：**全量替换语义**；空列表也会发送。 */
@@ -290,6 +347,180 @@ sealed class StMessage {
 
     /** 快捷粘贴结果回报（0x3E，PC→手机）：result 用 ProtocolConsts.ClipboardPaste.Result（0..4）。 */
     data class ClipboardPasteAck(val id: Int, val result: Int) : StMessage()
+
+    /**
+     * 双向文件夹同步消息族（0x68–0x78，协议 v2.1/0.41.0）。
+     * 手机是计划/冲突裁决方；PC 只提供 inventory、哈希与文件/目录原语。
+     */
+
+    /** PC 根目录变更通知（0x68，PC→手机）：generation 仅用于日志/去重。 */
+    data class SyncChanged(val rootId: String, val generation: Long) : StMessage()
+
+    /** 开始同步会话（0x69，手机→PC）：[sessionId:u32][rootId:16B][flags]。 */
+    data class SyncBegin(val sessionId: Int, val rootId: String, val flags: Int) : StMessage()
+
+    /** 会话受理/拒绝（0x6A，PC→手机）：result 见 ProtocolConsts.Sync.BeginResult。 */
+    data class SyncBeginAck(
+        val sessionId: Int,
+        val rootId: String,
+        val result: Int,
+        val generation: Long,
+    ) : StMessage()
+
+    /** PC inventory 条目：[flags] bit0=目录；size/mtimeMs 为 PC 侧当前值。 */
+    data class SyncManifestEntry(
+        val path: String,
+        val isDir: Boolean,
+        val size: Long,
+        val mtimeMs: Long,
+    )
+
+    /**
+     * PC inventory 分页（0x6B，PC→手机）：seq 从 0 连续，FIN 置位表示末页；
+     * TRUNCATED/CASE_COLLISION 仅末页有意义。空目录树也会发送 count=0/FIN 帧。
+     */
+    data class SyncManifest(
+        val sessionId: Int,
+        val generation: Long,
+        val seq: Int,
+        val total: Int,
+        val fin: Boolean,
+        val truncated: Boolean,
+        val caseCollision: Boolean,
+        val entries: List<SyncManifestEntry>,
+    ) : StMessage()
+
+    /** 冲突路径批量 SHA 查询（0x6C，手机→PC）。 */
+    data class SyncHashRequest(
+        val sessionId: Int,
+        val reqId: Int,
+        val paths: List<String>,
+    ) : StMessage()
+
+    /** SHA 查询响应条目（path + 32B SHA-256）。 */
+    data class SyncHashItem(val path: String, val sha256: ByteArray) {
+        override fun equals(other: Any?): Boolean =
+            other is SyncHashItem && other.path == path && other.sha256.contentEquals(sha256)
+        override fun hashCode(): Int = path.hashCode() * 31 + sha256.contentHashCode()
+    }
+
+    /** SHA 查询响应（0x6D，PC→手机）。 */
+    data class SyncHash(
+        val sessionId: Int,
+        val reqId: Int,
+        val items: List<SyncHashItem>,
+    ) : StMessage()
+
+    /** PC 侧批量建目录（0x6E，手机→PC）。 */
+    data class SyncMkdir(
+        val sessionId: Int,
+        val reqId: Int,
+        val paths: List<String>,
+    ) : StMessage()
+
+    /** PC 侧批量删除（0x6F，手机→PC）。 */
+    data class SyncDelete(
+        val sessionId: Int,
+        val reqId: Int,
+        val paths: List<String>,
+    ) : StMessage()
+
+    /** 批量目录/删除结果（0x70，PC→手机）：result 见 ProtocolConsts.Sync.OpResult。 */
+    data class SyncOpResult(
+        val sessionId: Int,
+        val reqId: Int,
+        val op: Int,
+        val result: Int,
+        val failed: Int,
+    ) : StMessage()
+
+    /** PC→手机文件拉取请求（0x71）：expected 用于检测 manifest 后的并发修改。 */
+    data class SyncPullRequest(
+        val sessionId: Int,
+        val xferId: Int,
+        val path: String,
+        val expectedSize: Long,
+        val expectedMtimeMs: Long,
+    ) : StMessage()
+
+    /** 拉取开始（0x72，PC→手机）：offset V1 恒 0，预留续传。 */
+    data class SyncPullBegin(
+        val sessionId: Int,
+        val xferId: Int,
+        val path: String,
+        val size: Long,
+        val mtimeMs: Long,
+        val sha256: ByteArray,
+        val offset: Long,
+    ) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is SyncPullBegin && other.sessionId == sessionId && other.xferId == xferId &&
+                other.path == path && other.size == size && other.mtimeMs == mtimeMs &&
+                other.sha256.contentEquals(sha256) && other.offset == offset
+        override fun hashCode(): Int =
+            sessionId * 31 + xferId * 31 + path.hashCode() * 31 + size.hashCode() * 31 +
+                mtimeMs.hashCode() * 31 + sha256.contentHashCode() * 31 + offset.hashCode()
+    }
+
+    /** 手机→PC 上传开始（0x73）：flags bit0 预留 overwrite。 */
+    data class SyncPushBegin(
+        val sessionId: Int,
+        val xferId: Int,
+        val path: String,
+        val size: Long,
+        val mtimeMs: Long,
+        val sha256: ByteArray,
+        val flags: Int,
+    ) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is SyncPushBegin && other.sessionId == sessionId && other.xferId == xferId &&
+                other.path == path && other.size == size && other.mtimeMs == mtimeMs &&
+                other.sha256.contentEquals(sha256) && other.flags == flags
+        override fun hashCode(): Int =
+            sessionId * 31 + xferId * 31 + path.hashCode() * 31 + size.hashCode() * 31 +
+                mtimeMs.hashCode() * 31 + sha256.contentHashCode() * 31 + flags
+    }
+
+    /** 上传接受/拒绝（0x74，PC→手机）：result 见 ProtocolConsts.Sync.FileAccept。 */
+    data class SyncFileAccept(val sessionId: Int, val xferId: Int, val result: Int) : StMessage()
+
+    /** 文件数据块（0x75，双向）：offset 为本次 data 在文件内的起始偏移；flags bit0=FIN。 */
+    data class SyncFileData(
+        val sessionId: Int,
+        val xferId: Int,
+        val offset: Long,
+        val fin: Boolean,
+        val data: ByteArray,
+    ) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is SyncFileData && other.sessionId == sessionId && other.xferId == xferId &&
+                other.offset == offset && other.fin == fin && other.data.contentEquals(data)
+        override fun hashCode(): Int =
+            sessionId * 31 + xferId * 31 + offset.hashCode() * 31 + fin.hashCode() * 31 +
+                data.contentHashCode()
+    }
+
+    /** 文件终态（0x76，双向）：result 见 ProtocolConsts.Sync.FileResult；detail 可为空。 */
+    data class SyncFileResult(
+        val sessionId: Int,
+        val xferId: Int,
+        val result: Int,
+        val detail: String = "",
+    ) : StMessage()
+
+    /** 会话结束统计（0x77，手机→PC）：result 见 ProtocolConsts.Sync.EndResult。 */
+    data class SyncEnd(
+        val sessionId: Int,
+        val result: Int,
+        val added: Long,
+        val updated: Long,
+        val deleted: Long,
+        val conflicts: Long,
+        val failed: Long,
+    ) : StMessage()
+
+    /** 取消会话/传输（0x78，双向）：只携带 sessionId。 */
+    data class SyncCancel(val sessionId: Int) : StMessage()
 
     /**
      * 局域网端点（0x51，PC→手机，协议 v1.12/0.37.0）：[flags][port:u16][pcId:16B][nameLen][name]

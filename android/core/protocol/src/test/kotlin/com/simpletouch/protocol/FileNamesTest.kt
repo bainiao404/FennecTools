@@ -4,7 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
-/** FILE_OFFER nameLen ≤255 字节的落地保障：文件名消毒单测（0.8.0）。 */
+/** MSG_FILE_OFFER nameLen ≤255 字节的落地保障：文件名消毒单测。 */
 class FileNamesTest {
 
     @Test
@@ -45,7 +45,7 @@ class FileNamesTest {
         // 混合 4 字节 emoji 与汉字：截断必须停在字符边界且 ≤255 字节
         val raw = "\uD83D\uDE00".repeat(63) + "文".repeat(10) // 252 + 30 字节
         val out = FileNames.sanitize(raw)
-        assertTrue(out.toByteArray(Charsets.UTF_8).size <= ProtocolConsts.FileTransfer.MAX_NAME_BYTES)
+        assertTrue(out.toByteArray(Charsets.UTF_8).size <= ProtocolConsts.Attachment.MAX_NAME_BYTES)
         assertTrue(out.isNotEmpty())
     }
 }

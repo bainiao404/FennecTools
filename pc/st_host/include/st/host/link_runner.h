@@ -31,6 +31,7 @@ class RfcommTransport;
 }  // namespace st::transport
 
 namespace st::domain {
+class MessageRepository;
 class Session;
 }
 
@@ -62,7 +63,9 @@ public:
                st::domain::ITaskbarPort* taskbar = nullptr,
                st::domain::IAudioStreamPort* audio = nullptr,
                st::domain::IMicStreamPort* mic = nullptr,
-               st::domain::FolderHost folder_host = {}, QObject* parent = nullptr);
+               st::domain::FolderHost folder_host = {},
+               st::domain::MessageRepository* messages = nullptr,
+               QObject* parent = nullptr);
     ~LinkRunner() override;
 
     LinkRunner(const LinkRunner&) = delete;
@@ -82,8 +85,14 @@ public:
     void setFileSaveDirectory(const QString& directory);
     void pushClipboardNow();
     void sendFile(const QString& path);
+    // Chat sends are posted to the core thread; false means no live/ready session.
+    bool sendChatText(const QString& text, QString* error = nullptr);
+    bool sendChatAttachment(const QString& path, const QString& caption,
+                            QString* error = nullptr);
+    [[nodiscard]] QString peerKey() const { return peer_key_; }
     void cancelFileTransfer();
     void notifyFolderRootsChanged();
+    void notifyFolderRootsChanged(const QString& changed_path);
 
     // Synchronous shutdown: sends BYE when a link is active, tears everything down.
     void stop();
@@ -109,6 +118,11 @@ signals:
     void clipboardPushStarted(QString kind, int bytes);
     void clipboardPushFinished(bool ok, QString detail);
     void clipboardPasteApplied(quint32 id, quint8 kind, quint8 result);
+    void chatChanged(QString peer_key);
+    /// 已排定下一次退避重连：attempt=第几次重连，delay_ms=等待时长，max_retries=上限（<=0 表示不限）
+    void retryScheduled(int attempt, int delay_ms, int max_retries);
+    /// 倒计时结束（尝试已发起/停止/放弃）：UI 收起重试倒计时
+    void retryCleared();
 
 private:
     void startAttempt();
@@ -134,6 +148,7 @@ private:
     st::domain::IAudioStreamPort* audio_;
     st::domain::IMicStreamPort* mic_;
     st::domain::FolderHost folder_host_;
+    st::domain::MessageRepository* messages_ = nullptr;
 
     LinkConfig config_;
     bool clipboard_text_enabled_ = true;
@@ -144,6 +159,8 @@ private:
     std::optional<st::protocol::LanInfo> lan_info_;
     LinkStats stats_;
     LinkState state_ = LinkState::Idle;
+    QString peer_key_;
+    std::atomic<bool> chat_ready_{false};
     QTimer retry_timer_;
 
     std::unique_ptr<st::transport::RfcommTransport> transport_;

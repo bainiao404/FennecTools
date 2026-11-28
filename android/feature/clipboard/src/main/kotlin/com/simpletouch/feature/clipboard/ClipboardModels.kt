@@ -41,7 +41,7 @@ data class ClipboardReceiving(
 }
 
 /**
- * 剪贴板页状态快照（无状态组合的入参，同 FileTransferScreen/AudioStreamScreen 约定）。
+ * 剪贴板页状态快照（无状态组合的入参，同 MessagesScreen/AudioStreamScreen 约定）。
  *
  * @param items 历史条目（最新在前）
  * @param receiving 图片接收进度；null=空闲

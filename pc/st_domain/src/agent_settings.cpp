@@ -37,6 +37,8 @@ QString truncate_utf8(const QString& text, int max_bytes) {
     return QString::fromUtf8(utf8.constData(), length);
 }
 
+bool bool_or(const QJsonObject& object, const QString& key, bool fallback);
+
 QVector<AgentSharedFolder> sanitize_folders(const QVector<AgentSharedFolder>& input) {
     QVector<AgentSharedFolder> out;
     QStringList seen_ids;
@@ -55,6 +57,7 @@ QVector<AgentSharedFolder> sanitize_folders(const QVector<AgentSharedFolder>& in
         if (clean.name.isEmpty()) clean.name = QFileInfo(path).fileName();
         if (clean.name.isEmpty()) clean.name = QStringLiteral("文件夹");
         clean.name = truncate_utf8(clean.name, 64);
+        clean.sync_writable = folder.sync_writable;
         out.push_back(clean);
         if (out.size() >= 8) break;
     }
@@ -68,6 +71,7 @@ QJsonArray folders_json(const QVector<AgentSharedFolder>& folders) {
         object.insert(QStringLiteral("id"), folder.id);
         object.insert(QStringLiteral("name"), folder.name);
         object.insert(QStringLiteral("path"), folder.path);
+        object.insert(QStringLiteral("syncWritable"), folder.sync_writable);
         array.append(object);
     }
     return array;
@@ -83,6 +87,8 @@ QVector<AgentSharedFolder> parse_folders(const QJsonValue& value) {
         folder.id = object.value(QStringLiteral("id")).toString();
         folder.name = object.value(QStringLiteral("name")).toString();
         folder.path = object.value(QStringLiteral("path")).toString();
+        folder.sync_writable =
+            bool_or(object, QStringLiteral("syncWritable"), false);
         raw.push_back(folder);
     }
     return sanitize_folders(raw);
@@ -121,6 +127,7 @@ QJsonObject default_object() {
     object.insert(QStringLiteral("lanPairedDevices"), QJsonArray());
     object.insert(QStringLiteral("sharedFolders"), QJsonArray());
     object.insert(QStringLiteral("folderAllowOpenExecutable"), false);
+    object.insert(QStringLiteral("folderAllowSyncExecutable"), false);
     object.insert(QStringLiteral("audioBitrateKbps"), 128);
     object.insert(QStringLiteral("audioOutputMode"), QStringLiteral("mirror"));
     object.insert(QStringLiteral("audioVirtualDevice"), QString());
@@ -250,6 +257,8 @@ AgentSettings AgentSettings::loadOrCreate(const QString& path, QString* error) {
         parse_folders(object.value(QStringLiteral("sharedFolders")));
     settings.folder_allow_open_executable =
         bool_or(object, QStringLiteral("folderAllowOpenExecutable"), false);
+    settings.folder_allow_sync_executable =
+        bool_or(object, QStringLiteral("folderAllowSyncExecutable"), false);
     settings.audio_bitrate_kbps =
         std::clamp(object.value(QStringLiteral("audioBitrateKbps")).toInt(128), 96, 256);
     settings.audio_output_mode = object.value(QStringLiteral("audioOutputMode"))
@@ -290,6 +299,8 @@ bool AgentSettings::save(const QString& path, QString* error) const {
     object.insert(QStringLiteral("sharedFolders"), folders_json(shared_folders));
     object.insert(QStringLiteral("folderAllowOpenExecutable"),
                   folder_allow_open_executable);
+    object.insert(QStringLiteral("folderAllowSyncExecutable"),
+                  folder_allow_sync_executable);
     object.insert(QStringLiteral("audioBitrateKbps"), audio_bitrate_kbps);
     object.insert(QStringLiteral("audioOutputMode"), audio_output_mode);
     object.insert(QStringLiteral("audioVirtualDevice"), audio_virtual_device);

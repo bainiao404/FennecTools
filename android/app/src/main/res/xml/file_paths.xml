@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- API 28 附件接收回退目录：getExternalFilesDir(DIRECTORY_DOWNLOADS) -->
+    <external-files-path
+        name="downloads"
+        path="Download/" />
+</paths>

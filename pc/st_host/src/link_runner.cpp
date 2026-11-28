@@ -35,7 +35,8 @@ LinkRunner::LinkRunner(st::domain::CoreExecutor& core, st::domain::InjectWorker&
                        st::domain::ITaskbarPort* taskbar,
                        st::domain::IAudioStreamPort* audio,
                        st::domain::IMicStreamPort* mic,
-                       st::domain::FolderHost folder_host, QObject* parent)
+                       st::domain::FolderHost folder_host,
+                       st::domain::MessageRepository* messages, QObject* parent)
     : QObject(parent),
       core_(core),
       injection_(injection),
@@ -45,7 +46,8 @@ LinkRunner::LinkRunner(st::domain::CoreExecutor& core, st::domain::InjectWorker&
       taskbar_(taskbar),
       audio_(audio),
       mic_(mic),
-      folder_host_(std::move(folder_host)) {
+      folder_host_(std::move(folder_host)),
+      messages_(messages) {
     retry_timer_.setSingleShot(true);
     connect(&retry_timer_, &QTimer::timeout, this, &LinkRunner::startAttempt);
 }
@@ -106,6 +108,41 @@ void LinkRunner::sendFile(const QString& path) {
     });
 }
 
+bool LinkRunner::sendChatText(const QString& text, QString* error) {
+    if (error != nullptr) error->clear();
+    if (!chat_ready_.load() || session_ == nullptr) {
+        if (error != nullptr) *error = QStringLiteral("未连接");
+        return false;
+    }
+    const auto generation = generation_.load();
+    core_.post([this, generation, text]() {
+        if (generation != generation_.load() || !session_) return;
+        QString why;
+        if (!session_->sendChatText(text, &why)) {
+            qWarning().noquote() << "[host] chat text rejected:" << why;
+        }
+    });
+    return true;
+}
+
+bool LinkRunner::sendChatAttachment(const QString& path, const QString& caption,
+                                    QString* error) {
+    if (error != nullptr) error->clear();
+    if (!chat_ready_.load() || session_ == nullptr) {
+        if (error != nullptr) *error = QStringLiteral("未连接");
+        return false;
+    }
+    const auto generation = generation_.load();
+    core_.post([this, generation, path, caption]() {
+        if (generation != generation_.load() || !session_) return;
+        QString why;
+        if (!session_->sendChatAttachment(path, caption, &why)) {
+            qWarning().noquote() << "[host] chat attachment rejected:" << why;
+        }
+    });
+    return true;
+}
+
 void LinkRunner::cancelFileTransfer() {
     if (!session_) return;
     const auto generation = generation_.load();
@@ -116,11 +153,15 @@ void LinkRunner::cancelFileTransfer() {
 }
 
 void LinkRunner::notifyFolderRootsChanged() {
+    notifyFolderRootsChanged(QString());
+}
+
+void LinkRunner::notifyFolderRootsChanged(const QString& changed_path) {
     if (!session_) return;
     const auto generation = generation_.load();
-    core_.post([this, generation]() {
+    core_.post([this, generation, changed_path]() {
         if (generation != generation_.load() || !session_) return;
-        session_->notifyFolderRootsChanged();
+        session_->notifyFolderRootsChanged(changed_path);
     });
 }
 
@@ -171,6 +212,7 @@ int LinkRunner::backoffDelayMs(int failed_attempt) {
 
 void LinkRunner::startAttempt() {
     if (stopping_) return;
+    emit retryCleared();
     ++stats_.attempts;
     createLink();
     if (retry_count_ > 0) {
@@ -200,7 +242,12 @@ void LinkRunner::createLink() {
     writer_->start(*transport_);
     session_ = std::make_unique<st::domain::Session>(core_, *writer_, injection_, &hotkeys_,
                                                      clipboard_, gamepad_, taskbar_, audio_,
-                                                     mic_, folder_host_);
+                                                     mic_, folder_host_, messages_);
+    const QString peer_key = QStringLiteral("bt:") +
+                             (config_.address.isEmpty() ? config_.device_name : config_.address);
+    peer_key_ = peer_key;
+    chat_ready_.store(false);
+    session_->setPeerIdentity(peer_key, config_.device_name);
     session_->setMoveScale(config_.move_scale);
     session_->setClipboardSettings(clipboard_text_enabled_, clipboard_push_on_connect_,
                                    clipboard_image_enabled_, clipboard_image_max_kb_);
@@ -251,6 +298,8 @@ void LinkRunner::createLink() {
             &LinkRunner::clipboardPushFinished, Qt::QueuedConnection);
     connect(session_.get(), &st::domain::Session::clipboardPasteApplied, this,
             &LinkRunner::clipboardPasteApplied, Qt::QueuedConnection);
+    connect(session_.get(), &st::domain::Session::chatChanged, this,
+            &LinkRunner::chatChanged, Qt::QueuedConnection);
 }
 
 void LinkRunner::onTransportConnected() {
@@ -267,6 +316,7 @@ void LinkRunner::onHandshake(QString peer, std::uint16_t version, std::uint32_t 
     if (!link_open_) return;
     if (stats_.attempts > 1) ++stats_.reconnects;
     retry_count_ = 0;
+    chat_ready_.store(true);
     setState(LinkState::Connected,
              QStringLiteral("已连接 %1 (ver=%2 caps=0x%3)")
                  .arg(peer)
@@ -314,6 +364,7 @@ void LinkRunner::finalizeLink(bool graceful, const QString& reason, std::uint8_t
     qInfo().noquote() << "[link] finalize start:" << reason;
     finalizing_ = true;
     link_open_ = false;
+    chat_ready_.store(false);
     const std::uint64_t generation = generation_.load();
 
     if (session_) {
@@ -359,6 +410,7 @@ void LinkRunner::maybeRetry(const QString& reason) {
         config_.max_retries <= 0 || retry_count_ >= config_.max_retries;
     if (exhausted) {
         setState(LinkState::Stopped, QStringLiteral("已停止"));
+        emit retryCleared();
         emit gaveUp(reason);
         return;
     }
@@ -372,6 +424,7 @@ void LinkRunner::maybeRetry(const QString& reason) {
                  .arg(static_cast<double>(delay) / 1000.0, 0, 'f', 1)
                  .arg(retry_count_)
                  .arg(config_.max_retries));
+    emit retryScheduled(retry_count_, delay, config_.max_retries);
     retry_timer_.start(delay);
 }
 
@@ -379,6 +432,7 @@ void LinkRunner::stop() {
     if (stopping_) return;
     stopping_ = true;
     retry_timer_.stop();
+    emit retryCleared();
     end_scheduled_ = false;
     if (link_open_ || session_ || writer_ || transport_) {
         finalizeLink(true, QStringLiteral("local stop"));
@@ -390,6 +444,7 @@ void LinkRunner::stopForTransportSwitch() {
     if (stopping_) return;
     stopping_ = true;
     retry_timer_.stop();
+    emit retryCleared();
     end_scheduled_ = false;
     if (link_open_ || session_ || writer_ || transport_) {
         finalizeLink(true, QStringLiteral("transport switch"),

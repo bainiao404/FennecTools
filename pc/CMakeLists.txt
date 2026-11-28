@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(SimpleTouchAgent VERSION 0.39.0 LANGUAGES CXX)
+project(SimpleTouchAgent VERSION 0.41.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -8,8 +8,9 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 
-find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network Bluetooth)
+find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network Bluetooth Svg Sql)
 qt_standard_project_setup()
+set(CMAKE_AUTORCC ON)
 
 if(MSVC)
     add_compile_options(/utf-8 /permissive- /Zc:__cplusplus)
@@ -61,8 +62,13 @@ add_library(st_domain STATIC
     st_domain/src/app_paths.cpp
     st_domain/src/agent_settings.cpp
     st_domain/src/taskbar/taskbar_model.cpp
-    st_domain/src/files/file_transfer_manager.cpp
+    st_domain/src/attachments/attachment_transfer_service.cpp
+    st_domain/src/messages/message_service.cpp
+    st_domain/src/messages/chat_session_bridge.cpp
     st_domain/src/folders/folder_session.cpp
+    st_domain/src/folders/folder_sync_models.cpp
+    st_domain/src/folders/folder_sync_worker.cpp
+    st_domain/src/folders/folder_sync_session.cpp
     st_domain/include/st/domain/session.h
     st_domain/include/st/domain/core_executor.h
     st_domain/include/st/domain/inject_worker.h
@@ -104,7 +110,9 @@ add_library(st_platform STATIC
     st_platform/src/windows_taskbar_service.cpp
     st_platform/include/st/platform/windows_taskbar_service.h
     st_platform/src/folder_shell.cpp
+    st_platform/src/folder_watcher.cpp
     st_platform/include/st/platform/folder_shell.h
+    st_platform/include/st/platform/folder_watcher.h
     st_platform/src/vigem_gamepad.cpp
     st_platform/include/st/platform/vigem_gamepad.h
 )
@@ -126,6 +134,12 @@ add_library(st_host STATIC
     st_host/src/lan_session_runner.cpp
     st_host/src/audio_stream_service.cpp
     st_host/src/mic_stream_service.cpp
+    st_host/src/chat/sqlite_message_repository.cpp
+    st_host/src/chat/thumbnail_service.cpp
+    st_host/src/chat/chat_controller.cpp
+    st_host/include/st/host/chat/chat_controller.h
+    st_host/include/st/host/chat/sqlite_message_repository.h
+    st_host/include/st/host/chat/thumbnail_service.h
     st_host/include/st/host/link_runner.h
     st_host/include/st/host/app_controller.h
     st_host/include/st/host/audio_stream_service.h
@@ -136,7 +150,8 @@ add_library(st_host STATIC
     st_host/include/st/host/lan_session_runner.h
 )
 target_include_directories(st_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/st_host/include")
-target_link_libraries(st_host PUBLIC st_domain st_transport st_platform Qt6::Core Qt6::Bluetooth)
+target_link_libraries(st_host PUBLIC st_domain st_transport st_platform Qt6::Core Qt6::Bluetooth
+    Qt6::Sql Qt6::Gui)
 target_compile_features(st_host PUBLIC cxx_std_20)
 if(MSVC)
     target_compile_options(st_host PRIVATE /W4 /WX)
@@ -157,10 +172,11 @@ add_executable(st_agent_ui
     st_ui/main.cpp
     st_ui/gate_window.cpp
     st_ui/gate_window.h
+    st_ui/ui.qrc
     st_ui/agent.rc
     st_ui/SimpleTouchAgent.manifest
 )
-target_link_libraries(st_agent_ui PRIVATE st_host st_platform st_domain st_transport Qt6::Widgets Qt6::Gui Qt6::Core Qt6::Network user32)
+target_link_libraries(st_agent_ui PRIVATE st_host st_platform st_domain st_transport Qt6::Widgets Qt6::Gui Qt6::Core Qt6::Network Qt6::Svg user32)
 target_compile_features(st_agent_ui PRIVATE cxx_std_20)
 target_compile_definitions(st_agent_ui PRIVATE ST_APP_VERSION="${PROJECT_VERSION}")
 if(MSVC)
@@ -170,6 +186,7 @@ endif()
 add_executable(st_tests
     st_tests/main.cpp
     st_tests/test_vectors.cpp
+    st_tests/sync_codec_test.cpp
     st_tests/platform_clipboard_test.cpp
     st_tests/core_executor_test.cpp
     st_tests/frame_writer_test.cpp
@@ -183,7 +200,13 @@ add_executable(st_tests
     st_tests/lan_auth_test.cpp
     st_tests/taskbar_model_test.cpp
     st_tests/file_transfer_test.cpp
+    st_tests/message_service_test.cpp
+    st_tests/sqlite_message_repository_test.cpp
+    st_tests/chat_session_bridge_test.cpp
+    st_tests/chat_controller_test.cpp
+    st_tests/thumbnail_service_test.cpp
     st_tests/folder_session_test.cpp
+    st_tests/folder_sync_test.cpp
     st_tests/audio_endpoints_test.cpp
     st_tests/fuzz_test.cpp
     st_tests/soak_test.cpp

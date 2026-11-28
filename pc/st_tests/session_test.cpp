@@ -229,7 +229,7 @@ TEST_CASE("session: version mismatch sends BYE(VersionMismatch) and closes") {
     SessionHarness harness;
     harness.start();
     harness.drain();
-    harness.feed(Hello{2, 0, "phone"});
+    harness.feed(Hello{1, 0, "phone"});
     harness.drain();
 
     const auto frames = harness.frames();
@@ -1004,7 +1004,7 @@ TEST_CASE("session: file transfer suspends and resumes audio") {
     SessionHarness harness;
     harness.audio.setAvailable(true);
     harness.start();
-    harness.feed(Hello{st::protocol::kProtocolVersion, st::protocol::caps::File, "phone"});
+    harness.feed(Hello{st::protocol::kProtocolVersion, st::protocol::caps::Attachment, "phone"});
     harness.drain();
     harness.feed(st::protocol::AudioReq{true});
     harness.audio.emitConfig(FakeAudioStreamPort::testInfo());
@@ -1025,18 +1025,19 @@ TEST_CASE("session: file transfer suspends and resumes audio") {
     REQUIRE(started.load());
     for (int i = 0; i < 20; ++i) {
         harness.drain();
-        if (!collect_messages<st::protocol::FileOffer>(harness.frames()).empty()) break;
+        if (!collect_messages<st::protocol::MsgFileOffer>(harness.frames()).empty()) break;
         std::this_thread::sleep_for(20ms);
     }
 
-    const auto offers = collect_messages<st::protocol::FileOffer>(harness.frames());
+    const auto offers = collect_messages<st::protocol::MsgFileOffer>(harness.frames());
     REQUIRE(offers.size() == 1);
+    CHECK(offers[0].purpose == st::protocol::attachment::purpose::Chat);
     CHECK(harness.audio.stopCount() == 1);
     const auto stops = collect_messages<st::protocol::AudioStop>(harness.frames());
     REQUIRE(stops.size() == 1);
     CHECK(stops[0].reason == st::protocol::audio::stop_reason::Suspended);
 
-    harness.feed(st::protocol::FileCancel{offers[0].transfer_id});
+    harness.feed(st::protocol::MsgFileCancel{offers[0].transfer_id});
     harness.drain();
     CHECK(harness.audio.startCount() == 2);
     CHECK(harness.audio.running());

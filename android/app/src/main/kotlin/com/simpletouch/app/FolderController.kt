@@ -113,6 +113,8 @@ class FolderController(
                 name = it.name,
                 path = it.path,
                 itemCount = it.itemCount,
+                writable = it.writable,
+                syncReady = it.syncReady,
             )
         }
         // 根集合变化：只清理由已移除 root 的列表（保留仍存在的 root 缓存，避免同 id 热变更

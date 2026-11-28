@@ -2,7 +2,7 @@
 
 > 版本 v1.2（**已实施，2026-11-25**）｜目标版本 **0.33.0 / 协议 v1.10**（验收见 `docs/mic-acceptance.md`）
 > 关联：`docs/protocol.md`（协议唯一权威来源）、`docs/audio-acceptance.md`（0.26.0 音频镜像 / 0.28.0 驱动模式）、
-> `任务继承.md`、`功能建议表.md`（B 线补充）
+> `任务继承.md`、`docs/archive/feature-proposals-0.8.x.md`（B 线补充，已归档）
 > 用法：审核通过后按 §10 阶段动工；动工前先读 `任务继承.md`（当前工作树含 0.31.0/0.32.0 未提交改动，
 > 需先按版本拆分提交并合 main，再从 main 拉 `feature/0.33.0-mic`）
 >

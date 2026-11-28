@@ -111,6 +111,7 @@ class SessionController(context: Context) {
                 folder.onDisconnected()
                 clipboard.onDisconnected()
                 fileTransfers.abort("切换连接通道")
+                chat.onDisconnected()
                 audio.onDisconnected()
                 mic.onDisconnected()
                 if (old.kind == LinkKind.BLUETOOTH) {
@@ -160,11 +161,13 @@ class SessionController(context: Context) {
             when (message) {
                 is StMessage.Hello -> {
                     log("HELLO: ${message.name} ver=${message.version} caps=0x${Integer.toHexString(message.caps)}")
+                    chat.setPeer(peerKeyOf(link), message.name)
                     val caps = Capabilities.fromMask(message.caps)
                     mainHandler.post {
                         peerCaps.value = caps
                         KeyboardChannelHolder.caps = caps
                     }
+                    if (caps.folderSync) sync.onConnected(link.kind)
                 }
                 is StMessage.Ready -> log("PC READY（注入器就绪）")
                 is StMessage.Ping -> {
@@ -176,9 +179,11 @@ class SessionController(context: Context) {
                     }
                 }
                 is StMessage.ClipboardSet, is StMessage.ClipboardImage -> clipboard.handleFrame(message)
-                is StMessage.FileOffer, is StMessage.FileAccept, is StMessage.FileData,
-                is StMessage.FileCancel, is StMessage.FileResult,
-                -> fileTransfers.handleFrame(message)
+                is StMessage.MsgText, is StMessage.MsgDelivered, is StMessage.MsgTyping ->
+                    chat.handleFrame(message)
+                is StMessage.MsgFileOffer, is StMessage.MsgFileAccept, is StMessage.MsgFileData,
+                is StMessage.MsgFileCancel, is StMessage.MsgFileResult,
+                -> chat.attachments.handleFrame(message)
                 is StMessage.AudioCfg, is StMessage.AudioData, is StMessage.AudioStop ->
                     audio.handleFrame(message)
                 is StMessage.AudioReq, is StMessage.AudioStat -> Unit // 仅手机→PC 方向
@@ -205,6 +210,12 @@ class SessionController(context: Context) {
                 is StMessage.TaskbarAction, is StMessage.TaskbarIconRequest -> Unit // 仅手机→PC 方向
                 is StMessage.FolderSync, is StMessage.FolderList, is StMessage.FolderResult,
                 is StMessage.FolderPreview -> folder.handleFrame(message)
+                is StMessage.SyncBeginAck, is StMessage.SyncManifest, is StMessage.SyncHash,
+                is StMessage.SyncOpResult, is StMessage.SyncPullBegin, is StMessage.SyncFileAccept,
+                is StMessage.SyncFileData, is StMessage.SyncFileResult, is StMessage.SyncEnd,
+                is StMessage.SyncCancel, is StMessage.SyncChanged -> sync.handleFrame(message)
+                is StMessage.SyncBegin, is StMessage.SyncHashRequest, is StMessage.SyncMkdir,
+                is StMessage.SyncDelete, is StMessage.SyncPullRequest, is StMessage.SyncPushBegin -> Unit
                 is StMessage.FolderThumb -> {
                     val buffer = folderThumbBuffers.getOrPut(message.thumbId) { java.io.ByteArrayOutputStream() }
                     if (buffer.size() + message.data.size > ProtocolConsts.Folder.THUMB_MAX_BYTES) {
@@ -245,8 +256,10 @@ class SessionController(context: Context) {
             taskbarIconBuffers.clear()
             folderThumbBuffers.clear()
             folder.onDisconnected()
+            sync.onDisconnected()
             clipboard.onDisconnected()
             fileTransfers.abort("连接断开")
+            chat.onDisconnected()
             audio.onDisconnected()
             mic.onDisconnected()
             val kind = link.kind
@@ -282,12 +295,19 @@ class SessionController(context: Context) {
         }
     }
 
-    /** 0.8.0 文件互传控制器（不走 LinkInputChannel 事件队列；直调 LinkConnection.send 阻塞写=背压）。 */
-    val fileTransfers = FileTransferController(
+    /** 0.40.0 消息中心（Repository + 文本服务 + 共享附件引擎）。 */
+    val chat = ChatController(
         context.applicationContext,
+        send = { message -> fileSend(message) },
+        log = { message -> log(message) },
+        mainHandler = mainHandler,
+    )
+
+    /** 旧文件互传页适配层（共享 chat.attachments，仅映射非聊天事件）。 */
+    val fileTransfers = FileTransferController(
+        chat.attachments,
         mainHandler,
-        log = { msg -> log(msg) },
-        send = { msg -> fileSend(msg) },
+        log = { message -> log(message) },
     )
 
     /** 0.26.0 音频镜像控制器（同背压路径；接收在 BT 读线程，播放管线自托管单线程）。 */
@@ -323,6 +343,15 @@ class SessionController(context: Context) {
         send = { msg -> folderSend(msg) },
     )
 
+    /** 0.41.0 文件夹自动同步控制器（SYNC_*；SAF/Room/计划在单线程 worker）。 */
+    val sync = SyncController(
+        context.applicationContext,
+        mainHandler,
+        log = { msg -> log(msg) },
+        send = { msg -> syncSend(msg) },
+        linkKind = { transport.value },
+    )
+
     /** 监听重试计数（连接成功归零；驱动 2s×n 封顶 15s 的重听退避）。 */
     private var listenRetryAttempt = 0
 
@@ -343,6 +372,10 @@ class SessionController(context: Context) {
         onStatusChanged?.invoke(text)
     }
 
+    /** 会话稳定标识：传输类型 + 对端展示名（PC 侧用自己的 bt:/lan: 键，双方各自本地唯一）。 */
+    private fun peerKeyOf(link: LinkConnection): String =
+        "${link.kind.name.lowercase()}:${link.peerLabel}"
+
     /** 文件互传发送出口（链路为空或写入异常都返回 false，调用方按链路断开处理）。 */
     private fun fileSend(message: StMessage): Boolean {
         val link = activeLink ?: return false
@@ -350,7 +383,7 @@ class SessionController(context: Context) {
             link.send(message)
             true
         } catch (e: Exception) {
-            log("FILE 消息发送失败: ${e.message}")
+            log("MSG_FILE 消息发送失败: ${e.message}")
             false
         }
     }
@@ -391,14 +424,51 @@ class SessionController(context: Context) {
         }
     }
 
-    /** 文件夹请求出口（0.36.0：LIST_REQ/ACTION/THUMB_REQ/PREVIEW_REQ；小帧直调阻塞写）。 */
+    /**
+     * 文件夹请求出口（0.36.0：LIST_REQ/ACTION/THUMB_REQ/PREVIEW_REQ）。
+     *
+     * FolderController 由 Compose 点击/组合驱动，调用线程是主线程；局域网 Socket 写会触发
+     * NetworkOnMainThreadException。这里统一投递到单线程发送器（保序），真实写失败由
+     * FolderController 的 8s 超时兜底。
+     */
+    private val folderSender = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "simpletouch-folder-send").apply { isDaemon = true }
+    }
+
+    /** 同步发送出口（SYNC_*；单线程保序，SAF/Room 在 worker，不占主线程）。 */
+    private val syncSender = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "simpletouch-sync-send").apply { isDaemon = true }
+    }
+
+    private fun syncSend(message: StMessage): Boolean {
+        val link = activeLink ?: return false
+        return try {
+            syncSender.execute {
+                try {
+                    link.send(message)
+                } catch (e: Exception) {
+                    log("SYNC 消息发送失败: ${e.javaClass.simpleName}: ${e.message}")
+                }
+            }
+            true
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
+            false
+        }
+    }
+
     private fun folderSend(message: StMessage): Boolean {
         val link = activeLink ?: return false
         return try {
-            link.send(message)
+            folderSender.execute {
+                try {
+                    link.send(message)
+                } catch (e: Exception) {
+                    log("FOLDER 消息发送失败: ${e.javaClass.simpleName}: ${e.message}")
+                    android.util.Log.e("SimpleTouch", "FOLDER send failed", e)
+                }
+            }
             true
-        } catch (e: Exception) {
-            log("FOLDER 消息发送失败: ${e.message}")
+        } catch (e: java.util.concurrent.RejectedExecutionException) {
             false
         }
     }
@@ -437,8 +507,12 @@ class SessionController(context: Context) {
             scheduleRelisten()
             return
         }
-        if (transport.value == null) setStatus("监听中…等待 PC 连接")
-        peerCaps.value = Capabilities(textInject = false, clipboard = false, macros = false, consumer = false)
+        // 仅在无活动链路时清空对端能力：启动蓝牙监听不得抹掉已建立的 LAN 会话能力
+        // （HELLO 之后才建立任何链路前的能力未知状态由各链路 onFrame(Hello) 覆盖）。
+        if (!hasActiveLink() && transport.value == null) {
+            setStatus("监听中…等待 PC 连接")
+            peerCaps.value = Capabilities(textInject = false, clipboard = false, macros = false, consumer = false)
+        }
 
         val s = RfcommServer(adapter, linkListener)
         btServer = s
@@ -459,21 +533,23 @@ class SessionController(context: Context) {
     }
 
     /**
-     * 协议 §5：双方各自立即发 HELLO。caps=FILE|AUDIO|CLIPBOARD_IMAGE：手机端 0.8.0 起具备文件互传能力、
+     * 协议 §5：双方各自立即发 HELLO。caps=ATTACHMENT|AUDIO|CLIPBOARD_IMAGE：手机端 0.8.0 起具备文件互传能力、
      * 0.26.0 起具备音频镜像播放能力（MediaCodec AAC 全设备标配）、
      * 0.30.0 起具备剪贴板图片接收能力（BitmapFactory 全设备标配）——PC 端据此决定是否推图；
      * 0.31.0 起具备快捷粘贴发起能力（CLIPBOARD_PASTE，声明自身角色，供 PC 端展示）；
-     * 0.33.0 起具备麦克风采集/编码能力（MIC，MediaCodec AAC 编码全设备标配；运行时权限另门控）。
+     * 0.33.0 起具备麦克风采集/编码能力（MIC，MediaCodec AAC 编码全设备标配；运行时权限另门控）；
+     * 0.40.0 起进入协议 v2.0：ATTACHMENT（MSG_FILE_*）+ CHAT（MSG_TEXT/DELIVERED）。
      */
     private fun sendHello(link: LinkConnection) {
         try {
             link.send(
                 StMessage.Hello(
                     ProtocolConsts.PROTOCOL_VERSION,
-                    caps = ProtocolConsts.CapsBits.FILE or ProtocolConsts.CapsBits.AUDIO or
+                    caps = ProtocolConsts.CapsBits.ATTACHMENT or ProtocolConsts.CapsBits.AUDIO or
                         ProtocolConsts.CapsBits.CLIPBOARD_IMAGE or ProtocolConsts.CapsBits.CLIPBOARD_PASTE or
                         ProtocolConsts.CapsBits.MIC or ProtocolConsts.CapsBits.FOLDER or
-                        ProtocolConsts.CapsBits.LAN,
+                        ProtocolConsts.CapsBits.LAN or ProtocolConsts.CapsBits.CHAT or
+                        ProtocolConsts.CapsBits.FOLDER_SYNC,
                     name = Build.MODEL ?: "Android",
                 ),
             )
@@ -488,7 +564,9 @@ class SessionController(context: Context) {
         lanDeferUntil = 0L
         setStatus("已停止")
         fileTransfers.abort("已停止")
+        chat.onDisconnected()
         folder.onDisconnected()
+        sync.onDisconnected()
         folderThumbBuffers.clear()
         taskbarIconBuffers.clear()
         channel.value?.close()

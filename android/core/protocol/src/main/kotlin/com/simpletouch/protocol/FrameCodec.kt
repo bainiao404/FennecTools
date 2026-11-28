@@ -24,11 +24,31 @@ object FrameCodec {
         is StMessage.TaskbarIconRequest -> ProtocolConsts.MsgType.TASKBAR_ICON_REQ
         is StMessage.TaskbarIcon -> ProtocolConsts.MsgType.TASKBAR_ICON
         is StMessage.ClipboardSet -> ProtocolConsts.MsgType.CLIPBOARD_SET
-        is StMessage.FileOffer -> ProtocolConsts.MsgType.FILE_OFFER
-        is StMessage.FileAccept -> ProtocolConsts.MsgType.FILE_ACCEPT
-        is StMessage.FileData -> ProtocolConsts.MsgType.FILE_DATA
-        is StMessage.FileCancel -> ProtocolConsts.MsgType.FILE_CANCEL
-        is StMessage.FileResult -> ProtocolConsts.MsgType.FILE_RESULT
+        is StMessage.MsgText -> ProtocolConsts.MsgType.MSG_TEXT
+        is StMessage.MsgDelivered -> ProtocolConsts.MsgType.MSG_DELIVERED
+        is StMessage.MsgFileOffer -> ProtocolConsts.MsgType.MSG_FILE_OFFER
+        is StMessage.MsgFileAccept -> ProtocolConsts.MsgType.MSG_FILE_ACCEPT
+        is StMessage.MsgFileData -> ProtocolConsts.MsgType.MSG_FILE_DATA
+        is StMessage.MsgFileCancel -> ProtocolConsts.MsgType.MSG_FILE_CANCEL
+        is StMessage.MsgFileResult -> ProtocolConsts.MsgType.MSG_FILE_RESULT
+        is StMessage.MsgTyping -> ProtocolConsts.MsgType.MSG_TYPING
+        is StMessage.SyncChanged -> ProtocolConsts.MsgType.SYNC_CHANGED
+        is StMessage.SyncBegin -> ProtocolConsts.MsgType.SYNC_BEGIN
+        is StMessage.SyncBeginAck -> ProtocolConsts.MsgType.SYNC_BEGIN_ACK
+        is StMessage.SyncManifest -> ProtocolConsts.MsgType.SYNC_MANIFEST
+        is StMessage.SyncHashRequest -> ProtocolConsts.MsgType.SYNC_HASH_REQ
+        is StMessage.SyncHash -> ProtocolConsts.MsgType.SYNC_HASH
+        is StMessage.SyncMkdir -> ProtocolConsts.MsgType.SYNC_MKDIR
+        is StMessage.SyncDelete -> ProtocolConsts.MsgType.SYNC_DELETE
+        is StMessage.SyncOpResult -> ProtocolConsts.MsgType.SYNC_OP_RESULT
+        is StMessage.SyncPullRequest -> ProtocolConsts.MsgType.SYNC_PULL_REQ
+        is StMessage.SyncPullBegin -> ProtocolConsts.MsgType.SYNC_PULL_BEGIN
+        is StMessage.SyncPushBegin -> ProtocolConsts.MsgType.SYNC_PUSH_BEGIN
+        is StMessage.SyncFileAccept -> ProtocolConsts.MsgType.SYNC_FILE_ACCEPT
+        is StMessage.SyncFileData -> ProtocolConsts.MsgType.SYNC_FILE_DATA
+        is StMessage.SyncFileResult -> ProtocolConsts.MsgType.SYNC_FILE_RESULT
+        is StMessage.SyncEnd -> ProtocolConsts.MsgType.SYNC_END
+        is StMessage.SyncCancel -> ProtocolConsts.MsgType.SYNC_CANCEL
         is StMessage.AudioReq -> ProtocolConsts.MsgType.AUDIO_REQ
         is StMessage.AudioCfg -> ProtocolConsts.MsgType.AUDIO_CFG
         is StMessage.AudioData -> ProtocolConsts.MsgType.AUDIO_DATA
@@ -148,11 +168,37 @@ object FrameCodec {
                 data
         }
         is StMessage.ClipboardSet -> fragment(m.fin, m.data)
-        is StMessage.FileOffer -> encodeFileOffer(m)
-        is StMessage.FileAccept -> byteArrayOf(m.tid.toByte(), m.result.toByte())
-        is StMessage.FileData -> encodeFileData(m)
-        is StMessage.FileCancel -> byteArrayOf(m.tid.toByte(), m.reason.toByte())
-        is StMessage.FileResult -> byteArrayOf(m.tid.toByte(), m.result.toByte())
+        is StMessage.MsgText -> encodeMsgText(m)
+        is StMessage.MsgDelivered -> encodeMsgDelivered(m)
+        is StMessage.MsgFileOffer -> encodeMsgFileOffer(m)
+        is StMessage.MsgFileAccept -> encodeMsgFileAccept(m)
+        is StMessage.MsgFileData -> encodeMsgFileData(m)
+        is StMessage.MsgFileCancel -> encodeMsgFileCancel(m)
+        is StMessage.MsgFileResult -> encodeMsgFileResult(m)
+        is StMessage.MsgTyping ->
+            byteArrayOf(if (m.typing) 0x01 else 0x00)
+        is StMessage.SyncChanged -> encodeSyncChanged(m)
+        is StMessage.SyncBegin -> encodeSyncBegin(m)
+        is StMessage.SyncBeginAck -> encodeSyncBeginAck(m)
+        is StMessage.SyncManifest -> encodeSyncManifest(m)
+        is StMessage.SyncHashRequest -> encodeSyncPaths(m.sessionId, m.reqId, m.paths, "SYNC_HASH_REQ")
+        is StMessage.SyncHash -> encodeSyncHash(m)
+        is StMessage.SyncMkdir -> encodeSyncPaths(m.sessionId, m.reqId, m.paths, "SYNC_MKDIR")
+        is StMessage.SyncDelete -> encodeSyncPaths(m.sessionId, m.reqId, m.paths, "SYNC_DELETE")
+        is StMessage.SyncOpResult -> encodeSyncOpResult(m)
+        is StMessage.SyncPullRequest -> encodeSyncPullRequest(m)
+        is StMessage.SyncPullBegin -> encodeSyncPullBegin(m)
+        is StMessage.SyncPushBegin -> encodeSyncPushBegin(m)
+        is StMessage.SyncFileAccept -> {
+            check(ProtocolConsts.Sync.FileAccept.isValid(m.result)) {
+                "SYNC_FILE_ACCEPT result ${m.result} 越界（0..4）"
+            }
+            u32(m.sessionId) + u32(m.xferId) + byteArrayOf(m.result.toByte())
+        }
+        is StMessage.SyncFileData -> encodeSyncFileData(m)
+        is StMessage.SyncFileResult -> encodeSyncFileResult(m)
+        is StMessage.SyncEnd -> encodeSyncEnd(m)
+        is StMessage.SyncCancel -> u32(m.sessionId)
         is StMessage.AudioReq -> byteArrayOf(if (m.on) 0x01 else 0x00)
         is StMessage.AudioCfg -> encodeAudioCfg(m)
         is StMessage.AudioData -> encodeAudioData(m)
@@ -309,22 +355,89 @@ object FrameCodec {
                 data = p.copyOfRange(ProtocolConsts.Taskbar.ICON_ID_BYTES + 1, p.size),
             )
         }
-        ProtocolConsts.MsgType.FILE_OFFER -> decodeFileOffer(p)
-        ProtocolConsts.MsgType.FILE_ACCEPT -> {
-            requireLen(p, 2)
-            StMessage.FileAccept(p[0].toInt() and 0xFF, p[1].toInt() and 0xFF)
+        ProtocolConsts.MsgType.MSG_TEXT -> decodeMsgText(p)
+        ProtocolConsts.MsgType.MSG_DELIVERED -> decodeMsgDelivered(p)
+        ProtocolConsts.MsgType.MSG_FILE_OFFER -> decodeMsgFileOffer(p)
+        ProtocolConsts.MsgType.MSG_FILE_ACCEPT -> {
+            requireLen(p, 5)
+            val result = p[4].toInt() and 0xFF
+            if (result > ProtocolConsts.Attachment.AcceptResult.BUSY) {
+                throw ProtocolException("MSG_FILE_ACCEPT result $result 越界（0..2）")
+            }
+            StMessage.MsgFileAccept(
+                tid = ByteBuffer.wrap(p, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int,
+                result = result,
+            )
         }
-        ProtocolConsts.MsgType.FILE_DATA -> {
-            requireMin(p, 1)
-            StMessage.FileData(p[0].toInt() and 0xFF, p.copyOfRange(1, p.size))
+        ProtocolConsts.MsgType.MSG_FILE_DATA -> {
+            requireMin(p, 5)
+            val tid = ByteBuffer.wrap(p, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int
+            val data = p.copyOfRange(4, p.size)
+            if (data.size > ProtocolConsts.Attachment.MAX_CHUNK_DATA_BYTES) {
+                throw ProtocolException("MSG_FILE_DATA 数据块 ${data.size} 超上限")
+            }
+            StMessage.MsgFileData(tid, data)
         }
-        ProtocolConsts.MsgType.FILE_CANCEL -> {
-            requireLen(p, 2)
-            StMessage.FileCancel(p[0].toInt() and 0xFF, p[1].toInt() and 0xFF)
+        ProtocolConsts.MsgType.MSG_FILE_CANCEL -> {
+            requireLen(p, 5)
+            val reason = p[4].toInt() and 0xFF
+            if (reason > ProtocolConsts.Attachment.CancelReason.TIMEOUT) {
+                throw ProtocolException("MSG_FILE_CANCEL reason $reason 越界（0..3）")
+            }
+            StMessage.MsgFileCancel(
+                tid = ByteBuffer.wrap(p, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int,
+                reason = reason,
+            )
         }
-        ProtocolConsts.MsgType.FILE_RESULT -> {
-            requireLen(p, 2)
-            StMessage.FileResult(p[0].toInt() and 0xFF, p[1].toInt() and 0xFF)
+        ProtocolConsts.MsgType.MSG_FILE_RESULT -> {
+            requireLen(p, 5)
+            val result = p[4].toInt() and 0xFF
+            if (result > ProtocolConsts.Attachment.ResultCode.SIZE_MISMATCH) {
+                throw ProtocolException("MSG_FILE_RESULT result $result 越界（0..4）")
+            }
+            StMessage.MsgFileResult(
+                tid = ByteBuffer.wrap(p, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int,
+                result = result,
+            )
+        }
+        ProtocolConsts.MsgType.MSG_TYPING -> {
+            requireLen(p, 1)
+            when (p[0].toInt() and 0xFF) {
+                0 -> StMessage.MsgTyping(false)
+                1 -> StMessage.MsgTyping(true)
+                else -> throw ProtocolException("MSG_TYPING 值非法（仅 0/1）")
+            }
+        }
+        ProtocolConsts.MsgType.SYNC_CHANGED -> decodeSyncChanged(p)
+        ProtocolConsts.MsgType.SYNC_BEGIN -> decodeSyncBegin(p)
+        ProtocolConsts.MsgType.SYNC_BEGIN_ACK -> decodeSyncBeginAck(p)
+        ProtocolConsts.MsgType.SYNC_MANIFEST -> decodeSyncManifest(p)
+        ProtocolConsts.MsgType.SYNC_HASH_REQ -> decodeSyncPaths(p, "SYNC_HASH_REQ")
+        ProtocolConsts.MsgType.SYNC_HASH -> decodeSyncHash(p)
+        ProtocolConsts.MsgType.SYNC_MKDIR -> decodeSyncPaths(p, "SYNC_MKDIR")
+        ProtocolConsts.MsgType.SYNC_DELETE -> decodeSyncPaths(p, "SYNC_DELETE")
+        ProtocolConsts.MsgType.SYNC_OP_RESULT -> decodeSyncOpResult(p)
+        ProtocolConsts.MsgType.SYNC_PULL_REQ -> decodeSyncPullRequest(p)
+        ProtocolConsts.MsgType.SYNC_PULL_BEGIN -> decodeSyncPullBegin(p)
+        ProtocolConsts.MsgType.SYNC_PUSH_BEGIN -> decodeSyncPushBegin(p)
+        ProtocolConsts.MsgType.SYNC_FILE_ACCEPT -> {
+            requireLen(p, 9)
+            val result = p[8].toInt() and 0xFF
+            if (!ProtocolConsts.Sync.FileAccept.isValid(result)) {
+                throw ProtocolException("SYNC_FILE_ACCEPT result $result 越界（0..4）")
+            }
+            StMessage.SyncFileAccept(
+                sessionId = readU32(p, 0),
+                xferId = readU32(p, 4),
+                result = result,
+            )
+        }
+        ProtocolConsts.MsgType.SYNC_FILE_DATA -> decodeSyncFileData(p)
+        ProtocolConsts.MsgType.SYNC_FILE_RESULT -> decodeSyncFileResult(p)
+        ProtocolConsts.MsgType.SYNC_END -> decodeSyncEnd(p)
+        ProtocolConsts.MsgType.SYNC_CANCEL -> {
+            requireLen(p, 4)
+            StMessage.SyncCancel(readU32(p, 0))
         }
         ProtocolConsts.MsgType.AUDIO_REQ -> {
             requireLen(p, 1)
@@ -481,6 +594,475 @@ object FrameCodec {
         else -> StMessage.Unknown(type, p)
     }
 
+    // ---------- SYNC_*（协议 v2.1/0.41.0，docs/protocol.md §4） ----------
+
+    private fun syncRootIdBytes(rootId: String, what: String): ByteArray {
+        check(rootId.length == ProtocolConsts.Sync.ROOT_ID_BYTES * 2) {
+            "$what rootId 必须是 ${ProtocolConsts.Sync.ROOT_ID_BYTES * 2} 位 hex，实际 ${rootId.length} 位"
+        }
+        return hexTo16(rootId, what)
+    }
+
+    private fun encodeSyncPath(path: String, what: String): ByteArray {
+        val bytes = path.toByteArray(Charsets.UTF_8)
+        check(bytes.isNotEmpty()) { "$what path 不能为空" }
+        check(bytes.size <= ProtocolConsts.Sync.MAX_PATH_BYTES) {
+            "$what path ${bytes.size} 字节超上限 ${ProtocolConsts.Sync.MAX_PATH_BYTES}"
+        }
+        check(bytes.none { it == 0.toByte() }) { "$what path 含 NUL" }
+        check(!path.startsWith("/") && !path.startsWith("\\")) { "$what path 必须是相对路径: $path" }
+        val segments = path.split('/', '\\')
+        check(segments.size <= ProtocolConsts.Sync.MAX_PATH_DEPTH) {
+            "$what path 深度超上限 ${ProtocolConsts.Sync.MAX_PATH_DEPTH}"
+        }
+        check(segments.none { it.isEmpty() || it == "." || it == ".." }) {
+            "$what path 含空/./.. 段: $path"
+        }
+        return bytes
+    }
+
+    private fun decodeSyncPath(p: ByteArray, offset: Int, pathLen: Int, what: String): String {
+        if (pathLen !in 1..ProtocolConsts.Sync.MAX_PATH_BYTES) {
+            throw ProtocolException("$what pathLen $pathLen 越界（1..${ProtocolConsts.Sync.MAX_PATH_BYTES}）")
+        }
+        if (p.size - offset < pathLen) throw ProtocolException("$what path 截断")
+        val path = String(p, offset, pathLen, Charsets.UTF_8)
+        if (path.contains('\u0000')) throw ProtocolException("$what path 含 NUL")
+        if (path.startsWith("/") || path.startsWith("\\")) {
+            throw ProtocolException("$what path 必须是相对路径: $path")
+        }
+        val segments = path.split('/', '\\')
+        if (segments.size > ProtocolConsts.Sync.MAX_PATH_DEPTH) {
+            throw ProtocolException("$what path 深度超上限 ${ProtocolConsts.Sync.MAX_PATH_DEPTH}")
+        }
+        if (segments.any { it.isEmpty() || it == "." || it == ".." }) {
+            throw ProtocolException("$what path 含空/./.. 段: $path")
+        }
+        return path
+    }
+
+    private fun encodeSyncChanged(m: StMessage.SyncChanged): ByteArray {
+        check(m.generation in 0..0xFFFFFFFFL) { "SYNC_CHANGED generation ${m.generation} 越界（u32）" }
+        return syncRootIdBytes(m.rootId, "SYNC_CHANGED") + u32(m.generation.toInt())
+    }
+
+    private fun decodeSyncChanged(p: ByteArray): StMessage.SyncChanged {
+        requireLen(p, ProtocolConsts.Sync.ROOT_ID_BYTES + 4)
+        return StMessage.SyncChanged(
+            rootId = bytesToHex(p.copyOfRange(0, ProtocolConsts.Sync.ROOT_ID_BYTES)),
+            generation = readU32(p, ProtocolConsts.Sync.ROOT_ID_BYTES).toLong() and 0xFFFFFFFFL,
+        )
+    }
+
+    private fun encodeSyncBegin(m: StMessage.SyncBegin): ByteArray {
+        check(m.flags == 0) { "SYNC_BEGIN flags V1 必须为 0" }
+        return u32(m.sessionId) + syncRootIdBytes(m.rootId, "SYNC_BEGIN") + byteArrayOf(m.flags.toByte())
+    }
+
+    private fun decodeSyncBegin(p: ByteArray): StMessage.SyncBegin {
+        requireLen(p, 4 + ProtocolConsts.Sync.ROOT_ID_BYTES + 1)
+        val flags = p[4 + ProtocolConsts.Sync.ROOT_ID_BYTES].toInt() and 0xFF
+        if (flags != 0) throw ProtocolException("SYNC_BEGIN flags V1 必须为 0: 0x${flags.toString(16)}")
+        return StMessage.SyncBegin(
+            sessionId = readU32(p, 0),
+            rootId = bytesToHex(p.copyOfRange(4, 4 + ProtocolConsts.Sync.ROOT_ID_BYTES)),
+            flags = flags,
+        )
+    }
+
+    private fun encodeSyncBeginAck(m: StMessage.SyncBeginAck): ByteArray {
+        check(ProtocolConsts.Sync.BeginResult.isValid(m.result)) {
+            "SYNC_BEGIN_ACK result ${m.result} 越界（0..4）"
+        }
+        check(m.generation in 0..0xFFFFFFFFL) { "SYNC_BEGIN_ACK generation ${m.generation} 越界（u32）" }
+        return u32(m.sessionId) + syncRootIdBytes(m.rootId, "SYNC_BEGIN_ACK") +
+            byteArrayOf(m.result.toByte()) + u32(m.generation.toInt())
+    }
+
+    private fun decodeSyncBeginAck(p: ByteArray): StMessage.SyncBeginAck {
+        requireLen(p, 4 + ProtocolConsts.Sync.ROOT_ID_BYTES + 1 + 4)
+        val result = p[4 + ProtocolConsts.Sync.ROOT_ID_BYTES].toInt() and 0xFF
+        if (!ProtocolConsts.Sync.BeginResult.isValid(result)) {
+            throw ProtocolException("SYNC_BEGIN_ACK result $result 越界（0..4）")
+        }
+        return StMessage.SyncBeginAck(
+            sessionId = readU32(p, 0),
+            rootId = bytesToHex(p.copyOfRange(4, 4 + ProtocolConsts.Sync.ROOT_ID_BYTES)),
+            result = result,
+            generation = readU32(p, 4 + ProtocolConsts.Sync.ROOT_ID_BYTES + 1).toLong() and 0xFFFFFFFFL,
+        )
+    }
+
+    private fun encodeSyncManifest(m: StMessage.SyncManifest): ByteArray {
+        check(m.entries.size <= ProtocolConsts.Sync.MAX_ENTRIES) {
+            "SYNC_MANIFEST 条目数 ${m.entries.size} 超上限 ${ProtocolConsts.Sync.MAX_ENTRIES}"
+        }
+        check(m.total in 0..ProtocolConsts.Sync.MAX_ENTRIES) {
+            "SYNC_MANIFEST total ${m.total} 越界（0..${ProtocolConsts.Sync.MAX_ENTRIES}）"
+        }
+        check(m.seq in 0..0xFFFF) { "SYNC_MANIFEST seq ${m.seq} 越界（u16）" }
+        check(m.generation in 0..0xFFFFFFFFL) { "SYNC_MANIFEST generation ${m.generation} 越界（u32）" }
+        var flags = 0
+        if (m.fin) flags = flags or ProtocolConsts.Sync.MANIFEST_FLAG_FIN
+        if (m.truncated) flags = flags or ProtocolConsts.Sync.MANIFEST_FLAG_TRUNCATED
+        if (m.caseCollision) flags = flags or ProtocolConsts.Sync.MANIFEST_FLAG_CASE_COLLISION
+        val out = java.io.ByteArrayOutputStream()
+        out.write(u32(m.sessionId), 0, 4)
+        out.write(u32(m.generation.toInt()), 0, 4)
+        writeU16(out, m.seq)
+        writeU16(out, m.total)
+        out.write(flags)
+        writeU16(out, m.entries.size)
+        for (entry in m.entries) {
+            val path = encodeSyncPath(entry.path, "SYNC_MANIFEST")
+            check(entry.size >= 0) { "SYNC_MANIFEST size ${entry.size} 不能为负" }
+            check(entry.mtimeMs >= 0) { "SYNC_MANIFEST mtime ${entry.mtimeMs} 不能为负" }
+            writeU16(out, path.size)
+            out.write(path, 0, path.size)
+            out.write(if (entry.isDir) ProtocolConsts.Sync.ENTRY_FLAG_DIR else 0)
+            out.write(u64(entry.size), 0, 8)
+            out.write(u64(entry.mtimeMs), 0, 8)
+        }
+        val payload = out.toByteArray()
+        check(payload.size <= ProtocolConsts.MAX_PAYLOAD) {
+            "SYNC_MANIFEST payload ${payload.size} 超上限 ${ProtocolConsts.MAX_PAYLOAD}"
+        }
+        return payload
+    }
+
+    private fun decodeSyncManifest(p: ByteArray): StMessage.SyncManifest {
+        requireMin(p, ProtocolConsts.Sync.MANIFEST_HEADER_BYTES)
+        val sessionId = readU32(p, 0)
+        val generation = readU32(p, 4).toLong() and 0xFFFFFFFFL
+        val seq = readU16(p, 8)
+        val total = readU16(p, 10)
+        if (total > ProtocolConsts.Sync.MAX_ENTRIES) {
+            throw ProtocolException("SYNC_MANIFEST total $total 超上限 ${ProtocolConsts.Sync.MAX_ENTRIES}")
+        }
+        val flags = p[12].toInt() and 0xFF
+        if (flags and 0xF8 != 0) throw ProtocolException("SYNC_MANIFEST flags 保留位非 0: 0x${flags.toString(16)}")
+        val count = readU16(p, 13)
+        if (count > ProtocolConsts.Sync.MAX_ENTRIES) {
+            throw ProtocolException("SYNC_MANIFEST count $count 超上限 ${ProtocolConsts.Sync.MAX_ENTRIES}")
+        }
+        var i = ProtocolConsts.Sync.MANIFEST_HEADER_BYTES
+        val entries = ArrayList<StMessage.SyncManifestEntry>(count)
+        repeat(count) { n ->
+            if (p.size - i < 2) throw ProtocolException("SYNC_MANIFEST 条目 $n 缺少 pathLen")
+            val pathLen = readU16(p, i)
+            i += 2
+            val path = decodeSyncPath(p, i, pathLen, "SYNC_MANIFEST")
+            i += pathLen
+            if (p.size - i < 1 + 8 + 8) throw ProtocolException("SYNC_MANIFEST 条目 $n 截断")
+            val entryFlags = p[i].toInt() and 0xFF
+            i += 1
+            if (entryFlags and ProtocolConsts.Sync.ENTRY_FLAG_DIR.inv() != 0) {
+                throw ProtocolException("SYNC_MANIFEST 条目 $n flags 保留位非 0")
+            }
+            val size = readU64(p, i)
+            i += 8
+            val mtime = readU64(p, i)
+            i += 8
+            if (size < 0 || mtime < 0) throw ProtocolException("SYNC_MANIFEST 条目 $n size/mtime 为负")
+            entries.add(
+                StMessage.SyncManifestEntry(
+                    path = path,
+                    isDir = entryFlags and ProtocolConsts.Sync.ENTRY_FLAG_DIR != 0,
+                    size = size,
+                    mtimeMs = mtime,
+                )
+            )
+        }
+        if (i != p.size) throw ProtocolException("SYNC_MANIFEST 载荷尾部多余 ${p.size - i} 字节")
+        return StMessage.SyncManifest(
+            sessionId = sessionId,
+            generation = generation,
+            seq = seq,
+            total = total,
+            fin = flags and ProtocolConsts.Sync.MANIFEST_FLAG_FIN != 0,
+            truncated = flags and ProtocolConsts.Sync.MANIFEST_FLAG_TRUNCATED != 0,
+            caseCollision = flags and ProtocolConsts.Sync.MANIFEST_FLAG_CASE_COLLISION != 0,
+            entries = entries,
+        )
+    }
+
+    private fun encodeSyncPaths(sessionId: Int, reqId: Int, paths: List<String>, what: String): ByteArray {
+        check(reqId in 0..0xFFFF) { "$what reqId $reqId 越界（u16）" }
+        check(paths.isNotEmpty()) { "$what paths 不能为空" }
+        check(paths.size <= 0xFFFF) { "$what paths 数量 ${paths.size} 超上限 65535" }
+        val out = java.io.ByteArrayOutputStream()
+        out.write(u32(sessionId), 0, 4)
+        writeU16(out, reqId)
+        writeU16(out, paths.size)
+        for (path in paths) {
+            val bytes = encodeSyncPath(path, what)
+            writeU16(out, bytes.size)
+            out.write(bytes, 0, bytes.size)
+        }
+        val payload = out.toByteArray()
+        check(payload.size <= ProtocolConsts.MAX_PAYLOAD) {
+            "$what payload ${payload.size} 超上限 ${ProtocolConsts.MAX_PAYLOAD}"
+        }
+        return payload
+    }
+
+    private fun decodeSyncPaths(p: ByteArray, what: String): StMessage {
+        requireMin(p, 8)
+        val sessionId = readU32(p, 0)
+        val reqId = readU16(p, 4)
+        val count = readU16(p, 6)
+        if (count == 0) throw ProtocolException("$what count 不能为 0")
+        var i = 8
+        val paths = ArrayList<String>(count)
+        repeat(count) { n ->
+            if (p.size - i < 2) throw ProtocolException("$what 条目 $n 缺少 pathLen")
+            val pathLen = readU16(p, i)
+            i += 2
+            val path = decodeSyncPath(p, i, pathLen, what)
+            i += pathLen
+            paths.add(path)
+        }
+        if (i != p.size) throw ProtocolException("$what 载荷尾部多余 ${p.size - i} 字节")
+        return when (what) {
+            "SYNC_HASH_REQ" -> StMessage.SyncHashRequest(sessionId, reqId, paths)
+            "SYNC_MKDIR" -> StMessage.SyncMkdir(sessionId, reqId, paths)
+            "SYNC_DELETE" -> StMessage.SyncDelete(sessionId, reqId, paths)
+            else -> throw ProtocolException("$what 未知路径帧")
+        }
+    }
+
+    private fun encodeSyncHash(m: StMessage.SyncHash): ByteArray {
+        check(m.items.size <= 0xFFFF) { "SYNC_HASH 条目数 ${m.items.size} 超上限 65535" }
+        val out = java.io.ByteArrayOutputStream()
+        out.write(u32(m.sessionId), 0, 4)
+        writeU16(out, m.reqId)
+        writeU16(out, m.items.size)
+        for (item in m.items) {
+            val path = encodeSyncPath(item.path, "SYNC_HASH")
+            check(item.sha256.size == ProtocolConsts.Sync.SHA256_BYTES) {
+                "SYNC_HASH SHA 长度 ${item.sha256.size} ≠ ${ProtocolConsts.Sync.SHA256_BYTES}"
+            }
+            writeU16(out, path.size)
+            out.write(path, 0, path.size)
+            out.write(item.sha256, 0, item.sha256.size)
+        }
+        val payload = out.toByteArray()
+        check(payload.size <= ProtocolConsts.MAX_PAYLOAD) {
+            "SYNC_HASH payload ${payload.size} 超上限 ${ProtocolConsts.MAX_PAYLOAD}"
+        }
+        return payload
+    }
+
+    private fun decodeSyncHash(p: ByteArray): StMessage.SyncHash {
+        requireMin(p, 8)
+        val sessionId = readU32(p, 0)
+        val reqId = readU16(p, 4)
+        val count = readU16(p, 6)
+        var i = 8
+        val items = ArrayList<StMessage.SyncHashItem>(count)
+        repeat(count) { n ->
+            if (p.size - i < 2) throw ProtocolException("SYNC_HASH 条目 $n 缺少 pathLen")
+            val pathLen = readU16(p, i)
+            i += 2
+            val path = decodeSyncPath(p, i, pathLen, "SYNC_HASH")
+            i += pathLen
+            if (p.size - i < ProtocolConsts.Sync.SHA256_BYTES) {
+                throw ProtocolException("SYNC_HASH 条目 $n SHA 截断")
+            }
+            val sha = p.copyOfRange(i, i + ProtocolConsts.Sync.SHA256_BYTES)
+            i += ProtocolConsts.Sync.SHA256_BYTES
+            items.add(StMessage.SyncHashItem(path, sha))
+        }
+        if (i != p.size) throw ProtocolException("SYNC_HASH 载荷尾部多余 ${p.size - i} 字节")
+        return StMessage.SyncHash(sessionId, reqId, items)
+    }
+
+    private fun encodeSyncOpResult(m: StMessage.SyncOpResult): ByteArray {
+        check(ProtocolConsts.Sync.Op.isValid(m.op)) { "SYNC_OP_RESULT op ${m.op} 越界（1..2）" }
+        check(ProtocolConsts.Sync.OpResult.isValid(m.result)) {
+            "SYNC_OP_RESULT result ${m.result} 越界（0..3）"
+        }
+        check(m.failed in 0..0xFFFF) { "SYNC_OP_RESULT failed ${m.failed} 越界（u16）" }
+        return u32(m.sessionId) + u16(m.reqId) +
+            byteArrayOf(m.op.toByte(), m.result.toByte()) + u16(m.failed)
+    }
+
+    private fun decodeSyncOpResult(p: ByteArray): StMessage.SyncOpResult {
+        requireLen(p, 10)
+        val op = p[6].toInt() and 0xFF
+        val result = p[7].toInt() and 0xFF
+        if (!ProtocolConsts.Sync.Op.isValid(op)) throw ProtocolException("SYNC_OP_RESULT op $op 越界（1..2）")
+        if (!ProtocolConsts.Sync.OpResult.isValid(result)) {
+            throw ProtocolException("SYNC_OP_RESULT result $result 越界（0..3）")
+        }
+        return StMessage.SyncOpResult(
+            sessionId = readU32(p, 0),
+            reqId = readU16(p, 4),
+            op = op,
+            result = result,
+            failed = readU16(p, 8),
+        )
+    }
+
+    private fun encodeSyncPullRequest(m: StMessage.SyncPullRequest): ByteArray {
+        check(m.expectedSize >= 0) { "SYNC_PULL_REQ expectedSize 不能为负" }
+        check(m.expectedMtimeMs >= 0) { "SYNC_PULL_REQ expectedMtime 不能为负" }
+        val path = encodeSyncPath(m.path, "SYNC_PULL_REQ")
+        return u32(m.sessionId) + u32(m.xferId) + u16(path.size) + path +
+            u64(m.expectedSize) + u64(m.expectedMtimeMs)
+    }
+
+    private fun decodeSyncPullRequest(p: ByteArray): StMessage.SyncPullRequest {
+        requireMin(p, 4 + 4 + 2 + 1 + 8 + 8)
+        val pathLen = readU16(p, 8)
+        val path = decodeSyncPath(p, 10, pathLen, "SYNC_PULL_REQ")
+        val tail = 10 + pathLen
+        requireLen(p, tail + 16)
+        return StMessage.SyncPullRequest(
+            sessionId = readU32(p, 0),
+            xferId = readU32(p, 4),
+            path = path,
+            expectedSize = readU64(p, tail),
+            expectedMtimeMs = readU64(p, tail + 8),
+        )
+    }
+
+    private fun encodeSyncPullBegin(m: StMessage.SyncPullBegin): ByteArray {
+        check(m.size >= 0 && m.mtimeMs >= 0 && m.offset >= 0) { "SYNC_PULL_BEGIN 元数据不能为负" }
+        check(m.sha256.size == ProtocolConsts.Sync.SHA256_BYTES) { "SYNC_PULL_BEGIN SHA 长度非法" }
+        val path = encodeSyncPath(m.path, "SYNC_PULL_BEGIN")
+        return u32(m.sessionId) + u32(m.xferId) + u16(path.size) + path +
+            u64(m.size) + u64(m.mtimeMs) + m.sha256 + u64(m.offset)
+    }
+
+    private fun decodeSyncPullBegin(p: ByteArray): StMessage.SyncPullBegin {
+        requireMin(p, 4 + 4 + 2 + 1 + 8 + 8 + ProtocolConsts.Sync.SHA256_BYTES + 8)
+        val pathLen = readU16(p, 8)
+        val path = decodeSyncPath(p, 10, pathLen, "SYNC_PULL_BEGIN")
+        var i = 10 + pathLen
+        requireLen(p, i + 8 + 8 + ProtocolConsts.Sync.SHA256_BYTES + 8)
+        val size = readU64(p, i)
+        i += 8
+        val mtime = readU64(p, i)
+        i += 8
+        val sha = p.copyOfRange(i, i + ProtocolConsts.Sync.SHA256_BYTES)
+        i += ProtocolConsts.Sync.SHA256_BYTES
+        val offset = readU64(p, i)
+        if (size < 0 || mtime < 0 || offset < 0) throw ProtocolException("SYNC_PULL_BEGIN 元数据为负")
+        return StMessage.SyncPullBegin(readU32(p, 0), readU32(p, 4), path, size, mtime, sha, offset)
+    }
+
+    private fun encodeSyncPushBegin(m: StMessage.SyncPushBegin): ByteArray {
+        check(m.size >= 0 && m.mtimeMs >= 0) { "SYNC_PUSH_BEGIN 元数据不能为负" }
+        check(m.sha256.size == ProtocolConsts.Sync.SHA256_BYTES) { "SYNC_PUSH_BEGIN SHA 长度非法" }
+        check(m.flags and ProtocolConsts.Sync.PUSH_FLAG_OVERWRITE.inv() == 0) {
+            "SYNC_PUSH_BEGIN flags 保留位非 0: 0x${m.flags.toString(16)}"
+        }
+        val path = encodeSyncPath(m.path, "SYNC_PUSH_BEGIN")
+        return u32(m.sessionId) + u32(m.xferId) + u16(path.size) + path +
+            u64(m.size) + u64(m.mtimeMs) + m.sha256 + byteArrayOf(m.flags.toByte())
+    }
+
+    private fun decodeSyncPushBegin(p: ByteArray): StMessage.SyncPushBegin {
+        requireMin(p, 4 + 4 + 2 + 1 + 8 + 8 + ProtocolConsts.Sync.SHA256_BYTES + 1)
+        val pathLen = readU16(p, 8)
+        val path = decodeSyncPath(p, 10, pathLen, "SYNC_PUSH_BEGIN")
+        var i = 10 + pathLen
+        requireLen(p, i + 8 + 8 + ProtocolConsts.Sync.SHA256_BYTES + 1)
+        val size = readU64(p, i)
+        i += 8
+        val mtime = readU64(p, i)
+        i += 8
+        val sha = p.copyOfRange(i, i + ProtocolConsts.Sync.SHA256_BYTES)
+        i += ProtocolConsts.Sync.SHA256_BYTES
+        val flags = p[i].toInt() and 0xFF
+        if (flags and ProtocolConsts.Sync.PUSH_FLAG_OVERWRITE.inv() != 0) {
+            throw ProtocolException("SYNC_PUSH_BEGIN flags 保留位非 0")
+        }
+        if (size < 0 || mtime < 0) throw ProtocolException("SYNC_PUSH_BEGIN 元数据为负")
+        return StMessage.SyncPushBegin(readU32(p, 0), readU32(p, 4), path, size, mtime, sha, flags)
+    }
+
+    private fun encodeSyncFileData(m: StMessage.SyncFileData): ByteArray {
+        check(m.offset >= 0) { "SYNC_FILE_DATA offset 不能为负" }
+        check(m.data.size <= ProtocolConsts.Sync.MAX_FILE_CHUNK_BYTES) {
+            "SYNC_FILE_DATA 数据块 ${m.data.size} 超上限 ${ProtocolConsts.Sync.MAX_FILE_CHUNK_BYTES}"
+        }
+        return u32(m.sessionId) + u32(m.xferId) + u64(m.offset) +
+            byteArrayOf(if (m.fin) ProtocolConsts.Sync.FILE_DATA_FLAG_FIN.toByte() else 0) + m.data
+    }
+
+    private fun decodeSyncFileData(p: ByteArray): StMessage.SyncFileData {
+        requireMin(p, ProtocolConsts.Sync.FILE_DATA_HEADER_BYTES)
+        val data = p.copyOfRange(ProtocolConsts.Sync.FILE_DATA_HEADER_BYTES, p.size)
+        if (data.size > ProtocolConsts.Sync.MAX_FILE_CHUNK_BYTES) {
+            throw ProtocolException("SYNC_FILE_DATA 数据块 ${data.size} 超上限")
+        }
+        val flags = p[16].toInt() and 0xFF
+        if (flags and 0xFE != 0) throw ProtocolException("SYNC_FILE_DATA flags 保留位非 0")
+        val offset = readU64(p, 8)
+        if (offset < 0) throw ProtocolException("SYNC_FILE_DATA offset 为负")
+        return StMessage.SyncFileData(
+            sessionId = readU32(p, 0),
+            xferId = readU32(p, 4),
+            offset = offset,
+            fin = flags and ProtocolConsts.Sync.FILE_DATA_FLAG_FIN != 0,
+            data = data,
+        )
+    }
+
+    private fun encodeSyncFileResult(m: StMessage.SyncFileResult): ByteArray {
+        check(ProtocolConsts.Sync.FileResult.isValid(m.result)) {
+            "SYNC_FILE_RESULT result ${m.result} 越界（0..6）"
+        }
+        val detail = m.detail.toByteArray(Charsets.UTF_8)
+        check(detail.size <= 255) { "SYNC_FILE_RESULT detail ${detail.size} 字节超上限 255" }
+        return u32(m.sessionId) + u32(m.xferId) + byteArrayOf(m.result.toByte(), detail.size.toByte()) + detail
+    }
+
+    private fun decodeSyncFileResult(p: ByteArray): StMessage.SyncFileResult {
+        requireMin(p, 10)
+        val result = p[8].toInt() and 0xFF
+        if (!ProtocolConsts.Sync.FileResult.isValid(result)) {
+            throw ProtocolException("SYNC_FILE_RESULT result $result 越界（0..6）")
+        }
+        val detailLen = p[9].toInt() and 0xFF
+        requireLen(p, 10 + detailLen)
+        return StMessage.SyncFileResult(
+            sessionId = readU32(p, 0),
+            xferId = readU32(p, 4),
+            result = result,
+            detail = String(p, 10, detailLen, Charsets.UTF_8),
+        )
+    }
+
+    private fun encodeSyncEnd(m: StMessage.SyncEnd): ByteArray {
+        check(ProtocolConsts.Sync.EndResult.isValid(m.result)) { "SYNC_END result ${m.result} 越界（0..3）" }
+        listOf(m.added, m.updated, m.deleted, m.conflicts, m.failed).forEach { value ->
+            check(value in 0..0xFFFFFFFFL) { "SYNC_END 统计 $value 越界（u32）" }
+        }
+        return u32(m.sessionId) + byteArrayOf(m.result.toByte()) +
+            u32(m.added.toInt()) + u32(m.updated.toInt()) + u32(m.deleted.toInt()) +
+            u32(m.conflicts.toInt()) + u32(m.failed.toInt())
+    }
+
+    private fun decodeSyncEnd(p: ByteArray): StMessage.SyncEnd {
+        requireLen(p, 25)
+        val result = p[4].toInt() and 0xFF
+        if (!ProtocolConsts.Sync.EndResult.isValid(result)) {
+            throw ProtocolException("SYNC_END result $result 越界（0..3）")
+        }
+        return StMessage.SyncEnd(
+            sessionId = readU32(p, 0),
+            result = result,
+            added = readU32(p, 5).toLong() and 0xFFFFFFFFL,
+            updated = readU32(p, 9).toLong() and 0xFFFFFFFFL,
+            deleted = readU32(p, 13).toLong() and 0xFFFFFFFFL,
+            conflicts = readU32(p, 17).toLong() and 0xFFFFFFFFL,
+            failed = readU32(p, 21).toLong() and 0xFFFFFFFFL,
+        )
+    }
+
     // ---------- FOLDER_*（协议 v1.11/0.36.0，docs/protocol.md §4） ----------
 
     // ---------- LAN_INFO（协议 v1.12/0.37.0，docs/protocol.md §4） ----------
@@ -597,7 +1179,11 @@ object FrameCodec {
             check(root.itemCount in 0..0xFFFF) { "FOLDER_SYNC itemCount ${root.itemCount} 越界（0..65535）" }
             val id = hexTo16(root.id, "FOLDER_SYNC rootId")
             out.write(id, 0, id.size)
-            out.write(if (root.available) ProtocolConsts.Folder.ROOT_FLAG_AVAILABLE else 0)
+            var flags = 0
+            if (root.available) flags = flags or ProtocolConsts.Folder.ROOT_FLAG_AVAILABLE
+            if (root.writable) flags = flags or ProtocolConsts.Folder.ROOT_FLAG_WRITABLE
+            if (root.syncReady) flags = flags or ProtocolConsts.Folder.ROOT_FLAG_SYNC_READY
+            out.write(flags)
             out.write(name.size)
             out.write(name, 0, name.size)
             writeU16(out, path.size)
@@ -623,7 +1209,7 @@ object FrameCodec {
             i += ProtocolConsts.Folder.ROOT_ID_BYTES
             val flags = p[i].toInt() and 0xFF
             i += 1
-            if (flags and 0xFE != 0) throw ProtocolException("FOLDER_SYNC 条目 $n flags 保留位非 0: 0x${flags.toString(16)}")
+            if (flags and 0xF8 != 0) throw ProtocolException("FOLDER_SYNC 条目 $n flags 保留位非 0: 0x${flags.toString(16)}")
             val nameLen = p[i].toInt() and 0xFF
             i += 1
             if (nameLen > ProtocolConsts.Folder.ROOT_NAME_MAX_BYTES) {
@@ -655,6 +1241,8 @@ object FrameCodec {
                     name = name,
                     path = path,
                     itemCount = itemCount,
+                    writable = flags and ProtocolConsts.Folder.ROOT_FLAG_WRITABLE != 0,
+                    syncReady = flags and ProtocolConsts.Folder.ROOT_FLAG_SYNC_READY != 0,
                 )
             )
         }
@@ -1039,49 +1627,196 @@ object FrameCodec {
             .array()
     }
 
-    /** FILE_OFFER 编码：[tid][nameLen][name UTF-8][size:u64 LE][sha256:32B]（协议 v1.2/0.8.0）。 */
-    private fun encodeFileOffer(m: StMessage.FileOffer): ByteArray {
+    /**
+     * MSG_TEXT 编码：[id:u64][sentAt:u64][total:u32][flags][data]（协议 v2.0/0.40.0）。
+     * id 非 0；total 1..16384；data ≤4070B 且不超过 total；flags bit0=FIN。
+     */
+    private fun encodeMsgText(m: StMessage.MsgText): ByteArray {
+        check(m.id > 0) { "MSG_TEXT id 必须为正" }
+        check(m.total in 1..ProtocolConsts.Message.MAX_TEXT_BYTES) {
+            "MSG_TEXT total ${m.total} 越界（1..${ProtocolConsts.Message.MAX_TEXT_BYTES}）"
+        }
+        check(m.data.size <= ProtocolConsts.Message.MAX_TEXT_CHUNK_BYTES) {
+            "MSG_TEXT 数据块 ${m.data.size} 字节超上限 ${ProtocolConsts.Message.MAX_TEXT_CHUNK_BYTES}"
+        }
+        check(m.data.size <= m.total) { "MSG_TEXT 数据块 ${m.data.size} 超过 total ${m.total}" }
+        return ByteBuffer.allocate(21 + m.data.size).order(ByteOrder.LITTLE_ENDIAN)
+            .putLong(m.id)
+            .putLong(m.sentAtMs)
+            .putInt(m.total)
+            .put(if (m.fin) ProtocolConsts.Message.FLAG_FIN.toByte() else 0)
+            .put(m.data)
+            .array()
+    }
+
+    private fun decodeMsgText(p: ByteArray): StMessage {
+        requireMin(p, 21)
+        val bb = ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN)
+        val id = bb.long
+        if (id <= 0) throw ProtocolException("MSG_TEXT id 必须为正")
+        val sentAt = bb.long
+        val total = bb.int
+        if (total !in 1..ProtocolConsts.Message.MAX_TEXT_BYTES) {
+            throw ProtocolException("MSG_TEXT total $total 越界（1..16384）")
+        }
+        val flags = bb.get().toInt() and 0xFF
+        val data = p.copyOfRange(21, p.size)
+        if (data.size > ProtocolConsts.Message.MAX_TEXT_CHUNK_BYTES || data.size > total) {
+            throw ProtocolException("MSG_TEXT 数据块 ${data.size} 非法（total=$total）")
+        }
+        return StMessage.MsgText(
+            id = id,
+            sentAtMs = sentAt,
+            total = total,
+            fin = flags and ProtocolConsts.Message.FLAG_FIN != 0,
+            data = data,
+        )
+    }
+
+    /** MSG_DELIVERED 编码：[count][id:u64 × count]；count 1..32，id 非 0。 */
+    private fun encodeMsgDelivered(m: StMessage.MsgDelivered): ByteArray {
+        check(m.ids.size in 1..ProtocolConsts.Message.MAX_DELIVERED_PER_FRAME) {
+            "MSG_DELIVERED 数量 ${m.ids.size} 越界（1..32）"
+        }
+        val p = ByteBuffer.allocate(1 + m.ids.size * 8).order(ByteOrder.LITTLE_ENDIAN)
+            .put(m.ids.size.toByte())
+        for (id in m.ids) {
+            check(id > 0) { "MSG_DELIVERED id 必须为正" }
+            p.putLong(id)
+        }
+        return p.array()
+    }
+
+    private fun decodeMsgDelivered(p: ByteArray): StMessage {
+        requireMin(p, 1)
+        val count = p[0].toInt() and 0xFF
+        if (count !in 1..ProtocolConsts.Message.MAX_DELIVERED_PER_FRAME) {
+            throw ProtocolException("MSG_DELIVERED 数量 $count 越界（1..32）")
+        }
+        requireLen(p, 1 + count * 8)
+        val bb = ByteBuffer.wrap(p, 1, count * 8).order(ByteOrder.LITTLE_ENDIAN)
+        val ids = ArrayList<Long>(count)
+        repeat(count) {
+            val id = bb.long
+            if (id <= 0) throw ProtocolException("MSG_DELIVERED id 必须为正")
+            ids.add(id)
+        }
+        return StMessage.MsgDelivered(ids)
+    }
+
+    /**
+     * MSG_FILE_OFFER 编码（协议 v2.0/0.40.0）：
+     * [messageId:u64][tid:u32][sentAt:u64][purpose][nameLen][name][size:u64][sha256:32B]
+     * [captionLen][caption]。name 1..255B、caption ≤255B、purpose 0/1。
+     */
+    private fun encodeMsgFileOffer(m: StMessage.MsgFileOffer): ByteArray {
         val name = m.name.toByteArray(Charsets.UTF_8)
-        check(name.size in 1..ProtocolConsts.FileTransfer.MAX_NAME_BYTES) {
-            "FILE_OFFER 文件名 ${name.size} 字节越界（1..${ProtocolConsts.FileTransfer.MAX_NAME_BYTES}）"
+        val caption = m.caption.toByteArray(Charsets.UTF_8)
+        check(name.size in 1..ProtocolConsts.Attachment.MAX_NAME_BYTES) {
+            "MSG_FILE_OFFER 文件名 ${name.size} 字节越界（1..255）"
         }
-        check(m.sha256.size == ProtocolConsts.FileTransfer.SHA256_BYTES) {
-            "FILE_OFFER sha256 必须 ${ProtocolConsts.FileTransfer.SHA256_BYTES} 字节"
+        check(caption.size <= ProtocolConsts.Attachment.MAX_CAPTION_BYTES) {
+            "MSG_FILE_OFFER 说明 ${caption.size} 字节超上限 255"
         }
-        check(m.size >= 0) { "FILE_OFFER size 不能为负" }
-        return ByteBuffer.allocate(2 + name.size + 8 + ProtocolConsts.FileTransfer.SHA256_BYTES)
+        check(m.purpose == ProtocolConsts.Attachment.PURPOSE_CHAT ||
+            m.purpose == ProtocolConsts.Attachment.PURPOSE_FOLDER_DOWNLOAD) {
+            "MSG_FILE_OFFER purpose ${m.purpose} 未收录（0/1）"
+        }
+        check(m.sha256.size == ProtocolConsts.Attachment.SHA256_BYTES) {
+            "MSG_FILE_OFFER sha256 必须 32 字节"
+        }
+        check(m.size >= 0) { "MSG_FILE_OFFER size 不能为负" }
+        return ByteBuffer.allocate(63 + name.size + caption.size)
             .order(ByteOrder.LITTLE_ENDIAN)
-            .put(m.tid.toByte())
+            .putLong(m.messageId)
+            .putInt(m.tid)
+            .putLong(m.sentAtMs)
+            .put(m.purpose.toByte())
             .put(name.size.toByte())
             .put(name)
             .putLong(m.size)
             .put(m.sha256)
+            .put(caption.size.toByte())
+            .put(caption)
             .array()
     }
 
-    private fun decodeFileOffer(p: ByteArray): StMessage {
-        val fixedTail = 8 + ProtocolConsts.FileTransfer.SHA256_BYTES // size + sha256
-        requireMin(p, 2 + fixedTail)
-        val nameLen = p[1].toInt() and 0xFF
-        requireLen(p, 2 + nameLen + fixedTail)
-        val sha = p.copyOfRange(2 + nameLen + 8, p.size)
-        return StMessage.FileOffer(
-            tid = p[0].toInt() and 0xFF,
-            name = String(p, 2, nameLen, Charsets.UTF_8),
-            size = ByteBuffer.wrap(p, 2 + nameLen, 8).order(ByteOrder.LITTLE_ENDIAN).long,
+    private fun decodeMsgFileOffer(p: ByteArray): StMessage {
+        // 固定头 22B + 至少 1B name + size 8 + sha 32 + captionLen 1
+        requireMin(p, 63)
+        val bb = ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN)
+        val messageId = bb.long
+        val tid = bb.int
+        val sentAt = bb.long
+        val purpose = bb.get().toInt() and 0xFF
+        if (purpose != ProtocolConsts.Attachment.PURPOSE_CHAT &&
+            purpose != ProtocolConsts.Attachment.PURPOSE_FOLDER_DOWNLOAD
+        ) {
+            throw ProtocolException("MSG_FILE_OFFER purpose $purpose 越界（0/1）")
+        }
+        val nameLen = bb.get().toInt() and 0xFF
+        if (nameLen == 0) throw ProtocolException("MSG_FILE_OFFER nameLen 为 0")
+        requireMin(p, 63 + nameLen)
+        val name = String(p, 22, nameLen, Charsets.UTF_8)
+        val size = ByteBuffer.wrap(p, 22 + nameLen, 8).order(ByteOrder.LITTLE_ENDIAN).long
+        if (size < 0) throw ProtocolException("MSG_FILE_OFFER size 超出 int64")
+        val shaOffset = 22 + nameLen + 8
+        val sha = p.copyOfRange(shaOffset, shaOffset + ProtocolConsts.Attachment.SHA256_BYTES)
+        val captionOffset = shaOffset + ProtocolConsts.Attachment.SHA256_BYTES
+        val captionLen = p[captionOffset].toInt() and 0xFF
+        requireLen(p, captionOffset + 1 + captionLen)
+        val caption = String(p, captionOffset + 1, captionLen, Charsets.UTF_8)
+        return StMessage.MsgFileOffer(
+            messageId = messageId,
+            tid = tid,
+            sentAtMs = sentAt,
+            purpose = purpose,
+            name = name,
+            size = size,
             sha256 = sha,
+            caption = caption,
         )
     }
 
-    /** FILE_DATA 编码：[tid][data ≤4095B]；空数据块无意义（结束由累计字节数判定）。 */
-    private fun encodeFileData(m: StMessage.FileData): ByteArray {
-        check(m.data.size in 1..ProtocolConsts.FileTransfer.MAX_CHUNK_DATA_BYTES) {
-            "FILE_DATA 数据块 ${m.data.size} 字节越界（1..${ProtocolConsts.FileTransfer.MAX_CHUNK_DATA_BYTES}）"
+    private fun encodeMsgFileAccept(m: StMessage.MsgFileAccept): ByteArray {
+        check(m.result in 0..ProtocolConsts.Attachment.AcceptResult.BUSY) {
+            "MSG_FILE_ACCEPT result ${m.result} 越界（0..2）"
         }
-        val payload = ByteArray(1 + m.data.size)
-        payload[0] = m.tid.toByte()
-        m.data.copyInto(payload, 1)
+        return ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(m.tid)
+            .put(m.result.toByte())
+            .array()
+    }
+
+    /** MSG_FILE_DATA 编码：[tid:u32][data ≤4092B]；空数据块无意义。 */
+    private fun encodeMsgFileData(m: StMessage.MsgFileData): ByteArray {
+        check(m.data.size in 1..ProtocolConsts.Attachment.MAX_CHUNK_DATA_BYTES) {
+            "MSG_FILE_DATA 数据块 ${m.data.size} 字节越界（1..4092）"
+        }
+        val payload = ByteArray(4 + m.data.size)
+        ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN).putInt(m.tid)
+        m.data.copyInto(payload, 4)
         return payload
+    }
+
+    private fun encodeMsgFileCancel(m: StMessage.MsgFileCancel): ByteArray {
+        check(m.reason in 0..ProtocolConsts.Attachment.CancelReason.TIMEOUT) {
+            "MSG_FILE_CANCEL reason ${m.reason} 越界（0..3）"
+        }
+        return ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(m.tid)
+            .put(m.reason.toByte())
+            .array()
+    }
+
+    private fun encodeMsgFileResult(m: StMessage.MsgFileResult): ByteArray {
+        check(m.result in 0..ProtocolConsts.Attachment.ResultCode.SIZE_MISMATCH) {
+            "MSG_FILE_RESULT result ${m.result} 越界（0..4）"
+        }
+        return ByteBuffer.allocate(5).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(m.tid)
+            .put(m.result.toByte())
+            .array()
     }
 
     /**

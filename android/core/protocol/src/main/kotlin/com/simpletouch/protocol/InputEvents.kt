@@ -68,7 +68,7 @@ data class Capabilities(
     val macros: Boolean,
     val consumer: Boolean,
     val customKeys: Boolean = false, // v1.1 bit4：自定义快捷键键序直传（旧 PC 握手无此位 → 置 0）
-    val file: Boolean = false, // v1.2 bit5：文件互传（旧 PC 握手无此位 → 置 0）
+    val attachment: Boolean = false, // v2.0 bit5：附件传输 MSG_FILE_*（旧 PC 握手无此位 → 置 0）
     val gamepad: Boolean = false, // v1.3 bit6：手柄注入（旧 PC 握手无此位/未装 ViGEmBus → 置 0）
     val gamepadBtn: Boolean = false, // v1.4 bit7：按住式手柄键（旧 PC 握手无此位 → 置 0）
     val gamepadAxis: Boolean = false, // v1.5 bit8：虚拟手柄摇杆轴（旧 PC 握手无此位 → 置 0）
@@ -79,6 +79,8 @@ data class Capabilities(
     val mic: Boolean = false, // v1.10 bit13：手机麦克风输入（动态位，PC 无 MF 解码器/无虚拟声卡 → 置 0）
     val folder: Boolean = false, // v1.11 bit14：PC 文件夹映射（静态位，旧 PC 握手无此位 → 置 0）
     val lan: Boolean = false, // v1.12 bit15：局域网 TCP 通道（静态位，旧端握手无此位 → 置 0）
+    val chat: Boolean = false, // v2.0 bit16：文本消息/送达回执（静态位，旧 PC 握手无此位 → 置 0）
+    val folderSync: Boolean = false, // v2.1 bit17：双向文件夹同步（静态位，旧 PC 握手无此位 → 置 0）
 ) {
     fun toMask(): Int {
         var mask = 0
@@ -87,7 +89,7 @@ data class Capabilities(
         if (macros) mask = mask or ProtocolConsts.CapsBits.MACROS
         if (consumer) mask = mask or ProtocolConsts.CapsBits.CONSUMER
         if (customKeys) mask = mask or ProtocolConsts.CapsBits.CUSTOM_KEYS
-        if (file) mask = mask or ProtocolConsts.CapsBits.FILE
+        if (attachment) mask = mask or ProtocolConsts.CapsBits.ATTACHMENT
         if (gamepad) mask = mask or ProtocolConsts.CapsBits.GAMEPAD
         if (gamepadBtn) mask = mask or ProtocolConsts.CapsBits.GAMEPAD_BTN
         if (gamepadAxis) mask = mask or ProtocolConsts.CapsBits.GAMEPAD_AXIS
@@ -98,6 +100,8 @@ data class Capabilities(
         if (mic) mask = mask or ProtocolConsts.CapsBits.MIC
         if (folder) mask = mask or ProtocolConsts.CapsBits.FOLDER
         if (lan) mask = mask or ProtocolConsts.CapsBits.LAN
+        if (chat) mask = mask or ProtocolConsts.CapsBits.CHAT
+        if (folderSync) mask = mask or ProtocolConsts.CapsBits.FOLDER_SYNC
         return mask
     }
 
@@ -108,7 +112,7 @@ data class Capabilities(
             macros = mask and ProtocolConsts.CapsBits.MACROS != 0,
             consumer = mask and ProtocolConsts.CapsBits.CONSUMER != 0,
             customKeys = mask and ProtocolConsts.CapsBits.CUSTOM_KEYS != 0,
-            file = mask and ProtocolConsts.CapsBits.FILE != 0,
+            attachment = mask and ProtocolConsts.CapsBits.ATTACHMENT != 0,
             gamepad = mask and ProtocolConsts.CapsBits.GAMEPAD != 0,
             gamepadBtn = mask and ProtocolConsts.CapsBits.GAMEPAD_BTN != 0,
             gamepadAxis = mask and ProtocolConsts.CapsBits.GAMEPAD_AXIS != 0,
@@ -119,6 +123,8 @@ data class Capabilities(
             mic = mask and ProtocolConsts.CapsBits.MIC != 0,
             folder = mask and ProtocolConsts.CapsBits.FOLDER != 0,
             lan = mask and ProtocolConsts.CapsBits.LAN != 0,
+            chat = mask and ProtocolConsts.CapsBits.CHAT != 0,
+            folderSync = mask and ProtocolConsts.CapsBits.FOLDER_SYNC != 0,
         )
     }
 }

@@ -1,13 +1,13 @@
 package com.simpletouch.protocol
 
 /**
- * 文件互传接收/发送侧文件名消毒（协议 v1.2 FILE_OFFER nameLen ≤ 255 UTF-8 字节的落地保障）。
+ * 附件接收/发送侧文件名消毒（MSG_FILE_OFFER nameLen ≤ 255 UTF-8 字节的落地保障）。
  * 纯 JVM 无 Android 依赖；PC 端在 FileTransferManager 有同语义实现（平台非法字符集各异）。
  */
 object FileNames {
 
     /**
-     * 消毒：剥目录成分（/ 与 \），替换文件系统非法字符，按 UTF-8 字节截断到 [ProtocolConsts.FileTransfer.MAX_NAME_BYTES]；
+     * 消毒：剥目录成分（/ 与 \），替换文件系统非法字符，按 UTF-8 字节截断到 [ProtocolConsts.Attachment.MAX_NAME_BYTES]；
      * 结果为空（或只剩 "." ".."）回退 "file"。
      */
     fun sanitize(raw: String): String {
@@ -27,7 +27,7 @@ object FileNames {
                 ) 2 else 1
                 val piece = cleaned.substring(i, i + charLen)
                 val b = piece.toByteArray(Charsets.UTF_8).size
-                if (bytes + b > ProtocolConsts.FileTransfer.MAX_NAME_BYTES) break
+                if (bytes + b > ProtocolConsts.Attachment.MAX_NAME_BYTES) break
                 append(piece)
                 bytes += b
                 i += charLen

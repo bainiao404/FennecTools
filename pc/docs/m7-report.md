@@ -1,7 +1,8 @@
 # M7 — Hardening + GA readiness
 
 Date: 2026-11-27. Scope: fuzz, soak/reconnect stress, security review, portable ZIP, release
-checklist. No commits/tags requested; `pc/` remains untracked.
+checklist. At the time of the M7 runs `pc/` was untracked; it has since been committed and
+merged to `main` (`fdf3a73`, `68637f9`, `96a33f3`), with the old .NET agent frozen on `net`.
 
 **Status: hardening complete; GA gate NOT fully closed.** Two blockers remain:
 1. QtBluetooth/WinRT native handle growth on repeated reconnects (~8 handles/cycle).

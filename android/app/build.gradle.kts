@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 48
-        versionName = "0.38.0" // 画布剪贴板组件改版：去二级弹层 → 组件面内嵌历史列表
+        versionCode = 50
+        versionName = "0.41.0" // 文件夹自动同步：双向镜像、SYNC_* v2.1、LAN/BT 链路开关、批量删除保护、冲突副本
     }
 
     signingConfigs {
@@ -68,16 +68,27 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.compose.material3:material3")
+    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
 
     implementation(project(":core:protocol"))
     implementation(project(":core:transport"))
     implementation(project(":core:net"))
     implementation(project(":core:bluetooth"))
+    // 0.40.0 消息中心：模型/文本服务、Room 存储、附件引擎
+    implementation(project(":core:message"))
+    implementation(project(":core:storage"))
+    implementation(project(":core:attachments"))
+    // 0.41.0 文件夹自动同步：三路合并计划器
+    implementation(project(":core:sync"))
     // 0.32.0 UI 改版：设计令牌 + MIUI 壳层组件（feature/app → core 单向依赖）
     implementation(project(":core:designsystem"))
     implementation(project(":feature:touchpad"))
     implementation(project(":feature:keyboard"))
     implementation(project(":feature:files"))
+    implementation(project(":feature:messages"))
+    implementation(project(":feature:sync"))
     implementation(project(":feature:workspace"))
     implementation(project(":feature:audio"))
     implementation(project(":feature:clipboard"))
@@ -90,4 +101,6 @@ dependencies {
     androidTestImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    // 0.40.0 ChatController 测试：内存 Room（room-testing 传递 room-runtime）
+    androidTestImplementation("androidx.room:room-testing:2.6.1")
 }

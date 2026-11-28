@@ -158,6 +158,9 @@ void FolderSession::refreshRootsCache() {
         if (clean.name.isEmpty()) clean.name = QStringLiteral("文件夹");
         clean.name = truncate_utf8(clean.name, static_cast<int>(
                                                    st::protocol::folder::RootNameMaxBytes));
+        clean.writable = root.writable;
+        clean.syncReady = clean.writable && QFileInfo(clean.path).isDir() &&
+                          QFileInfo(clean.path).isWritable();
         bool duplicate = false;
         for (const auto& existing : roots_) {
             if (existing.id == clean.id) {
@@ -182,6 +185,8 @@ void FolderSession::sendSync() {
         info.name = root.name.toStdString();
         info.path = root.path.toStdString();
         info.item_count = info.available ? visible_child_count(root.path) : 0;
+        info.writable = root.writable;
+        info.sync_ready = root.writable && info.available && root_info.isWritable();
         sync.roots.push_back(std::move(info));
     }
     send_control_(sync);

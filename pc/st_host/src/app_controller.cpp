@@ -11,6 +11,7 @@
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QTime>
+#include <QTimer>
 
 #include <algorithm>
 #include <span>
@@ -21,6 +22,8 @@
 #include "st/domain/ports/i_gamepad.h"
 #include "st/domain/ports/i_input_injector.h"
 #include "st/host/audio_stream_service.h"
+#include "st/host/chat/chat_controller.h"
+#include "st/host/chat/sqlite_message_repository.h"
 #include "st/host/mic_stream_service.h"
 #include "st/host/lan_auth.h"
 #include "st/host/lan_discovery_responder.h"
@@ -85,6 +88,21 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     ensureLanIdentity();
     loadLanBook();
 
+    message_repository_ = std::make_unique<SqliteMessageRepository>(
+        QDir(config_dir_).filePath(QStringLiteral("messages.db")));
+    if (!message_repository_->ensureReady()) {
+        qWarning().noquote() << "[chat] message database unavailable:"
+                             << message_repository_->lastError();
+    }
+    chat_controller_ = std::make_unique<ChatController>(
+        *message_repository_, QDir(config_dir_).filePath(QStringLiteral("chat-thumbnails")));
+    chat_controller_->setSendHandlers(
+        [this](const QString& peer, const QString& text, QString* error) {
+            return sendChatText(peer, text, error);
+        },
+        [this](const QString& peer, const QString& path, const QString& caption,
+               QString* error) { return sendChatAttachment(peer, path, caption, error); });
+
     QString hotkey_error;
     hotkeys_ = st::domain::HotkeyMap::loadOrCreate(
         QDir(config_dir_).filePath(QStringLiteral("hotkeys.json")), &hotkey_error);
@@ -131,13 +149,25 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     folder_host_.roots = [this]() {
         std::vector<st::domain::FolderRoot> roots;
         for (const auto& folder : settings_.shared_folders) {
-            roots.push_back(st::domain::FolderRoot{folder.id, folder.name, folder.path});
+            const QFileInfo info(folder.path);
+            const bool ready =
+                folder.sync_writable && info.isDir() && info.isWritable();
+            roots.push_back(st::domain::FolderRoot{folder.id, folder.name, folder.path,
+                                                   folder.sync_writable, ready});
         }
         return roots;
     };
     folder_host_.allow_executable = [this]() {
         return settings_.folder_allow_open_executable;
     };
+    folder_host_.allow_sync_executable = [this]() {
+        return settings_.folder_allow_sync_executable;
+    };
+    folder_watcher_ = std::make_unique<st::platform::FolderWatcherManager>();
+    folder_host_.suppress_watcher = [this](const QString& path) {
+        if (folder_watcher_ != nullptr) folder_watcher_->suppressPath(path);
+    };
+    updateFolderWatchers();
     folder_host_.open_path = [](const QString& path, bool reveal) {
         st::platform::openFolderPath(path, reveal);
     };
@@ -150,7 +180,8 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
 
     runner_ = std::make_unique<LinkRunner>(*core_, *injection_, hotkeys_, clipboard_.get(),
                                            gamepad_.get(), taskbar_.get(), audio_.get(),
-                                           mic_.get(), folder_host_);
+                                           mic_.get(), folder_host_,
+                                           message_repository_.get());
     runner_->setClipboardSettings(settings_.clipboard_text_enabled,
                                   settings_.clipboard_push_on_connect,
                                   settings_.clipboard_image_enabled,
@@ -174,6 +205,10 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
             [this](quint32 id, quint8 kind, quint8 result) {
                 onClipboardPasteApplied(id, kind, result);
             });
+    connect(runner_.get(), &LinkRunner::chatChanged, this, &AppController::chatChanged,
+            Qt::QueuedConnection);
+    connect(runner_.get(), &LinkRunner::chatChanged, chat_controller_.get(),
+            &ChatController::onPeerActivity, Qt::QueuedConnection);
     connect(runner_.get(), &LinkRunner::stateChanged, this, [this](const QString& status) {
         state_text_ = status;
         emit stateChanged(status);
@@ -188,6 +223,11 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     connect(runner_.get(), &LinkRunner::errorOccurred, this, [this](const QString& message) {
         emit errorOccurred(message);
     });
+    connect(runner_.get(), &LinkRunner::retryScheduled, this,
+            [this](int attempt, int delayMs, int maxRetries) {
+                emit retryScheduled(attempt, delayMs, maxRetries);
+            });
+    connect(runner_.get(), &LinkRunner::retryCleared, this, [this]() { emit retryCleared(); });
     connect(runner_.get(), &LinkRunner::gaveUp, this, [this](const QString& reason) {
         emit gaveUp(reason);
     });
@@ -216,7 +256,17 @@ AppController::~AppController() {
 }
 
 LinkState AppController::linkState() const {
-    return runner_ != nullptr ? runner_->state() : LinkState::Idle;
+    // 蓝牙 runner 活动态优先（含 Connecting/Reconnecting）；蓝牙空闲/停止时看局域网会话，
+    // 否则 LAN 已连接时 UI（linkState 消费方）会把链路误判为未连接。
+    if (runner_ != nullptr) {
+        const auto bt = runner_->state();
+        if (bt == LinkState::Connecting || bt == LinkState::Connected ||
+            bt == LinkState::Reconnecting) {
+            return bt;
+        }
+    }
+    if (lan_runner_ != nullptr && lan_runner_->isActive()) return LinkState::Connected;
+    return LinkState::Idle;
 }
 
 bool AppController::gamepadAvailable() const {
@@ -229,6 +279,15 @@ LinkStats AppController::linkStats() const {
 
 st::domain::InjectWorker::Stats AppController::injectStats() const {
     return injection_ != nullptr ? injection_->stats() : st::domain::InjectWorker::Stats{};
+}
+
+void AppController::saveConnectionTarget(const QString& device, const QString& address,
+                                            int reconnect_retries) {
+    if (!initialized_ || shutdown_) return;
+    if (!device.trimmed().isEmpty()) settings_.device_name = device.trimmed();
+    settings_.address = address.trimmed();
+    settings_.reconnect_retries = std::clamp(reconnect_retries, 0, 1000);
+    saveSettings();
 }
 
 void AppController::startLink(const QString& device, const QString& address,
@@ -379,9 +438,9 @@ void AppController::sendFileToPhone(const QString& path, QString* error) {
         if (error != nullptr) *error = QStringLiteral("文件不存在或不可读");
         return;
     }
-    if (file_current_state_ == static_cast<int>(st::domain::FileTransferState::Active) ||
-        file_current_state_ ==
-            static_cast<int>(st::domain::FileTransferState::WaitingAccept)) {
+    if (file_current_state_ == static_cast<int>(st::domain::AttachmentState::Sending) ||
+        file_current_state_ == static_cast<int>(st::domain::AttachmentState::WaitAccept) ||
+        file_current_state_ == static_cast<int>(st::domain::AttachmentState::Receiving)) {
         if (error != nullptr) *error = QStringLiteral("已有传输进行中");
         return;
     }
@@ -398,6 +457,36 @@ void AppController::cancelFileTransfer() {
     } else if (runner_ != nullptr) {
         runner_->cancelFileTransfer();
     }
+}
+
+bool AppController::sendChatText(const QString& peer_key, const QString& text,
+                                 QString* error) {
+    if (error != nullptr) error->clear();
+    if (lan_runner_ != nullptr && lan_runner_->isActive() &&
+        lan_runner_->peerKey() == peer_key) {
+        return lan_runner_->sendChatText(text, error);
+    }
+    if (runner_ != nullptr && runner_->state() == LinkState::Connected &&
+        runner_->peerKey() == peer_key) {
+        return runner_->sendChatText(text, error);
+    }
+    if (error != nullptr) *error = QStringLiteral("该会话当前未连接");
+    return false;
+}
+
+bool AppController::sendChatAttachment(const QString& peer_key, const QString& path,
+                                       const QString& caption, QString* error) {
+    if (error != nullptr) error->clear();
+    if (lan_runner_ != nullptr && lan_runner_->isActive() &&
+        lan_runner_->peerKey() == peer_key) {
+        return lan_runner_->sendChatAttachment(path, caption, error);
+    }
+    if (runner_ != nullptr && runner_->state() == LinkState::Connected &&
+        runner_->peerKey() == peer_key) {
+        return runner_->sendChatAttachment(path, caption, error);
+    }
+    if (error != nullptr) *error = QStringLiteral("该会话当前未连接");
+    return false;
 }
 
 bool AppController::addSharedFolder(const QString& path, const QString& name,
@@ -432,6 +521,7 @@ bool AppController::addSharedFolder(const QString& path, const QString& name,
     settings_.shared_folders.push_back(folder);
     saveSettings();
     notifyFolderRootsChanged();
+    updateFolderWatchers();
     emit sharedFoldersChanged();
     return true;
 }
@@ -447,6 +537,7 @@ bool AppController::removeSharedFolder(const QString& id) {
     if (settings_.shared_folders.size() == before) return false;
     saveSettings();
     notifyFolderRootsChanged();
+    updateFolderWatchers();
     emit sharedFoldersChanged();
     return true;
 }
@@ -477,6 +568,25 @@ void AppController::openSharedFolder(const QString& id) {
 void AppController::setFolderAllowOpenExecutable(bool enabled) {
     settings_.folder_allow_open_executable = enabled;
     saveSettings();
+}
+
+void AppController::setFolderAllowSyncExecutable(bool enabled) {
+    settings_.folder_allow_sync_executable = enabled;
+    saveSettings();
+}
+
+bool AppController::setSharedFolderSyncWritable(const QString& id, bool enabled) {
+    for (auto& folder : settings_.shared_folders) {
+        if (folder.id != id) continue;
+        if (folder.sync_writable == enabled) return true;
+        folder.sync_writable = enabled;
+        saveSettings();
+        notifyFolderRootsChanged();
+        updateFolderWatchers();
+        emit sharedFoldersChanged();
+        return true;
+    }
+    return false;
 }
 
 void AppController::setClipboardTextEnabled(bool enabled) {
@@ -605,8 +715,26 @@ QString AppController::diagnosticSummary() const {
 }
 
 void AppController::notifyFolderRootsChanged() {
-    if (runner_ != nullptr) runner_->notifyFolderRootsChanged();
-    if (lan_runner_ != nullptr) lan_runner_->notifyFolderRootsChanged();
+    notifyFolderRootsChanged(QString());
+}
+
+void AppController::notifyFolderRootsChanged(const QString& changed_path) {
+    if (runner_ != nullptr) runner_->notifyFolderRootsChanged(changed_path);
+    if (lan_runner_ != nullptr) lan_runner_->notifyFolderRootsChanged(changed_path);
+}
+
+void AppController::updateFolderWatchers() {
+    if (folder_watcher_ == nullptr) return;
+    std::vector<QString> roots;
+    for (const auto& folder : settings_.shared_folders) {
+        if (!folder.sync_writable) continue;
+        if (!QFileInfo(folder.path).isDir() || !QFileInfo(folder.path).isWritable()) continue;
+        roots.push_back(folder.path);
+    }
+    folder_watcher_->setRoots(roots, [this](const QString& root) {
+        qInfo().noquote() << "[folder-watcher] changed" << root;
+        QTimer::singleShot(2000, this, [this, root]() { notifyFolderRootsChanged(root); });
+    });
 }
 
 void AppController::onFileProgress(QString direction, QString name, qint64 bytes_done,
@@ -617,18 +745,18 @@ void AppController::onFileProgress(QString direction, QString name, qint64 bytes
     file_current_total_ = total_bytes;
     file_current_state_ = state;
     file_current_error_ = std::move(error);
-    const auto transfer_state = static_cast<st::domain::FileTransferState>(state);
-    if (transfer_state == st::domain::FileTransferState::Completed ||
-        transfer_state == st::domain::FileTransferState::Failed ||
-        transfer_state == st::domain::FileTransferState::Cancelled) {
+    const auto transfer_state = static_cast<st::domain::AttachmentState>(state);
+    if (transfer_state == st::domain::AttachmentState::Completed ||
+        transfer_state == st::domain::AttachmentState::Failed ||
+        transfer_state == st::domain::AttachmentState::Cancelled) {
         FileHistoryEntry entry;
         entry.time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
         entry.direction = file_current_direction_;
         entry.name = file_current_name_;
         entry.bytes = file_current_total_;
-        if (transfer_state == st::domain::FileTransferState::Completed) {
+        if (transfer_state == st::domain::AttachmentState::Completed) {
             entry.result = QStringLiteral("成功");
-        } else if (transfer_state == st::domain::FileTransferState::Cancelled) {
+        } else if (transfer_state == st::domain::AttachmentState::Cancelled) {
             entry.result = QStringLiteral("已取消");
         } else {
             entry.result = file_current_error_.isEmpty() ? QStringLiteral("失败")
@@ -938,7 +1066,8 @@ void AppController::onLanAuthenticated(st::transport::TcpTransport* transport,
         audio_.get(), mic_.get(), folder_host_,
         [this](st::transport::TcpTransport* transport) {
             if (lan_server_ != nullptr) lan_server_->disposeTransport(transport);
-        });
+        },
+        message_repository_.get());
     runner->setClipboardSettings(settings_.clipboard_text_enabled,
                                  settings_.clipboard_push_on_connect,
                                  settings_.clipboard_image_enabled,
@@ -963,6 +1092,10 @@ void AppController::onLanAuthenticated(st::transport::TcpTransport* transport,
             [this](quint32 id, quint8 kind, quint8 result) {
                 onClipboardPasteApplied(id, kind, result);
             });
+    connect(raw, &LanSessionRunner::chatChanged, this, &AppController::chatChanged,
+            Qt::QueuedConnection);
+    connect(raw, &LanSessionRunner::chatChanged, chat_controller_.get(),
+            &ChatController::onPeerActivity, Qt::QueuedConnection);
     connect(raw, &LanSessionRunner::connected, this,
             [this, raw](const QString& peer, std::uint16_t version, std::uint32_t caps) {
                 if (lan_runner_.get() != raw) return;

@@ -13,14 +13,14 @@
 #include "st/host/app_controller.h"
 
 #ifndef ST_APP_VERSION
-#define ST_APP_VERSION "0.39.0-dev"
+#define ST_APP_VERSION "0.41.0"
 #endif
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     const QStringList args = app.arguments();
     if (args.contains(QStringLiteral("--version"))) {
-        std::printf("SimpleTouch Agent %s (Qt %s, protocol v1.12)\n", ST_APP_VERSION,
+        std::printf("SimpleTouch Agent %s (Qt %s, protocol v2.1)\n", ST_APP_VERSION,
                     qVersion());
         return 0;
     }
@@ -72,6 +72,15 @@ int main(int argc, char** argv) {
             window.activateWindow();
         }
     });
+
+    const int page_index = args.indexOf(QStringLiteral("--page"));
+    if (page_index >= 0 && page_index + 1 < args.size()) {
+        window.showPage(args.at(page_index + 1).toInt());
+    }
+    const int theme_index = args.indexOf(QStringLiteral("--theme"));
+    if (theme_index >= 0 && theme_index + 1 < args.size()) {
+        window.setDarkTheme(args.at(theme_index + 1) == QStringLiteral("dark"));
+    }
 
     window.show();
     std::printf("%s: window ready title='%s' trayAvailable=%d singleInstance=%d\n",

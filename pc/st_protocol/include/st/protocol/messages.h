@@ -1,6 +1,6 @@
-// Typed protocol messages — ported from Messages.cs (protocol v1.12).
-// Field types are wire-oriented: UTF-8 text is std::string bytes, binary payloads are
-// std::vector<uint8_t>. Conversion to QString happens at the domain/UI boundary.
+// Typed protocol messages (v2.0). Field types are wire-oriented: UTF-8 text is
+// std::string bytes, binary payloads are std::vector<uint8_t>. Conversion to QString
+// happens at the domain/UI boundary.
 #pragma once
 
 #include <array>
@@ -103,31 +103,56 @@ struct ClipboardSet {
     std::vector<std::uint8_t> data;  // UTF-8 bytes
 };
 
-struct FileOffer {
-    std::uint8_t transfer_id = 0;
-    std::string name;  // UTF-8
-    std::int64_t size = 0;
-    std::array<std::uint8_t, 32> sha256{};
-};
-
-struct FileAccept {
-    std::uint8_t transfer_id = 0;
-    std::uint8_t result = 0;
-};
-
-struct FileData {
-    std::uint8_t transfer_id = 0;
+// MSG_TEXT: one fragment of a UTF-8 message. id = (unix_ms << 16) | counter; all
+// fragments of one message share id/total and are sent contiguously.
+struct MsgText {
+    std::uint64_t id = 0;
+    std::uint64_t sent_at_ms = 0;
+    std::uint32_t total = 0;
+    bool fin = false;
     std::vector<std::uint8_t> data;
 };
 
-struct FileCancel {
-    std::uint8_t transfer_id = 0;
+// MSG_DELIVERED: batched delivery acknowledgement (1..32 ids per frame).
+struct MsgDelivered {
+    std::vector<std::uint64_t> ids;
+};
+
+// MSG_FILE_OFFER: full attachment metadata in one frame.
+struct MsgFileOffer {
+    std::uint64_t message_id = 0;  // 0 for folder downloads
+    std::uint32_t transfer_id = 0;
+    std::uint64_t sent_at_ms = 0;
+    std::uint8_t purpose = 0;      // attachment::purpose::Chat/FolderDownload
+    std::string name;              // UTF-8
+    std::int64_t size = 0;
+    std::array<std::uint8_t, 32> sha256{};
+    std::string caption;           // UTF-8, may be empty
+};
+
+struct MsgFileAccept {
+    std::uint32_t transfer_id = 0;
+    std::uint8_t result = 0;
+};
+
+struct MsgFileData {
+    std::uint32_t transfer_id = 0;
+    std::vector<std::uint8_t> data;
+};
+
+struct MsgFileCancel {
+    std::uint32_t transfer_id = 0;
     std::uint8_t reason = 0;
 };
 
-struct FileResult {
-    std::uint8_t transfer_id = 0;
+struct MsgFileResult {
+    std::uint32_t transfer_id = 0;
     std::uint8_t result = 0;
+};
+
+// Reserved P1; received frames are ignored.
+struct MsgTyping {
+    bool typing = false;
 };
 
 struct AudioReq {
@@ -213,6 +238,8 @@ struct FolderRootInfo {
     std::string name;
     std::string path;
     std::uint16_t item_count = 0;
+    bool writable = false;    // v2.1: phone may write/delete in this root
+    bool sync_ready = false;  // v2.1: sync service available for this root
 };
 
 struct FolderSync {
@@ -283,6 +310,143 @@ struct FolderPreview {
     std::vector<std::uint8_t> data;
 };
 
+// Two-way folder sync (v2.1 / 0.41.0).
+struct SyncChanged {
+    std::string root_id;
+    std::uint32_t generation = 0;
+};
+
+struct SyncBegin {
+    std::uint32_t session_id = 0;
+    std::string root_id;
+    std::uint8_t flags = 0;
+};
+
+struct SyncBeginAck {
+    std::uint32_t session_id = 0;
+    std::string root_id;
+    std::uint8_t result = 0;
+    std::uint32_t generation = 0;
+};
+
+struct SyncManifestEntry {
+    std::string path;
+    bool is_dir = false;
+    std::int64_t size = 0;
+    std::int64_t mtime_ms = 0;
+};
+
+struct SyncManifest {
+    std::uint32_t session_id = 0;
+    std::uint32_t generation = 0;
+    std::uint16_t seq = 0;
+    std::uint16_t total = 0;
+    bool fin = false;
+    bool truncated = false;
+    bool case_collision = false;
+    std::vector<SyncManifestEntry> entries;
+};
+
+struct SyncHashItem {
+    std::string path;
+    std::array<std::uint8_t, 32> sha256{};
+};
+
+struct SyncHashReq {
+    std::uint32_t session_id = 0;
+    std::uint16_t req_id = 0;
+    std::vector<std::string> paths;
+};
+
+struct SyncHash {
+    std::uint32_t session_id = 0;
+    std::uint16_t req_id = 0;
+    std::vector<SyncHashItem> items;
+};
+
+struct SyncMkdir {
+    std::uint32_t session_id = 0;
+    std::uint16_t req_id = 0;
+    std::vector<std::string> paths;
+};
+
+struct SyncDelete {
+    std::uint32_t session_id = 0;
+    std::uint16_t req_id = 0;
+    std::vector<std::string> paths;
+};
+
+struct SyncOpResult {
+    std::uint32_t session_id = 0;
+    std::uint16_t req_id = 0;
+    std::uint8_t op = 0;
+    std::uint8_t result = 0;
+    std::uint16_t failed = 0;
+};
+
+struct SyncPullReq {
+    std::uint32_t session_id = 0;
+    std::uint32_t xfer_id = 0;
+    std::string path;
+    std::int64_t expected_size = 0;
+    std::int64_t expected_mtime_ms = 0;
+};
+
+struct SyncPullBegin {
+    std::uint32_t session_id = 0;
+    std::uint32_t xfer_id = 0;
+    std::string path;
+    std::int64_t size = 0;
+    std::int64_t mtime_ms = 0;
+    std::array<std::uint8_t, 32> sha256{};
+    std::int64_t offset = 0;
+};
+
+struct SyncPushBegin {
+    std::uint32_t session_id = 0;
+    std::uint32_t xfer_id = 0;
+    std::string path;
+    std::int64_t size = 0;
+    std::int64_t mtime_ms = 0;
+    std::array<std::uint8_t, 32> sha256{};
+    std::uint8_t flags = 0;
+};
+
+struct SyncFileAccept {
+    std::uint32_t session_id = 0;
+    std::uint32_t xfer_id = 0;
+    std::uint8_t result = 0;
+};
+
+struct SyncFileData {
+    std::uint32_t session_id = 0;
+    std::uint32_t xfer_id = 0;
+    std::int64_t offset = 0;
+    bool fin = false;
+    std::vector<std::uint8_t> data;
+};
+
+struct SyncFileResult {
+    std::uint32_t session_id = 0;
+    std::uint32_t xfer_id = 0;
+    std::uint8_t result = 0;
+    std::string detail;
+};
+
+struct SyncEnd {
+    std::uint32_t session_id = 0;
+    std::uint8_t result = 0;
+    std::uint32_t added = 0;
+    std::uint32_t updated = 0;
+    std::uint32_t deleted = 0;
+    std::uint32_t conflicts = 0;
+    std::uint32_t failed = 0;
+};
+
+struct SyncCancel {
+    std::uint32_t session_id = 0;
+};
+
 struct LanInfo {
     std::uint8_t flags = 0;
     std::uint16_t port = 0;
@@ -313,11 +477,15 @@ struct Unknown {
 using Message = std::variant<
     Hello, Ready, MouseMove, MouseButton, MouseScroll, Key, Text, Hotkey, HotkeyKeys,
     GamepadTap, GamepadBtn, GamepadAxis, TaskbarSync, TaskbarAction, TaskbarIconRequest,
-    TaskbarIcon, ClipboardSet, FileOffer, FileAccept, FileData, FileCancel, FileResult,
-    AudioReq, AudioCfg, AudioData, AudioStat, AudioStop, ClipboardImage, ClipboardImageAck,
-    ClipboardPaste, ClipboardPasteAck, MicReq, MicCfg, MicData, MicStat, MicStop, FolderSync,
+    TaskbarIcon, ClipboardSet, MsgText, MsgDelivered, MsgFileOffer, MsgFileAccept,
+    MsgFileData, MsgFileCancel, MsgFileResult, MsgTyping, AudioReq, AudioCfg, AudioData,
+    AudioStat, AudioStop, ClipboardImage, ClipboardImageAck, ClipboardPaste,
+    ClipboardPasteAck, MicReq, MicCfg, MicData, MicStat, MicStop, FolderSync,
     FolderListRequest, FolderList, FolderAction, FolderResult, FolderThumbRequest, FolderThumb,
-    FolderPreviewRequest, FolderPreview, LanInfo, LanInfoRequest, Ping, Pong, Bye, Unknown>;
+    FolderPreviewRequest, FolderPreview, SyncChanged, SyncBegin, SyncBeginAck, SyncManifest,
+    SyncHashReq, SyncHash, SyncMkdir, SyncDelete, SyncOpResult, SyncPullReq, SyncPullBegin,
+    SyncPushBegin, SyncFileAccept, SyncFileData, SyncFileResult, SyncEnd, SyncCancel,
+    LanInfo, LanInfoRequest, Ping, Pong, Bye, Unknown>;
 
 struct ParsedFrame {
     std::uint8_t seq = 0;

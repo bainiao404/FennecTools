@@ -54,6 +54,9 @@ object MiIcons {
     @DrawableRes val Tablet: Int = R.drawable.ic_mi_tablet
     @DrawableRes val Play: Int = R.drawable.ic_mi_play
     @DrawableRes val Pause: Int = R.drawable.ic_mi_pause
+    // 0.40.0 消息中心
+    @DrawableRes val Chat: Int = R.drawable.ic_mi_chat
+    @DrawableRes val ArrowLeft: Int = R.drawable.ic_mi_arrow_left
 }
 
 /**

@@ -1,6 +1,6 @@
 # SimpleTouch 通信协议规范
 
-> **协议版本 v1**（HELLO.ver u16 恒为 1）｜ 修订 v1.1（0.7.0）：新增 HOTKEY_KEYS(0x23) 与 caps bit4 CUSTOM_KEYS，向后兼容 ｜ 修订 v1.2（0.8.0）：新增 FILE_* 文件互传家族(0x31–0x35) 与 caps bit5 FILE，向后兼容 ｜ 修订 v1.3（0.21.0）：新增 GAMEPAD_TAP(0x24) 与 caps bit6 GAMEPAD（虚拟手柄注入），向后兼容 ｜ 修订 v1.4（0.22.0）：新增 GAMEPAD_BTN(0x25) 与 caps bit7 GAMEPAD_BTN（按住式手柄键），向后兼容 ｜ 修订 v1.5（0.23.0）：新增 GAMEPAD_AXIS(0x26) 与 caps bit8 GAMEPAD_AXIS（虚拟手柄摇杆轴），向后兼容 ｜ 修订 v1.6（0.24.0）：新增 TASKBAR_* 任务栏镜像家族(0x27–0x2A) 与 caps bit9 TASKBAR，向后兼容 ｜ 修订 v1.7（0.26.0）：新增 AUDIO_* 音频镜像家族(0x36–0x3A) 与 caps bit10 AUDIO，向后兼容 ｜ 修订 v1.8（0.30.0）：新增 CLIPBOARD_IMAGE(0x3B)/CLIPBOARD_IMAGE_ACK(0x3C) 剪贴板图片同步与 caps bit11 CLIPBOARD_IMAGE，向后兼容 ｜ 修订 v1.9（0.31.0）：新增 CLIPBOARD_PASTE(0x3D)/CLIPBOARD_PASTE_ACK(0x3E) 手机→PC 快捷粘贴与 caps bit12 CLIPBOARD_PASTE，向后兼容 ｜ 修订 v1.10（0.33.0）：新增 MIC_* 手机麦克风输入家族(0x3F/0x42–0x45) 与 caps bit13 MIC（手机→PC 音频上行，PC 经虚拟声卡交付给应用），向后兼容 ｜ 修订 v1.11（0.36.0）：新增 FOLDER_* PC 文件夹映射家族(0x46–0x4E) 与 caps bit14 FOLDER（只读浏览/打开/下载/预览，PC 端配置目录），向后兼容 ｜ 修订 v1.12（0.37.0）：新增局域网 TCP 通道（PC Server/Android Client，认证前导 + UDP 主动发现）、LAN_INFO(0x51)/LAN_INFO_REQ(0x52) 与 caps bit15 LAN、BYE(5) 传输切换，向后兼容 ｜ 定稿：2026-11-17 ｜ 状态：M0 基线
+> **协议版本 v2.1**（HELLO.ver u16 = 2；0.41.0 起，additive）｜ v2.0 基础上新增双向文件夹同步 `SYNC_*`(0x68–0x78)、caps bit17 `FOLDER_SYNC`、`FOLDER_SYNC` root flags bit1/2；`HELLO.ver` 仍为 2，旧 0.40 对端可互连但不具备同步能力｜ v2.0：消息中心 `MSG_*`(0x60–0x67)，`FILE_*`(0x31–0x35) 退役；caps bit5 改为 `ATTACHMENT`、新增 bit16 `CHAT`｜ **不兼容 v1**：HELLO.ver≠2 → BYE(3) 并断开｜ 定稿：2026-11-28
 > 本文件是协议的**唯一权威来源**。任何变更必须先改本文件与 `test-vectors.json`，再动双端实现（三同步原则）。
 > 双端编解码单测必须加载同一份 `docs/protocol/test-vectors.json`。
 
@@ -114,11 +114,7 @@ mode: 1=令牌认证；2=配对
 | 0x29 | TASKBAR_ICON_REQ | 手机→PC | 16 | 请求应用图标（v1.6/0.24.0，拉取模式） |
 | 0x2A | TASKBAR_ICON | PC→手机 | ≥17 | 应用图标数据（PNG，可分帧；v1.6/0.24.0） |
 | 0x30 | CLIPBOARD_SET | 双向 | ≥1 | 剪贴板同步（可分帧） |
-| 0x31 | FILE_OFFER | 发起→接收 | 可变（≤297） | 文件互传元数据通告（v1.2/0.8.0，见 §4） |
-| 0x32 | FILE_ACCEPT | 接收→发起 | 2 | 文件互传应答（同意/拒绝/忙） |
-| 0x33 | FILE_DATA | 发起→接收 | 1..4096 | 文件数据块（数据 ≤4095B） |
-| 0x34 | FILE_CANCEL | 双向 | 2 | 取消进行中的传输 |
-| 0x35 | FILE_RESULT | 接收→发起 | 2 | 传输结果（校验/写入） |
+| 0x31–0x35 | ~~FILE_*~~ | — | — | **v2.0 退役，ID 永久保留**（由 `MSG_FILE_*` 取代） |
 | 0x36 | AUDIO_REQ | 手机→PC | 1 | 音频镜像启停请求（v1.7/0.26.0，PC 端 WASAPI loopback 采集→AAC 推流） |
 | 0x37 | AUDIO_CFG | PC→手机 | ≥11 | 音频流参数通告（codec/采样率/声道/码率/ASC，见 §4） |
 | 0x38 | AUDIO_DATA | PC→手机 | 1..4095 | AAC 音频帧（数据 ≤4095B，一帧=1024 样本） |
@@ -137,7 +133,7 @@ mode: 1=令牌认证；2=配对
 | 0x47 | FOLDER_LIST_REQ | 手机→PC | ≥22 | 目录列表请求（v1.11/0.36.0，rootId+相对路径+分页起点） |
 | 0x48 | FOLDER_LIST | PC→手机 | 可变（≤4096） | 目录列表（v1.11/0.36.0，按字节装填分页，见 §4） |
 | 0x49 | FOLDER_ACTION | 手机→PC | ≥21 | 文件/文件夹动作（v1.11/0.36.0：打开/定位/下载/打开目录） |
-| 0x4A | FOLDER_RESULT | PC→手机 | 4 | 动作结果回执（v1.11/0.36.0，下载后续走 FILE_*） |
+| 0x4A | FOLDER_RESULT | PC→手机 | 4 | 动作结果回执（v1.11/0.36.0，下载后续走 `MSG_FILE_*`） |
 | 0x4B | FOLDER_THUMB_REQ | 手机→PC | 16 | 请求缩略图（v1.11/0.36.0，拉取模式） |
 | 0x4C | FOLDER_THUMB | PC→手机 | ≥17 | 缩略图 PNG（v1.11/0.36.0，可分帧） |
 | 0x4D | FOLDER_PREVIEW_REQ | 手机→PC | ≥22 | 图片/文本预览请求（v1.11/0.36.0） |
@@ -147,6 +143,31 @@ mode: 1=令牌认证；2=配对
 | 0x50 | BYE | 双向 | 1 | 优雅断开 |
 | 0x51 | LAN_INFO | PC→手机 | 21 + nameLen + 4×n | 局域网端点与配对状态（v1.12/0.37.0，见 §4） |
 | 0x52 | LAN_INFO_REQ | 手机→PC | 0 | 请求刷新 LAN_INFO（v1.12/0.37.0） |
+| 0x60 | MSG_TEXT | 双向 | 22..4096 | 文本消息分帧（v2.0/0.40.0，data ≤4070B，flags bit0=FIN） |
+| 0x61 | MSG_DELIVERED | 双向 | 9..257 | 批量送达回执（count 1..32，每 id u64 LE） |
+| 0x62 | MSG_FILE_OFFER | 发起→接收 | ≥64 | 附件元数据（v2.0/0.40.0，见 §4） |
+| 0x63 | MSG_FILE_ACCEPT | 接收→发起 | 5 | 附件接收应答（0=接受 1=拒绝 2=忙） |
+| 0x64 | MSG_FILE_DATA | 发起→接收 | 5..4096 | 附件数据块（data ≤4092B） |
+| 0x65 | MSG_FILE_CANCEL | 双向 | 5 | 取消附件传输 |
+| 0x66 | MSG_FILE_RESULT | 接收→发起 | 5 | 附件终态回执（校验/写入/取消/大小） |
+| 0x67 | MSG_TYPING | 双向 | 1 | 输入中提示（预留，当前忽略） |
+| 0x68 | SYNC_CHANGED | PC→手机 | 20 | 根目录变更通知（v2.1/0.41.0，触发自动同步） |
+| 0x69 | SYNC_BEGIN | 手机→PC | 21 | 开始一次同步会话（rootId/sessionId） |
+| 0x6A | SYNC_BEGIN_ACK | PC→手机 | 25 | 会话受理/拒绝 + generation |
+| 0x6B | SYNC_MANIFEST | PC→手机 | 15+ | PC inventory 分页（v2.1/0.41.0，见 §4） |
+| 0x6C | SYNC_HASH_REQ | 手机→PC | 8+ | 冲突路径批量 SHA-256 查询 |
+| 0x6D | SYNC_HASH | PC→手机 | 8+ | SHA-256 查询响应（path + 32B） |
+| 0x6E | SYNC_MKDIR | 手机→PC | 8+ | PC 侧批量建目录 |
+| 0x6F | SYNC_DELETE | 手机→PC | 8+ | PC 侧批量删除 |
+| 0x70 | SYNC_OP_RESULT | PC→手机 | 10 | 批量 mkdir/delete 结果 |
+| 0x71 | SYNC_PULL_REQ | 手机→PC | 26+ | 请求 PC→手机文件（带期望元数据） |
+| 0x72 | SYNC_PULL_BEGIN | PC→手机 | 66+ | 拉取开始（size/mtime/SHA/offset） |
+| 0x73 | SYNC_PUSH_BEGIN | 手机→PC | 59+ | 手机→PC 上传开始 |
+| 0x74 | SYNC_FILE_ACCEPT | PC→手机 | 9 | 上传接受/拒绝 |
+| 0x75 | SYNC_FILE_DATA | 双向 | 17+ | 文件块（xferId + offset + FIN） |
+| 0x76 | SYNC_FILE_RESULT | 双向 | 10+ | 文件终态（校验/IO/取消/变更） |
+| 0x77 | SYNC_END | 手机→PC | 25 | 会话结束统计 |
+| 0x78 | SYNC_CANCEL | 双向 | 4 | 取消会话/传输 |
 
 ## 4. 载荷字段定义
 
@@ -158,7 +179,7 @@ mode: 1=令牌认证；2=配对
 └─────────┴─────────┴──────────┴────────────────┘
 ```
 
-- ver：协议版本，当前 = 1。主版本不一致 → 回 BYE(3) 并断开
+- ver：协议版本，当前 = **2**。主版本不一致 → 回 BYE(3) 并断开（v2.0 不兼容 v1 客户端）
 - caps 能力位（bit0 起）：
 
 | bit | 名称 | 含义 |
@@ -168,7 +189,7 @@ mode: 1=令牌认证；2=配对
 | 2 | MACROS (0x04) | 支持宏 |
 | 3 | CONSUMER (0x08) | 支持媒体/consumer 动作（经 HOTKEY 通道） |
 | 4 | CUSTOM_KEYS (0x10) | 支持自定义快捷键键序直传（HOTKEY_KEYS，v1.1/0.7.0 起） |
-| 5 | FILE (0x20) | 支持文件互传（FILE_* 家族 0x31–0x35，v1.2/0.8.0 起） |
+| 5 | ATTACHMENT (0x20) | 支持附件传输（`MSG_FILE_*` 0x62–0x66：聊天附件 + 共享文件夹下载；v2.0/0.40.0 起，取代原 FILE 位） |
 | 6 | GAMEPAD (0x40) | 支持手柄注入（GAMEPAD_TAP，v1.3/0.21.0 起；仅当 PC 端虚拟手柄就绪时置位） |
 | 7 | GAMEPAD_BTN (0x80) | 支持按住式手柄键（GAMEPAD_BTN，v1.4/0.22.0 起；与 bit6 同条件，仅当 PC 端虚拟手柄就绪时置位） |
 | 8 | GAMEPAD_AXIS (0x100) | 支持虚拟手柄摇杆轴（GAMEPAD_AXIS，v1.5/0.23.0 起；与 bit6 同条件，仅当 PC 端虚拟手柄就绪时置位） |
@@ -179,6 +200,11 @@ mode: 1=令牌认证；2=配对
 | 13 | MIC (0x2000) | 支持手机麦克风输入（MIC_* 家族 0x3F/0x42–0x45，v1.10/0.33.0 起；**动态位**——仅当 PC 端 MF AAC 解码器可用且能解析出「虚拟声卡渲染端点 + 对应录音端点」时置位；手机端置位表示具备采集/编码能力） |
 | 14 | FOLDER (0x4000) | 支持 PC 文件夹映射（FOLDER_* 家族 0x46–0x4E，v1.11/0.36.0 起；**静态位**——目录枚举/ShellExecute/Shell 缩略图无外部依赖，PC 端无条件置位；手机端置位表示具备浏览/预览能力） |
 | 15 | LAN (0x8000) | 支持局域网 TCP 通道（v1.12/0.37.0 起；**静态位**——PC=可提供 TCP 监听，手机=具备 TCP 客户端与配对能力；当前是否可用由 `LAN_INFO.flags` 动态告知） |
+| 16 | CHAT (0x10000) | 支持文本消息与送达回执（`MSG_TEXT` 0x60 / `MSG_DELIVERED` 0x61 + 会话 UI；v2.0/0.40.0 起；**静态位**） |
+| 17 | FOLDER_SYNC (0x20000) | 支持双向文件夹自动同步（`SYNC_*` 0x68–0x78，v2.1/0.41.0 起；**静态位**——PC 具备同步服务，手机具备 SAF 扫描/写入；是否建立会话由手机 profile 的链路配置决定） |
+
+> 以下 §4 各子节中的「兼容」注记描述 **v1.x 内部演进**（当时主版本恒为 1）。自 v2.0 起不再向后兼容：
+> `HELLO.ver != 2` 直接 BYE(3)，旧客户端无法建立会话。
 
 ### MOUSE_MOVE (0x10)：`dx:i16, dy:i16`（已含加速度的最终增量）
 
@@ -364,39 +390,64 @@ item 结构：
   手机端组件入口按 bit9 灰显降级（text 组件先例）
 - 兼容：旧 PC 按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；主版本仍为 1
 
-### FILE_* (0x31–0x35)：文件互传（v1.2/0.8.0 新增，双向）
+### MSG_* (0x60–0x67)：消息中心（v2.0/0.40.0 新增，双向）
 
-**单 RFCOMM 会话内多路复用**；同一时刻只允许一个传输进行，新的 OFFER 回「忙」。所有消息首字节均为 `tid:u8`（发起方分配，会话内自增）。
+**单会话内文本与附件多路复用**；文本分帧可与其他类型交错，附件同一时刻只允许一个传输（统一附件队列在服务层，最多 8 项）。`MSG_FILE_*` 取代原 `FILE_*`，`tid` 扩为 `u32`，OFFER 单帧携带完整元数据与用途。
 
 | type | 名称 | 方向 | payload |
 | ---- | ---- | ---- | ---- |
-| 0x31 | FILE_OFFER | 发起→接收 | `[tid:u8][nameLen:u8][name:UTF-8≤255B][size:u64 LE][sha256:32B]` |
-| 0x32 | FILE_ACCEPT | 接收→发起 | `[tid:u8][result:u8]` |
-| 0x33 | FILE_DATA | 发起→接收 | `[tid:u8][data:≤4095B]` |
-| 0x34 | FILE_CANCEL | 双向 | `[tid:u8][reason:u8]` |
-| 0x35 | FILE_RESULT | 接收→发起 | `[tid:u8][result:u8]` |
+| 0x60 | MSG_TEXT | 双向 | `[id:u64][sentAt:u64][total:u32][flags:u8][data:≤4070B]` |
+| 0x61 | MSG_DELIVERED | 双向 | `[count:u8][id:u64 × count]`（count 1..32） |
+| 0x62 | MSG_FILE_OFFER | 发起→接收 | `[id:u64][tid:u32][sentAt:u64][purpose:u8][nameLen:u8][name][size:u64][sha256:32B][captionLen:u8][caption]` |
+| 0x63 | MSG_FILE_ACCEPT | 接收→发起 | `[tid:u32][result:u8]` |
+| 0x64 | MSG_FILE_DATA | 发起→接收 | `[tid:u32][data:≤4092B]` |
+| 0x65 | MSG_FILE_CANCEL | 双向 | `[tid:u32][reason:u8]` |
+| 0x66 | MSG_FILE_RESULT | 接收→发起 | `[tid:u32][result:u8]` |
+| 0x67 | MSG_TYPING | 双向 | `[typing:u8]`（预留，当前不发送、收到忽略） |
 
-- nameLen：文件名 UTF-8 字节数，≤255；接收方须**消毒**（剥离路径分隔符）并处理重名后落盘
-- size：文件字节数；接收方累计 DATA 字节 == size 即传输结束（**无 FIN 位**，结束由累计字节数判定）
-- sha256：源文件完整内容的 SHA-256（发起方发送前一次性算好）；接收方边写边算，完成后比对得出 RESULT
-- ACCEPT result：`0`=同意，`1`=拒绝，`2`=忙（已有传输进行中）
-- RESULT result：`0`=校验通过，`1`=哈希不符，`2`=大小不符，`3`=写入失败
-- CANCEL reason：`0`=用户取消，`1`=源读取失败，`2`=接收端错误，`3`=超时
+**MSG_TEXT**
+
+- `id = (unix_ms << 16) | counter`，会话内唯一且非 0；接收端保留最近 1024 个 id 去重。
+- `sentAt` 仅用于展示；排序以本地存储的 `localSeq` 为准。
+- `total` 为完整 UTF-8 字节数（1..16384）；同一消息所有分片 `id/total/sentAt` 一致，且连续发送、不与其他 `MSG_TEXT` 交错。
+- `flags` bit0=FIN；单帧 `data` ≤4070B 且不超过 `total`。非法/超时/同 id 内容不一致：丢弃并记录（不打印正文）。
+
+**MSG_DELIVERED**
+
+- 文本完整接收后发送；附件在 `MSG_FILE_RESULT(0)` 后发送。每帧最多 32 个 id，同一 id 不重复发送。
+- 仅送达回执，无已读回执；本地未读仅由接收端 UI 清除。
+
+**MSG_FILE_OFFER**
+
+- `id`：聊天文件=消息 id；共享文件夹下载=0。
+- `tid`：发送端自增 `u32`，统一附件队列内唯一。
+- `purpose`：`0`=CHAT，`1`=FOLDER_DOWNLOAD。
+- `name`/`caption` 各 ≤255B；文件名接收方须消毒并处理重名。
+- `size`/`sha256`：源文件字节数与 SHA-256；接收方累计 DATA 字节 == size 即结束（无 FIN 位）。
+- ACCEPT result：`0`=接受，`1`=拒绝，`2`=忙（已有传输）。
+- RESULT result：`0`=校验通过，`1`=哈希不符，`2`=写入失败，`3`=已取消，`4`=大小不符。
+- CANCEL reason：`0`=用户取消，`1`=源读取失败，`2`=接收端错误，`3`=超时。
 
 时序：
 
 ```text
-发起方(先整文件 SHA-256) → FILE_OFFER → 接收方应答 FILE_ACCEPT
-  → (同意) FILE_DATA × n → (累计字节==size) 接收方校验 → FILE_RESULT → 结束
-  → (拒绝/忙/超时) 结束
-任一方可随时 FILE_CANCEL；断线时双方重置传输状态并删除未完成文件
+文本：
+A: MSG_TEXT(id=1,total=12,FIN) ───────────────▶ B
+B: MSG_DELIVERED(count=1,id=1) ◀──────────────
+
+附件（A→B）：
+A: MSG_FILE_OFFER(id=9,tid=3,purpose=CHAT,name,size,sha,caption) ▶ B
+B: MSG_FILE_ACCEPT(tid=3,0) ◀────────────────
+A: MSG_FILE_DATA(tid=3) × n ──────────────────▶ B
+B: MSG_FILE_RESULT(tid=3,0) ◀─────────────────
+B: MSG_DELIVERED(count=1,id=9) ◀──────────────
+任一方可随时 MSG_FILE_CANCEL；断线时双方重置传输状态并删除未完成文件
 ```
 
-- **两端均自动接收**（0.8.0 产品决策：PC 存入设置目录，手机存入系统下载；手机端交互退化为互传历史界面）：ACCEPT 应在秒级返回，发起方应答超时设 5s（超时即视为链路异常）
-
-- FILE_DATA **不经**输入事件通道：安卓端直走 `RfcommServer.send`（阻塞写即天然背压，避免 UNLIMITED 队列堆积），PC 端走 `SendAsync` 同理
-- 门控：HELLO.caps bit5（FILE）；两端各自按**对端** caps 门控发送入口
-- 兼容：旧端按「未知 type 丢弃」忽略（见 §6）
+- **两端均自动接收**（产品决策）：PC 存入设置目录，手机存入系统下载；ACCEPT 应在秒级返回，发起方应答超时 5s。
+- `MSG_FILE_DATA` **不经**输入事件通道：安卓端直走 `RfcommServer.send`（阻塞写即天然背压），PC 端走 `SendAsync` 同理。
+- 门控：HELLO.caps bit5 `ATTACHMENT`（附件）与 bit16 `CHAT`（文本）；两端按**对端** caps 门控入口。
+- `FILE_*` 0x31–0x35 退役且永久保留，不得复用。
 
 ### AUDIO_* (0x36–0x3A)：音频镜像（v1.7/0.26.0 新增）
 
@@ -425,7 +476,7 @@ PC 端把**默认渲染端点的播放混音**（WASAPI loopback，镜像模式�
   缓冲毫秒数，underrunCount=欠载累计次数，droppedFrames=队列溢出丢弃累计帧数
 - AUDIO_STOP reason：`1`=正常停止（PC 端主动停），`2`=启动失败/采集异常，`3`=挂起（文件互传
   带宽互斥，PC 端暂停推送；互传结束后 PC 重发 AUDIO_CFG+DATA 恢复，手机状态机自动承接）
-- 语义约束：AUDIO_DATA **不经**输入事件通道——PC 端走 `SendAsync`（与 FILE_DATA 同背压语义），
+- 语义约束：AUDIO_DATA **不经**输入事件通道——PC 端走 `SendAsync`（与 MSG_FILE_DATA 同背压语义），
   手机端在 BT 读线程直收直喂有界队列（满则丢弃计数，绝不无界堆积）；音频帧与输入事件经同一
   RFCOMM 会话复用，发送侧串行化
 - 路由模式（0.28.0）：PC 端可在**镜像模式**（采集系统默认端点，本机扬声器照常出声）与**驱动模式**
@@ -475,7 +526,7 @@ PC 只发控制/诊断帧。手机端以 MIC_REQ 控制启停，PC 以 MIC_STOP 
   初始化失败/CFG 超时），`3`=挂起（**保留**，当前不发送——麦克风与大块传输互斥未启用），
   `4`=端点冲突（与音频镜像/驱动模式共用同一虚拟声卡，继续渲染会形成回环啸叫）
 - 语义约束：MIC_DATA **不经**输入事件通道——手机端直调 `RfcommServer.send`（阻塞写=天然背压，
-  同 FILE_DATA/AUDIO_DATA 惯例），PC 侧 BT 读线程只入队（有界 drop-oldest，绝不无界堆积）；
+  同 MSG_FILE_DATA/AUDIO_DATA 惯例），PC 侧 BT 读线程只入队（有界 drop-oldest，绝不无界堆积）；
   音频帧与输入事件经同一 RFCOMM 会话复用，发送侧串行化
 - 交付语义：PC 端**本地路由**（渲染到哪个虚拟声卡、是否自动切换系统默认录音设备）不经协议通告；
   MIC_* 帧/caps 位/版本号全部不感知
@@ -505,7 +556,7 @@ CLIPBOARD_PASTE 手动快捷粘贴，不进入同步链路；手机→PC 文本�
   直接丢弃旧 id 的半成品（**latest-wins**，剪贴板语义天然只关心最新内容），不回 ACK
 - ACK result：`0`=已入库，`1`=图片解码失败（非 PNG/损坏），`2`=超限或累计字节 ≠ total 丢弃，
   `3`=被新图取代，`4`=本端已关闭图片同步（手机设置开关关闭）无法接收
-- 语义约束：CLIPBOARD_IMAGE **不经**输入事件通道——PC 端走 `SendAsync`（与 FILE_DATA/AUDIO_DATA 同背压
+- 语义约束：CLIPBOARD_IMAGE **不经**输入事件通道——PC 端走 `SendAsync`（与 MSG_FILE_DATA/AUDIO_DATA 同背压
   语义），与文本 CLIPBOARD_SET、鼠标键盘事件经同一 RFCOMM 会话复用，**发送侧剪贴板帧统一串行化**
   （同一队列单消费者，避免两组分帧在链路上交错）
 - 带宽互斥：单张图片推送期间 PC 端暂停音频镜像（`AUDIO_STOP(reason=3)` 挂起），推送结束后自动
@@ -540,7 +591,7 @@ CLIPBOARD_PASTE 手动快捷粘贴，不进入同步链路；手机→PC 文本�
 - ACK result：`0`=已写剪贴板且已注入 Ctrl+V（**不保证目标应用接受粘贴**，管理员窗口受 UIPI 限制），
   `1`=剪贴板写入/按键注入失败，`2`=超限/累计长度不符/参数不一致丢弃，`3`=图片解码失败，`4`=被新 id 取代
 - 语义约束：CLIPBOARD_PASTE 从手机端专用发送线程直走 `RfcommServer.send`（阻塞写即背压，
-  同 FILE_DATA 约定），与触摸板等输入事件按帧串行复用链路
+  同 MSG_FILE_DATA 约定），与触摸板等输入事件按帧串行复用链路
 - 门控：HELLO.caps bit12（CLIPBOARD_PASTE）——**静态位**；PC 端声明“可接收并执行快捷粘贴”，
   手机端声明“可发起快捷粘贴”。旧 PC 无此位 → 手机端 UI 禁用/提示；旧手机不会发送此消息
 - 兼容：旧 PC 按「未知 type 丢弃」忽略 0x3D；主版本仍为 1
@@ -566,7 +617,7 @@ PC 端把用户配置的**共享文件夹**（最多 8 个，配置只存在于 
 **FOLDER_SYNC**
 - `count`：0..8；>8 为协议错误。
 - root 结构：`[id:16B][flags:u8][nameLen:u8][name:UTF-8 ≤64B][pathLen:u16][path:UTF-8 ≤400B][itemCount:u16]`
-- flags：bit0 = 目录当前可用（存在且可读）；其余位保留恒 0。
+- flags：bit0 = 目录当前可用（存在且可读）；bit1 = PC 已允许手机写入（WRITABLE）；bit2 = 同步服务就绪（SYNC_READY）；其余位保留恒 0。v1.11 旧手机忽略 bit1/2。
 - id：`MD5(规范化小写完整路径)` 前 16B（32 位小写 hex 为双端字符串键）——路径不变则跨会话稳定；
   路径变更即新 id，旧绑定失效（手机显示「文件夹不可用」，可在属性面板重选）。
 - path：仅用于展示（PC 本地绝对路径，可被码点截断到 400B）；手机不用于任何文件操作。
@@ -590,11 +641,11 @@ PC 端把用户配置的**共享文件夹**（最多 8 个，配置只存在于 
 
 **FOLDER_ACTION / FOLDER_RESULT**
 - action：`1`=OPEN（PC 默认应用打开文件/目录）、`2`=REVEAL（资源管理器选中文件；目录=打开）、
-  `3`=DOWNLOAD（PC 发起 FILE_OFFER，手机自动接收）、`4`=OPEN_FOLDER（资源管理器打开目录）；
+  `3`=DOWNLOAD（PC 发起 MSG_FILE_OFFER，手机自动接收）、`4`=OPEN_FOLDER（资源管理器打开目录）；
   `5`=PREVIEW 仅用于 FOLDER_RESULT 的预览错误回执。其余值为协议错误。
 - result：`0`=OK、`1`=NOT_FOUND、`2`=DENIED（路径越界/权限/可执行文件被禁）、`3`=FAILED、
   `4`=BUSY（文件互传占用）、`5`=UNSUPPORTED（不支持的类型/目录不可下载）、`6`=TOO_LARGE。
-- DOWNLOAD 的 `result=0` 仅表示**已受理**：文件传输结果由既有 FILE_RESULT 闭环；互传占用时回 BUSY。
+- DOWNLOAD 的 `result=0` 仅表示**已受理**：文件传输结果由 MSG_FILE_RESULT 闭环；互传占用时回 BUSY。
 - OPEN 默认拒绝可执行/脚本扩展名，除非 PC 设置开启「允许手机打开可执行文件」（见 §4.4 安全）。
 
 **FOLDER_THUMB_REQ / FOLDER_THUMB**
@@ -622,6 +673,54 @@ PC 端把用户配置的**共享文件夹**（最多 8 个，配置只存在于 
 - 旧 PC 按「未知 type 丢弃」忽略 0x46–0x4E；旧手机忽略 caps 未知 bit；主版本仍为 1。
 - 安全：所有路径必须经 PC `FolderPathPolicy` 校验（root 前缀 + 拒绝 `..`/绝对路径/ADS/reparse）；
   目录枚举跳过 hidden/system/reparse；仅读；下载不执行；OPEN 可执行文件默认拒（PC 设置可开）。
+
+
+### SYNC_* (0x68–0x78)：双向文件夹同步（v2.1/0.41.0 新增）
+
+手机是唯一计划/冲突裁决方；PC 只提供 inventory、哈希与文件/目录原语。同一 PC root 全局串行同步。
+
+| type | 名称 | 方向 | payload |
+| ---- | ---- | ---- | ---- |
+| 0x68 | SYNC_CHANGED | PC→手机 | `[rootId:16B][generation:u32]` |
+| 0x69 | SYNC_BEGIN | 手机→PC | `[sessionId:u32][rootId:16B][flags:u8]` |
+| 0x6A | SYNC_BEGIN_ACK | PC→手机 | `[sessionId:u32][rootId:16B][result:u8][generation:u32]` |
+| 0x6B | SYNC_MANIFEST | PC→手机 | `[sessionId][generation][seq:u16][total:u16][flags:u8][count:u16][entry × count]` |
+| 0x6C | SYNC_HASH_REQ | 手机→PC | `[sessionId][reqId:u16][count:u16][path × count]` |
+| 0x6D | SYNC_HASH | PC→手机 | `[sessionId][reqId:u16][count:u16][item × count]` |
+| 0x6E | SYNC_MKDIR | 手机→PC | `[sessionId][reqId:u16][count:u16][path × count]` |
+| 0x6F | SYNC_DELETE | 手机→PC | `[sessionId][reqId:u16][count:u16][path × count]` |
+| 0x70 | SYNC_OP_RESULT | PC→手机 | `[sessionId][reqId:u16][op:u8][result:u8][failed:u16]` |
+| 0x71 | SYNC_PULL_REQ | 手机→PC | `[sessionId][xferId:u32][pathLen:u16][relPath][expectedSize:u64][expectedMtime:u64]` |
+| 0x72 | SYNC_PULL_BEGIN | PC→手机 | `[sessionId][xferId][pathLen][relPath][size:u64][mtime:u64][sha256:32B][offset:u64]` |
+| 0x73 | SYNC_PUSH_BEGIN | 手机→PC | `[sessionId][xferId][pathLen][relPath][size:u64][mtime:u64][sha256:32B][flags:u8]` |
+| 0x74 | SYNC_FILE_ACCEPT | PC→手机 | `[sessionId][xferId][result:u8]` |
+| 0x75 | SYNC_FILE_DATA | 双向 | `[sessionId][xferId][offset:u64][flags:u8][data:≤4079B]` |
+| 0x76 | SYNC_FILE_RESULT | 双向 | `[sessionId][xferId][result:u8][detailLen:u8][detail]` |
+| 0x77 | SYNC_END | 手机→PC | `[sessionId][result:u8][added:u32][updated:u32][deleted:u32][conflicts:u32][failed:u32]` |
+| 0x78 | SYNC_CANCEL | 双向 | `[sessionId]` |
+
+- rootId：同 `FOLDER_SYNC` root id（32 位小写 hex）；relPath：POSIX 风格相对路径，≤1024B、
+  深度 ≤32，禁止空段/`.`/`..`/绝对路径/NUL。
+- `SYNC_MANIFEST.flags`：bit0=FIN、bit1=TRUNCATED（扫描超限/跳过）、bit2=CASE_COLLISION；
+  entry.flags bit0=目录。`total` 为 inventory 总条目数（≤20,000）；手机收齐连续且 FIN 后才规划。
+- `SYNC_BEGIN.flags` V1 恒 0。`SYNC_BEGIN_ACK.result`：0=OK、1=DENIED、2=NOT_FOUND、3=BUSY、4=UNSUPPORTED。
+- `SYNC_HASH` item：`[pathLen:u16][path][sha256:32B]`；未知/越界路径返回全 0 SHA。
+- `SYNC_OP_RESULT`：op `1=MKDIR`、`2=DELETE`；result `0=OK`、`1=PARTIAL`、`2=DENIED`、`3=CHANGED`；
+  `failed` 为失败条目数（delete 按“文件先于目录”由发送端排序，PC 允许幂等重试）。
+- `SYNC_PULL_REQ` 的 expected 元数据用于检测 manifest 后的并发修改；`SYNC_PULL_BEGIN.offset` V1 恒 0
+  （预留断点续传）；`SYNC_FILE_DATA.flags` bit0=FIN，单帧 data 上限 4079B。
+- `SYNC_PUSH_BEGIN.flags` bit0=OVERWRITE 预留；`SYNC_FILE_ACCEPT.result`：0=OK、1=DENIED、2=BUSY、
+  3=TOO_LARGE、4=CHANGED。
+- `SYNC_FILE_RESULT.result`：0=OK、1=SHA 不符、2=IO/写入、3=SIZE、4=源已变化、5=DENIED、6=取消。
+- `SYNC_END.result`：0=完成、1=中止（需重扫）、2=错误、3=已取消。
+- PC 保留本次 manifest 快照（path→size/mtime）；push/delete/pull 前按快照校验当前状态，
+  不一致返回 `CHANGED`，手机放弃当前计划并重新拉 manifest。
+
+**门控与兼容**
+- 门控：HELLO.caps bit17（FOLDER_SYNC）静态位；旧端无此位时忽略 0x68–0x78，同步页按 caps 降级。
+- 同步能力不绑定链路；是否在 LAN/BT 建立会话由手机 profile 配置决定（默认 LAN 自动、BT 关）。
+- 安全：PC 每个共享根必须显式开启「允许手机写入」（root flags bit1/bit2）；可执行/脚本上传默认拒绝；
+  写入/删除仅在 root 内逐段 reparse 检查后执行。
 
 ### LAN_INFO (0x51) / LAN_INFO_REQ (0x52)：局域网端点（v1.12/0.37.0 新增）
 
@@ -680,11 +779,11 @@ LAN_INFO_REQ (手机→PC): 空载荷
 `test-vectors.json` 为双端共同验收基准：
 
 ```json
-{ "version": 1, "vectors": [ { "name": "...", "desc": "...", "hex": "1800..." } ] }
+{ "version": 2, "vectors": [ { "name": "...", "desc": "...", "hex": "1800..." } ] }
 ```
 
 - hex 为**完整帧**（含帧头）的十六进制串
 - 双端单测要求：① 解码字段断言正确；② 以相同 seq 重新编码后与向量逐字节一致
 - 局域网 TCP 认证前导：`lan-auth-vectors.json`（令牌/配对 proof、pairKey、AES-GCM 封装）
 - 局域网 UDP 发现：`lan-discovery-vectors.json`（查询/应答/畸形样本）
-- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、CLIPBOARD_IMAGE×4（单帧 FIN / 两帧非 FIN+FIN / ACK 已入库）、CLIPBOARD_PASTE×4（文本单帧 FIN / 文本两帧非 FIN+FIN / 图片 FIN）、CLIPBOARD_PASTE_ACK（已执行）、FILE×6（OFFER 中文文件名 / ACCEPT 同意 / DATA 两帧 / CANCEL / RESULT）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、MIC×7（REQ 开启/关闭、CFG 48k mono 48kbps asc=1188、DATA、STAT、STOP 失败/端点冲突）、FOLDER×13（SYNC 双 root/空、LIST_REQ、LIST OK/错误、ACTION 打开/下载、RESULT、THUMB_REQ/THUMB、PREVIEW_REQ/图片/文本截断）、PING/PONG、BYE、LAN_INFO×2（监听中/未监听）+ LAN_INFO_REQ
+- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、CLIPBOARD_IMAGE×4（单帧 FIN / 两帧非 FIN+FIN / ACK 已入库）、CLIPBOARD_PASTE×4（文本单帧 FIN / 文本两帧非 FIN+FIN / 图片 FIN）、CLIPBOARD_PASTE_ACK（已执行）、MSG×10（TEXT 单帧 FIN / 同 id 两帧非 FIN+FIN、DELIVERED 批量、FILE_OFFER chat/folder、FILE_ACCEPT 忙、FILE_DATA、FILE_CANCEL、FILE_RESULT OK）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、MIC×7（REQ 开启/关闭、CFG 48k mono 48kbps asc=1188、DATA、STAT、STOP 失败/端点冲突）、FOLDER×13（SYNC 双 root/空、LIST_REQ、LIST OK/错误、ACTION 打开/下载、RESULT、THUMB_REQ/THUMB、PREVIEW_REQ/图片/文本截断）、PING/PONG、BYE、LAN_INFO×2（监听中/未监听）+ LAN_INFO_REQ

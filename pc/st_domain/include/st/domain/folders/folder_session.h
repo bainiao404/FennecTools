@@ -23,14 +23,18 @@ struct FolderRoot {
     QString id;    // 32 lowercase hex
     QString name;
     QString path;
+    bool writable = false;    // v2.1: phone may write/delete (SYNC_READY+WRITABLE)
+    bool syncReady = false;   // v2.1: sync service considers this root ready
 };
 
 struct FolderHost {
     std::function<std::vector<FolderRoot>()> roots;
     std::function<bool()> allow_executable;
+    std::function<bool()> allow_sync_executable;
     std::function<void(const QString& path, bool reveal)> open_path;
     std::function<QByteArray(const QString& path, int size)> thumbnail_png;
     std::function<QByteArray(const QString& path, int max_dim, int quality)> preview_jpeg;
+    std::function<void(const QString& path)> suppress_watcher;
 };
 
 struct FolderThumbInfo {

@@ -2,7 +2,8 @@
 
 Date: 2026-11-27. Scope: PC→phone audio mirror, driver-mode default-output takeover,
 bulk-transfer suspension, and phone→PC microphone delivery. Cross-end verified with
-Android 0.38.0 over Bluetooth. No commits requested; `pc/` remains untracked.
+Android 0.38.0 over Bluetooth. Written while `pc/` was untracked; it has since been merged to
+`main` (`fdf3a73`).
 
 ## Delivered
 

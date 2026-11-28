@@ -1,8 +1,8 @@
 # M6 — Full Qt UI pages + UIA
 
 Date: 2026-11-27. Scope: replace the remaining placeholder Qt pages with the M4/M5
-capability surfaces and extend UIA regression. No commits requested; `pc/` remains
-untracked.
+capability surfaces and extend UIA regression. Written while `pc/` was untracked; it has since
+been merged to `main` (`fdf3a73`).
 
 ## Delivered
 

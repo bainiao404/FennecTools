@@ -52,17 +52,17 @@ if ($null -ne $conn) {
     Start-Sleep -Milliseconds 300
 }
 
-$start = Find-ByAid $win "startButton"
-Check ($null -ne $start) "start button exposed (AutomationId contains startButton)"
+$start = Find-ByAid $win "connectButton"
+Check ($null -ne $start) "connect button exposed (AutomationId contains connectButton)"
 if ($null -ne $start) {
     $invoke = $start.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
     $invoke.Invoke()
     Start-Sleep -Milliseconds 400
 }
 
-$status = Find-ByAid $win "statusLabel"
-Check ($null -ne $status -and $status.Current.Name -like "*已连接*") `
-    "status label updated after Invoke (Name='$($status.Current.Name)')"
+$status = Find-ByAid $win "deviceLabel"
+Check ($null -ne $status -and $status.Current.Name -like "*Gate Peer*") `
+    "device label updated after Invoke (Name='$($status.Current.Name)')"
 
 $build = Find-ByAid $win "buildLabel"
 Check ($null -ne $build -and $build.Current.Name -eq "Phase-0 Gate OK") `

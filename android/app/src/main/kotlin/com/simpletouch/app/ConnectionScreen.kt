@@ -82,10 +82,10 @@ internal fun ConnectionScreen(
     onStop: () -> Unit,
     touchpadEnabled: Boolean,
     textEnabled: Boolean,
-    filesEnabled: Boolean,
+    messagesEnabled: Boolean,
     onOpenTouchpad: () -> Unit,
     onOpenText: () -> Unit,
-    onOpenFiles: () -> Unit,
+    onOpenMessages: () -> Unit,
 ) {
     val statusText = session.status.value
     val listening = session.listening.value
@@ -119,10 +119,10 @@ internal fun ConnectionScreen(
         QuickEntriesCard(
             touchpadEnabled = touchpadEnabled,
             textEnabled = textEnabled,
-            filesEnabled = filesEnabled,
+            messagesEnabled = messagesEnabled,
             onOpenTouchpad = onOpenTouchpad,
             onOpenText = onOpenText,
-            onOpenFiles = onOpenFiles,
+            onOpenMessages = onOpenMessages,
         )
         RunLogCard(
             logs = logs,
@@ -780,10 +780,10 @@ private fun parseLanEndpoint(value: String, fallbackPort: Int): Pair<String, Int
 private fun QuickEntriesCard(
     touchpadEnabled: Boolean,
     textEnabled: Boolean,
-    filesEnabled: Boolean,
+    messagesEnabled: Boolean,
     onOpenTouchpad: () -> Unit,
     onOpenText: () -> Unit,
-    onOpenFiles: () -> Unit,
+    onOpenMessages: () -> Unit,
 ) {
     MiCard(modifier = Modifier.fillMaxWidth()) {
         Row(
@@ -808,11 +808,11 @@ private fun QuickEntriesCard(
                 modifier = Modifier.weight(1f),
             )
             QuickEntry(
-                label = "文件互传",
-                icon = MiIcons.Folder,
-                tint = MiTokens.IconFile,
-                enabled = filesEnabled,
-                onClick = onOpenFiles,
+                label = "消息",
+                icon = MiIcons.Chat,
+                tint = MiTokens.IconAccent,
+                enabled = messagesEnabled,
+                onClick = onOpenMessages,
                 modifier = Modifier.weight(1f),
             )
         }

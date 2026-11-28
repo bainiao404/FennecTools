@@ -197,6 +197,76 @@ Fragment decode_fragment_rest(Reader& r, std::string_view what) {
     return f;
 }
 
+void require_sync_path(std::string_view path, std::string_view what) {
+    if (path.empty()) throw EncodeError(std::string(what) + ": path empty");
+    if (path.size() > sync::MaxPathBytes) {
+        throw EncodeError(std::string(what) + ": path exceeds " +
+                          std::to_string(sync::MaxPathBytes) + " bytes");
+    }
+    if (path.front() == '/' || path.front() == '\\') {
+        throw EncodeError(std::string(what) + ": path must be relative");
+    }
+    if (path.find('\0') != std::string_view::npos) {
+        throw EncodeError(std::string(what) + ": path contains NUL");
+    }
+    std::size_t depth = 1;
+    for (const char c : path) {
+        if (c == '/' || c == '\\') ++depth;
+    }
+    if (depth > sync::MaxPathDepth) {
+        throw EncodeError(std::string(what) + ": path depth exceeds " +
+                          std::to_string(sync::MaxPathDepth));
+    }
+    std::size_t start = 0;
+    while (start <= path.size()) {
+        const auto end = path.find_first_of("/\\", start);
+        const auto part = path.substr(start, end == std::string_view::npos ? std::string_view::npos
+                                                                          : end - start);
+        if (part.empty() || part == "." || part == "..") {
+            throw EncodeError(std::string(what) + ": path contains empty/./.. segment");
+        }
+        if (end == std::string_view::npos) break;
+        start = end + 1;
+    }
+}
+
+std::string read_sync_path(Reader& r, std::string_view what) {
+    const auto path_len = r.u16();
+    if (path_len == 0 || path_len > sync::MaxPathBytes) {
+        throw DecodeError(std::string(what) + ": path length out of range");
+    }
+    const auto path = r.str(path_len);
+    require_sync_path(path, what);
+    return path;
+}
+
+void write_sync_path(Writer& w, std::string_view path, std::string_view what) {
+    require_sync_path(path, what);
+    w.u16(static_cast<std::uint16_t>(path.size()));
+    w.str(path);
+}
+
+struct PathBatch {
+    std::uint32_t session_id = 0;
+    std::uint16_t req_id = 0;
+    std::vector<std::string> paths;
+};
+
+PathBatch decode_path_batch(Reader& r, std::string_view what) {
+    if (r.remaining() < 8) throw DecodeError(std::string(what) + ": header truncated");
+    PathBatch batch;
+    batch.session_id = r.u32();
+    batch.req_id = r.u16();
+    const auto count = r.u16();
+    if (count == 0) throw DecodeError(std::string(what) + ": count is zero");
+    batch.paths.reserve(count);
+    for (std::uint16_t i = 0; i < count; ++i) {
+        batch.paths.push_back(read_sync_path(r, what));
+    }
+    r.end(what);
+    return batch;
+}
+
 std::array<std::uint8_t, 4> parse_ipv4(std::string_view value, std::string_view what) {
     std::array<std::uint8_t, 4> out{};
     std::size_t start = 0;
@@ -368,47 +438,95 @@ struct PayloadEncoder {
 
     Bytes operator()(const ClipboardSet& m) const { return encode_fragment(m.fin, m.data); }
 
-    Bytes operator()(const FileOffer& m) const {
-        require_range(static_cast<int>(m.name.size()), 1,
-                      static_cast<int>(file_transfer::MaxNameBytes), "FILE_OFFER name");
-        if (m.size < 0) throw EncodeError("FILE_OFFER size must not be negative");
+    Bytes operator()(const MsgText& m) const {
+        if (m.id == 0) throw EncodeError("MSG_TEXT id must be non-zero");
+        require_range(static_cast<int>(m.total), 1,
+                      static_cast<int>(message::MaxTextBytes), "MSG_TEXT total");
+        require_range(static_cast<int>(m.data.size()), 0,
+                      static_cast<int>(message::MaxTextChunkBytes), "MSG_TEXT chunk");
+        if (m.data.size() > m.total) throw EncodeError("MSG_TEXT chunk exceeds total");
         Writer w;
-        w.u8(m.transfer_id);
-        w.u8(static_cast<std::uint8_t>(m.name.size()));
-        w.str(m.name);
-        w.u64(static_cast<std::uint64_t>(m.size));
-        w.raw(m.sha256);
-        return std::move(w).take();
-    }
-
-    Bytes operator()(const FileAccept& m) const {
-        Writer w;
-        w.u8(m.transfer_id);
-        w.u8(m.result);
-        return std::move(w).take();
-    }
-
-    Bytes operator()(const FileData& m) const {
-        require_range(static_cast<int>(m.data.size()), 1,
-                      static_cast<int>(file_transfer::MaxChunkDataBytes), "FILE_DATA chunk");
-        Writer w;
-        w.u8(m.transfer_id);
+        w.u64(m.id);
+        w.u64(m.sent_at_ms);
+        w.u32(m.total);
+        w.u8(m.fin ? message::FlagFin : 0x00);
         w.raw(m.data);
         return std::move(w).take();
     }
 
-    Bytes operator()(const FileCancel& m) const {
+    Bytes operator()(const MsgDelivered& m) const {
+        require_range(static_cast<int>(m.ids.size()), 1,
+                      static_cast<int>(message::MaxDeliveredPerFrame), "MSG_DELIVERED count");
         Writer w;
-        w.u8(m.transfer_id);
+        w.u8(static_cast<std::uint8_t>(m.ids.size()));
+        for (const auto id : m.ids) {
+            if (id == 0) throw EncodeError("MSG_DELIVERED id must be non-zero");
+            w.u64(id);
+        }
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const MsgFileOffer& m) const {
+        require_range(static_cast<int>(m.name.size()), 1,
+                      static_cast<int>(attachment::MaxNameBytes), "MSG_FILE_OFFER name");
+        require_range(static_cast<int>(m.caption.size()), 0,
+                      static_cast<int>(attachment::MaxCaptionBytes),
+                      "MSG_FILE_OFFER caption");
+        require_range(static_cast<int>(m.purpose), attachment::purpose::Chat,
+                      attachment::purpose::FolderDownload, "MSG_FILE_OFFER purpose");
+        if (m.size < 0) throw EncodeError("MSG_FILE_OFFER size must not be negative");
+        Writer w;
+        w.u64(m.message_id);
+        w.u32(m.transfer_id);
+        w.u64(m.sent_at_ms);
+        w.u8(m.purpose);
+        w.u8(static_cast<std::uint8_t>(m.name.size()));
+        w.str(m.name);
+        w.u64(static_cast<std::uint64_t>(m.size));
+        w.raw(m.sha256);
+        w.u8(static_cast<std::uint8_t>(m.caption.size()));
+        w.str(m.caption);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const MsgFileAccept& m) const {
+        require_range(static_cast<int>(m.result), attachment::accept_result::Accepted,
+                      attachment::accept_result::Busy, "MSG_FILE_ACCEPT result");
+        Writer w;
+        w.u32(m.transfer_id);
+        w.u8(m.result);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const MsgFileData& m) const {
+        require_range(static_cast<int>(m.data.size()), 1,
+                      static_cast<int>(attachment::MaxChunkDataBytes), "MSG_FILE_DATA chunk");
+        Writer w;
+        w.u32(m.transfer_id);
+        w.raw(m.data);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const MsgFileCancel& m) const {
+        require_range(static_cast<int>(m.reason), attachment::cancel_reason::UserCancel,
+                      attachment::cancel_reason::Timeout, "MSG_FILE_CANCEL reason");
+        Writer w;
+        w.u32(m.transfer_id);
         w.u8(m.reason);
         return std::move(w).take();
     }
 
-    Bytes operator()(const FileResult& m) const {
+    Bytes operator()(const MsgFileResult& m) const {
+        require_range(static_cast<int>(m.result), attachment::result::Ok,
+                      attachment::result::SizeMismatch, "MSG_FILE_RESULT result");
         Writer w;
-        w.u8(m.transfer_id);
+        w.u32(m.transfer_id);
         w.u8(m.result);
         return std::move(w).take();
+    }
+
+    Bytes operator()(const MsgTyping& m) const {
+        return Bytes{m.typing ? std::uint8_t{1} : std::uint8_t{0}};
     }
 
     Bytes operator()(const AudioReq& m) const { return Bytes{m.on ? std::uint8_t{1} : std::uint8_t{0}}; }
@@ -553,7 +671,11 @@ struct PayloadEncoder {
             require_max(root.name.size(), folder::RootNameMaxBytes, "FOLDER_SYNC name");
             require_max(root.path.size(), folder::RootPathMaxBytes, "FOLDER_SYNC path");
             w.hex16(root.id, "FOLDER_SYNC rootId");
-            w.u8(root.available ? folder::RootFlagAvailable : 0x00);
+            std::uint8_t flags = 0;
+            if (root.available) flags |= folder::RootFlagAvailable;
+            if (root.writable) flags |= folder::RootFlagWritable;
+            if (root.sync_ready) flags |= folder::RootFlagSyncReady;
+            w.u8(flags);
             w.u8(static_cast<std::uint8_t>(root.name.size()));
             w.str(root.name);
             w.u16(static_cast<std::uint16_t>(root.path.size()));
@@ -684,6 +806,215 @@ struct PayloadEncoder {
         w.u32(m.total);
         w.u8(flags);
         w.raw(m.data);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const SyncChanged& m) const {
+        Writer w;
+        w.hex16(m.root_id, "SYNC_CHANGED rootId");
+        w.u32(m.generation);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const SyncBegin& m) const {
+        if (m.flags != 0) throw EncodeError("SYNC_BEGIN flags V1 must be 0");
+        Writer w;
+        w.u32(m.session_id);
+        w.hex16(m.root_id, "SYNC_BEGIN rootId");
+        w.u8(m.flags);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const SyncBeginAck& m) const {
+        if (!sync::begin_result::is_valid(m.result)) {
+            throw EncodeError("SYNC_BEGIN_ACK result invalid");
+        }
+        Writer w;
+        w.u32(m.session_id);
+        w.hex16(m.root_id, "SYNC_BEGIN_ACK rootId");
+        w.u8(m.result);
+        w.u32(m.generation);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const SyncManifest& m) const {
+        require_max(m.entries.size(), sync::MaxEntries, "SYNC_MANIFEST entries");
+        if (m.total > sync::MaxEntries) throw EncodeError("SYNC_MANIFEST total exceeds 20000");
+        std::uint8_t flags = 0;
+        if (m.fin) flags |= sync::ManifestFlagFin;
+        if (m.truncated) flags |= sync::ManifestFlagTruncated;
+        if (m.case_collision) flags |= sync::ManifestFlagCaseCollision;
+        Writer w;
+        w.u32(m.session_id);
+        w.u32(m.generation);
+        w.u16(m.seq);
+        w.u16(m.total);
+        w.u8(flags);
+        w.u16(static_cast<std::uint16_t>(m.entries.size()));
+        for (const auto& entry : m.entries) {
+            write_sync_path(w, entry.path, "SYNC_MANIFEST");
+            w.u8(entry.is_dir ? sync::EntryFlagDir : 0x00);
+            if (entry.size < 0 || entry.mtime_ms < 0) {
+                throw EncodeError("SYNC_MANIFEST size/mtime must not be negative");
+            }
+            w.u64(static_cast<std::uint64_t>(entry.size));
+            w.u64(static_cast<std::uint64_t>(entry.mtime_ms));
+        }
+        const auto payload = std::move(w).take();
+        require_max(payload.size(), kMaxPayloadSize, "SYNC_MANIFEST payload");
+        return payload;
+    }
+
+    Bytes path_batch(std::uint32_t session_id, std::uint16_t req_id,
+                     const std::vector<std::string>& paths, std::string_view what) const {
+        if (paths.empty()) throw EncodeError(std::string(what) + ": paths empty");
+        require_max(paths.size(), 0xFFFFu, what);
+        Writer w;
+        w.u32(session_id);
+        w.u16(req_id);
+        w.u16(static_cast<std::uint16_t>(paths.size()));
+        for (const auto& path : paths) write_sync_path(w, path, what);
+        const auto payload = std::move(w).take();
+        require_max(payload.size(), kMaxPayloadSize, std::string(what) + " payload");
+        return payload;
+    }
+
+    Bytes operator()(const SyncHashReq& m) const {
+        return path_batch(m.session_id, m.req_id, m.paths, "SYNC_HASH_REQ");
+    }
+
+    Bytes operator()(const SyncHash& m) const {
+        require_max(m.items.size(), 0xFFFFu, "SYNC_HASH items");
+        Writer w;
+        w.u32(m.session_id);
+        w.u16(m.req_id);
+        w.u16(static_cast<std::uint16_t>(m.items.size()));
+        for (const auto& item : m.items) {
+            write_sync_path(w, item.path, "SYNC_HASH");
+            w.raw(item.sha256);
+        }
+        const auto payload = std::move(w).take();
+        require_max(payload.size(), kMaxPayloadSize, "SYNC_HASH payload");
+        return payload;
+    }
+
+    Bytes operator()(const SyncMkdir& m) const {
+        return path_batch(m.session_id, m.req_id, m.paths, "SYNC_MKDIR");
+    }
+
+    Bytes operator()(const SyncDelete& m) const {
+        return path_batch(m.session_id, m.req_id, m.paths, "SYNC_DELETE");
+    }
+
+    Bytes operator()(const SyncOpResult& m) const {
+        if (!sync::op::is_valid(m.op)) throw EncodeError("SYNC_OP_RESULT op invalid");
+        if (!sync::op_result::is_valid(m.result)) throw EncodeError("SYNC_OP_RESULT result invalid");
+        Writer w;
+        w.u32(m.session_id);
+        w.u16(m.req_id);
+        w.u8(m.op);
+        w.u8(m.result);
+        w.u16(m.failed);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const SyncPullReq& m) const {
+        if (m.expected_size < 0 || m.expected_mtime_ms < 0) {
+            throw EncodeError("SYNC_PULL_REQ expected values must not be negative");
+        }
+        Writer w;
+        w.u32(m.session_id);
+        w.u32(m.xfer_id);
+        write_sync_path(w, m.path, "SYNC_PULL_REQ");
+        w.u64(static_cast<std::uint64_t>(m.expected_size));
+        w.u64(static_cast<std::uint64_t>(m.expected_mtime_ms));
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const SyncPullBegin& m) const {
+        if (m.size < 0 || m.mtime_ms < 0 || m.offset < 0) {
+            throw EncodeError("SYNC_PULL_BEGIN metadata must not be negative");
+        }
+        Writer w;
+        w.u32(m.session_id);
+        w.u32(m.xfer_id);
+        write_sync_path(w, m.path, "SYNC_PULL_BEGIN");
+        w.u64(static_cast<std::uint64_t>(m.size));
+        w.u64(static_cast<std::uint64_t>(m.mtime_ms));
+        w.raw(m.sha256);
+        w.u64(static_cast<std::uint64_t>(m.offset));
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const SyncPushBegin& m) const {
+        if (m.size < 0 || m.mtime_ms < 0) {
+            throw EncodeError("SYNC_PUSH_BEGIN metadata must not be negative");
+        }
+        if ((m.flags & ~sync::PushFlagOverwrite) != 0) {
+            throw EncodeError("SYNC_PUSH_BEGIN flags reserved bits set");
+        }
+        Writer w;
+        w.u32(m.session_id);
+        w.u32(m.xfer_id);
+        write_sync_path(w, m.path, "SYNC_PUSH_BEGIN");
+        w.u64(static_cast<std::uint64_t>(m.size));
+        w.u64(static_cast<std::uint64_t>(m.mtime_ms));
+        w.raw(m.sha256);
+        w.u8(m.flags);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const SyncFileAccept& m) const {
+        if (!sync::file_accept::is_valid(m.result)) {
+            throw EncodeError("SYNC_FILE_ACCEPT result invalid");
+        }
+        Writer w;
+        w.u32(m.session_id);
+        w.u32(m.xfer_id);
+        w.u8(m.result);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const SyncFileData& m) const {
+        if (m.offset < 0) throw EncodeError("SYNC_FILE_DATA offset must not be negative");
+        require_max(m.data.size(), sync::MaxFileChunkBytes, "SYNC_FILE_DATA chunk");
+        Writer w;
+        w.u32(m.session_id);
+        w.u32(m.xfer_id);
+        w.u64(static_cast<std::uint64_t>(m.offset));
+        w.u8(m.fin ? sync::FileDataFlagFin : 0x00);
+        w.raw(m.data);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const SyncFileResult& m) const {
+        if (!sync::file_result::is_valid(m.result)) throw EncodeError("SYNC_FILE_RESULT result invalid");
+        if (m.detail.size() > 255) throw EncodeError("SYNC_FILE_RESULT detail exceeds 255 bytes");
+        Writer w;
+        w.u32(m.session_id);
+        w.u32(m.xfer_id);
+        w.u8(m.result);
+        w.u8(static_cast<std::uint8_t>(m.detail.size()));
+        w.str(m.detail);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const SyncEnd& m) const {
+        if (!sync::end_result::is_valid(m.result)) throw EncodeError("SYNC_END result invalid");
+        Writer w;
+        w.u32(m.session_id);
+        w.u8(m.result);
+        w.u32(m.added);
+        w.u32(m.updated);
+        w.u32(m.deleted);
+        w.u32(m.conflicts);
+        w.u32(m.failed);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const SyncCancel& m) const {
+        Writer w;
+        w.u32(m.session_id);
         return std::move(w).take();
     }
 
@@ -862,47 +1193,121 @@ TaskbarIcon decode_taskbar_icon(Reader& r) {
     return m;
 }
 
-FileOffer decode_file_offer(Reader& r) {
-    constexpr std::size_t fixed_tail = 8 + file_transfer::Sha256Bytes;
-    if (r.remaining() < 2 + fixed_tail) throw DecodeError("FILE_OFFER too short");
-    FileOffer m;
-    m.transfer_id = r.u8();
+MsgText decode_msg_text(Reader& r) {
+    constexpr std::size_t kFixed = 8 + 8 + 4 + 1;
+    if (r.remaining() < kFixed) throw DecodeError("MSG_TEXT too short");
+    MsgText m;
+    m.id = r.u64();
+    if (m.id == 0) throw DecodeError("MSG_TEXT id must be non-zero");
+    m.sent_at_ms = r.u64();
+    m.total = r.u32();
+    if (m.total < 1 || m.total > message::MaxTextBytes) {
+        throw DecodeError("MSG_TEXT total out of range");
+    }
+    const auto flags = r.u8();
+    m.fin = (flags & message::FlagFin) != 0;
+    m.data = decode_rest(r);
+    if (m.data.size() > message::MaxTextChunkBytes) {
+        throw DecodeError("MSG_TEXT chunk too large");
+    }
+    if (m.data.size() > m.total) throw DecodeError("MSG_TEXT chunk exceeds total");
+    return m;
+}
+
+MsgDelivered decode_msg_delivered(Reader& r) {
+    if (r.remaining() < 1) throw DecodeError("MSG_DELIVERED missing count");
+    const auto count = r.u8();
+    if (count < 1 || count > message::MaxDeliveredPerFrame) {
+        throw DecodeError("MSG_DELIVERED count out of range");
+    }
+    if (r.remaining() != static_cast<std::size_t>(count) * 8) {
+        throw DecodeError("MSG_DELIVERED length mismatch");
+    }
+    MsgDelivered m;
+    m.ids.reserve(count);
+    for (std::uint8_t i = 0; i < count; ++i) {
+        const auto id = r.u64();
+        if (id == 0) throw DecodeError("MSG_DELIVERED id must be non-zero");
+        m.ids.push_back(id);
+    }
+    return m;
+}
+
+MsgFileOffer decode_msg_file_offer(Reader& r) {
+    constexpr std::size_t kMinFixed = 8 + 4 + 8 + 1 + 1 + 8 + attachment::Sha256Bytes + 1;
+    if (r.remaining() < kMinFixed) throw DecodeError("MSG_FILE_OFFER too short");
+    MsgFileOffer m;
+    m.message_id = r.u64();
+    m.transfer_id = r.u32();
+    m.sent_at_ms = r.u64();
+    m.purpose = r.u8();
+    if (m.purpose < attachment::purpose::Chat ||
+        m.purpose > attachment::purpose::FolderDownload) {
+        throw DecodeError("MSG_FILE_OFFER purpose out of range");
+    }
     const auto name_len = r.u8();
-    if (r.remaining() != static_cast<std::size_t>(name_len) + fixed_tail) {
-        throw DecodeError("FILE_OFFER length mismatch");
+    if (name_len == 0) throw DecodeError("MSG_FILE_OFFER nameLen out of range");
+    if (r.remaining() < static_cast<std::size_t>(name_len) + 8 +
+                            attachment::Sha256Bytes + 1) {
+        throw DecodeError("MSG_FILE_OFFER name truncated");
     }
     m.name = r.str(name_len);
     const auto size = r.u64();
     if (size > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
-        throw DecodeError("FILE_OFFER size exceeds int64");
+        throw DecodeError("MSG_FILE_OFFER size exceeds int64");
     }
     m.size = static_cast<std::int64_t>(size);
-    const auto sha = r.take(file_transfer::Sha256Bytes);
+    const auto sha = r.take(attachment::Sha256Bytes);
     std::copy(sha.begin(), sha.end(), m.sha256.begin());
+    const auto caption_len = r.u8();
+    if (r.remaining() != caption_len) throw DecodeError("MSG_FILE_OFFER length mismatch");
+    m.caption = r.str(caption_len);
     return m;
 }
 
-FileData decode_file_data(Reader& r) {
-    if (r.remaining() < 1) throw DecodeError("FILE_DATA missing tid");
-    FileData m;
-    m.transfer_id = r.u8();
+MsgFileAccept decode_msg_file_accept(Reader& r) {
+    r.expect_size(5, "MSG_FILE_ACCEPT");
+    MsgFileAccept m{r.u32(), r.u8()};
+    if (m.result > attachment::accept_result::Busy) {
+        throw DecodeError("MSG_FILE_ACCEPT result out of range");
+    }
+    return m;
+}
+
+MsgFileData decode_msg_file_data(Reader& r) {
+    if (r.remaining() < 5) throw DecodeError("MSG_FILE_DATA missing tid");
+    MsgFileData m;
+    m.transfer_id = r.u32();
     m.data = decode_rest(r);
+    if (m.data.size() > attachment::MaxChunkDataBytes) {
+        throw DecodeError("MSG_FILE_DATA chunk too large");
+    }
     return m;
 }
 
-FileAccept decode_file_accept(Reader& r) {
-    r.expect_size(2, "FILE_ACCEPT");
-    return FileAccept{r.u8(), r.u8()};
+MsgFileCancel decode_msg_file_cancel(Reader& r) {
+    r.expect_size(5, "MSG_FILE_CANCEL");
+    MsgFileCancel m{r.u32(), r.u8()};
+    if (m.reason > attachment::cancel_reason::Timeout) {
+        throw DecodeError("MSG_FILE_CANCEL reason out of range");
+    }
+    return m;
 }
 
-FileCancel decode_file_cancel(Reader& r) {
-    r.expect_size(2, "FILE_CANCEL");
-    return FileCancel{r.u8(), r.u8()};
+MsgFileResult decode_msg_file_result(Reader& r) {
+    r.expect_size(5, "MSG_FILE_RESULT");
+    MsgFileResult m{r.u32(), r.u8()};
+    if (m.result > attachment::result::SizeMismatch) {
+        throw DecodeError("MSG_FILE_RESULT result out of range");
+    }
+    return m;
 }
 
-FileResult decode_file_result(Reader& r) {
-    r.expect_size(2, "FILE_RESULT");
-    return FileResult{r.u8(), r.u8()};
+MsgTyping decode_msg_typing(Reader& r) {
+    r.expect_size(1, "MSG_TYPING");
+    const auto typing = r.u8();
+    if (typing > 1) throw DecodeError("MSG_TYPING value must be 0/1");
+    return MsgTyping{typing == 1};
 }
 
 AudioReq decode_audio_req(Reader& r) {
@@ -1049,10 +1454,14 @@ FolderSync decode_folder_sync(Reader& r) {
         FolderRootInfo root;
         root.id = r.hex16();
         const auto flags = r.u8();
-        if ((flags & ~folder::RootFlagAvailable) != 0) {
+        constexpr std::uint8_t allowed = folder::RootFlagAvailable | folder::RootFlagWritable |
+                                         folder::RootFlagSyncReady;
+        if ((flags & ~allowed) != 0) {
             throw DecodeError("FOLDER_SYNC flags reserved bits set");
         }
         root.available = (flags & folder::RootFlagAvailable) != 0;
+        root.writable = (flags & folder::RootFlagWritable) != 0;
+        root.sync_ready = (flags & folder::RootFlagSyncReady) != 0;
         const auto name_len = r.u8();
         if (name_len > folder::RootNameMaxBytes) throw DecodeError("FOLDER_SYNC name too long");
         if (r.remaining() < name_len) throw DecodeError("FOLDER_SYNC name truncated");
@@ -1210,6 +1619,261 @@ FolderPreview decode_folder_preview(Reader& r) {
     return m;
 }
 
+SyncChanged decode_sync_changed(Reader& r) {
+    r.expect_size(20, "SYNC_CHANGED");
+    SyncChanged m;
+    m.root_id = r.hex16();
+    m.generation = r.u32();
+    return m;
+}
+
+SyncBegin decode_sync_begin(Reader& r) {
+    r.expect_size(21, "SYNC_BEGIN");
+    SyncBegin m;
+    m.session_id = r.u32();
+    m.root_id = r.hex16();
+    m.flags = r.u8();
+    if (m.flags != 0) throw DecodeError("SYNC_BEGIN flags V1 must be 0");
+    return m;
+}
+
+SyncBeginAck decode_sync_begin_ack(Reader& r) {
+    r.expect_size(25, "SYNC_BEGIN_ACK");
+    SyncBeginAck m;
+    m.session_id = r.u32();
+    m.root_id = r.hex16();
+    m.result = r.u8();
+    if (!sync::begin_result::is_valid(m.result)) {
+        throw DecodeError("SYNC_BEGIN_ACK result invalid");
+    }
+    m.generation = r.u32();
+    return m;
+}
+
+SyncManifest decode_sync_manifest(Reader& r) {
+    if (r.remaining() < sync::ManifestHeaderBytes) {
+        throw DecodeError("SYNC_MANIFEST header truncated");
+    }
+    SyncManifest m;
+    m.session_id = r.u32();
+    m.generation = r.u32();
+    m.seq = r.u16();
+    m.total = r.u16();
+    if (m.total > sync::MaxEntries) throw DecodeError("SYNC_MANIFEST total exceeds 20000");
+    const auto flags = r.u8();
+    if ((flags & ~(sync::ManifestFlagFin | sync::ManifestFlagTruncated |
+                   sync::ManifestFlagCaseCollision)) != 0) {
+        throw DecodeError("SYNC_MANIFEST flags reserved bits set");
+    }
+    m.fin = (flags & sync::ManifestFlagFin) != 0;
+    m.truncated = (flags & sync::ManifestFlagTruncated) != 0;
+    m.case_collision = (flags & sync::ManifestFlagCaseCollision) != 0;
+    const auto count = r.u16();
+    if (count > sync::MaxEntries) throw DecodeError("SYNC_MANIFEST count exceeds 20000");
+    m.entries.reserve(count);
+    for (std::uint16_t n = 0; n < count; ++n) {
+        SyncManifestEntry entry;
+        entry.path = read_sync_path(r, "SYNC_MANIFEST");
+        const auto entry_flags = r.u8();
+        if ((entry_flags & ~sync::EntryFlagDir) != 0) {
+            throw DecodeError("SYNC_MANIFEST entry flags reserved bits set");
+        }
+        entry.is_dir = (entry_flags & sync::EntryFlagDir) != 0;
+        const auto size = r.u64();
+        const auto mtime = r.u64();
+        if (size > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
+            mtime > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+            throw DecodeError("SYNC_MANIFEST size/mtime overflow");
+        }
+        entry.size = static_cast<std::int64_t>(size);
+        entry.mtime_ms = static_cast<std::int64_t>(mtime);
+        m.entries.push_back(std::move(entry));
+    }
+    r.end("SYNC_MANIFEST");
+    return m;
+}
+
+SyncHashReq decode_sync_hash_req(Reader& r) {
+    auto batch = decode_path_batch(r, "SYNC_HASH_REQ");
+    return SyncHashReq{batch.session_id, batch.req_id, std::move(batch.paths)};
+}
+
+SyncHash decode_sync_hash(Reader& r) {
+    if (r.remaining() < 8) throw DecodeError("SYNC_HASH header truncated");
+    SyncHash m;
+    m.session_id = r.u32();
+    m.req_id = r.u16();
+    const auto count = r.u16();
+    m.items.reserve(count);
+    for (std::uint16_t n = 0; n < count; ++n) {
+        SyncHashItem item;
+        item.path = read_sync_path(r, "SYNC_HASH");
+        const auto sha = r.take(32);
+        std::copy(sha.begin(), sha.end(), item.sha256.begin());
+        m.items.push_back(std::move(item));
+    }
+    r.end("SYNC_HASH");
+    return m;
+}
+
+SyncMkdir decode_sync_mkdir(Reader& r) {
+    auto batch = decode_path_batch(r, "SYNC_MKDIR");
+    return SyncMkdir{batch.session_id, batch.req_id, std::move(batch.paths)};
+}
+
+SyncDelete decode_sync_delete(Reader& r) {
+    auto batch = decode_path_batch(r, "SYNC_DELETE");
+    return SyncDelete{batch.session_id, batch.req_id, std::move(batch.paths)};
+}
+
+SyncOpResult decode_sync_op_result(Reader& r) {
+    r.expect_size(10, "SYNC_OP_RESULT");
+    SyncOpResult m;
+    m.session_id = r.u32();
+    m.req_id = r.u16();
+    m.op = r.u8();
+    m.result = r.u8();
+    m.failed = r.u16();
+    if (!sync::op::is_valid(m.op)) throw DecodeError("SYNC_OP_RESULT op invalid");
+    if (!sync::op_result::is_valid(m.result)) throw DecodeError("SYNC_OP_RESULT result invalid");
+    return m;
+}
+
+SyncPullReq decode_sync_pull_req(Reader& r) {
+    if (r.remaining() < 8) throw DecodeError("SYNC_PULL_REQ header truncated");
+    SyncPullReq m;
+    m.session_id = r.u32();
+    m.xfer_id = r.u32();
+    m.path = read_sync_path(r, "SYNC_PULL_REQ");
+    const auto expected_size = r.u64();
+    const auto expected_mtime = r.u64();
+    if (expected_size > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
+        expected_mtime > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+        throw DecodeError("SYNC_PULL_REQ expected value overflow");
+    }
+    m.expected_size = static_cast<std::int64_t>(expected_size);
+    m.expected_mtime_ms = static_cast<std::int64_t>(expected_mtime);
+    r.end("SYNC_PULL_REQ");
+    return m;
+}
+
+SyncPullBegin decode_sync_pull_begin(Reader& r) {
+    if (r.remaining() < 8) throw DecodeError("SYNC_PULL_BEGIN header truncated");
+    SyncPullBegin m;
+    m.session_id = r.u32();
+    m.xfer_id = r.u32();
+    m.path = read_sync_path(r, "SYNC_PULL_BEGIN");
+    const auto size = r.u64();
+    const auto mtime = r.u64();
+    if (size > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
+        mtime > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+        throw DecodeError("SYNC_PULL_BEGIN metadata overflow");
+    }
+    const auto sha = r.take(32);
+    std::copy(sha.begin(), sha.end(), m.sha256.begin());
+    const auto offset = r.u64();
+    if (offset > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+        throw DecodeError("SYNC_PULL_BEGIN offset overflow");
+    }
+    m.size = static_cast<std::int64_t>(size);
+    m.mtime_ms = static_cast<std::int64_t>(mtime);
+    m.offset = static_cast<std::int64_t>(offset);
+    r.end("SYNC_PULL_BEGIN");
+    return m;
+}
+
+SyncPushBegin decode_sync_push_begin(Reader& r) {
+    if (r.remaining() < 8) throw DecodeError("SYNC_PUSH_BEGIN header truncated");
+    SyncPushBegin m;
+    m.session_id = r.u32();
+    m.xfer_id = r.u32();
+    m.path = read_sync_path(r, "SYNC_PUSH_BEGIN");
+    const auto size = r.u64();
+    const auto mtime = r.u64();
+    if (size > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max()) ||
+        mtime > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+        throw DecodeError("SYNC_PUSH_BEGIN metadata overflow");
+    }
+    const auto sha = r.take(32);
+    std::copy(sha.begin(), sha.end(), m.sha256.begin());
+    m.flags = r.u8();
+    if ((m.flags & ~sync::PushFlagOverwrite) != 0) {
+        throw DecodeError("SYNC_PUSH_BEGIN flags reserved bits set");
+    }
+    m.size = static_cast<std::int64_t>(size);
+    m.mtime_ms = static_cast<std::int64_t>(mtime);
+    r.end("SYNC_PUSH_BEGIN");
+    return m;
+}
+
+SyncFileAccept decode_sync_file_accept(Reader& r) {
+    r.expect_size(9, "SYNC_FILE_ACCEPT");
+    SyncFileAccept m;
+    m.session_id = r.u32();
+    m.xfer_id = r.u32();
+    m.result = r.u8();
+    if (!sync::file_accept::is_valid(m.result)) {
+        throw DecodeError("SYNC_FILE_ACCEPT result invalid");
+    }
+    return m;
+}
+
+SyncFileData decode_sync_file_data(Reader& r) {
+    if (r.remaining() < sync::FileDataHeaderBytes) {
+        throw DecodeError("SYNC_FILE_DATA header truncated");
+    }
+    SyncFileData m;
+    m.session_id = r.u32();
+    m.xfer_id = r.u32();
+    const auto offset = r.u64();
+    if (offset > static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max())) {
+        throw DecodeError("SYNC_FILE_DATA offset overflow");
+    }
+    m.offset = static_cast<std::int64_t>(offset);
+    const auto flags = r.u8();
+    if ((flags & ~sync::FileDataFlagFin) != 0) {
+        throw DecodeError("SYNC_FILE_DATA flags reserved bits set");
+    }
+    m.fin = (flags & sync::FileDataFlagFin) != 0;
+    m.data = decode_rest(r);
+    if (m.data.size() > sync::MaxFileChunkBytes) {
+        throw DecodeError("SYNC_FILE_DATA chunk exceeds 4079");
+    }
+    return m;
+}
+
+SyncFileResult decode_sync_file_result(Reader& r) {
+    if (r.remaining() < 10) throw DecodeError("SYNC_FILE_RESULT header truncated");
+    SyncFileResult m;
+    m.session_id = r.u32();
+    m.xfer_id = r.u32();
+    m.result = r.u8();
+    if (!sync::file_result::is_valid(m.result)) throw DecodeError("SYNC_FILE_RESULT result invalid");
+    const auto detail_len = r.u8();
+    m.detail = r.str(detail_len);
+    r.end("SYNC_FILE_RESULT");
+    return m;
+}
+
+SyncEnd decode_sync_end(Reader& r) {
+    r.expect_size(25, "SYNC_END");
+    SyncEnd m;
+    m.session_id = r.u32();
+    m.result = r.u8();
+    if (!sync::end_result::is_valid(m.result)) throw DecodeError("SYNC_END result invalid");
+    m.added = r.u32();
+    m.updated = r.u32();
+    m.deleted = r.u32();
+    m.conflicts = r.u32();
+    m.failed = r.u32();
+    return m;
+}
+
+SyncCancel decode_sync_cancel(Reader& r) {
+    r.expect_size(4, "SYNC_CANCEL");
+    return SyncCancel{r.u32()};
+}
+
 LanInfo decode_lan_info(Reader& r) {
     if (r.remaining() < 21) throw DecodeError("LAN_INFO too short");
     LanInfo m;
@@ -1271,11 +1935,14 @@ Message decode_payload(std::uint8_t type, std::span<const std::uint8_t> payload)
             const auto f = decode_fragment_rest(r, "CLIPBOARD_SET");
             return ClipboardSet{f.fin, std::move(f.data)};
         }
-        case MsgType::FileOffer: return decode_file_offer(r);
-        case MsgType::FileAccept: return decode_file_accept(r);
-        case MsgType::FileData: return decode_file_data(r);
-        case MsgType::FileCancel: return decode_file_cancel(r);
-        case MsgType::FileResult: return decode_file_result(r);
+        case MsgType::MsgText: return decode_msg_text(r);
+        case MsgType::MsgDelivered: return decode_msg_delivered(r);
+        case MsgType::MsgFileOffer: return decode_msg_file_offer(r);
+        case MsgType::MsgFileAccept: return decode_msg_file_accept(r);
+        case MsgType::MsgFileData: return decode_msg_file_data(r);
+        case MsgType::MsgFileCancel: return decode_msg_file_cancel(r);
+        case MsgType::MsgFileResult: return decode_msg_file_result(r);
+        case MsgType::MsgTyping: return decode_msg_typing(r);
         case MsgType::AudioReq: return decode_audio_req(r);
         case MsgType::AudioCfg: return decode_audio_cfg(r);
         case MsgType::AudioData: return decode_audio_data(r);
@@ -1299,6 +1966,23 @@ Message decode_payload(std::uint8_t type, std::span<const std::uint8_t> payload)
         case MsgType::FolderThumb: return decode_folder_thumb(r);
         case MsgType::FolderPreviewReq: return decode_folder_preview_req(r);
         case MsgType::FolderPreview: return decode_folder_preview(r);
+        case MsgType::SyncChanged: return decode_sync_changed(r);
+        case MsgType::SyncBegin: return decode_sync_begin(r);
+        case MsgType::SyncBeginAck: return decode_sync_begin_ack(r);
+        case MsgType::SyncManifest: return decode_sync_manifest(r);
+        case MsgType::SyncHashReq: return decode_sync_hash_req(r);
+        case MsgType::SyncHash: return decode_sync_hash(r);
+        case MsgType::SyncMkdir: return decode_sync_mkdir(r);
+        case MsgType::SyncDelete: return decode_sync_delete(r);
+        case MsgType::SyncOpResult: return decode_sync_op_result(r);
+        case MsgType::SyncPullReq: return decode_sync_pull_req(r);
+        case MsgType::SyncPullBegin: return decode_sync_pull_begin(r);
+        case MsgType::SyncPushBegin: return decode_sync_push_begin(r);
+        case MsgType::SyncFileAccept: return decode_sync_file_accept(r);
+        case MsgType::SyncFileData: return decode_sync_file_data(r);
+        case MsgType::SyncFileResult: return decode_sync_file_result(r);
+        case MsgType::SyncEnd: return decode_sync_end(r);
+        case MsgType::SyncCancel: return decode_sync_cancel(r);
         case MsgType::LanInfo: return decode_lan_info(r);
         case MsgType::LanInfoReq:
             r.expect_size(0, "LAN_INFO_REQ");
@@ -1369,9 +2053,11 @@ std::uint8_t type_of(const Message& message) noexcept {
         to_byte(MsgType::GamepadBtn),      to_byte(MsgType::GamepadAxis),
         to_byte(MsgType::TaskbarSync),     to_byte(MsgType::TaskbarAction),
         to_byte(MsgType::TaskbarIconReq),  to_byte(MsgType::TaskbarIcon),
-        to_byte(MsgType::ClipboardSet),    to_byte(MsgType::FileOffer),
-        to_byte(MsgType::FileAccept),      to_byte(MsgType::FileData),
-        to_byte(MsgType::FileCancel),      to_byte(MsgType::FileResult),
+        to_byte(MsgType::ClipboardSet),    to_byte(MsgType::MsgText),
+        to_byte(MsgType::MsgDelivered),   to_byte(MsgType::MsgFileOffer),
+        to_byte(MsgType::MsgFileAccept),  to_byte(MsgType::MsgFileData),
+        to_byte(MsgType::MsgFileCancel),  to_byte(MsgType::MsgFileResult),
+        to_byte(MsgType::MsgTyping),
         to_byte(MsgType::AudioReq),        to_byte(MsgType::AudioCfg),
         to_byte(MsgType::AudioData),       to_byte(MsgType::AudioStat),
         to_byte(MsgType::AudioStop),       to_byte(MsgType::ClipboardImage),
@@ -1383,12 +2069,22 @@ std::uint8_t type_of(const Message& message) noexcept {
         to_byte(MsgType::FolderList),      to_byte(MsgType::FolderAction),
         to_byte(MsgType::FolderResult),    to_byte(MsgType::FolderThumbReq),
         to_byte(MsgType::FolderThumb),     to_byte(MsgType::FolderPreviewReq),
-        to_byte(MsgType::FolderPreview),   to_byte(MsgType::LanInfo),
+        to_byte(MsgType::FolderPreview),
+        to_byte(MsgType::SyncChanged),     to_byte(MsgType::SyncBegin),
+        to_byte(MsgType::SyncBeginAck),    to_byte(MsgType::SyncManifest),
+        to_byte(MsgType::SyncHashReq),     to_byte(MsgType::SyncHash),
+        to_byte(MsgType::SyncMkdir),       to_byte(MsgType::SyncDelete),
+        to_byte(MsgType::SyncOpResult),    to_byte(MsgType::SyncPullReq),
+        to_byte(MsgType::SyncPullBegin),   to_byte(MsgType::SyncPushBegin),
+        to_byte(MsgType::SyncFileAccept),  to_byte(MsgType::SyncFileData),
+        to_byte(MsgType::SyncFileResult),  to_byte(MsgType::SyncEnd),
+        to_byte(MsgType::SyncCancel),
+        to_byte(MsgType::LanInfo),
         to_byte(MsgType::LanInfoReq),      to_byte(MsgType::Ping),
         to_byte(MsgType::Pong),            to_byte(MsgType::Bye),
         to_byte(MsgType::Unknown),
     };
-    static_assert(kTypes.size() == 51, "Message variant changed; update type table");
+    static_assert(kTypes.size() == 71, "Message variant changed; update type table");
     if (message.index() == kTypes.size() - 1) {
         return std::get<Unknown>(message).type;
     }

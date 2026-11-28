@@ -1,7 +1,8 @@
 # M3 — LAN (TCP) transport, discovery and dual-transport arbitration
 
 Date: 2026-11-27. Scope: protocol v1.12 LAN channel parity in `pc/` while keeping
-the RFCOMM path intact. No commits were requested; `pc/` remains an untracked tree.
+the RFCOMM path intact. Written while `pc/` was untracked; it has since been merged to `main`
+(`fdf3a73`), with the old .NET agent frozen on `net`.
 
 ## Delivered
 

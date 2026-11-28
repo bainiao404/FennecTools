@@ -37,11 +37,11 @@ function Find-Button([string]$name) {
     return $win.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $c)
 }
 
-$status = Find-Aid "statusLabel"
-Check ($null -ne $status) "status label exposed"
+$status = Find-Aid "deviceLabel"
+Check ($null -ne $status) "device label exposed"
 if ($null -ne $status) {
     Write-Output "      status='$($status.Current.Name)'"
-    Check ($status.Current.Name -like "*已连接*") "autostart reached connected state"
+    Check ($status.Current.Name -notmatch "等待连接|连接中|重连中") "autostart reached connected state"
 }
 
 $device = Find-Aid "deviceEdit"
@@ -61,9 +61,9 @@ Check ($null -ne $start) "start button exposed"
 if ($null -ne $stop) {
     $stop.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Start-Sleep -Milliseconds 1500
-    $status = Find-Aid "statusLabel"
+    $status = Find-Aid "deviceLabel"
     Write-Output "      after stop='$($status.Current.Name)'"
-    Check (-not ($status.Current.Name -like "*已连接*")) "stop button left connected state"
+    Check ($status.Current.Name -like "*等待连接*") "stop button left connected state"
     $start = Find-Button "启动连接"
     Check ($start.Current.IsEnabled) "start button enabled after stop"
 }
@@ -71,9 +71,9 @@ if ($null -ne $stop) {
 if ($null -ne $start) {
     $start.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
     Start-Sleep -Seconds 5
-    $status = Find-Aid "statusLabel"
+    $status = Find-Aid "deviceLabel"
     Write-Output "      after start='$($status.Current.Name)'"
-    Check ($status.Current.Name -like "*已连接*") "start button reconnected"
+    Check ($status.Current.Name -notmatch "等待连接|连接中|重连中") "start button reconnected"
 }
 
 Write-Output ("RESULT: {0} failure(s)" -f $script:Failures)

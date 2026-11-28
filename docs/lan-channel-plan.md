@@ -19,8 +19,9 @@
 > - v1.2：新增手机主动发现（UDP 47820 查询/应答）与第二条防火墙规则。
 > - v1.1：D1 改为 PC Server/手机 Client；D2 改为配对码 + 设备令牌（废弃蓝牙下发 PSK）。
 >
-> 关联：`docs/protocol.md`（协议唯一权威来源）、`方案前瞻探索.md` §4/§11（`ITransport` 预留）、
-> `功能建议表.md` B1（局域网通道，原文「WiFi 通道」）、`任务继承.md`
+> 关联：`docs/protocol.md`（协议唯一权威来源）、`docs/archive/initial-architecture-v0.2.md`
+> §4/§11（`ITransport` 预留）、`docs/archive/feature-proposals-0.8.x.md` B1（局域网通道，
+> 原文「WiFi 通道」）、`任务继承.md`
 > 用法：**决策已确认（2026-11-26）**；按 §10 分阶段实施——先落 `docs/protocol.md` + 向量（三同步原则），
 > 再从 P1 Android 纯重构开始。
 >

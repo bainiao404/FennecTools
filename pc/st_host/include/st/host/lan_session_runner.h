@@ -7,6 +7,7 @@
 #include <QString>
 
 #include <cstdint>
+#include <atomic>
 #include <functional>
 #include <memory>
 #include <vector>
@@ -29,6 +30,7 @@ class TcpTransport;
 }
 
 namespace st::domain {
+class MessageRepository;
 class Session;
 }
 
@@ -47,6 +49,7 @@ public:
                      st::domain::IMicStreamPort* mic = nullptr,
                      st::domain::FolderHost folder_host = {},
                      std::function<void(st::transport::TcpTransport*)> dispose_transport = {},
+                     st::domain::MessageRepository* messages = nullptr,
                      QObject* parent = nullptr);
     ~LanSessionRunner() override;
 
@@ -67,8 +70,15 @@ public:
     void setFileSaveDirectory(const QString& directory);
     void pushClipboardNow();
     void sendFile(const QString& path);
+    bool sendChatText(const QString& text, QString* error = nullptr);
+    bool sendChatAttachment(const QString& path, const QString& caption,
+                            QString* error = nullptr);
+    [[nodiscard]] QString peerKey() const {
+        return device_id_.isEmpty() ? QString() : QStringLiteral("lan:") + device_id_;
+    }
     void cancelFileTransfer();
     void notifyFolderRootsChanged();
+    void notifyFolderRootsChanged(const QString& changed_path);
 
     [[nodiscard]] bool isActive() const { return active_; }
     [[nodiscard]] QString deviceId() const { return device_id_; }
@@ -83,6 +93,7 @@ signals:
     void clipboardPushStarted(QString kind, int bytes);
     void clipboardPushFinished(bool ok, QString detail);
     void clipboardPasteApplied(quint32 id, quint8 kind, quint8 result);
+    void chatChanged(QString peer_key);
 
 private:
     void onFrame(st::protocol::ParsedFrame frame);
@@ -102,6 +113,7 @@ private:
     st::domain::IAudioStreamPort* audio_;
     st::domain::IMicStreamPort* mic_;
     st::domain::FolderHost folder_host_;
+    st::domain::MessageRepository* messages_ = nullptr;
 
     st::transport::TcpTransport* transport_ = nullptr;
     std::function<void(st::transport::TcpTransport*)> dispose_transport_;
@@ -116,6 +128,7 @@ private:
     int clipboard_image_max_kb_ = 2048;
     QString file_save_dir_;
     std::uint64_t generation_ = 0;
+    std::atomic<bool> chat_ready_{false};
     bool active_ = false;
     bool starting_ = false;
     bool session_started_ = false;

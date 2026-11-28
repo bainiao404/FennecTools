@@ -1,0 +1,21 @@
+{
+  "version": 4,
+  "touchpad": {"sensitivity": 1.5, "naturalScroll": false, "scrollThreshold": 24.0},
+  "customHotkeys": [],
+  "soundEnabled": true,
+  "soundVolume": 1.0,
+  "vibrationEnabled": true,
+  "vibrationIntensity": 1.0,
+  "activeSchemeId": 1,
+  "schemes": [{
+    "id": 1,
+    "name": "双页E2E",
+    "orientation": "landscape",
+    "touchpad": {"x": 0.0, "y": 0.55, "w": 1.0, "h": 0.45},
+    "widgets": [{"type": "action", "id": 3, "shape": "pill", "rect": {"x": 0.03, "y": 0.08, "w": 0.12, "h": 0.22}, "trigger": {"preset": 1}}],
+    "pages": [
+      {"touchpad": {"x": 0.0, "y": 0.55, "w": 1.0, "h": 0.45}, "widgets": [{"type": "action", "id": 3, "shape": "pill", "rect": {"x": 0.03, "y": 0.08, "w": 0.12, "h": 0.22}, "trigger": {"preset": 1}}]},
+      {"touchpad": {"x": 0.0, "y": 0.55, "w": 1.0, "h": 0.45}, "widgets": [{"type": "action", "id": 4, "shape": "pill", "rect": {"x": 0.03, "y": 0.08, "w": 0.12, "h": 0.22}, "trigger": {"preset": 2}}]}
+    ]
+  }]
+}

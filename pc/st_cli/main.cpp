@@ -67,10 +67,10 @@ using st::protocol::ParsedFrame;
 constexpr std::uint32_t kBaseCaps =
     st::protocol::caps::TextInject | st::protocol::caps::Clipboard |
     st::protocol::caps::Macros | st::protocol::caps::Consumer |
-    st::protocol::caps::CustomKeys | st::protocol::caps::File |
+    st::protocol::caps::CustomKeys | st::protocol::caps::Attachment |
     st::protocol::caps::Taskbar | st::protocol::caps::ClipboardImage |
     st::protocol::caps::ClipboardPaste | st::protocol::caps::Folder |
-    st::protocol::caps::Lan;
+    st::protocol::caps::Lan | st::protocol::caps::Chat;
 
 QString find_vectors(const QString& explicit_path) {
     QStringList candidates;

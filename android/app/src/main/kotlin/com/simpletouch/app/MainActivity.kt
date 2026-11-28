@@ -1,10 +1,14 @@
 package com.simpletouch.app
 
 import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.ActivityInfo
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -40,7 +44,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,7 +66,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.FileProvider
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.lifecycleScope
 import com.simpletouch.designsystem.LocalCanvasColors
 import com.simpletouch.designsystem.MiExt
 import com.simpletouch.designsystem.MiIcon
@@ -92,7 +105,6 @@ import com.simpletouch.feature.workspace.TaskbarPort
 import com.simpletouch.feature.workspace.VibePort
 import com.simpletouch.feature.workspace.VibeSegment
 import com.simpletouch.feature.workspace.SchemeManagementSheet
-import com.simpletouch.feature.files.FileTransferScreen
 import com.simpletouch.feature.files.FileTransferUi
 import com.simpletouch.feature.audio.AudioStreamScreen
 import com.simpletouch.feature.audio.MicPhase
@@ -100,16 +112,31 @@ import com.simpletouch.feature.clipboard.ClipboardItem
 import com.simpletouch.feature.clipboard.ClipboardScreen
 import com.simpletouch.feature.clipboard.ThumbnailLoader
 import com.simpletouch.feature.keyboard.TextInjectScreen
+import com.simpletouch.feature.messages.ConversationItem
+import com.simpletouch.feature.messages.MessagesScreen
+import com.simpletouch.feature.sync.SyncProfileItem
+import com.simpletouch.feature.sync.SyncRootOption
+import com.simpletouch.feature.sync.SyncScreen
+import com.simpletouch.feature.sync.SyncUiState
+import com.simpletouch.feature.messages.MessagesUiState
 import com.simpletouch.feature.touchpad.TouchpadGestureArea
 import com.simpletouch.feature.workspace.DefaultSchemes
 import com.simpletouch.feature.workspace.LayoutScheme
 import com.simpletouch.feature.workspace.SchemeOrientation
 import com.simpletouch.feature.workspace.WorkspaceScreen
 import com.simpletouch.protocol.CustomHotkey
+import com.simpletouch.message.ChatMessage
+import com.simpletouch.message.MessageKind
 import com.simpletouch.protocol.InputEvent
+import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
+    private companion object {
+        const val CHAT_CHANNEL_ID = "chat_messages"
+    }
 
     private lateinit var session: SessionController
     private lateinit var settingsStore: SettingsStore
@@ -186,6 +213,7 @@ class MainActivity : ComponentActivity() {
         vibrationPlayer = (application as SimpleTouchApp).vibrationPlayer
         taskbarIcons = (application as SimpleTouchApp).taskbarIcons
         folderThumbs = (application as SimpleTouchApp).folderThumbs
+        ensureChatNotificationChannel()
         // 调试/自动化入口：-e auto_touchpad true → 连接建立后自动进入触摸板页；
         // -e auto_send <uri> → 连接+caps 就绪后自动发送该文件（绕过 SAF picker：
         // MIUI documentsui 不响应 adb 注入点按，实测 0.8.0 踩坑，同 auto_touchpad 先例）
@@ -224,6 +252,80 @@ class MainActivity : ComponentActivity() {
                 var showExitEditConfirm by remember { mutableStateOf(false) }
                 val channel = session.channel.value
 
+                // 0.40.0 消息中心：会话/消息快照（Room 查询走 IO；chatRevision 由 ChatController 主线程回调驱动）
+                var chatRevision by remember { mutableIntStateOf(0) }
+                var chatSelectedPeer by remember { mutableStateOf<String?>(null) }
+                var chatSelectedName by remember { mutableStateOf("") }
+                var chatConversations by remember { mutableStateOf<List<ConversationItem>>(emptyList()) }
+                var chatMessages by remember { mutableStateOf<List<ChatMessage>>(emptyList()) }
+                val chatViewState = rememberUpdatedState(page to chatSelectedPeer)
+                // 0.40.0 未读：会话打开且前台可见时新消息即时标记已读；回前台也补一次。
+                var chatResumeTick by remember { mutableIntStateOf(0) }
+                DisposableEffect(lifecycle) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        if (event == Lifecycle.Event.ON_RESUME) chatResumeTick++
+                    }
+                    lifecycle.addObserver(observer)
+                    onDispose { lifecycle.removeObserver(observer) }
+                }
+                DisposableEffect(Unit) {
+                    session.chat.onChanged = { chatRevision++ }
+                    session.chat.onMessageReceived = { peer, name, _ ->
+                        val (currentPage, selected) = chatViewState.value
+                        val viewing = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) &&
+                            currentPage == "messages" && selected == peer
+                        if (!viewing) postChatNotification(name.ifBlank { "手机" })
+                    }
+                    onDispose {
+                        session.chat.onChanged = null
+                        session.chat.onMessageReceived = null
+                    }
+                }
+                LaunchedEffect(page, chatRevision, chatSelectedPeer, chatResumeTick) {
+                    if (page != "messages") return@LaunchedEffect
+                    val loaded = withContext(Dispatchers.IO) {
+                        val conversations = session.chat.conversations().map { conversation ->
+                            val latest = session.chat.messages(conversation.peerKey, 0, 1).firstOrNull()
+                            ConversationItem(
+                                peerKey = conversation.peerKey,
+                                peerName = conversation.peerName,
+                                preview = when {
+                                    latest == null -> "尚无消息"
+                                    latest.kind == MessageKind.TEXT -> latest.text.replace(Regex("\\s+"), " ").trim().take(48)
+                                    else -> "附件：" + (latest.attachment?.name ?: "")
+                                },
+                                lastMessageAtMs = conversation.lastMessageAtMs,
+                                unreadCount = conversation.unreadCount,
+                            )
+                        }
+                        val messages = chatSelectedPeer?.let { peer ->
+                            session.chat.messages(peer, 0, 200).reversed()
+                        } ?: emptyList()
+                        conversations to messages
+                    }
+                    chatConversations = loaded.first
+                    chatMessages = loaded.second
+                    if (chatSelectedPeer != null &&
+                        chatConversations.none { it.peerKey == chatSelectedPeer }
+                    ) {
+                        chatSelectedPeer = null
+                        chatSelectedName = ""
+                    } else {
+                        val peer = chatSelectedPeer
+                        val selectedConversation =
+                            chatConversations.firstOrNull { it.peerKey == peer }
+                        val unread = selectedConversation?.unreadCount ?: 0
+                        if (page == "messages" && peer != null && unread > 0 &&
+                            lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+                        ) {
+                            if (selectedConversation != null) {
+                                cancelChatNotification(selectedConversation.peerName)
+                            }
+                            withContext(Dispatchers.IO) { session.chat.markSeen(peer) }
+                        }
+                    }
+                }
+
                 // 音效音量同步（0.15.3）：设置页改 store → player 播放路径生效（触发与试听同源）
                 LaunchedEffect(settingsStore.soundVolume) {
                     soundPlayer.updateVolume(settingsStore.soundVolume)
@@ -237,7 +339,7 @@ class MainActivity : ComponentActivity() {
                 // 0.9.0 全局抽屉导航：需连接的子页在通道断开时，抽屉选中态回落到连接页
                 // 0.30.0 说明：剪贴板页**不在**回落列表——历史是本地持久化数据，断线后仍应可查看/复制/存相册
                 val effectivePage =
-                    if ((page == "touchpad" || page == "text" || page == "files" || page == "audio") && channel == null) "connection" else page
+                    if ((page == "touchpad" || page == "text" || page == "audio") && channel == null) "connection" else page
                 // 0.32.0 P5.5 深色沉浸画布（docs/workspace-canvas-visual-plan.md §5.1）：
                 // 仅「触摸板页且已连接」时整屏切换 CanvasBg；断线时 effectivePage 已回落
                 // connection → 自动恢复浅色主题
@@ -716,14 +818,115 @@ class MainActivity : ComponentActivity() {
                                         pcClipboard = session.latestPcClipboard,
                                         onCopyPcToPhone = { copyToPhoneClipboard(it) },
                                     )
-                                page == "files" && channel != null ->
-                                    FileTransferScreen(
-                                        caps = session.peerCaps.value,
-                                        transfer = session.fileTransfers.transfer.value,
-                                        history = session.fileTransfers.history,
-                                        onSendFile = { session.fileTransfers.sendFile(it) },
-                                        onCancelTransfer = { session.fileTransfers.cancelTransfer() },
+                                page == "messages" -> {
+                                    val selected = chatSelectedPeer
+                                    val activePeer = session.chat.activePeerKey()
+                                    MessagesScreen(
+                                        state = MessagesUiState(
+                                            conversations = chatConversations,
+                                            selectedPeerKey = selected,
+                                            selectedPeerName = chatSelectedName,
+                                            messages = chatMessages,
+                                            connected = channel != null,
+                                            canSend = channel != null && selected != null &&
+                                                activePeer == selected,
+                                        ),
+                                        onSelectPeer = { item ->
+                                            chatSelectedPeer = item.peerKey
+                                            chatSelectedName = item.peerName
+                                            lifecycleScope.launch(Dispatchers.IO) {
+                                                session.chat.markSeen(item.peerKey)
+                                            }
+                                        },
+                                        onBack = {
+                                            chatSelectedPeer = null
+                                            chatSelectedName = ""
+                                        },
+                                        onSendText = { text ->
+                                            val peer = chatSelectedPeer
+                                            if (peer != null) {
+                                                lifecycleScope.launch(Dispatchers.IO) {
+                                                    if (session.chat.sendText(peer, text) == null) {
+                                                        toastOnMain(false, "发送失败：会话未连接")
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onSendAttachment = { uri ->
+                                            val peer = chatSelectedPeer
+                                            if (peer != null) {
+                                                lifecycleScope.launch(Dispatchers.IO) {
+                                                    if (session.chat.sendAttachment(peer, uri) == null) {
+                                                        toastOnMain(false, "发送失败：未连接或附件队列已满")
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        onOpenAttachment = { path -> openChatAttachment(path) },
                                     )
+                                }
+                                page == "sync" -> {
+                                    val profileUiList = session.sync.profiles.value.map { profile ->
+                                        SyncProfileItem(
+                                            id = profile.id,
+                                            rootId = profile.rootId,
+                                            rootName = profile.rootName,
+                                            treeUri = profile.treeUri,
+                                            lanAuto = profile.lanAuto,
+                                            btSync = profile.btSync,
+                                            deleteGuard = profile.deleteGuard,
+                                            deleteThreshold = profile.deleteThreshold,
+                                            keepConflictCopy = profile.keepConflictCopy,
+                                            lastSyncAt = profile.lastSyncAt,
+                                            lastResult = profile.lastResult,
+                                            lastError = profile.lastError,
+                                        )
+                                    }
+                                    val statusUi = session.sync.status.value?.let {
+                                        com.simpletouch.feature.sync.SyncStatusItem(
+                                            profileId = it.profileId,
+                                            phase = it.phase,
+                                            message = it.message,
+                                            done = it.done,
+                                            total = it.total,
+                                            deleteCount = it.deleteCount,
+                                            waitingConfirm = it.waitingConfirm,
+                                        )
+                                    }
+                                    val rootOptions = session.folder.roots.value
+                                        .filter { it.writable && it.syncReady }
+                                        .map { SyncRootOption(it.id, it.name, it.path, it.itemCount) }
+                                    SyncScreen(
+                                        state = SyncUiState(
+                                            profiles = profileUiList,
+                                            status = statusUi,
+                                            rootOptions = rootOptions,
+                                            connected = channel != null,
+                                            linkKind = session.transport.value?.name,
+                                            peerSupportsSync = session.peerCaps.value.folderSync,
+                                        ),
+                                        onSyncNow = { session.sync.syncNow(it) },
+                                        onCancel = { session.sync.cancel() },
+                                        onUpdateProfile = { session.sync.updateProfile(it.toController()) },
+                                        onRemoveProfile = { session.sync.removeProfile(it) },
+                                        onAddProfile = { rootId, rootName, uri, lanAuto, btSync, deleteGuard, threshold, copy ->
+                                            runCatching {
+                                                contentResolver.takePersistableUriPermission(
+                                                    uri,
+                                                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                                                )
+                                            }
+                                            session.sync.addProfile(
+                                                rootId, rootName, uri, lanAuto, btSync,
+                                                deleteGuard, threshold, copy,
+                                            )
+                                        },
+                                        onConfirmDeletes = { session.sync.confirmDeletes() },
+                                        onSkipDeletes = { session.sync.skipDeletes() },
+                                        onShowConflicts = { session.sync.refreshConflicts(it) },
+                                    )
+                                }
                                 page == "audio" && channel != null ->
                                     AudioStreamScreen(
                                         caps = session.peerCaps.value,
@@ -791,10 +994,10 @@ class MainActivity : ComponentActivity() {
                                     },
                                     touchpadEnabled = channel != null,
                                     textEnabled = channel != null,
-                                    filesEnabled = channel != null,
+                                    messagesEnabled = true,
                                     onOpenTouchpad = { page = "touchpad" },
                                     onOpenText = { page = "text" },
-                                    onOpenFiles = { page = "files" },
+                                    onOpenMessages = { page = "messages" },
                                 )
                             }
                             // 0.10.0 编辑态系统返回：保存/放弃草稿确认（点弹窗外=继续编辑）
@@ -820,8 +1023,8 @@ class MainActivity : ComponentActivity() {
                             }
                             if (autoSend != null) {
                                 val autoSent = remember { mutableStateOf(false) }
-                                LaunchedEffect(channel, session.peerCaps.value.file) {
-                                    if (!autoSent.value && channel != null && session.peerCaps.value.file) {
+                                LaunchedEffect(channel, session.peerCaps.value.attachment) {
+                                    if (!autoSent.value && channel != null && session.peerCaps.value.attachment) {
                                         autoSent.value = true
                                         session.fileTransfers.sendFile(Uri.parse(autoSend))
                                     }
@@ -905,6 +1108,87 @@ class MainActivity : ComponentActivity() {
     private fun toastOnMain(ok: Boolean, detail: String) {
         runOnUiThread {
             Toast.makeText(this, if (ok) detail else detail, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // ---- 0.40.0 消息中心：通知与附件打开 ----
+
+    private fun ensureChatNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHAT_CHANNEL_ID,
+                "新消息",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = "收到手机消息或附件时提醒（不含正文）" },
+        )
+    }
+
+    /** 隐私约束：通知正文不含消息内容，仅提示有新消息。 */
+    private fun postChatNotification(peerName: String) {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        ensureChatNotificationChannel()
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pending = PendingIntent.getActivity(
+            this,
+            peerName.hashCode(),
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val notification = NotificationCompat.Builder(this, CHAT_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setContentTitle("SimpleTouch · $peerName")
+            .setContentText("收到一条新消息")
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setAutoCancel(true)
+            .setContentIntent(pending)
+            .build()
+        NotificationManagerCompat.from(this).notify(peerName.hashCode(), notification)
+    }
+
+    /** 打开会话并标记已读时清掉该会话的未读通知（同一 peerName 生成同一 id）。 */
+    private fun cancelChatNotification(peerName: String) {
+        NotificationManagerCompat.from(this).cancel(peerName.hashCode())
+    }
+
+    /** 打开聊天附件：content:// 直接授权读取；API 28 普通文件经 FileProvider。 */
+    private fun openChatAttachment(path: String) {
+        if (path.isBlank()) return
+        try {
+            val parsed = Uri.parse(path)
+            val uri = if (parsed.scheme == "content") {
+                parsed
+            } else {
+                FileProvider.getUriForFile(
+                    this,
+                    "$packageName.fileprovider",
+                    File(path),
+                )
+            }
+            val mime = contentResolver.getType(uri)
+                ?: android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(
+                    path.substringAfterLast('.', "").lowercase(),
+                )
+                ?: "*/*"
+            startActivity(
+                Intent.createChooser(
+                    Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(uri, mime)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    },
+                    "打开附件",
+                ),
+            )
+        } catch (e: Exception) {
+            toastOnMain(false, "无法打开附件: ${e.message}")
         }
     }
 
@@ -1015,7 +1299,8 @@ private fun AppDrawerContent(selectedPage: String, channelReady: Boolean, onSele
                 AppDrawerItem("连接", "connection", MiIcons.Link, MiTokens.IconAccent, selectedPage, true, onSelect)
                 AppDrawerItem("触摸板", "touchpad", MiIcons.Touch, MiTokens.IconAccent, selectedPage, channelReady, onSelect)
                 AppDrawerItem("文本", "text", MiIcons.Text, MiTokens.IconText, selectedPage, channelReady, onSelect)
-                AppDrawerItem("文件互传", "files", MiIcons.Folder, MiTokens.IconFile, selectedPage, channelReady, onSelect)
+                AppDrawerItem("消息", "messages", MiIcons.Chat, MiTokens.IconAccent, selectedPage, true, onSelect)
+                AppDrawerItem("同步", "sync", MiIcons.Rotate, MiTokens.IconAccent, selectedPage, true, onSelect)
                 AppDrawerItem("音频", "audio", MiIcons.Audio, MiTokens.IconAudio, selectedPage, channelReady, onSelect)
                 AppDrawerItem("剪贴板", "clipboard", MiIcons.Clipboard, MiTokens.IconClip, selectedPage, true, onSelect)
                 AppDrawerItem("设置", "settings", MiIcons.Settings, MiExt.textTertiary, selectedPage, true, onSelect)
@@ -1083,11 +1368,28 @@ private fun AppDrawerItem(
     }
 }
 
+private fun SyncProfileItem.toController(): SyncController.SyncProfileUi =
+    SyncController.SyncProfileUi(
+        id = id,
+        rootId = rootId,
+        rootName = rootName,
+        treeUri = treeUri,
+        lanAuto = lanAuto,
+        btSync = btSync,
+        deleteGuard = deleteGuard,
+        deleteThreshold = deleteThreshold,
+        keepConflictCopy = keepConflictCopy,
+        lastSyncAt = lastSyncAt,
+        lastResult = lastResult,
+        lastError = lastError,
+    )
+
 /** 页面路由 → 顶栏标题（与抽屉菜单文案一致）。 */
 private fun pageTitle(page: String): String = when (page) {
     "touchpad" -> "触摸板"
     "text" -> "文本"
-    "files" -> "文件互传"
+    "messages" -> "消息"
+    "sync" -> "同步"
     "audio" -> "音频"
     "clipboard" -> "剪贴板"
     "settings" -> "设置"

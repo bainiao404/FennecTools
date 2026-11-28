@@ -158,6 +158,10 @@ data class FolderRoot(
     val name: String,
     val path: String,
     val itemCount: Int,
+    /** v2.1：PC 已允许手机写入（可建立双向同步）。 */
+    val writable: Boolean = false,
+    /** v2.1：PC 同步服务就绪。 */
+    val syncReady: Boolean = false,
 )
 
 /** 目录条目（FOLDER_LIST entry 投影；flags 见 ProtocolConsts.Folder.ENTRY_FLAG_*）。 */

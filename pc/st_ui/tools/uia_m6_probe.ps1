@@ -48,10 +48,30 @@ function Select-Page([string]$name) {
     Check $false "nav item '$name' found"
 }
 
+function Select-Tab([string]$name) {
+    $all = $win.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        [System.Windows.Automation.Condition]::TrueCondition)
+    foreach ($e in $all) {
+        if ($e.Current.ControlType -eq [System.Windows.Automation.ControlType]::TabItem -and
+            $e.Current.Name -eq $name) {
+            try {
+                $e.GetCurrentPattern(
+                    [System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
+                Start-Sleep -Milliseconds 250
+                return
+            } catch {
+                Check $false "select tab '$name': $($_.Exception.Message)"
+                return
+            }
+        }
+    }
+    Check $false "tab item '$name' found"
+}
+
 Select-Page "连接"
-Check ($null -ne (Find-Aid "statusLabel")) "connection: statusLabel"
-Check ($null -ne (Find-Aid "startButton")) "connection: startButton"
-Check ($null -ne (Find-Aid "stopButton")) "connection: stopButton"
+Check ($null -ne (Find-Aid "deviceLabel")) "connection: deviceLabel"
+Check ($null -ne (Find-Aid "connectButton")) "connection: connectButton (merged start/stop)"
+Check ($null -ne (Find-Aid "deviceMeta")) "connection: device meta label"
 
 Select-Page "设置"
 Check ($null -ne (Find-Aid "settingsOpenConfigButton")) "settings: open config button"
@@ -62,15 +82,22 @@ Check ($null -ne (Find-Aid "micAutoCheck")) "settings: mic auto takeover"
 Check ($null -ne (Find-Aid "micRenderCombo")) "settings: mic render combo"
 Check ($null -ne (Find-Aid "modeCombo")) "settings: LAN mode combo"
 
-Select-Page "文件"
-Check ($null -ne (Find-Aid "fileSendButton")) "files: send button"
-Check ($null -ne (Find-Aid "fileCancelButton")) "files: cancel button"
-Check ($null -ne (Find-Aid "fileProgressBar")) "files: progress bar"
-Check ($null -ne (Find-Aid "sharedFolderAddButton")) "files: add shared folder"
-Check ($null -ne (Find-Aid "sharedFolderTable")) "files: shared folder table"
-Check ($null -ne (Find-Aid "folderExecCheck")) "files: executable checkbox"
-Check ($null -ne (Find-Aid "fileSaveDirLabel")) "files: save directory label"
-Check ($null -ne (Find-Aid "fileHistoryTable")) "files: history table"
+Select-Page "消息"
+Check ($null -ne (Find-Aid "chatConversations")) "messages: conversation list"
+Check ($null -ne (Find-Aid "chatInput")) "messages: input"
+Check ($null -ne (Find-Aid "chatSend")) "messages: send button"
+Check ($null -ne (Find-Aid "chatAttach")) "messages: attach button"
+Check ($null -ne (Find-Aid "chatTabs")) "messages: chat/file tabs"
+Check ($null -ne (Find-Aid "chatMessagesScroll")) "messages: thread scroll"
+Select-Tab "文件"
+Check ($null -ne (Find-Aid "chatFilesTable")) "messages: file table"
+Select-Tab "聊天"
+
+Select-Page "共享"
+Check ($null -ne (Find-Aid "sharedFolderAddButton")) "shared: add shared folder"
+Check ($null -ne (Find-Aid "sharedFolderTable")) "shared: shared folder table"
+Check ($null -ne (Find-Aid "folderExecCheck")) "shared: executable checkbox"
+Check ($null -ne (Find-Aid "fileSaveDirLabel")) "shared: save directory label"
 
 Select-Page "剪贴板"
 Check ($null -ne (Find-Aid "clipboardStatusLabel")) "clipboard: status label"

@@ -24,6 +24,7 @@ struct AgentSharedFolder {
     QString id;    // 32 lowercase hex = MD5(normalized lowercase full path) first 16B
     QString name;  // display name, <=64 UTF-8 bytes
     QString path;  // PC absolute path, <=400 UTF-8 bytes
+    bool sync_writable = false;  // v2.1: allow paired phone two-way sync writes
 };
 
 struct AgentSettings {
@@ -49,6 +50,7 @@ struct AgentSettings {
     // Folders (protocol v1.11); additive keys. Max 8 roots, sanitized on load.
     QVector<AgentSharedFolder> shared_folders;
     bool folder_allow_open_executable = false;
+    bool folder_allow_sync_executable = false;  // v2.1: allow executable/script uploads
 
     // Audio mirror (protocol v1.7); additive keys.
     int audio_bitrate_kbps = 128;

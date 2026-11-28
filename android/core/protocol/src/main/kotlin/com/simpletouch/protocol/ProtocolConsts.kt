@@ -1,8 +1,8 @@
 package com.simpletouch.protocol
 
-/** 协议常量，与 docs/protocol.md v1（修订至 v1.12）对应。 */
+/** 协议常量，与 docs/protocol.md v2.0 对应。 */
 object ProtocolConsts {
-    const val PROTOCOL_VERSION = 1
+    const val PROTOCOL_VERSION = 2
     const val MAX_PAYLOAD = 4096
     const val FRAME_HEADER_SIZE = 4 // len:u16 + type:u8 + seq:u8
 
@@ -27,11 +27,7 @@ object ProtocolConsts {
         const val TASKBAR_ICON_REQ = 0x29
         const val TASKBAR_ICON = 0x2A
         const val CLIPBOARD_SET = 0x30
-        const val FILE_OFFER = 0x31
-        const val FILE_ACCEPT = 0x32
-        const val FILE_DATA = 0x33
-        const val FILE_CANCEL = 0x34
-        const val FILE_RESULT = 0x35
+        // 0x31–0x35：v1 FILE_* 退役，永久保留，不得复用。
         const val AUDIO_REQ = 0x36
         const val AUDIO_CFG = 0x37
         const val AUDIO_DATA = 0x38
@@ -62,6 +58,33 @@ object ProtocolConsts {
         const val BYE = 0x50
         const val LAN_INFO = 0x51
         const val LAN_INFO_REQ = 0x52
+        // 0x60–0x67：消息中心 MSG_*（协议 v2.0/0.40.0）
+        const val MSG_TEXT = 0x60
+        const val MSG_DELIVERED = 0x61
+        const val MSG_FILE_OFFER = 0x62
+        const val MSG_FILE_ACCEPT = 0x63
+        const val MSG_FILE_DATA = 0x64
+        const val MSG_FILE_CANCEL = 0x65
+        const val MSG_FILE_RESULT = 0x66
+        const val MSG_TYPING = 0x67
+        // 0x68–0x78：双向文件夹同步 SYNC_*（协议 v2.1/0.41.0）
+        const val SYNC_CHANGED = 0x68
+        const val SYNC_BEGIN = 0x69
+        const val SYNC_BEGIN_ACK = 0x6A
+        const val SYNC_MANIFEST = 0x6B
+        const val SYNC_HASH_REQ = 0x6C
+        const val SYNC_HASH = 0x6D
+        const val SYNC_MKDIR = 0x6E
+        const val SYNC_DELETE = 0x6F
+        const val SYNC_OP_RESULT = 0x70
+        const val SYNC_PULL_REQ = 0x71
+        const val SYNC_PULL_BEGIN = 0x72
+        const val SYNC_PUSH_BEGIN = 0x73
+        const val SYNC_FILE_ACCEPT = 0x74
+        const val SYNC_FILE_DATA = 0x75
+        const val SYNC_FILE_RESULT = 0x76
+        const val SYNC_END = 0x77
+        const val SYNC_CANCEL = 0x78
     }
 
     object MouseButton {
@@ -97,7 +120,7 @@ object ProtocolConsts {
         const val MACROS = 0x04
         const val CONSUMER = 0x08
         const val CUSTOM_KEYS = 0x10
-        const val FILE = 0x20
+        const val ATTACHMENT = 0x20 // MSG_FILE_*（聊天附件 + 共享文件夹下载）
         const val GAMEPAD = 0x40
         const val GAMEPAD_BTN = 0x80
         const val GAMEPAD_AXIS = 0x100
@@ -108,6 +131,8 @@ object ProtocolConsts {
         const val MIC = 0x2000
         const val FOLDER = 0x4000
         const val LAN = 0x8000
+        const val CHAT = 0x10000 // MSG_TEXT / MSG_DELIVERED + 聊天 UI
+        const val FOLDER_SYNC = 0x20000 // 双向文件夹同步（SYNC_* 0x68–0x78）
     }
 
 
@@ -231,6 +256,8 @@ object ProtocolConsts {
         const val PREVIEW_CHUNK_DATA_BYTES = MAX_PAYLOAD - 2 - 1 - 4 - 1 // 4088B
 
         const val ROOT_FLAG_AVAILABLE = 0x01
+        const val ROOT_FLAG_WRITABLE = 0x02
+        const val ROOT_FLAG_SYNC_READY = 0x04
 
         const val ENTRY_FLAG_DIR = 0x01
         const val ENTRY_FLAG_THUMB = 0x02
@@ -286,16 +313,121 @@ object ProtocolConsts {
         }
     }
 
-    /** FILE_* (0x31–0x35) 文件互传常量（协议 v1.2/0.8.0）。 */
-    object FileTransfer {
-        /** 文件名 UTF-8 字节数上限（FILE_OFFER nameLen:u8）。 */
+    /**
+     * SYNC_*（0x68–0x78）双向文件夹同步常量（协议 v2.1/0.41.0）。
+     * 手机计算计划；PC 只提供 inventory/哈希/文件读写原语。
+     */
+    object Sync {
+        const val ROOT_ID_BYTES = 16
+        const val SHA256_BYTES = 32
+        const val MAX_ENTRIES = 20000
+        const val MAX_PATH_BYTES = 1024
+        const val MAX_PATH_DEPTH = 32
+        const val MAX_FILE_BYTES = 4L * 1024 * 1024 * 1024
+        const val MAX_SESSION_BYTES = 100L * 1024 * 1024 * 1024
+        const val MANIFEST_HEADER_BYTES = 15
+        const val FILE_DATA_HEADER_BYTES = 17
+        const val MAX_FILE_CHUNK_BYTES = MAX_PAYLOAD - FILE_DATA_HEADER_BYTES // 4079
+
+        const val MANIFEST_FLAG_FIN = 0x01
+        const val MANIFEST_FLAG_TRUNCATED = 0x02
+        const val MANIFEST_FLAG_CASE_COLLISION = 0x04
+        const val ENTRY_FLAG_DIR = 0x01
+        const val FILE_DATA_FLAG_FIN = 0x01
+        const val PUSH_FLAG_OVERWRITE = 0x01
+
+        object BeginResult {
+            const val OK = 0
+            const val DENIED = 1
+            const val NOT_FOUND = 2
+            const val BUSY = 3
+            const val UNSUPPORTED = 4
+
+            fun isValid(value: Int): Boolean = value in OK..UNSUPPORTED
+        }
+
+        object Op {
+            const val MKDIR = 1
+            const val DELETE = 2
+
+            fun isValid(value: Int): Boolean = value in MKDIR..DELETE
+        }
+
+        object OpResult {
+            const val OK = 0
+            const val PARTIAL = 1
+            const val DENIED = 2
+            const val CHANGED = 3
+
+            fun isValid(value: Int): Boolean = value in OK..CHANGED
+        }
+
+        object FileAccept {
+            const val OK = 0
+            const val DENIED = 1
+            const val BUSY = 2
+            const val TOO_LARGE = 3
+            const val CHANGED = 4
+
+            fun isValid(value: Int): Boolean = value in OK..CHANGED
+        }
+
+        object FileResult {
+            const val OK = 0
+            const val HASH_MISMATCH = 1
+            const val IO_ERROR = 2
+            const val SIZE_MISMATCH = 3
+            const val CHANGED = 4
+            const val DENIED = 5
+            const val CANCELLED = 6
+
+            fun isValid(value: Int): Boolean = value in OK..CANCELLED
+        }
+
+        object EndResult {
+            const val DONE = 0
+            const val ABORTED = 1
+            const val ERROR = 2
+            const val CANCELLED = 3
+
+            fun isValid(value: Int): Boolean = value in DONE..CANCELLED
+        }
+    }
+
+    /** MSG_TEXT / MSG_DELIVERED（0x60–0x61）消息中心文本常量（协议 v2.0/0.40.0）。 */
+    object Message {
+        /** 单条文本 UTF-8 完整字节数上限。 */
+        const val MAX_TEXT_BYTES = 16384
+
+        /** 单帧文本数据上限（payload 4096 − id 8B − sentAt 8B − total 4B − flags 1B，取 4070B）。 */
+        const val MAX_TEXT_CHUNK_BYTES = 4070
+
+        /** 单帧送达回执最多 id 数。 */
+        const val MAX_DELIVERED_PER_FRAME = 32
+
+        /** MSG_TEXT flags bit0=FIN。 */
+        const val FLAG_FIN = 0x01
+    }
+
+    /** MSG_FILE_*（0x62–0x66）附件传输常量（协议 v2.0/0.40.0）。 */
+    object Attachment {
+        /** 文件名 UTF-8 字节数上限（nameLen:u8）。 */
         const val MAX_NAME_BYTES = 255
 
-        /** 单帧文件数据上限（payload 4096 − tid 1 字节）。 */
-        const val MAX_CHUNK_DATA_BYTES = MAX_PAYLOAD - 1
+        /** 说明文字 UTF-8 字节数上限（captionLen:u8）。 */
+        const val MAX_CAPTION_BYTES = 255
+
+        /** 单帧文件数据上限（payload 4096 − tid 4 字节）。 */
+        const val MAX_CHUNK_DATA_BYTES = MAX_PAYLOAD - 4
 
         /** SHA-256 摘要字节数。 */
         const val SHA256_BYTES = 32
+
+        /** purpose：聊天附件。 */
+        const val PURPOSE_CHAT = 0
+
+        /** purpose：共享文件夹下载（不入聊天，messageId=0）。 */
+        const val PURPOSE_FOLDER_DOWNLOAD = 1
 
         object AcceptResult {
             const val ACCEPTED = 0
@@ -306,8 +438,9 @@ object ProtocolConsts {
         object ResultCode {
             const val OK = 0
             const val HASH_MISMATCH = 1
-            const val SIZE_MISMATCH = 2
-            const val IO_ERROR = 3
+            const val IO_ERROR = 2
+            const val CANCELLED = 3
+            const val SIZE_MISMATCH = 4
         }
 
         object CancelReason {

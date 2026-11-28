@@ -13,15 +13,16 @@
 #include <mutex>
 #include <string>
 
+#include "st/domain/attachments/attachment_transfer_service.h"
 #include "st/domain/config/agent_settings.h"
 #include "st/domain/config/hotkey_map.h"
 #include "st/domain/core_executor.h"
-#include "st/domain/files/file_transfer_manager.h"
 #include "st/domain/inject_worker.h"
 #include "st/domain/folders/folder_session.h"
 #include "st/domain/ports/i_taskbar_port.h"
 #include "st/host/lan_server.h"
 #include "st/host/link_runner.h"
+#include "st/platform/folder_watcher.h"
 #include "st/transport/lan/lan_device_book.h"
 
 namespace st::domain {
@@ -40,6 +41,8 @@ class LanDiscoveryResponder;
 class LanSessionRunner;
 class AudioStreamService;
 class MicStreamService;
+class SqliteMessageRepository;
+class ChatController;
 
 struct FileHistoryEntry {
     QString time;
@@ -69,6 +72,12 @@ public:
 
     [[nodiscard]] const st::domain::AgentSettings& settings() const { return settings_; }
     [[nodiscard]] QString configDir() const { return config_dir_; }
+    [[nodiscard]] SqliteMessageRepository* chatRepository() const {
+        return message_repository_.get();
+    }
+    [[nodiscard]] ChatController* chatController() const {
+        return chat_controller_.get();
+    }
     [[nodiscard]] std::size_t hotkeyCount() const { return hotkeys_.size(); }
     [[nodiscard]] bool gamepadAvailable() const;
     [[nodiscard]] QString stateText() const { return state_text_; }
@@ -79,6 +88,9 @@ public:
     // Applies the settings snapshot (device/address/retries/moveScale) and saves it.
     // Starts LAN services first when the mode allows, then Bluetooth unless mode=lan.
     void startLink(const QString& device, const QString& address, int reconnect_retries);
+    // Persists target device/address/retry count without starting a link.
+    void saveConnectionTarget(const QString& device, const QString& address,
+                              int reconnect_retries);
     void stopLink();
     void setMoveScale(double scale);
 
@@ -157,6 +169,9 @@ public:
     void openSharedFolder(const QString& id);
     bool folderAllowOpenExecutable() const { return settings_.folder_allow_open_executable; }
     void setFolderAllowOpenExecutable(bool enabled);
+    bool folderAllowSyncExecutable() const { return settings_.folder_allow_sync_executable; }
+    void setFolderAllowSyncExecutable(bool enabled);
+    bool setSharedFolderSyncWritable(const QString& id, bool enabled);
 
     // ---- Clipboard page (M6) ----
     [[nodiscard]] bool clipboardPortReady() const { return clipboard_ready_; }
@@ -202,9 +217,13 @@ signals:
     void transportChanged(QString transport);
     void fileProgressChanged();
     void fileHistoryChanged();
+    void chatChanged(QString peer_key);
     void sharedFoldersChanged();
     void clipboardRecordsChanged();
     void clipboardSnapshotChanged(QString textPreview, QString imagePreview);
+    /// 蓝牙链路已排定退避重连（attempt/delay/maxRetries 供 UI 显示剩余秒数）
+    void retryScheduled(int attempt, int delayMs, int maxRetries);
+    void retryCleared();
 
 private:
     void installLogHandler();
@@ -226,10 +245,15 @@ private:
     bool saveSettings();
     void onFileProgress(QString direction, QString name, qint64 bytes_done,
                         qint64 total_bytes, int state, QString error);
+    bool sendChatText(const QString& peer_key, const QString& text, QString* error);
+    bool sendChatAttachment(const QString& peer_key, const QString& path,
+                            const QString& caption, QString* error);
     void onClipboardPushStarted(QString kind, int bytes);
     void onClipboardPushFinished(bool ok, QString detail);
     void onClipboardPasteApplied(quint32 id, quint8 kind, quint8 result);
     void notifyFolderRootsChanged();
+    void notifyFolderRootsChanged(const QString& changed_path);
+    void updateFolderWatchers();
     void applyClipboardSettingsToRunners();
     [[nodiscard]] std::string serverPairCode() const;
     [[nodiscard]] std::string serverActiveLanDevice() const;
@@ -248,6 +272,9 @@ private:
     std::unique_ptr<AudioStreamService> audio_;
     std::unique_ptr<MicStreamService> mic_;
     st::domain::FolderHost folder_host_;
+    std::unique_ptr<st::platform::FolderWatcherManager> folder_watcher_;
+    std::unique_ptr<SqliteMessageRepository> message_repository_;
+    std::unique_ptr<ChatController> chat_controller_;
     std::unique_ptr<LinkRunner> runner_;
 
     std::unique_ptr<LanServer> lan_server_;

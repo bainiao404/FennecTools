@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <type_traits>
 #include <variant>
 
 #include "st/protocol/constants.h"
@@ -24,10 +25,11 @@ namespace {
 constexpr std::uint32_t kDefaultCaps =
     st::protocol::caps::TextInject | st::protocol::caps::Clipboard |
     st::protocol::caps::Macros | st::protocol::caps::Consumer |
-    st::protocol::caps::CustomKeys | st::protocol::caps::File |
+    st::protocol::caps::CustomKeys | st::protocol::caps::Attachment |
     st::protocol::caps::Taskbar | st::protocol::caps::ClipboardImage |
     st::protocol::caps::ClipboardPaste | st::protocol::caps::Folder |
-    st::protocol::caps::Lan;
+    st::protocol::caps::Lan | st::protocol::caps::Chat |
+    st::protocol::caps::FolderSync;
 
 constexpr std::chrono::milliseconds kHandshakeTimeout{5000};
 constexpr std::chrono::milliseconds kControlRetryDelay{20};
@@ -63,7 +65,8 @@ std::string image_fingerprint(const std::string& png) {
 Session::Session(CoreExecutor& core, st::transport::FrameWriter& writer,
                  InjectWorker& injector, const HotkeyMap* hotkeys, IClipboardPort* clipboard,
                  const IGamepad* gamepad, ITaskbarPort* taskbar, IAudioStreamPort* audio,
-                 IMicStreamPort* mic, FolderHost folder_host, QObject* parent)
+                 IMicStreamPort* mic, FolderHost folder_host,
+                 MessageRepository* message_repository, QObject* parent)
     : QObject(parent),
       core_(core),
       writer_(writer),
@@ -74,7 +77,11 @@ Session::Session(CoreExecutor& core, st::transport::FrameWriter& writer,
       taskbar_(taskbar),
       audio_(audio),
       mic_(mic) {
-    file_transfer_ = std::make_unique<FileTransferManager>(
+    if (message_repository != nullptr) {
+        messages_ = std::make_unique<MessageService>(*message_repository);
+        chat_ = std::make_unique<ChatSessionBridge>(*message_repository, *messages_);
+    }
+    attachments_ = std::make_unique<AttachmentTransferService>(
         core_,
         [this](const st::protocol::Message& message) { sendControl(message); },
         [this](const st::protocol::Message& message, std::function<void(bool)> completion) {
@@ -87,23 +94,28 @@ Session::Session(CoreExecutor& core, st::transport::FrameWriter& writer,
             if (base.isEmpty()) base = QDir::homePath();
             return QDir(base).filePath(QStringLiteral("SimpleTouch"));
         },
-        [this](const FileTransferProgress& progress) {
-            emit fileTransferProgress(
-                progress.direction == FileTransferDirection::Send
-                    ? QStringLiteral("发送")
-                    : QStringLiteral("接收"),
-                progress.file_name, progress.bytes_done, progress.total_bytes,
-                static_cast<int>(progress.state), progress.error);
-            qInfo().noquote()
-                << "[file]" << (progress.direction == FileTransferDirection::Send
-                                    ? "SEND"
-                                    : "RECV")
-                << progress.file_name << progress.bytes_done << "/" << progress.total_bytes
-                << "state=" << static_cast<int>(progress.state) << progress.error;
-            // The manager emits the terminal progress before clearing send_/receive_;
-            // observe on the next core turn so isBusy() is accurate.
-            core_.post([this]() { updateAudioSuspend(); });
-        });
+        [this](const AttachmentOffer& offer) -> std::uint8_t {
+            if (offer.purpose != st::protocol::attachment::purpose::Chat ||
+                offer.message_id == 0) {
+                return st::protocol::attachment::accept_result::Accepted;
+            }
+            if (chat_ == nullptr) return st::protocol::attachment::accept_result::Declined;
+            return chat_->acceptOffer(offer);
+        },
+        [this](const AttachmentEvent& event) { handleAttachmentEvent(event); });
+    FolderSyncHost sync_host;
+    if (folder_host.roots) sync_host.roots = folder_host.roots;
+    if (folder_host.allow_sync_executable) {
+        sync_host.allow_sync_executable = folder_host.allow_sync_executable;
+    }
+    if (folder_host.suppress_watcher) sync_host.suppress_watcher = folder_host.suppress_watcher;
+    folder_sync_ = std::make_unique<FolderSyncSession>(
+        core_,
+        [this](const st::protocol::Message& message) { sendControl(message); },
+        [this](const st::protocol::Message& message, std::function<void(bool)> completion) {
+            return sendFileData(message, std::move(completion));
+        },
+        std::move(sync_host));
     folder_session_ = std::make_unique<FolderSession>(
         core_,
         [this](const st::protocol::Message& message) { sendControl(message); },
@@ -112,9 +124,11 @@ Session::Session(CoreExecutor& core, st::transport::FrameWriter& writer,
         },
         std::move(folder_host),
         [this](const QString& path) {
-            if (file_transfer_ == nullptr || file_transfer_->isBusy()) return false;
-            file_transfer_->sendFile(path);
-            return true;
+            if (attachments_ == nullptr) return false;
+            AttachmentRequest request;
+            request.path = path;
+            request.purpose = st::protocol::attachment::purpose::FolderDownload;
+            return attachments_->enqueue(request);
         });
     if (clipboard_ != nullptr) {
         clipboard_->setTextChangedCallback([this](std::string text) {
@@ -252,17 +266,94 @@ Session::~Session() {
 
 void Session::setMoveScale(double scale) { move_scale_ = std::clamp(scale, 0.1, 3.0); }
 
+void Session::setPeerIdentity(const QString& peer_key, const QString& peer_name) {
+    peer_key_ = peer_key.trimmed();
+    peer_name_ = peer_name.trimmed();
+    if (chat_ != nullptr) chat_->setPeer(peer_key_, peer_name_);
+}
+
 bool Session::sendFile(const QString& path) {
-    if (closed_ || !handshake_done_ || file_transfer_ == nullptr ||
-        file_transfer_->isBusy()) {
+    if (closed_ || !handshake_done_ || attachments_ == nullptr ||
+        attachments_->isBusy() || attachments_->queueSize() > 0) {
         return false;
     }
-    file_transfer_->sendFile(path);
+    AttachmentRequest request;
+    request.path = path;
+    request.purpose = st::protocol::attachment::purpose::Chat;
+    return attachments_->enqueue(request);
+}
+
+bool Session::sendChatAttachment(const QString& path, const QString& caption,
+                                 QString* error) {
+    if (closed_ || !handshake_done_ || chat_ == nullptr) {
+        if (error != nullptr) *error = QStringLiteral("未连接或消息功能不可用");
+        return false;
+    }
+    const auto request = chat_->prepareOutgoingFile(path, caption, error);
+    if (!request.has_value()) return false;
+    if (!attachments_->enqueue(*request)) {
+        chat_->markFileFailed(request->message_id, QStringLiteral("附件队列已满"));
+        if (error != nullptr) *error = QStringLiteral("附件队列已满（最多 8 个）");
+        return false;
+    }
+    emit chatChanged(peer_key_);
+    return true;
+}
+
+bool Session::sendChatText(const QString& text, QString* error) {
+    if (closed_ || !handshake_done_ || chat_ == nullptr) {
+        if (error != nullptr) *error = QStringLiteral("未连接或消息功能不可用");
+        return false;
+    }
+    const auto outgoing = chat_->createText(text, error);
+    if (!outgoing.has_value()) return false;
+    for (const auto& frame : outgoing->frames) sendControl(frame);
+    chat_->markTextSent(outgoing->id, true);
+    emit chatChanged(peer_key_);
     return true;
 }
 
 void Session::cancelFileTransfer() {
-    if (!closed_ && file_transfer_ != nullptr) file_transfer_->cancel();
+    if (!closed_ && attachments_ != nullptr) attachments_->cancelActive();
+}
+
+void Session::handleAttachmentEvent(const AttachmentEvent& event) {
+    const bool chat_event =
+        event.purpose == st::protocol::attachment::purpose::Chat &&
+        event.message_id != 0 && chat_ != nullptr;
+    if (chat_event) {
+        const auto update = chat_->onAttachmentEvent(event);
+        if (update.ack.has_value()) {
+            st::protocol::MsgDelivered delivered;
+            delivered.ids.push_back(*update.ack);
+            sendControl(delivered);
+        }
+        qInfo().noquote() << "[chat] attachment" << event.file_name << event.bytes_done
+                          << "/" << event.total_bytes << "state="
+                          << static_cast<int>(event.state) << event.error;
+        if (update.changed || update.ack.has_value()) emit chatChanged(peer_key_);
+    } else {
+        emit fileTransferProgress(
+            event.direction == AttachmentDirection::Send ? QStringLiteral("发送")
+                                                         : QStringLiteral("接收"),
+            event.file_name, event.bytes_done, event.total_bytes,
+            static_cast<int>(event.state), event.error);
+        qInfo().noquote() << "[attach]"
+                          << (event.direction == AttachmentDirection::Send ? "SEND" : "RECV")
+                          << event.file_name << event.bytes_done << "/" << event.total_bytes
+                          << "state=" << static_cast<int>(event.state) << event.error;
+    }
+    if (event.state == AttachmentState::Completed ||
+        event.state == AttachmentState::Failed ||
+        event.state == AttachmentState::Cancelled ||
+        event.state == AttachmentState::Sending ||
+        event.state == AttachmentState::WaitAccept ||
+        event.state == AttachmentState::Receiving ||
+        event.state == AttachmentState::Queued) {
+        // Observe on the next core turn: enqueue emits Queued before the engine marks
+        // itself busy, and terminal events are emitted before send_/receive_ are cleared.
+        core_.post([this]() { updateAudioSuspend(); });
+    }
 }
 
 void Session::setFileSaveDirectory(const QString& directory) {
@@ -318,6 +409,13 @@ void Session::pushClipboardNow() {
 
 void Session::notifyFolderRootsChanged() {
     if (!closed_ && folder_session_ != nullptr) folder_session_->notifyRootsChanged();
+    if (!closed_ && folder_sync_ != nullptr) folder_sync_->notifyRootsChanged();
+}
+
+void Session::notifyFolderRootsChanged(const QString& changed_path) {
+    // Watcher events only concern the sync service; FOLDER_ROOTS is republished on
+    // configuration changes via the parameterless overload.
+    if (!closed_ && folder_sync_ != nullptr) folder_sync_->notifyRootsChanged(changed_path);
 }
 
 void Session::start(const QString& local_name, std::uint32_t caps) {
@@ -343,6 +441,7 @@ void Session::start(const QString& local_name, std::uint32_t caps) {
     peer_caps_ = 0;
     if (taskbar_ != nullptr) taskbar_->setSessionActive(false);
     if (folder_session_ != nullptr) folder_session_->setSessionActive(false);
+    if (folder_sync_ != nullptr) folder_sync_->setSessionActive(false);
     paste_id_ = 0;
     paste_rejected_id_ = 0;
     paste_buffer_.clear();
@@ -502,18 +601,54 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
             (hello->caps & st::protocol::caps::Folder) != 0) {
             folder_session_->setSessionActive(true);
         }
+        if (folder_sync_ != nullptr &&
+            (hello->caps & st::protocol::caps::FolderSync) != 0) {
+            folder_sync_->setSessionActive(true);
+        }
+        if (chat_ != nullptr) {
+            if (peer_key_.isEmpty()) {
+                peer_key_ = QStringLiteral("peer:") +
+                            QString::fromStdString(hello->name);
+                qWarning().noquote() << "[chat] peer identity missing; fallback key"
+                                     << peer_key_;
+            }
+            peer_name_ = QString::fromStdString(hello->name);
+            chat_->setPeer(peer_key_, peer_name_);
+        }
         return;
     }
     if (std::get_if<st::protocol::LanInfoRequest>(&message) != nullptr) {
         sendLanInfo();
         return;
     }
-    if (std::get_if<st::protocol::FileOffer>(&message) != nullptr ||
-        std::get_if<st::protocol::FileAccept>(&message) != nullptr ||
-        std::get_if<st::protocol::FileData>(&message) != nullptr ||
-        std::get_if<st::protocol::FileCancel>(&message) != nullptr ||
-        std::get_if<st::protocol::FileResult>(&message) != nullptr) {
-        if (file_transfer_ != nullptr) file_transfer_->handleFrame(message);
+    if (const auto* text = std::get_if<st::protocol::MsgText>(&message)) {
+        if (chat_ == nullptr) return;
+        QString error;
+        const auto incoming = chat_->onText(*text, &error);
+        if (incoming.has_value()) {
+            st::protocol::MsgDelivered ack;
+            ack.ids.push_back(incoming->id);
+            sendControl(ack);
+            emit chatChanged(peer_key_);
+        } else if (!error.isEmpty()) {
+            qWarning().noquote() << "[chat] MSG_TEXT rejected:" << error;
+        }
+        return;
+    }
+    if (const auto* delivered = std::get_if<st::protocol::MsgDelivered>(&message)) {
+        if (chat_ != nullptr) {
+            chat_->onDelivered(*delivered);
+            emit chatChanged(peer_key_);
+        }
+        return;
+    }
+    if (std::get_if<st::protocol::MsgTyping>(&message) != nullptr) return;
+    if (std::get_if<st::protocol::MsgFileOffer>(&message) != nullptr ||
+        std::get_if<st::protocol::MsgFileAccept>(&message) != nullptr ||
+        std::get_if<st::protocol::MsgFileData>(&message) != nullptr ||
+        std::get_if<st::protocol::MsgFileCancel>(&message) != nullptr ||
+        std::get_if<st::protocol::MsgFileResult>(&message) != nullptr) {
+        if (attachments_ != nullptr) attachments_->handleFrame(message);
         return;
     }
     if (std::get_if<st::protocol::FolderListRequest>(&message) != nullptr ||
@@ -523,6 +658,29 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
         qInfo() << "[session] FOLDER frame received, active=" << (folder_session_ != nullptr);
         if (folder_session_ != nullptr) folder_session_->handleFrame(message);
         return;
+    }
+    if (folder_sync_ != nullptr) {
+        bool sync_frame = false;
+        std::visit(
+            [&](auto&& value) {
+                using T = std::decay_t<decltype(value)>;
+                sync_frame =
+                    std::is_same_v<T, st::protocol::SyncBegin> ||
+                    std::is_same_v<T, st::protocol::SyncHashReq> ||
+                    std::is_same_v<T, st::protocol::SyncMkdir> ||
+                    std::is_same_v<T, st::protocol::SyncDelete> ||
+                    std::is_same_v<T, st::protocol::SyncPullReq> ||
+                    std::is_same_v<T, st::protocol::SyncPushBegin> ||
+                    std::is_same_v<T, st::protocol::SyncFileData> ||
+                    std::is_same_v<T, st::protocol::SyncFileResult> ||
+                    std::is_same_v<T, st::protocol::SyncEnd> ||
+                    std::is_same_v<T, st::protocol::SyncCancel>;
+            },
+            message);
+        if (sync_frame) {
+            folder_sync_->handleFrame(message);
+            return;
+        }
     }
     if (const auto* req = std::get_if<st::protocol::AudioReq>(&message)) {
         handleAudioRequest(req->on);
@@ -699,7 +857,8 @@ void Session::finish(const QString& reason) {
     closed_ = true;
     resetAudioState();
     resetMicState();
-    if (file_transfer_ != nullptr) file_transfer_->abort(reason);
+    if (attachments_ != nullptr) attachments_->abort(reason);
+    if (chat_ != nullptr) chat_->reset();
     if (handshake_timer_ != 0) {
         core_.cancel(handshake_timer_);
         handshake_timer_ = 0;
@@ -723,6 +882,7 @@ void Session::finish(const QString& reason) {
     peer_caps_ = 0;
     if (taskbar_ != nullptr) taskbar_->setSessionActive(false);
     if (folder_session_ != nullptr) folder_session_->setSessionActive(false);
+    if (folder_sync_ != nullptr) folder_sync_->setSessionActive(false);
     paste_id_ = 0;
     paste_rejected_id_ = 0;
     paste_buffer_.clear();
@@ -1196,7 +1356,7 @@ void Session::handleAudioRequest(bool on) {
         return;
     }
     audio_requested_ = true;
-    const bool bulk_busy = (file_transfer_ != nullptr && file_transfer_->isBusy()) ||
+    const bool bulk_busy = (attachments_ != nullptr && attachments_->isBusy()) ||
                            clipboard_image_busy_;
     if (bulk_busy) {
         audio_suspended_ = true;
@@ -1300,7 +1460,7 @@ void Session::sendAudioStop(std::uint8_t reason) {
 
 void Session::updateAudioSuspend() {
     if (closed_ || audio_ == nullptr) return;
-    const bool bulk_busy = (file_transfer_ != nullptr && file_transfer_->isBusy()) ||
+    const bool bulk_busy = (attachments_ != nullptr && attachments_->isBusy()) ||
                            clipboard_image_busy_;
     if (bulk_busy) {
         if (!audio_requested_ || audio_suspended_ ||

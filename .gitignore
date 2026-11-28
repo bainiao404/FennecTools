@@ -33,5 +33,5 @@ android/keystore/
 .zcode/
 
 # ===== UI 参考样板（Vue）=====
-design/ui-mockup/node_modules/
-design/ui-mockup/dist/
+design/*/node_modules/
+design/*/dist/

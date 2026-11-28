@@ -1,5 +1,6 @@
-// SimpleTouch protocol constants — ported from pc/SimpleTouch.Agent.Core/Protocol/ProtocolConsts.cs
-// (protocol v1.12). This header is Qt-free and is the single source for st_protocol.
+// SimpleTouch protocol constants (v2.0). This header is Qt-free and is the single source
+// for st_protocol. v2.0 replaces FILE_* with the MSG_* family; old clients are rejected by
+// the HELLO version check (BYE 3).
 #pragma once
 
 #include <cstddef>
@@ -7,11 +8,12 @@
 
 namespace st::protocol {
 
-inline constexpr std::uint16_t kProtocolVersion = 1;
+inline constexpr std::uint16_t kProtocolVersion = 2;
 inline constexpr std::size_t kMaxPayloadSize = 4096;
 inline constexpr std::size_t kFrameHeaderSize = 4;
 
-// Message types (HELLO.ver is always 1). Keep the numeric values byte-identical.
+// Message types (HELLO.ver is always 2). IDs 0x31-0x35 (FILE_*) are retired and must
+// never be reused.
 enum class MsgType : std::uint8_t {
     Hello = 0x01,
     Ready = 0x02,
@@ -33,11 +35,6 @@ enum class MsgType : std::uint8_t {
     TaskbarIcon = 0x2A,
 
     ClipboardSet = 0x30,
-    FileOffer = 0x31,
-    FileAccept = 0x32,
-    FileData = 0x33,
-    FileCancel = 0x34,
-    FileResult = 0x35,
     AudioReq = 0x36,
     AudioCfg = 0x37,
     AudioData = 0x38,
@@ -69,6 +66,35 @@ enum class MsgType : std::uint8_t {
     Bye = 0x50,
     LanInfo = 0x51,
     LanInfoReq = 0x52,
+
+    // Message center (v2.0 / 0.40.0).
+    MsgText = 0x60,
+    MsgDelivered = 0x61,
+    MsgFileOffer = 0x62,
+    MsgFileAccept = 0x63,
+    MsgFileData = 0x64,
+    MsgFileCancel = 0x65,
+    MsgFileResult = 0x66,
+    MsgTyping = 0x67,
+
+    // Two-way folder sync (v2.1 / 0.41.0).
+    SyncChanged = 0x68,
+    SyncBegin = 0x69,
+    SyncBeginAck = 0x6A,
+    SyncManifest = 0x6B,
+    SyncHashReq = 0x6C,
+    SyncHash = 0x6D,
+    SyncMkdir = 0x6E,
+    SyncDelete = 0x6F,
+    SyncOpResult = 0x70,
+    SyncPullReq = 0x71,
+    SyncPullBegin = 0x72,
+    SyncPushBegin = 0x73,
+    SyncFileAccept = 0x74,
+    SyncFileData = 0x75,
+    SyncFileResult = 0x76,
+    SyncEnd = 0x77,
+    SyncCancel = 0x78,
 
     Unknown = 0xFF,  // synthetic decode fallback; not a wire type
 };
@@ -110,7 +136,7 @@ inline constexpr std::uint32_t Clipboard = 0x02;
 inline constexpr std::uint32_t Macros = 0x04;
 inline constexpr std::uint32_t Consumer = 0x08;
 inline constexpr std::uint32_t CustomKeys = 0x10;
-inline constexpr std::uint32_t File = 0x20;
+inline constexpr std::uint32_t Attachment = 0x20;  // MSG_FILE_* (chat + folder download)
 inline constexpr std::uint32_t Gamepad = 0x40;
 inline constexpr std::uint32_t GamepadBtn = 0x80;
 inline constexpr std::uint32_t GamepadAxis = 0x100;
@@ -121,6 +147,8 @@ inline constexpr std::uint32_t ClipboardPaste = 0x1000;
 inline constexpr std::uint32_t Mic = 0x2000;
 inline constexpr std::uint32_t Folder = 0x4000;
 inline constexpr std::uint32_t Lan = 0x8000;
+inline constexpr std::uint32_t Chat = 0x10000;  // MSG_TEXT / MSG_DELIVERED + chat UI
+inline constexpr std::uint32_t FolderSync = 0x20000;  // SYNC_* 0x68-0x78
 }  // namespace caps
 
 // LAN constants (protocol v1.12).
@@ -212,6 +240,8 @@ inline constexpr std::size_t MaxPreviewTextBytes = 128 * 1024;
 inline constexpr std::size_t MaxPreviewImageBytes = 2 * 1024 * 1024;
 inline constexpr std::size_t PreviewChunkDataBytes = kMaxPayloadSize - 2 - 1 - 4 - 1;  // 4088
 inline constexpr std::uint8_t RootFlagAvailable = 0x01;
+inline constexpr std::uint8_t RootFlagWritable = 0x02;
+inline constexpr std::uint8_t RootFlagSyncReady = 0x04;
 
 inline constexpr std::uint8_t EntryFlagDir = 0x01;
 inline constexpr std::uint8_t EntryFlagThumb = 0x02;
@@ -259,11 +289,99 @@ inline constexpr bool is_valid(int value) noexcept { return value >= Image && va
 }  // namespace preview_kind
 }  // namespace folder
 
-// FILE_* (v1.2 / 0.8.0).
-namespace file_transfer {
-inline constexpr std::size_t MaxNameBytes = 255;
-inline constexpr std::size_t MaxChunkDataBytes = kMaxPayloadSize - 1;  // 4095
+// SYNC_* (v2.1 / 0.41.0) two-way folder sync.
+namespace sync {
+inline constexpr std::size_t RootIdBytes = 16;
 inline constexpr std::size_t Sha256Bytes = 32;
+inline constexpr std::size_t MaxEntries = 20000;
+inline constexpr std::size_t MaxPathBytes = 1024;
+inline constexpr std::size_t MaxPathDepth = 32;
+inline constexpr std::uint64_t MaxFileBytes = 4ull * 1024ull * 1024ull * 1024ull;
+inline constexpr std::uint64_t MaxSessionBytes = 100ull * 1024ull * 1024ull * 1024ull;
+inline constexpr std::size_t ManifestHeaderBytes = 15;
+inline constexpr std::size_t FileDataHeaderBytes = 17;
+inline constexpr std::size_t MaxFileChunkBytes = kMaxPayloadSize - FileDataHeaderBytes;  // 4079
+
+inline constexpr std::uint8_t ManifestFlagFin = 0x01;
+inline constexpr std::uint8_t ManifestFlagTruncated = 0x02;
+inline constexpr std::uint8_t ManifestFlagCaseCollision = 0x04;
+inline constexpr std::uint8_t EntryFlagDir = 0x01;
+inline constexpr std::uint8_t FileDataFlagFin = 0x01;
+inline constexpr std::uint8_t PushFlagOverwrite = 0x01;
+
+namespace begin_result {
+inline constexpr std::uint8_t Ok = 0;
+inline constexpr std::uint8_t Denied = 1;
+inline constexpr std::uint8_t NotFound = 2;
+inline constexpr std::uint8_t Busy = 3;
+inline constexpr std::uint8_t Unsupported = 4;
+inline constexpr bool is_valid(int value) noexcept { return value >= Ok && value <= Unsupported; }
+}  // namespace begin_result
+
+namespace op {
+inline constexpr std::uint8_t Mkdir = 1;
+inline constexpr std::uint8_t Delete = 2;
+inline constexpr bool is_valid(int value) noexcept { return value >= Mkdir && value <= Delete; }
+}  // namespace op
+
+namespace op_result {
+inline constexpr std::uint8_t Ok = 0;
+inline constexpr std::uint8_t Partial = 1;
+inline constexpr std::uint8_t Denied = 2;
+inline constexpr std::uint8_t Changed = 3;
+inline constexpr bool is_valid(int value) noexcept { return value >= Ok && value <= Changed; }
+}  // namespace op_result
+
+namespace file_accept {
+inline constexpr std::uint8_t Ok = 0;
+inline constexpr std::uint8_t Denied = 1;
+inline constexpr std::uint8_t Busy = 2;
+inline constexpr std::uint8_t TooLarge = 3;
+inline constexpr std::uint8_t Changed = 4;
+inline constexpr bool is_valid(int value) noexcept { return value >= Ok && value <= Changed; }
+}  // namespace file_accept
+
+namespace file_result {
+inline constexpr std::uint8_t Ok = 0;
+inline constexpr std::uint8_t HashMismatch = 1;
+inline constexpr std::uint8_t IoError = 2;
+inline constexpr std::uint8_t SizeMismatch = 3;
+inline constexpr std::uint8_t Changed = 4;
+inline constexpr std::uint8_t Denied = 5;
+inline constexpr std::uint8_t Cancelled = 6;
+inline constexpr bool is_valid(int value) noexcept { return value >= Ok && value <= Cancelled; }
+}  // namespace file_result
+
+namespace end_result {
+inline constexpr std::uint8_t Done = 0;
+inline constexpr std::uint8_t Aborted = 1;
+inline constexpr std::uint8_t Error = 2;
+inline constexpr std::uint8_t Cancelled = 3;
+inline constexpr bool is_valid(int value) noexcept { return value >= Done && value <= Cancelled; }
+}  // namespace end_result
+}  // namespace sync
+
+// MSG_TEXT / MSG_DELIVERED (v2.0).
+namespace message {
+inline constexpr std::size_t MaxTextBytes = 16384;
+inline constexpr std::size_t MaxTextChunkBytes = 4070;
+inline constexpr std::size_t MaxDeliveredPerFrame = 32;
+inline constexpr std::uint8_t FlagFin = 0x01;
+}  // namespace message
+
+// MSG_FILE_* (v2.0). tid is u32; name/caption are UTF-8, each <=255 bytes.
+namespace attachment {
+inline constexpr std::size_t MaxNameBytes = 255;
+inline constexpr std::size_t MaxCaptionBytes = 255;
+inline constexpr std::size_t MaxChunkDataBytes = kMaxPayloadSize - 4;  // 4092
+inline constexpr std::size_t Sha256Bytes = 32;
+namespace purpose {
+inline constexpr std::uint8_t Chat = 0;
+inline constexpr std::uint8_t FolderDownload = 1;
+inline constexpr bool is_valid(int value) noexcept {
+    return value >= Chat && value <= FolderDownload;
+}
+}  // namespace purpose
 namespace accept_result {
 inline constexpr std::uint8_t Accepted = 0;
 inline constexpr std::uint8_t Declined = 1;
@@ -272,8 +390,10 @@ inline constexpr std::uint8_t Busy = 2;
 namespace result {
 inline constexpr std::uint8_t Ok = 0;
 inline constexpr std::uint8_t HashMismatch = 1;
-inline constexpr std::uint8_t SizeMismatch = 2;
-inline constexpr std::uint8_t IoError = 3;
+inline constexpr std::uint8_t IoError = 2;
+inline constexpr std::uint8_t Cancelled = 3;
+inline constexpr std::uint8_t SizeMismatch = 4;
+inline constexpr bool is_valid(int value) noexcept { return value >= Ok && value <= SizeMismatch; }
 }  // namespace result
 namespace cancel_reason {
 inline constexpr std::uint8_t UserCancel = 0;
@@ -281,7 +401,7 @@ inline constexpr std::uint8_t SourceError = 1;
 inline constexpr std::uint8_t ReceiverError = 2;
 inline constexpr std::uint8_t Timeout = 3;
 }  // namespace cancel_reason
-}  // namespace file_transfer
+}  // namespace attachment
 
 inline constexpr std::size_t kMaxHotkeyKeysSteps = 8;
 

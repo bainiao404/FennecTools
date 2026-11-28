@@ -51,6 +51,7 @@ LanSessionRunner::LanSessionRunner(st::domain::CoreExecutor& core,
                                    st::domain::FolderHost folder_host,
                                    std::function<void(st::transport::TcpTransport*)>
                                        dispose_transport,
+                                   st::domain::MessageRepository* messages,
                                    QObject* parent)
     : QObject(parent),
       core_(core),
@@ -62,7 +63,8 @@ LanSessionRunner::LanSessionRunner(st::domain::CoreExecutor& core,
       audio_(audio),
       mic_(mic),
       folder_host_(std::move(folder_host)),
-      dispose_transport_(std::move(dispose_transport)) {}
+      dispose_transport_(std::move(dispose_transport)),
+      messages_(messages) {}
 
 LanSessionRunner::~LanSessionRunner() {
     if (active_) finalize(true, QStringLiteral("runner destroyed"),
@@ -79,6 +81,7 @@ bool LanSessionRunner::start(st::transport::TcpTransport* transport, QString dev
     active_ = true;
     starting_ = true;
     session_started_ = false;
+    chat_ready_.store(false);
     end_scheduled_ = false;
     finalizing_ = false;
     pending_end_reason_.clear();
@@ -90,7 +93,8 @@ bool LanSessionRunner::start(st::transport::TcpTransport* transport, QString dev
     writer_->start(*transport_);
     session_ = std::make_unique<st::domain::Session>(
         core_, *writer_, injection_, &hotkeys_, clipboard_, gamepad_, taskbar_, audio_,
-        mic_, folder_host_);
+        mic_, folder_host_, messages_);
+    session_->setPeerIdentity(QStringLiteral("lan:") + device_id_, device_name_);
     session_->setMoveScale(move_scale);
     session_->setHeartbeat(true);
     session_->setClipboardSettings(clipboard_text_enabled_, clipboard_push_on_connect_,
@@ -131,6 +135,8 @@ bool LanSessionRunner::start(st::transport::TcpTransport* transport, QString dev
             &LanSessionRunner::clipboardPushFinished, Qt::QueuedConnection);
     connect(session_.get(), &st::domain::Session::clipboardPasteApplied, this,
             &LanSessionRunner::clipboardPasteApplied, Qt::QueuedConnection);
+    connect(session_.get(), &st::domain::Session::chatChanged, this,
+            &LanSessionRunner::chatChanged, Qt::QueuedConnection);
 
     QMetaObject::invokeMethod(transport_, [transport]() { transport->start(); },
                               Qt::QueuedConnection);
@@ -214,6 +220,41 @@ void LanSessionRunner::sendFile(const QString& path) {
     });
 }
 
+bool LanSessionRunner::sendChatText(const QString& text, QString* error) {
+    if (error != nullptr) error->clear();
+    if (!active_ || !chat_ready_.load() || session_ == nullptr) {
+        if (error != nullptr) *error = QStringLiteral("未连接");
+        return false;
+    }
+    const auto generation = generation_;
+    core_.post([this, generation, text]() {
+        if (generation != generation_ || !session_) return;
+        QString why;
+        if (!session_->sendChatText(text, &why)) {
+            qWarning().noquote() << "[lan-session] chat text rejected:" << why;
+        }
+    });
+    return true;
+}
+
+bool LanSessionRunner::sendChatAttachment(const QString& path, const QString& caption,
+                                          QString* error) {
+    if (error != nullptr) error->clear();
+    if (!active_ || !chat_ready_.load() || session_ == nullptr) {
+        if (error != nullptr) *error = QStringLiteral("未连接");
+        return false;
+    }
+    const auto generation = generation_;
+    core_.post([this, generation, path, caption]() {
+        if (generation != generation_ || !session_) return;
+        QString why;
+        if (!session_->sendChatAttachment(path, caption, &why)) {
+            qWarning().noquote() << "[lan-session] chat attachment rejected:" << why;
+        }
+    });
+    return true;
+}
+
 void LanSessionRunner::cancelFileTransfer() {
     if (!session_) return;
     const auto generation = generation_;
@@ -224,11 +265,15 @@ void LanSessionRunner::cancelFileTransfer() {
 }
 
 void LanSessionRunner::notifyFolderRootsChanged() {
+    notifyFolderRootsChanged(QString());
+}
+
+void LanSessionRunner::notifyFolderRootsChanged(const QString& changed_path) {
     if (!session_) return;
     const auto generation = generation_;
-    core_.post([this, generation]() {
+    core_.post([this, generation, changed_path]() {
         if (generation != generation_ || !session_) return;
-        session_->notifyFolderRootsChanged();
+        session_->notifyFolderRootsChanged(changed_path);
     });
 }
 
@@ -257,6 +302,7 @@ void LanSessionRunner::onFrame(st::protocol::ParsedFrame frame) {
 void LanSessionRunner::onHandshake(const QString& peer, std::uint16_t version,
                                    std::uint32_t caps) {
     qInfo().noquote() << "[lan-session] handshake with" << peer;
+    chat_ready_.store(true);
     emit connected(peer, version, caps);
 }
 
@@ -290,6 +336,7 @@ void LanSessionRunner::finalize(bool graceful, const QString& reason,
     if (finalizing_) return;
     finalizing_ = true;
     active_ = false;
+    chat_ready_.store(false);
     const std::uint64_t generation = generation_;
     const bool had_session = session_ != nullptr;
 

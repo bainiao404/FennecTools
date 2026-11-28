@@ -20,9 +20,13 @@
 
 #include "st/domain/config/hotkey_map.h"
 #include "st/domain/core_executor.h"
-#include "st/domain/files/file_transfer_manager.h"
+#include "st/domain/attachments/attachment_transfer_service.h"
 #include "st/domain/folders/folder_session.h"
+#include "st/domain/folders/folder_sync_session.h"
 #include "st/domain/inject_worker.h"
+#include "st/domain/messages/chat_session_bridge.h"
+#include "st/domain/messages/message_repository.h"
+#include "st/domain/messages/message_service.h"
 #include "st/domain/ports/i_clipboard_port.h"
 #include "st/domain/ports/i_audio_stream_port.h"
 #include "st/domain/ports/i_mic_stream_port.h"
@@ -42,14 +46,22 @@ public:
             const HotkeyMap* hotkeys = nullptr, IClipboardPort* clipboard = nullptr,
             const IGamepad* gamepad = nullptr, ITaskbarPort* taskbar = nullptr,
             IAudioStreamPort* audio = nullptr, IMicStreamPort* mic = nullptr,
-            FolderHost folder_host = {}, QObject* parent = nullptr);
+            FolderHost folder_host = {}, MessageRepository* message_repository = nullptr,
+            QObject* parent = nullptr);
     ~Session() override;
 
     void setMoveScale(double scale);
     [[nodiscard]] double moveScale() const noexcept { return move_scale_; }
 
+    // Core thread: stable conversation identity (BT address / LAN pcId) and fallback name.
+    // Must be set before start(); the HELLO name refines the display name.
+    void setPeerIdentity(const QString& peer_key, const QString& peer_name = {});
+
     // Core thread: PC→phone file send (host UI/folder). False when busy or not connected.
     bool sendFile(const QString& path);
+    bool sendChatAttachment(const QString& path, const QString& caption = {},
+                            QString* error = nullptr);
+    bool sendChatText(const QString& text, QString* error = nullptr);
     void cancelFileTransfer();
     void setFileSaveDirectory(const QString& directory);
     void setClipboardSettings(bool text_enabled, bool push_on_connect, bool image_enabled,
@@ -58,6 +70,8 @@ public:
     void pushClipboardNow();
     // Core thread: shared-folder settings changed; resend FOLDER_SYNC when connected.
     void notifyFolderRootsChanged();
+    // Core thread: a watched root changed on disk; forwards the path to the sync session.
+    void notifyFolderRootsChanged(const QString& changed_path);
 
     // Core thread: link is connected; sends HELLO and arms the 5s handshake timeout.
     void start(const QString& local_name = QStringLiteral("SimpleTouch.PC"),
@@ -90,6 +104,7 @@ signals:
     void closed(QString reason);
     void fileTransferProgress(QString direction, QString name, qint64 bytes_done,
                               qint64 total_bytes, int state, QString error);
+    void chatChanged(QString peer_key);
     void clipboardPushStarted(QString kind, int bytes);
     void clipboardPushFinished(bool ok, QString detail);
     void clipboardPasteApplied(quint32 id, quint8 kind, quint8 result);
@@ -148,6 +163,8 @@ private:
     // Completion-driven file data send; false = enqueue failed, caller retries.
     bool sendFileData(const st::protocol::Message& message,
                       std::function<void(bool)> completion);
+
+    void handleAttachmentEvent(const AttachmentEvent& event);
 
     CoreExecutor& core_;
     st::transport::FrameWriter& writer_;
@@ -209,8 +226,13 @@ private:
     std::deque<PasteJob> paste_queue_;
     bool paste_busy_ = false;
 
-    std::unique_ptr<FileTransferManager> file_transfer_;
+    std::unique_ptr<AttachmentTransferService> attachments_;
+    std::unique_ptr<MessageService> messages_;
+    std::unique_ptr<ChatSessionBridge> chat_;
     std::unique_ptr<FolderSession> folder_session_;
+    std::unique_ptr<FolderSyncSession> folder_sync_;
+    QString peer_key_;
+    QString peer_name_;
     QString file_save_dir_;
 
     bool audio_requested_ = false;

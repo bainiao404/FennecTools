@@ -9,21 +9,27 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <functional>
 #include <mutex>
 #include <thread>
 #include <vector>
 
+#include "st/domain/attachments/attachment_transfer_service.h"
 #include "st/domain/core_executor.h"
-#include "st/domain/files/file_transfer_manager.h"
 #include "st/protocol/constants.h"
 
 using namespace std::chrono_literals;
-using st::domain::FileTransferManager;
-using st::protocol::FileAccept;
-using st::protocol::FileCancel;
-using st::protocol::FileData;
-using st::protocol::FileOffer;
-using st::protocol::FileResult;
+using st::domain::AttachmentDirection;
+using st::domain::AttachmentEvent;
+using st::domain::AttachmentOffer;
+using st::domain::AttachmentRequest;
+using st::domain::AttachmentState;
+using st::domain::AttachmentTransferService;
+using st::protocol::MsgFileAccept;
+using st::protocol::MsgFileCancel;
+using st::protocol::MsgFileData;
+using st::protocol::MsgFileOffer;
+using st::protocol::MsgFileResult;
 
 namespace {
 
@@ -31,17 +37,17 @@ struct Harness {
     st::domain::CoreExecutor core;
     mutable std::mutex mutex;
     std::vector<st::protocol::Message> controls;
-    std::vector<FileData> data_frames;
-    std::vector<st::domain::FileTransferProgress> progress;
+    std::vector<MsgFileData> data_frames;
+    std::vector<AttachmentEvent> events;
     QString save_dir;
     bool fail_data = false;
+    std::uint8_t offer_decision = st::protocol::attachment::accept_result::Accepted;
 
     Harness() { core.start(); }
-
     ~Harness() { core.stop(); }
 
-    std::unique_ptr<FileTransferManager> make() {
-        return std::make_unique<FileTransferManager>(
+    std::unique_ptr<AttachmentTransferService> make() {
+        return std::make_unique<AttachmentTransferService>(
             core,
             [this](const st::protocol::Message& message) {
                 std::lock_guard lock(mutex);
@@ -49,25 +55,27 @@ struct Harness {
             },
             [this](const st::protocol::Message& message,
                    std::function<void(bool)> done) {
-                if (const auto* data = std::get_if<FileData>(&message)) {
-                    {
-                        std::lock_guard lock(mutex);
-                        data_frames.push_back(*data);
-                    }
+                if (const auto* data = std::get_if<MsgFileData>(&message)) {
+                    std::lock_guard lock(mutex);
+                    data_frames.push_back(*data);
                 }
                 done(!fail_data);
                 return true;
             },
             [this]() { return save_dir; },
-            [this](const st::domain::FileTransferProgress& p) {
+            [this](const AttachmentOffer& offer) {
+                last_offer = offer;
+                return offer_decision;
+            },
+            [this](const AttachmentEvent& event) {
                 std::lock_guard lock(mutex);
-                progress.push_back(p);
+                events.push_back(event);
             });
     }
 
     void feed(st::protocol::Message message) {
         core.post(
-            [this, message = std::move(message)]() mutable { manager->handleFrame(message); });
+            [this, message = std::move(message)]() mutable { service->handleFrame(message); });
     }
 
     void drain() { core.flush(2000ms); }
@@ -76,18 +84,17 @@ struct Harness {
         std::lock_guard lock(mutex);
         return controls;
     }
-
-    std::vector<FileData> dataCopy() const {
+    std::vector<MsgFileData> dataCopy() const {
         std::lock_guard lock(mutex);
         return data_frames;
     }
-
-    std::vector<st::domain::FileTransferProgress> progressCopy() const {
+    std::vector<AttachmentEvent> eventsCopy() const {
         std::lock_guard lock(mutex);
-        return progress;
+        return events;
     }
 
-    std::unique_ptr<FileTransferManager> manager;
+    std::unique_ptr<AttachmentTransferService> service;
+    AttachmentOffer last_offer;
 };
 
 std::array<std::uint8_t, 32> sha_of(const QByteArray& bytes) {
@@ -97,48 +104,76 @@ std::array<std::uint8_t, 32> sha_of(const QByteArray& bytes) {
     return out;
 }
 
-bool has_accept(const std::vector<st::protocol::Message>& messages, std::uint8_t tid,
+bool has_accept(const std::vector<st::protocol::Message>& messages, std::uint32_t tid,
                 std::uint8_t result) {
     for (const auto& message : messages) {
-        if (const auto* accept = std::get_if<FileAccept>(&message)) {
+        if (const auto* accept = std::get_if<MsgFileAccept>(&message)) {
             if (accept->transfer_id == tid && accept->result == result) return true;
         }
     }
     return false;
 }
 
-bool has_result(const std::vector<st::protocol::Message>& messages, std::uint8_t tid,
+bool has_result(const std::vector<st::protocol::Message>& messages, std::uint32_t tid,
                 std::uint8_t result) {
     for (const auto& message : messages) {
-        if (const auto* r = std::get_if<FileResult>(&message)) {
-            if (r->transfer_id == tid && r->result == result) return true;
+        if (const auto* value = std::get_if<MsgFileResult>(&message)) {
+            if (value->transfer_id == tid && value->result == result) return true;
         }
     }
     return false;
 }
 
+MsgFileOffer make_offer(std::uint32_t tid, std::string name, std::int64_t size,
+                        std::array<std::uint8_t, 32> sha, std::uint8_t purpose = 0,
+                        std::uint64_t message_id = 9) {
+    MsgFileOffer offer;
+    offer.message_id = message_id;
+    offer.transfer_id = tid;
+    offer.sent_at_ms = 1700000000000;
+    offer.purpose = purpose;
+    offer.name = std::move(name);
+    offer.size = size;
+    offer.sha256 = sha;
+    offer.caption = "caption";
+    return offer;
+}
+
+template <typename Predicate>
+bool wait_for(Harness& harness, Predicate predicate, int iterations = 400) {
+    for (int i = 0; i < iterations; ++i) {
+        harness.drain();
+        if (predicate()) return true;
+        std::this_thread::sleep_for(10ms);
+    }
+    return false;
+}
+
+MsgFileOffer last_offer(const Harness& harness) {
+    MsgFileOffer out;
+    for (const auto& message : harness.controlsCopy()) {
+        if (const auto* value = std::get_if<MsgFileOffer>(&message)) out = *value;
+    }
+    return out;
+}
+
 }  // namespace
 
-TEST_CASE("file transfer: receive writes, verifies SHA and renames .stpart") {
+TEST_CASE("attachment: receive writes, verifies SHA and renames .stpart") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
     Harness harness;
     harness.save_dir = dir.path();
-    harness.manager = harness.make();
+    harness.service = harness.make();
     const QByteArray content = "hello file transfer payload";
     const auto sha = sha_of(content);
 
-    FileOffer offer;
-    offer.transfer_id = 3;
-    offer.name = "demo.txt";
-    offer.size = content.size();
-    offer.sha256 = sha;
-    harness.feed(offer);
+    harness.feed(make_offer(3, "demo.txt", content.size(), sha));
     harness.drain();
     CHECK(has_accept(harness.controlsCopy(), 3,
-                     st::protocol::file_transfer::accept_result::Accepted));
+                     st::protocol::attachment::accept_result::Accepted));
 
-    FileData data;
+    MsgFileData data;
     data.transfer_id = 3;
     for (int offset = 0; offset < content.size(); offset += 7) {
         const QByteArray part = content.mid(offset, 7);
@@ -148,34 +183,33 @@ TEST_CASE("file transfer: receive writes, verifies SHA and renames .stpart") {
         harness.feed(data);
     }
     harness.drain();
-    CHECK(has_result(harness.controlsCopy(), 3,
-                     st::protocol::file_transfer::result::Ok));
+    CHECK(has_result(harness.controlsCopy(), 3, st::protocol::attachment::result::Ok));
     QFile saved(QDir(dir.path()).filePath(QStringLiteral("demo.txt")));
     REQUIRE(saved.open(QIODevice::ReadOnly));
     CHECK(saved.readAll() == content);
     CHECK(!QFile::exists(QDir(dir.path()).filePath(QStringLiteral("demo.txt.stpart"))));
-    const auto progress = harness.progressCopy();
-    REQUIRE(!progress.empty());
-    CHECK(progress.back().state == st::domain::FileTransferState::Completed);
+
+    const auto events = harness.eventsCopy();
+    REQUIRE(!events.empty());
+    const auto& last = events.back();
+    CHECK(last.state == AttachmentState::Completed);
+    CHECK(last.message_id == 9);
+    CHECK(last.purpose == st::protocol::attachment::purpose::Chat);
+    CHECK(last.final_path.endsWith(QStringLiteral("demo.txt")));
 }
 
-TEST_CASE("file transfer: receive rejects hash mismatch and deletes the partial file") {
+TEST_CASE("attachment: receive rejects hash mismatch and deletes the partial file") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
     Harness harness;
     harness.save_dir = dir.path();
-    harness.manager = harness.make();
+    harness.service = harness.make();
     const QByteArray content = "tampered";
     auto sha = sha_of("expected");
     sha[0] ^= 0xFF;
 
-    FileOffer offer;
-    offer.transfer_id = 4;
-    offer.name = "bad.bin";
-    offer.size = content.size();
-    offer.sha256 = sha;
-    harness.feed(offer);
-    FileData data;
+    harness.feed(make_offer(4, "bad.bin", content.size(), sha));
+    MsgFileData data;
     data.transfer_id = 4;
     data.data.assign(reinterpret_cast<const std::uint8_t*>(content.constData()),
                      reinterpret_cast<const std::uint8_t*>(content.constData() +
@@ -183,33 +217,41 @@ TEST_CASE("file transfer: receive rejects hash mismatch and deletes the partial 
     harness.feed(data);
     harness.drain();
     CHECK(has_result(harness.controlsCopy(), 4,
-                     st::protocol::file_transfer::result::HashMismatch));
+                     st::protocol::attachment::result::HashMismatch));
     CHECK(!QFile::exists(QDir(dir.path()).filePath(QStringLiteral("bad.bin"))));
     CHECK(!QFile::exists(QDir(dir.path()).filePath(QStringLiteral("bad.bin.stpart"))));
+    REQUIRE(!harness.eventsCopy().empty());
+    CHECK(harness.eventsCopy().back().state == AttachmentState::Failed);
 }
 
-TEST_CASE("file transfer: busy offer is declined with Busy") {
+TEST_CASE("attachment: busy offer is declined without invoking the policy") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
     Harness harness;
     harness.save_dir = dir.path();
-    harness.manager = harness.make();
-    FileOffer first;
-    first.transfer_id = 5;
-    first.name = "a.bin";
-    first.size = 1;
-    first.sha256 = sha_of("x");
-    harness.feed(first);
-    FileOffer second = first;
-    second.transfer_id = 6;
-    second.name = "b.bin";
-    harness.feed(second);
+    harness.service = harness.make();
+    harness.feed(make_offer(5, "a.bin", 1, sha_of("x")));
+    harness.feed(make_offer(6, "b.bin", 1, sha_of("x")));
     harness.drain();
     CHECK(has_accept(harness.controlsCopy(), 6,
-                     st::protocol::file_transfer::accept_result::Busy));
+                     st::protocol::attachment::accept_result::Busy));
 }
 
-TEST_CASE("file transfer: send hashes, offers, streams and completes on RESULT") {
+TEST_CASE("attachment: policy decline sends DECLINED") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    Harness harness;
+    harness.save_dir = dir.path();
+    harness.offer_decision = st::protocol::attachment::accept_result::Declined;
+    harness.service = harness.make();
+    harness.feed(make_offer(7, "dup.bin", 1, sha_of("x")));
+    harness.drain();
+    CHECK(has_accept(harness.controlsCopy(), 7,
+                     st::protocol::attachment::accept_result::Declined));
+    CHECK(harness.eventsCopy().empty());
+}
+
+TEST_CASE("attachment: send hashes, offers, streams and completes on RESULT") {
     QTemporaryDir dir;
     REQUIRE(dir.isValid());
     const auto path = QDir(dir.path()).filePath(QStringLiteral("source.bin"));
@@ -222,40 +264,29 @@ TEST_CASE("file transfer: send hashes, offers, streams and completes on RESULT")
 
     Harness harness;
     harness.save_dir = dir.path();
-    harness.manager = harness.make();
-    harness.manager->sendFile(path);
+    harness.service = harness.make();
+    AttachmentRequest request;
+    request.path = path;
+    request.message_id = 42;
+    request.caption = QStringLiteral("测试附件");
+    harness.core.post([&harness, request]() { harness.service->enqueue(request); });
 
-    std::vector<st::protocol::Message> controls;
-    for (int i = 0; i < 400; ++i) {
-        harness.drain();
-        controls = harness.controlsCopy();
-        const auto offer = std::find_if(controls.begin(), controls.end(),
-                                        [](const st::protocol::Message& message) {
-                                            return std::holds_alternative<FileOffer>(message);
-                                        });
-        if (offer != controls.end()) break;
-        std::this_thread::sleep_for(10ms);
-    }
-    REQUIRE(!controls.empty());
-    FileOffer offer;
-    bool got_offer = false;
-    for (const auto& message : controls) {
-        if (const auto* value = std::get_if<FileOffer>(&message)) {
-            offer = *value;
-            got_offer = true;
+    REQUIRE(wait_for(harness, [&]() {
+        for (const auto& message : harness.controlsCopy()) {
+            if (std::holds_alternative<MsgFileOffer>(message)) return true;
         }
-    }
-    REQUIRE(got_offer);
+        return false;
+    }));
+    const MsgFileOffer offer = last_offer(harness);
+    CHECK(offer.message_id == 42);
+    CHECK(offer.purpose == st::protocol::attachment::purpose::Chat);
+    CHECK(offer.caption == QStringLiteral("测试附件").toStdString());
     CHECK(offer.size == content.size());
     CHECK(std::equal(offer.sha256.begin(), offer.sha256.end(), sha_of(content).begin()));
 
-    harness.feed(FileAccept{offer.transfer_id,
-                            st::protocol::file_transfer::accept_result::Accepted});
-    for (int i = 0; i < 200; ++i) {
-        harness.drain();
-        if (harness.dataCopy().size() >= 3) break;
-        std::this_thread::sleep_for(5ms);
-    }
+    harness.feed(MsgFileAccept{offer.transfer_id,
+                               st::protocol::attachment::accept_result::Accepted});
+    REQUIRE(wait_for(harness, [&]() { return harness.dataCopy().size() >= 3; }));
     const auto data = harness.dataCopy();
     std::size_t total = 0;
     for (const auto& frame : data) {
@@ -264,23 +295,210 @@ TEST_CASE("file transfer: send hashes, offers, streams and completes on RESULT")
     }
     CHECK(total == content.size());
 
-    harness.feed(FileResult{offer.transfer_id,
-                            st::protocol::file_transfer::result::Ok});
+    harness.feed(MsgFileResult{offer.transfer_id, st::protocol::attachment::result::Ok});
     harness.drain();
-    const auto progress = harness.progressCopy();
-    REQUIRE(!progress.empty());
-    CHECK(progress.back().state == st::domain::FileTransferState::Completed);
-    CHECK(progress.back().bytes_done == content.size());
+    const auto events = harness.eventsCopy();
+    REQUIRE(!events.empty());
+    CHECK(events.back().state == AttachmentState::Completed);
+    CHECK(events.back().bytes_done == content.size());
+    CHECK(events.back().message_id == 42);
 }
 
-TEST_CASE("file transfer: filename sanitization and unique paths") {
-    CHECK(FileTransferManager::sanitizeFileName(QStringLiteral("../../evil.txt")) ==
+TEST_CASE("attachment: FIFO queue runs one transfer at a time") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    QStringList paths;
+    for (int i = 0; i < 2; ++i) {
+        const auto path = QDir(dir.path()).filePath(QStringLiteral("q%1.bin").arg(i));
+        QFile file(path);
+        REQUIRE(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray(64, 'q'));
+        file.close();
+        paths << path;
+    }
+
+    Harness harness;
+    harness.save_dir = dir.path();
+    harness.service = harness.make();
+    harness.core.post([&harness, &paths]() {
+        for (int i = 0; i < paths.size(); ++i) {
+            AttachmentRequest request;
+            request.path = paths[i];
+            request.message_id = static_cast<std::uint64_t>(100 + i);
+            harness.service->enqueue(request);
+        }
+    });
+
+    REQUIRE(wait_for(harness, [&]() {
+        const auto controls = harness.controlsCopy();
+        return !controls.empty() && std::holds_alternative<MsgFileOffer>(controls.back());
+    }));
+    const MsgFileOffer first = last_offer(harness);
+    CHECK(first.message_id == 100);
+    const auto first_events = harness.eventsCopy();
+    REQUIRE(!first_events.empty());
+    CHECK(first_events.back().state == AttachmentState::WaitAccept);
+
+    harness.feed(MsgFileAccept{first.transfer_id,
+                               st::protocol::attachment::accept_result::Accepted});
+    harness.feed(MsgFileResult{first.transfer_id, st::protocol::attachment::result::Ok});
+    REQUIRE(wait_for(harness, [&]() {
+        const auto controls = harness.controlsCopy();
+        int offers = 0;
+        MsgFileOffer latest;
+        for (const auto& message : controls) {
+            if (const auto* value = std::get_if<MsgFileOffer>(&message)) {
+                ++offers;
+                latest = *value;
+            }
+        }
+        return offers == 2 && latest.message_id == 101;
+    }));
+    const MsgFileOffer second = last_offer(harness);
+    CHECK(second.message_id == 101);
+}
+
+TEST_CASE("attachment: peer cancel stops the send and starts the next queue item") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    QStringList paths;
+    for (int i = 0; i < 2; ++i) {
+        const auto path = QDir(dir.path()).filePath(QStringLiteral("c%1.bin").arg(i));
+        QFile file(path);
+        REQUIRE(file.open(QIODevice::WriteOnly));
+        file.write(QByteArray(1024, 'x'));
+        file.close();
+        paths << path;
+    }
+
+    Harness harness;
+    harness.save_dir = dir.path();
+    harness.service = harness.make();
+    harness.core.post([&harness, &paths]() {
+        for (int i = 0; i < paths.size(); ++i) {
+            AttachmentRequest request;
+            request.path = paths[i];
+            request.message_id = static_cast<std::uint64_t>(200 + i);
+            harness.service->enqueue(request);
+        }
+    });
+    REQUIRE(wait_for(harness, [&]() {
+        for (const auto& message : harness.controlsCopy()) {
+            if (std::holds_alternative<MsgFileOffer>(message)) return true;
+        }
+        return false;
+    }));
+    const MsgFileOffer first = last_offer(harness);
+    REQUIRE(first.transfer_id != 0);
+    harness.feed(MsgFileCancel{first.transfer_id,
+                               st::protocol::attachment::cancel_reason::UserCancel});
+    REQUIRE(wait_for(harness, [&]() {
+        const auto events = harness.eventsCopy();
+        return std::any_of(events.begin(), events.end(), [](const AttachmentEvent& event) {
+            return event.state == AttachmentState::Cancelled && event.message_id == 200;
+        });
+    }));
+    REQUIRE(wait_for(harness, [&]() {
+        const auto controls = harness.controlsCopy();
+        int offers = 0;
+        for (const auto& message : controls) {
+            if (std::holds_alternative<MsgFileOffer>(message)) ++offers;
+        }
+        return offers >= 2;
+    }));
+}
+
+TEST_CASE("attachment: two engines loopback over queued frames") {
+    QTemporaryDir send_dir;
+    QTemporaryDir recv_dir;
+    REQUIRE(send_dir.isValid());
+    REQUIRE(recv_dir.isValid());
+    const QString source = QDir(send_dir.path()).filePath(QStringLiteral("loopback.bin"));
+    QByteArray content;
+    for (int i = 0; i < 200000; ++i) content.append(static_cast<char>(i * 7 & 0xFF));
+    QFile file(source);
+    REQUIRE(file.open(QIODevice::WriteOnly));
+    file.write(content);
+    file.close();
+
+    st::domain::CoreExecutor core;
+    core.start();
+    std::mutex mutex;
+    std::vector<AttachmentEvent> received_events;
+
+    AttachmentTransferService* sender = nullptr;
+    AttachmentTransferService* receiver = nullptr;
+    sender = new AttachmentTransferService(
+        core,
+        [&core, &receiver](const st::protocol::Message& message) {
+            core.post([&receiver, message]() { receiver->handleFrame(message); });
+        },
+        [&core, &receiver](const st::protocol::Message& message,
+                           std::function<void(bool)> done) {
+            core.post([&receiver, message]() { receiver->handleFrame(message); });
+            done(true);
+            return true;
+        },
+        [&send_dir]() { return send_dir.path(); },
+        [](const AttachmentOffer&) { return st::protocol::attachment::accept_result::Accepted; },
+        [](const AttachmentEvent&) {});
+    receiver = new AttachmentTransferService(
+        core,
+        [&core, &sender](const st::protocol::Message& message) {
+            core.post([&sender, message]() { sender->handleFrame(message); });
+        },
+        [&core, &sender](const st::protocol::Message& message,
+                         std::function<void(bool)> done) {
+            core.post([&sender, message]() { sender->handleFrame(message); });
+            done(true);
+            return true;
+        },
+        [&recv_dir]() { return recv_dir.path(); },
+        [](const AttachmentOffer&) { return st::protocol::attachment::accept_result::Accepted; },
+        [&mutex, &received_events](const AttachmentEvent& event) {
+            std::lock_guard lock(mutex);
+            received_events.push_back(event);
+        });
+
+    AttachmentRequest request;
+    request.path = source;
+    request.message_id = 77;
+    core.post([&sender, request]() { sender->enqueue(request); });
+
+    bool completed = false;
+    for (int i = 0; i < 600; ++i) {
+        core.flush(2000ms);
+        {
+            std::lock_guard lock(mutex);
+            if (!received_events.empty() &&
+                received_events.back().state == AttachmentState::Completed) {
+                completed = true;
+            }
+        }
+        if (completed) break;
+        std::this_thread::sleep_for(10ms);
+    }
+    core.flush(2000ms);
+    core.stop();
+    delete receiver;
+    delete sender;
+
+    REQUIRE(completed);
+    const QString received = QDir(recv_dir.path()).filePath(QStringLiteral("loopback.bin"));
+    QFile saved(received);
+    REQUIRE(saved.open(QIODevice::ReadOnly));
+    CHECK(saved.readAll() == content);
+    CHECK(!QFile::exists(received + QStringLiteral(".stpart")));
+}
+
+TEST_CASE("attachment: filename sanitization and unique paths") {
+    CHECK(AttachmentTransferService::sanitizeFileName(QStringLiteral("../../evil.txt")) ==
           QStringLiteral("evil.txt"));
-    CHECK(FileTransferManager::sanitizeFileName(QStringLiteral("bad:name?.txt")) ==
+    CHECK(AttachmentTransferService::sanitizeFileName(QStringLiteral("bad:name?.txt")) ==
           QStringLiteral("bad_name_.txt"));
-    CHECK(FileTransferManager::sanitizeFileName(QStringLiteral("..")) ==
+    CHECK(AttachmentTransferService::sanitizeFileName(QStringLiteral("..")) ==
           QStringLiteral("file"));
-    CHECK(FileTransferManager::sanitizeFileName(QStringLiteral(" ok.txt ")) ==
+    CHECK(AttachmentTransferService::sanitizeFileName(QStringLiteral(" ok.txt ")) ==
           QStringLiteral("ok.txt"));
 
     QTemporaryDir dir;
@@ -289,6 +507,6 @@ TEST_CASE("file transfer: filename sanitization and unique paths") {
     REQUIRE(first.open(QIODevice::WriteOnly));
     first.close();
     const auto unique =
-        FileTransferManager::uniquePath(dir.path(), QStringLiteral("a.txt"));
+        AttachmentTransferService::uniquePath(dir.path(), QStringLiteral("a.txt"));
     CHECK(QFileInfo(unique).fileName() == QStringLiteral("a (1).txt"));
 }

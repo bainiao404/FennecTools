@@ -1,7 +1,13 @@
 # PC 客户端 C++/Qt6 重构方案 v2.0
 
-> 状态：**执行基线（2026-11-26）**，取代 `docs/qt-rewrite-plan.md` v1.0 作为实施计划；
-> v1.0 保留为选型与 POC 证据（蓝牙/UI 两个 POC 的原始数据不在此重复）。
+> 状态：**执行基线（2026-11-26；2026-11-27 更新）**，取代
+> [archive/qt-rewrite-plan-v1.md](archive/qt-rewrite-plan-v1.md)（v1 保留为选型与 POC 证据，
+> 蓝牙/UI 两个 POC 的原始数据不在此重复）。
+>
+> **当前实现**：`main` 的 `pc/` 已是 Qt/C++ 0.39.0（旧 .NET 0.37 冻结在 `net` 分支），
+> Phase-0 + M1–M7 已落地，GA 门禁未闭合。本文后续章节保留立项时的设计与估算依据；
+> 各里程碑实际验收证据见 [pc/docs/](../pc/docs/)，GA 阻断项见
+> [pc/docs/m7-report.md](../pc/docs/m7-report.md)。
 >
 > **执行进度**：Phase-0 门禁全过（2026-11-26，[pc/docs/phase0-report.md](../pc/docs/phase0-report.md)）；
 > M1 内核架构化完成（2026-11-27，[pc/docs/m1-report.md](../pc/docs/m1-report.md)）；
@@ -13,8 +19,8 @@
 > 配对、令牌自动重连、局域网触摸板/TEXT、BT→LAN 切换（BYE reason=5）。
 > **M4 已完成核心能力**（[pc/docs/m4-report.md](../pc/docs/m4-report.md)）：
 > 剪贴板图片/快捷粘贴、文件互传 SHA/取消/重名、任务栏快照/图标/动作、文件夹
-> SYNC/列表/动作/缩略图/预览；Android 图片/粘贴/文件/任务栏/文件夹 E2E。Qt 剪贴板/
-> 文件/文件夹页仍为占位（见报告遗留）。
+> SYNC/列表/动作/缩略图/预览；Android 图片/粘贴/文件/任务栏/文件夹 E2E。当时占位的
+> Qt 剪贴板/文件/文件夹页已在 M6 补全。
 > **M5 已完成音频/麦克风**（[pc/docs/m5-report.md](../pc/docs/m5-report.md)）：
 > AUDIO caps 动态编码器探测 + WASAPI loopback/MF AAC-LC 镜像、驱动模式默认输出接管/
 > 还原/强杀恢复、文件与剪贴板图片传输互斥挂起（STOP 3）、MIC caps 解码器+端点对探测、
@@ -34,7 +40,7 @@
 > 未验、LAN 令牌未 DPAPI、无防火墙 UI。
 > 下一步：修复重连句柄（原生 RFCOMM 或 Qt 修复）→ 长跑/签名/Win11 → GA。
 >
-> 审阅基线：`main` @ PC 0.37.0 / Android 0.38.0；协议 v1.12；PC 端 21,126 行 C# + 1,594 行 XAML，
+> 审阅基线（立项时）：`main` @ .NET PC 0.37.0 / Android 0.38.0；协议 v1.12；PC 端 21,126 行 C# + 1,594 行 XAML，
 > 209 个单测方法（199 Fact + 10 Theory / 38 InlineData）；Android 端 211 个 androidTest。
 >
 > 本文件回答三个问题：**v1.0 差在哪、v2.0 怎么设计、按什么顺序做才能不烂尾。**

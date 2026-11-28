@@ -1,15 +1,15 @@
 {
-  "version": 1,
+  "version": 2,
   "vectors": [
     {
       "name": "hello_agent",
-      "desc": "HELLO 手机端 (ver=1, caps=0x0F, name=SimpleTouch.Agent)",
-      "hex": "1800010101000F0000001153696D706C65546F7563682E4167656E74"
+      "desc": "HELLO 手机端 (ver=2, caps=0x0F, name=SimpleTouch.Agent)",
+      "hex": "1800010102000F0000001153696D706C65546F7563682E4167656E74"
     },
     {
       "name": "hello_pc",
-      "desc": "HELLO PC 端 (ver=1, caps=0x0F, name=SimpleTouch.PC)",
-      "hex": "1500010201000F0000000E53696D706C65546F7563682E5043"
+      "desc": "HELLO PC 端 (ver=2, caps=0x0F, name=SimpleTouch.PC)",
+      "hex": "1500010202000F0000000E53696D706C65546F7563682E5043"
     },
     {
       "name": "ready",
@@ -92,34 +92,54 @@
       "hex": "0100500F00"
     },
     {
-      "name": "file_offer",
-      "desc": "FILE_OFFER tid=1 name=报告.txt size=4096 sha256=32B 占位(空输入摘要)",
-      "hex": "34003110010AE68AA5E5918A2E7478740010000000000000E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B855"
+      "name": "msg_text_single_fin",
+      "desc": "MSG_TEXT id=(sentAt<<16)|1 total=6 FIN data=你好",
+      "hex": "1B00602001000068E5CF8B010068E5CF8B0100000600000001E4BDA0E5A5BD"
     },
     {
-      "name": "file_accept",
-      "desc": "FILE_ACCEPT tid=1 result=0 同意",
-      "hex": "020032110100"
+      "name": "msg_text_chunk_first",
+      "desc": "MSG_TEXT 同 id 首片 data=你 (无 FIN)",
+      "hex": "1800602101000068E5CF8B010068E5CF8B0100000600000000E4BDA0"
     },
     {
-      "name": "file_data_1",
-      "desc": "FILE_DATA tid=1 数据块1 内容=文件",
-      "hex": "0700331201E69687E4BBB6"
+      "name": "msg_text_chunk_fin",
+      "desc": "MSG_TEXT 同 id 末片 data=好 (FIN)",
+      "hex": "1800602201000068E5CF8B010068E5CF8B0100000600000001E5A5BD"
     },
     {
-      "name": "file_data_2",
-      "desc": "FILE_DATA tid=1 数据块2(末块) 内容=!",
-      "hex": "020033130121"
+      "name": "msg_delivered_batch",
+      "desc": "MSG_DELIVERED count=2 ids=[1, id]",
+      "hex": "1100612302010000000000000001000068E5CF8B01"
     },
     {
-      "name": "file_cancel",
-      "desc": "FILE_CANCEL tid=1 reason=0 用户取消",
-      "hex": "020034140100"
+      "name": "msg_file_offer_chat",
+      "desc": "MSG_FILE_OFFER messageId=9 tid=3 purpose=CHAT name=报告.txt size=4096 caption=附件说明",
+      "hex": "550062240900000000000000030000000068E5CF8B010000000AE68AA5E5918A2E7478740010000000000000E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B8550CE99984E4BBB6E8AFB4E6988E"
     },
     {
-      "name": "file_result",
-      "desc": "FILE_RESULT tid=1 result=0 校验通过",
-      "hex": "020035150100"
+      "name": "msg_file_offer_folder",
+      "desc": "MSG_FILE_OFFER messageId=0 tid=4 purpose=FOLDER_DOWNLOAD name=raw.bin size=123 无说明",
+      "hex": "460062250000000000000000040000000068E5CF8B01000001077261772E62696E7B00000000000000E3B0C44298FC1C149AFBF4C8996FB92427AE41E4649B934CA495991B7852B85500"
+    },
+    {
+      "name": "msg_file_accept_busy",
+      "desc": "MSG_FILE_ACCEPT tid=3 result=2 忙",
+      "hex": "050063260300000002"
+    },
+    {
+      "name": "msg_file_data",
+      "desc": "MSG_FILE_DATA tid=3 data=文件",
+      "hex": "0A00642703000000E69687E4BBB6"
+    },
+    {
+      "name": "msg_file_cancel_user",
+      "desc": "MSG_FILE_CANCEL tid=3 reason=0 用户取消",
+      "hex": "050065280300000000"
+    },
+    {
+      "name": "msg_file_result_ok",
+      "desc": "MSG_FILE_RESULT tid=3 result=0 校验通过",
+      "hex": "050066290300000000"
     },
     {
       "name": "gamepad_tap_a",
@@ -390,6 +410,21 @@
       "name": "lan_info_req",
       "desc": "LAN_INFO_REQ 空载荷",
       "hex": "00005232"
+    },
+    {
+      "name": "sync_changed",
+      "desc": "SYNC_CHANGED rootId=00112233445566778899aabbccddeeff generation=0x01020304 seq=1",
+      "hex": "1400680100112233445566778899AABBCCDDEEFF04030201"
+    },
+    {
+      "name": "sync_cancel",
+      "desc": "SYNC_CANCEL sessionId=1 seq=0x5A",
+      "hex": "0400785A01000000"
+    },
+    {
+      "name": "sync_file_accept_changed",
+      "desc": "SYNC_FILE_ACCEPT session=1 xfer=2 result=CHANGED seq=0x2A",
+      "hex": "0900742A010000000200000004"
     }
   ]
 }

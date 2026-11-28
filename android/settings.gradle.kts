@@ -29,4 +29,7 @@ rootProject.name = "SimpleTouch"
 // 0.32.0 加入 core-designsystem（MIUI 设计令牌 + 壳层组件，feature/app → core 单向依赖）
 // 0.37.0 加入 core-transport（链路抽象 LinkConnection/LinkListener/LinkInputChannel，RFCOMM/TCP 共用）
 // 0.37.0 加入 core-net（局域网 TCP 客户端/认证；P4 主动发现）
-include(":app", ":core:protocol", ":core:transport", ":core:net", ":core:bluetooth", ":core:designsystem", ":feature:touchpad", ":feature:keyboard", ":feature:files", ":feature:workspace", ":feature:audio", ":feature:clipboard")
+// 0.40.0 加入 core-message（消息模型/文本服务）、core-storage（Room）、core-attachments（附件引擎）
+// 0.41.0 加入 core-sync（文件夹自动同步三路合并计划器）与 feature-sync（同步页 UI）
+// 0.40.0 加入 feature-messages（消息中心 UI）
+include(":app", ":core:protocol", ":core:transport", ":core:net", ":core:bluetooth", ":core:designsystem", ":core:message", ":core:storage", ":core:attachments", ":core:sync", ":feature:sync", ":feature:touchpad", ":feature:keyboard", ":feature:files", ":feature:messages", ":feature:workspace", ":feature:audio", ":feature:clipboard")

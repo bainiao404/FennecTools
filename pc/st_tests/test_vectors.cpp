@@ -75,7 +75,7 @@ std::string hex_of(const Bytes& bytes) {
 TEST_SUITE("protocol") {
     TEST_CASE("all vectors: decode then re-encode is byte-identical") {
         const auto vectors = load_vectors();
-        CHECK(vectors.size() == 78);
+        CHECK(vectors.size() == 85);
 
         for (const auto& vector : vectors) {
             CAPTURE(vector.name);
@@ -97,10 +97,10 @@ TEST_SUITE("protocol") {
 
     TEST_CASE("HELLO fields") {
         const auto result = st::protocol::decode(from_hex(
-            "1800010101000F0000001153696D706C65546F7563682E4167656E74"));
+            "1800010102000F0000001153696D706C65546F7563682E4167656E74"));
         REQUIRE(result.ok());
         const auto& hello = std::get<st::protocol::Hello>(result.value().message);
-        CHECK(hello.version == 1);
+        CHECK(hello.version == 2);
         CHECK(hello.caps == 0x0F);
         CHECK(hello.name == "SimpleTouch.Agent");
         CHECK(result.value().seq == 0x01);
@@ -276,6 +276,175 @@ TEST_SUITE("negative") {
         CHECK(!st::protocol::decode(from_hex("0100240211")).ok());  // GAMEPAD button 0x11
         CHECK(!st::protocol::decode(from_hex("020025180102")).ok());  // down=2
         CHECK(!st::protocol::decode(from_hex("05003C100100000005")).ok());  // ACK=5
+    }
+}
+
+TEST_SUITE("message center codec") {
+    TEST_CASE("MSG_TEXT roundtrip keeps id, timestamps, total, FIN and UTF-8") {
+        st::protocol::MsgText text;
+        text.id = 0x1234567890ABCDEFULL;
+        text.sent_at_ms = 1700000000123ULL;
+        text.total = 7;
+        text.fin = true;
+        const QByteArray data = QStringLiteral("你好").toUtf8();
+        text.data.assign(reinterpret_cast<const std::uint8_t*>(data.constData()),
+                         reinterpret_cast<const std::uint8_t*>(data.constData() +
+                                                              data.size()));
+        const auto encoded = st::protocol::encode(text, 7);
+        REQUIRE(encoded.ok());
+        const auto decoded = st::protocol::decode(encoded.value());
+        REQUIRE(decoded.ok());
+        CHECK(decoded.value().seq == 7);
+        const auto& back = std::get<st::protocol::MsgText>(decoded.value().message);
+        CHECK(back.id == text.id);
+        CHECK(back.sent_at_ms == text.sent_at_ms);
+        CHECK(back.total == text.total);
+        CHECK(back.fin);
+        CHECK(back.data == text.data);
+        CHECK(st::protocol::type_of(text) == 0x60);
+    }
+
+    TEST_CASE("MSG_TEXT rejects zero id, bad total and oversized chunks") {
+        st::protocol::MsgText text;
+        text.id = 1;
+        text.sent_at_ms = 1;
+        text.total = 4;
+        text.data = {1, 2, 3, 4};
+        REQUIRE(st::protocol::encode(text, 0).ok());
+        text.id = 0;
+        CHECK(!st::protocol::encode(text, 0).ok());
+        text.id = 1;
+        text.total = 0;
+        CHECK(!st::protocol::encode(text, 0).ok());
+        text.total = 16385;
+        CHECK(!st::protocol::encode(text, 0).ok());
+        text.total = 5000;
+        text.data.assign(4071, 0x41);
+        CHECK(!st::protocol::encode(text, 0).ok());
+        text.data.assign(4070, 0x41);
+        CHECK(st::protocol::encode(text, 0).ok());
+    }
+
+    TEST_CASE("MSG_DELIVERED batches up to 32 ids") {
+        st::protocol::MsgDelivered delivered;
+        delivered.ids = {1, 2, 0xFFFFFFFFFFFFFFFFULL};
+        const auto encoded = st::protocol::encode(delivered, 1);
+        REQUIRE(encoded.ok());
+        const auto decoded = st::protocol::decode(encoded.value());
+        REQUIRE(decoded.ok());
+        CHECK(std::get<st::protocol::MsgDelivered>(decoded.value().message).ids ==
+              delivered.ids);
+        CHECK(st::protocol::type_of(delivered) == 0x61);
+
+        delivered.ids.assign(0, 0);
+        CHECK(!st::protocol::encode(delivered, 1).ok());
+        delivered.ids.assign(33, 1);
+        CHECK(!st::protocol::encode(delivered, 1).ok());
+        delivered.ids.assign(32, 1);
+        CHECK(st::protocol::encode(delivered, 1).ok());
+    }
+
+    TEST_CASE("MSG_FILE_OFFER roundtrip for chat and folder purposes") {
+        st::protocol::MsgFileOffer offer;
+        offer.message_id = 77;
+        offer.transfer_id = 0xDEADBEEF;
+        offer.sent_at_ms = 1700000000456ULL;
+        offer.purpose = st::protocol::attachment::purpose::FolderDownload;
+        offer.name = QStringLiteral("报告 2026.pdf").toStdString();
+        offer.size = 123456;
+        for (int i = 0; i < 32; ++i) offer.sha256[static_cast<std::size_t>(i)] = i;
+        offer.caption = QStringLiteral("附件说明").toStdString();
+        const auto encoded = st::protocol::encode(offer, 2);
+        REQUIRE(encoded.ok());
+        const auto decoded = st::protocol::decode(encoded.value());
+        REQUIRE(decoded.ok());
+        const auto& back = std::get<st::protocol::MsgFileOffer>(decoded.value().message);
+        CHECK(back.message_id == offer.message_id);
+        CHECK(back.transfer_id == offer.transfer_id);
+        CHECK(back.sent_at_ms == offer.sent_at_ms);
+        CHECK(back.purpose == offer.purpose);
+        CHECK(back.name == offer.name);
+        CHECK(back.size == offer.size);
+        CHECK(back.sha256 == offer.sha256);
+        CHECK(back.caption == offer.caption);
+        CHECK(st::protocol::type_of(offer) == 0x62);
+
+        offer.purpose = st::protocol::attachment::purpose::Chat;
+        offer.caption.clear();
+        const auto chat = st::protocol::encode(offer, 2);
+        REQUIRE(chat.ok());
+        const auto chat_back = st::protocol::decode(chat.value());
+        REQUIRE(chat_back.ok());
+        CHECK(std::get<st::protocol::MsgFileOffer>(chat_back.value().message).caption.empty());
+    }
+
+    TEST_CASE("MSG_FILE_OFFER rejects bad purpose and empty name") {
+        st::protocol::MsgFileOffer offer;
+        offer.transfer_id = 1;
+        offer.purpose = 2;
+        offer.name = "a.bin";
+        offer.size = 1;
+        CHECK(!st::protocol::encode(offer, 0).ok());
+        offer.purpose = st::protocol::attachment::purpose::Chat;
+        offer.name.clear();
+        CHECK(!st::protocol::encode(offer, 0).ok());
+        offer.name = std::string(256, 'a');
+        CHECK(!st::protocol::encode(offer, 0).ok());
+        offer.name = "a.bin";
+        offer.size = -1;
+        CHECK(!st::protocol::encode(offer, 0).ok());
+    }
+
+    TEST_CASE("MSG_FILE_* preserve u32 tid and validate enums") {
+        st::protocol::MsgFileAccept accept{0x01020304, 2};
+        const auto encoded_accept = st::protocol::encode(accept, 0);
+        REQUIRE(encoded_accept.ok());
+        const auto back_accept = st::protocol::decode(encoded_accept.value());
+        REQUIRE(back_accept.ok());
+        CHECK(std::get<st::protocol::MsgFileAccept>(back_accept.value().message).transfer_id ==
+              0x01020304);
+        CHECK(st::protocol::type_of(accept) == 0x63);
+        CHECK(!st::protocol::encode(st::protocol::MsgFileAccept{1, 3}, 0).ok());
+
+        st::protocol::MsgFileResult result{7, 4};
+        const auto encoded_result = st::protocol::encode(result, 0);
+        REQUIRE(encoded_result.ok());
+        CHECK(st::protocol::decode(encoded_result.value()).ok());
+        CHECK(st::protocol::type_of(result) == 0x66);
+        CHECK(!st::protocol::encode(st::protocol::MsgFileResult{1, 5}, 0).ok());
+
+        st::protocol::MsgFileCancel cancel{9, 3};
+        const auto encoded_cancel = st::protocol::encode(cancel, 0);
+        REQUIRE(encoded_cancel.ok());
+        CHECK(st::protocol::decode(encoded_cancel.value()).ok());
+        CHECK(st::protocol::type_of(cancel) == 0x65);
+        CHECK(!st::protocol::encode(st::protocol::MsgFileCancel{1, 4}, 0).ok());
+    }
+
+    TEST_CASE("MSG_FILE_DATA chunk limit is 4092 bytes") {
+        st::protocol::MsgFileData data;
+        data.transfer_id = 0xAABBCCDD;
+        data.data.assign(4092, 0x5A);
+        const auto encoded = st::protocol::encode(data, 0);
+        REQUIRE(encoded.ok());
+        const auto decoded = st::protocol::decode(encoded.value());
+        REQUIRE(decoded.ok());
+        CHECK(std::get<st::protocol::MsgFileData>(decoded.value().message).data == data.data);
+        CHECK(st::protocol::type_of(data) == 0x64);
+        data.data.assign(4093, 0x5A);
+        CHECK(!st::protocol::encode(data, 0).ok());
+        data.data.clear();
+        CHECK(!st::protocol::encode(data, 0).ok());
+    }
+
+    TEST_CASE("MSG_TYPING roundtrip and reserved value rejected") {
+        const auto encoded = st::protocol::encode(st::protocol::MsgTyping{true}, 0);
+        REQUIRE(encoded.ok());
+        const auto decoded = st::protocol::decode(encoded.value());
+        REQUIRE(decoded.ok());
+        CHECK(std::get<st::protocol::MsgTyping>(decoded.value().message).typing);
+        CHECK(st::protocol::type_of(st::protocol::MsgTyping{false}) == 0x67);
+        CHECK(!st::protocol::decode(from_hex("01006702")).ok());
     }
 }
 
