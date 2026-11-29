@@ -24,7 +24,8 @@ sealed interface CanvasWidget {
 
     /** 编辑工具栏是否提供形状切换（胶囊/方角）；手势组件视觉自带形状恒 false。 */
     val supportsShapeEditing: Boolean
-        get() = this is Action || this is Taskbar || this is Clipboard || this is Folder
+        get() = this is Action || this is Taskbar || this is Clipboard || this is Folder ||
+            this is TileBoard
 
     /** settings.json v4 的 type 标签值。 */
     val typeTag: String
@@ -36,6 +37,7 @@ sealed interface CanvasWidget {
             is Taskbar -> TYPE_TASKBAR
             is Clipboard -> TYPE_CLIPBOARD
             is Folder -> TYPE_FOLDER
+            is TileBoard -> TYPE_TILE_BOARD
         }
 
     companion object {
@@ -50,6 +52,9 @@ sealed interface CanvasWidget {
 
         /** 0.36.0：PC 共享文件夹映射组件（四种呈现方式，用户属性面板自选）。 */
         const val TYPE_FOLDER = "folder"
+
+        /** 0.42.0：PC 磁贴板（Win10 开始菜单式，多板绑定；内容/布局由 PC 编辑）。 */
+        const val TYPE_TILE_BOARD = "tileboard"
     }
 }
 
@@ -146,6 +151,21 @@ data class Folder(
     val config: FolderConfig = FolderConfig.DEFAULT,
 ) : CanvasWidget
 
+/**
+ * PC 磁贴板组件（0.42.0）：绑定 PC 端编辑的一块磁贴板（自由画布 + 网格吸附，无分组），
+ * 运行态按 PC 下发的绝对坐标渲染、点按回发 boardId+tileId；磁贴内容/动作/动态数据全部由
+ * PC 端决定，手机不提供磁贴编辑入口。`config.boardId=null` = 跟随 PC 默认板。
+ *
+ * **允许多实例**（不同板可并存，dedupKey 用自身 id），每方案/页可出现多个磁贴板。
+ * settings.json v4 不 bump：旧 APK 读到 type=tileboard 静默丢弃该组件。
+ */
+data class TileBoard(
+    override val id: Long,
+    override val rect: LayoutRect,
+    override val shape: String = ButtonShape.RECT,
+    val config: TileBoardConfig = TileBoardConfig.DEFAULT,
+) : CanvasWidget
+
 // ---------- 能力域查询（唯一事实来源：新增子类时本文件两处 when 编译器强制同步） ----------
 
 /**
@@ -164,6 +184,8 @@ val CanvasWidget.feedbackOrNull: TriggerFeedback?
         is Clipboard -> null
         // 文件夹（0.36.0）：远程浏览/打开无触发沿反馈语义
         is Folder -> null
+        // 磁贴板（0.42.0）：PC 内容展示/点按无组件级反馈语义
+        is TileBoard -> null
     }
 
 /**
@@ -181,4 +203,6 @@ val CanvasWidget.dedupKey: Pair<String, Long>
         is Clipboard -> CanvasWidget.TYPE_CLIPBOARD to 0L
         // 文件夹（0.36.0）：允许多实例（不同模式/绑定可并存），按自身 id 去重
         is Folder -> CanvasWidget.TYPE_FOLDER to id
+        // 磁贴板（0.42.0）：允许多实例（不同板可并存），按自身 id 去重
+        is TileBoard -> CanvasWidget.TYPE_TILE_BOARD to id
     }

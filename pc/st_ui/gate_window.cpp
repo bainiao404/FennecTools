@@ -63,6 +63,7 @@
 #include "st/host/app_controller.h"
 #include "st/host/chat/chat_controller.h"
 #include "st/platform/audio_endpoints.h"
+#include "tile_editor_page.h"
 
 namespace st::ui {
 namespace {
@@ -298,6 +299,19 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: trans
 QToolTip { background: #1C1E23; color: #FFFFFF; border: none; padding: 5px 8px;
            border-radius: 6px; }
 QFrame#rowDivider { background: #F1F2F6; border: none; }
+QFrame#tileCard { background: #FFFFFF; border: 1px solid #ECEDF2; border-radius: 16px; }
+QListWidget#tileBoardList { background: transparent; border: none; outline: 0;
+                           font-size: 12px; color: #5A5D66; }
+QListWidget#tileBoardList::item { padding: 8px 6px; border-radius: 8px; }
+QListWidget#tileBoardList::item:selected { background: #EAF2FF; color: #3482FF; font-weight: 600; }
+QToolButton#tileAddButton, QPushButton#tileAddGroup, QPushButton#tileSaveButton {
+    background: #3482FF; color: #FFFFFF; border: none; border-radius: 8px;
+    padding: 7px 12px; font-size: 12px; font-weight: 600; }
+QPushButton#tileSaveButton { background: #35C759; }
+QPushButton#tileNewBoard, QPushButton#tileBoardAction { background: #F1F3F7; color: #5A5D66;
+    border: none; border-radius: 8px; padding: 6px 8px; font-size: 12px; }
+QLabel#tileGroupTitle { color: #5A5D66; font-size: 12px; font-weight: 600; }
+QWidget#tileCanvas { background: transparent; }
 )";
 
 const char kQssChat[] = R"(
@@ -355,6 +369,7 @@ QString themeQss(bool dark) {
     const std::pair<const char*, const char*> map[] = {
         {"#titlebar { background: #FFFFFF;", "#titlebar { background: #1D1F24;"},
         {"QFrame#card { background: #FFFFFF;", "QFrame#card { background: #1D1F24;"},
+        {"QFrame#tileCard { background: #FFFFFF;", "QFrame#tileCard { background: #1D1F24;"},
         {"QFrame#chatBubbleFile { background: #FFFFFF;", "QFrame#chatBubbleFile { background: #1F2126;"},
         {"QPushButton#secondary { background: #FFFFFF;", "QPushButton#secondary { background: #1D1F24;"},
         {"QFrame#roadmapCard { background: #FFFFFF;", "QFrame#roadmapCard { background: #1D1F24;"},
@@ -965,15 +980,15 @@ void GateWindow::buildUi() {
     nav_->setSpacing(0);
     const QStringList labels = {QStringLiteral("连接"), QStringLiteral("设置"),
                                 QStringLiteral("消息"), QStringLiteral("共享"),
-                                QStringLiteral("剪贴板"), QStringLiteral("日志"),
-                                QStringLiteral("后续功能")};
+                                QStringLiteral("剪贴板"), QStringLiteral("磁贴"),
+                                QStringLiteral("日志"), QStringLiteral("后续功能")};
     const QStringList iconNames = {QStringLiteral("link"), QStringLiteral("settings"),
                                    QStringLiteral("note"), QStringLiteral("folder-open"),
-                                   QStringLiteral("clipboard"), QStringLiteral("terminal"),
-                                   QStringLiteral("bolt")};
-    const QColor iconColors[7] = {QColor("#3482FF"), QColor("#8A8D96"), QColor("#00C2B2"),
-                                  QColor("#FF9F0A"), QColor("#35C759"), QColor("#A66BFF"),
-                                  QColor("#00C2B2")};
+                                   QStringLiteral("clipboard"), QStringLiteral("grid"),
+                                   QStringLiteral("terminal"), QStringLiteral("bolt")};
+    const QColor iconColors[8] = {QColor("#3482FF"), QColor("#8A8D96"), QColor("#00C2B2"),
+                                  QColor("#FF9F0A"), QColor("#35C759"), QColor("#3482FF"),
+                                  QColor("#A66BFF"), QColor("#00C2B2")};
     for (int i = 0; i < labels.size(); ++i) {
         auto* item = new QListWidgetItem(labels[i], nav_);
         item->setSizeHint(QSize(0, 44));
@@ -2515,9 +2530,15 @@ void GateWindow::buildUi() {
         stack_->addWidget(page);
     }
 
-    // 4: Logs
+    // 5: Tiles (0.42.0)
     {
-        auto* page = makePage(QStringLiteral("日志"), QString(), 5, this, false);
+        tilePage_ = new TileEditorPage(controller_, this);
+        stack_->addWidget(tilePage_);
+    }
+
+    // 6: Logs
+    {
+        auto* page = makePage(QStringLiteral("日志"), QString(), 6, this, false);
         auto* layout = qobject_cast<QVBoxLayout*>(page->layout());
         auto* columns = new QWidget(page);
         auto* column_layout = new QHBoxLayout(columns);
@@ -2649,8 +2670,9 @@ void GateWindow::buildUi() {
             row_layout->addWidget(value_label, 1);
             info_layout->addWidget(row);
         };
-        add_info(QStringLiteral("版本"), QStringLiteral("0.40.0 · Qt 6.8.3"));
-        add_info(QStringLiteral("协议"), QStringLiteral("v2.0 · 53 类消息"));
+        add_info(QStringLiteral("版本"),
+                 QStringLiteral("0.42.0 · Qt %1").arg(QString::fromLatin1(qVersion())));
+        add_info(QStringLiteral("协议"), QStringLiteral("v2.2 additive · 76 类消息"));
         add_info(QStringLiteral("连接"),
                  controller_ != nullptr
                      ? (controller_->linkState() == st::host::LinkState::Connected
@@ -2706,9 +2728,9 @@ void GateWindow::buildUi() {
         stack_->addWidget(page);
     }
 
-    // 5: Roadmap
+    // 7: Roadmap
     {
-        auto* page = makePage(QStringLiteral("后续功能"), QStringLiteral("0.40.0 之后的候选能力与 GA 前必须闭合的工程项。"), 6, this);
+        auto* page = makePage(QStringLiteral("后续功能"), QStringLiteral("0.42.0 之后的候选能力与 GA 前必须闭合的工程项。"), 7, this);
         auto* layout = qobject_cast<QVBoxLayout*>(page->layout());
         auto* label = new QLabel(
             QStringLiteral("0.40.0 已交付消息中心（协议 v2.0）；以下为后续候选，"
@@ -2841,11 +2863,14 @@ void GateWindow::buildUi() {
         if (row < 0 || row >= stack_->count()) return;
         stack_->setCurrentIndex(row);
         if (controller_ == nullptr) return;
-        if (row == 2) refreshFilesUi();
-        if (row == 3) {
+        // 页面顺序：0 连接 / 1 设置 / 2 消息 / 3 共享 / 4 剪贴板 / 5 磁贴 / 6 日志 / 7 后续
+        if (row == 2) refreshChatUi();
+        if (row == 3) refreshFilesUi();
+        if (row == 4) {
             controller_->requestClipboardSnapshot();
             refreshClipboardUi();
         }
+        if (row == 5 && tilePage_ != nullptr) tilePage_->refresh();
     };
     connect(nav_, &QListWidget::currentRowChanged, this, show_page);
     // UIA SelectionItemPattern.Select changes the selection but not always the current row;
@@ -3035,6 +3060,11 @@ void GateWindow::showPage(int index) {
         nav_->setCurrentRow(index);
     }
     if (index == 2) refreshChatUi();
+    if (index == 4) {
+        if (controller_ != nullptr) controller_->requestClipboardSnapshot();
+        refreshClipboardUi();
+    }
+    if (index == 5 && tilePage_ != nullptr) tilePage_->refresh();
 }
 
 void GateWindow::setDarkTheme(bool dark) {

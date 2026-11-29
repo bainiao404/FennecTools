@@ -56,6 +56,18 @@ sealed class InputEvent {
      * [iconIdHex] 为 32 位小写 hex（缓存键）。仅 caps.taskbar 为真时触发。
      */
     data class TaskbarIconRequest(val iconIdHex: String) : InputEvent()
+
+    /**
+     * 磁贴点按（协议 v2.2 TILE_ACTION，0.42.0 起）：[boardId] 32 位小写 hex、[tileId] 板内 u16；
+     * 动作目标与校验全在 PC，手机不传路径/URL/命令。仅 caps.tiles 为真时触发。
+     */
+    data class TileAction(val boardId: String, val tileId: Int) : InputEvent()
+
+    /**
+     * 磁贴图标请求（协议 v2.2 TILE_ICON_REQ，0.42.0 起）：PC 端回 TILE_ICON 分帧 PNG；
+     * [iconIdHex] 为 32 位小写 hex（缓存键）。仅 caps.tiles 为真时触发。
+     */
+    data class TileIconRequest(val iconIdHex: String) : InputEvent()
 }
 
 /** HOTKEY_KEYS 单步：修饰键位掩码（KeyMods）+ Windows 虚拟键码。 */
@@ -81,6 +93,7 @@ data class Capabilities(
     val lan: Boolean = false, // v1.12 bit15：局域网 TCP 通道（静态位，旧端握手无此位 → 置 0）
     val chat: Boolean = false, // v2.0 bit16：文本消息/送达回执（静态位，旧 PC 握手无此位 → 置 0）
     val folderSync: Boolean = false, // v2.1 bit17：双向文件夹同步（静态位，旧 PC 握手无此位 → 置 0）
+    val tiles: Boolean = false, // v2.2 bit18：画布磁贴板（静态位，旧 PC 握手无此位 → 置 0）
 ) {
     fun toMask(): Int {
         var mask = 0
@@ -102,6 +115,7 @@ data class Capabilities(
         if (lan) mask = mask or ProtocolConsts.CapsBits.LAN
         if (chat) mask = mask or ProtocolConsts.CapsBits.CHAT
         if (folderSync) mask = mask or ProtocolConsts.CapsBits.FOLDER_SYNC
+        if (tiles) mask = mask or ProtocolConsts.CapsBits.TILES
         return mask
     }
 
@@ -125,6 +139,7 @@ data class Capabilities(
             lan = mask and ProtocolConsts.CapsBits.LAN != 0,
             chat = mask and ProtocolConsts.CapsBits.CHAT != 0,
             folderSync = mask and ProtocolConsts.CapsBits.FOLDER_SYNC != 0,
+            tiles = mask and ProtocolConsts.CapsBits.TILES != 0,
         )
     }
 }

@@ -100,6 +100,7 @@ fun WorkspaceScreen(
     taskbar: TaskbarPort,
     clipboard: ClipboardPort,
     folder: FolderPort,
+    tile: TileBoardPort,
     // 触发反馈（0.18.0 统一）：触发发送成功后回调组件反馈（音效+震动两通道一并；
     // 总开关判断由 app 装配点在此回调内完成）
     onTriggerFeedback: (TriggerFeedback) -> Unit = { _ -> },
@@ -239,6 +240,7 @@ fun WorkspaceScreen(
                                 taskbar = taskbar,
                                 clipboard = clipboard,
                                 folder = folder,
+                                tile = tile,
                                 onOpenFolderSheet = { rootId, tapAction ->
                                     folderSheet = FolderSheetRequest(rootId, tapAction)
                                 },
@@ -313,6 +315,7 @@ fun WorkspaceScreen(
             onAddTaskbar = { addCreated(WidgetFactory.taskbar(latestScheme, settledIndex)) },
             onAddClipboard = { addCreated(WidgetFactory.clipboard(latestScheme, settledIndex)) },
             onAddFolder = { addCreated(WidgetFactory.folder(latestScheme, settledIndex)) },
+            onAddTileBoard = { addCreated(WidgetFactory.tileBoard(latestScheme, settledIndex)) },
             onCreateCustom = {
                 showAddPicker = false
                 customKeys.create()
@@ -372,6 +375,7 @@ fun WorkspaceScreen(
         icon = icon,
         vibe = vibe,
         folderRoots = folder.roots,
+        tileBoards = tile.boards.map { it.summary() },
         scheme = latestScheme,
         pageIndex = settledIndex,
         onDraftChange = editor::onDraftChange,
@@ -413,6 +417,7 @@ private fun CanvasPageContent(
     taskbar: TaskbarPort,
     clipboard: ClipboardPort,
     folder: FolderPort,
+    tile: TileBoardPort,
     onOpenFolderSheet: (String, String) -> Unit,
     onTriggerFeedback: (TriggerFeedback) -> Unit,
     onEditText: () -> Unit,
@@ -493,6 +498,7 @@ private fun CanvasPageContent(
             taskbar = taskbar,
             clipboard = clipboard,
             folder = folder,
+            tile = tile,
             onOpenFolderSheet = onOpenFolderSheet,
         )
     }
@@ -594,6 +600,7 @@ private fun CanvasWidgetNode(
     taskbar: TaskbarPort,
     clipboard: ClipboardPort,
     folder: FolderPort,
+    tile: TileBoardPort,
     onOpenFolderSheet: (String, String) -> Unit,
 ) {
     val selected = selectedId == widget.id
@@ -726,6 +733,18 @@ private fun CanvasWidgetNode(
             onSelect = onSelect,
             onDrag = onDrag,
             onOpenSheet = { rootId -> onOpenFolderSheet(rootId, widget.config.tapAction) },
+        )
+        // 磁贴板（0.42.0）：PC 布局/动作/图标；手机只读渲染，点按回发 boardId+tileId
+        is TileBoard -> TileBoardWidget(
+            widget = widget,
+            canvasW = canvasW,
+            canvasH = canvasH,
+            editing = editing,
+            selected = selected,
+            enabled = enabled,
+            port = tile,
+            onSelect = onSelect,
+            onDrag = onDrag,
         )
     }
 }

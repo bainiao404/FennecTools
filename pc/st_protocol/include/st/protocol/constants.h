@@ -96,6 +96,13 @@ enum class MsgType : std::uint8_t {
     SyncEnd = 0x77,
     SyncCancel = 0x78,
 
+    // Canvas tile board (v2.2 / 0.42.0).
+    TileSync = 0x79,
+    TileAction = 0x7A,
+    TileResult = 0x7B,
+    TileIconReq = 0x7C,
+    TileIcon = 0x7D,
+
     Unknown = 0xFF,  // synthetic decode fallback; not a wire type
 };
 
@@ -149,6 +156,7 @@ inline constexpr std::uint32_t Folder = 0x4000;
 inline constexpr std::uint32_t Lan = 0x8000;
 inline constexpr std::uint32_t Chat = 0x10000;  // MSG_TEXT / MSG_DELIVERED + chat UI
 inline constexpr std::uint32_t FolderSync = 0x20000;  // SYNC_* 0x68-0x78
+inline constexpr std::uint32_t Tiles = 0x40000;       // TILE_* 0x79-0x7D (v2.2)
 }  // namespace caps
 
 // LAN constants (protocol v1.12).
@@ -432,6 +440,63 @@ inline constexpr std::uint8_t Suspended = 3;
 inline constexpr std::uint8_t Conflict = 4;
 }  // namespace stop_reason
 }  // namespace mic
+
+// TILE_* (v2.2 / 0.42.0) canvas tile board.
+namespace tile {
+inline constexpr std::size_t MaxBoards = 8;
+inline constexpr std::size_t MaxTilesPerBoard = 64;
+inline constexpr std::uint8_t MinColumns = 2;
+inline constexpr std::uint8_t MaxColumns = 6;
+inline constexpr std::uint8_t MaxRow = 63;
+inline constexpr std::uint8_t MaxSpanW = 3;
+inline constexpr std::uint8_t MaxSpanH = 2;
+inline constexpr std::size_t MaxNameBytes = 64;
+inline constexpr std::size_t MaxLabelBytes = 48;
+inline constexpr std::uint32_t MaxSyncBytes = 128u * 1024u;
+inline constexpr std::size_t SyncHeaderBytes = 4 + 4 + 2 + 1;
+inline constexpr std::size_t SyncChunkDataBytes = kMaxPayloadSize - SyncHeaderBytes;  // 4085
+inline constexpr std::uint32_t MaxIconBytes = 512u * 1024u;
+inline constexpr std::size_t IconIdBytes = 16;
+inline constexpr std::size_t IconHeaderBytes = 16 + 4 + 1;
+inline constexpr std::size_t IconChunkDataBytes = kMaxPayloadSize - IconHeaderBytes;  // 4075
+inline constexpr std::uint8_t SyncFlagFin = 0x01;
+inline constexpr std::uint8_t IconFlagFin = 0x01;
+inline constexpr std::uint8_t IconFlagError = 0x02;
+
+namespace live_kind {
+inline constexpr std::uint8_t Static = 0;
+inline constexpr std::uint8_t Clock = 1;
+inline constexpr std::uint8_t AppStatus = 2;
+inline constexpr std::uint8_t Stats = 3;
+inline constexpr std::uint8_t Media = 4;
+inline constexpr std::uint8_t Weather = 5;
+inline constexpr bool is_valid(int value) noexcept {
+    return value >= Static && value <= Weather;
+}
+}  // namespace live_kind
+
+namespace live_style {
+inline constexpr std::uint8_t IconLabel = 0;
+inline constexpr std::uint8_t BigText = 1;
+inline constexpr std::uint8_t Progress = 2;
+inline constexpr std::uint8_t Media = 3;
+inline constexpr std::uint8_t StatusBadge = 4;
+inline constexpr bool is_valid(int value) noexcept {
+    return value >= IconLabel && value <= StatusBadge;
+}
+}  // namespace live_style
+
+namespace result {
+inline constexpr std::uint8_t Ok = 0;
+inline constexpr std::uint8_t NotFound = 1;
+inline constexpr std::uint8_t Denied = 2;
+inline constexpr std::uint8_t Failed = 3;
+inline constexpr std::uint8_t Busy = 4;
+inline constexpr bool is_valid(int value) noexcept {
+    return value >= Ok && value <= Busy;
+}
+}  // namespace result
+}  // namespace tile
 
 // TASKBAR_* (v1.6 / 0.24.0).
 namespace taskbar {

@@ -32,6 +32,10 @@ object WidgetFactory {
     private const val FOLDER_SHORTCUT_W = 0.50f
     private const val FOLDER_SHORTCUT_H = 0.16f
 
+    /** 磁贴板新建默认尺寸（0.42.0：横向面板，可再放大到全屏）。 */
+    private const val TILE_BOARD_DEFAULT_W = 0.62f
+    private const val TILE_BOARD_DEFAULT_H = 0.45f
+
     /** picker 选键（预置/自定义绑定）→ 点按组件（0.27.0：落位/计数按 [pageIndex] 当前页）。 */
     fun action(scheme: LayoutScheme, pageIndex: Int, trigger: HotkeyBinding): Action = Action(
         id = WorkspaceGeometry.newWidgetId(scheme),
@@ -100,14 +104,42 @@ object WidgetFactory {
         )
     }
 
+    /** picker 磁贴板行 → 磁贴板组件（0.42.0：默认 0.62×0.45、可放大到 1.0 全屏）。 */
+    fun tileBoard(
+        scheme: LayoutScheme,
+        pageIndex: Int,
+        config: TileBoardConfig = TileBoardConfig.DEFAULT,
+    ): TileBoard = TileBoard(
+        id = WorkspaceGeometry.newWidgetId(scheme),
+        rect = dropRect(
+            scheme,
+            pageIndex,
+            TILE_BOARD_DEFAULT_W,
+            TILE_BOARD_DEFAULT_H,
+            maxW = WorkspaceGeometry.TILE_BOARD_MAX,
+            maxH = WorkspaceGeometry.TILE_BOARD_MAX,
+        ),
+        shape = ButtonShape.RECT,
+        config = config.normalized(),
+    )
+
     /** 默认落位（0.27.0 按当前页）：智能空位优先（占用=该页既有组件矩形+触摸板），画布满时回退数量错开。 */
-    private fun dropRect(scheme: LayoutScheme, pageIndex: Int, w: Float, h: Float): LayoutRect {
+    private fun dropRect(
+        scheme: LayoutScheme,
+        pageIndex: Int,
+        w: Float,
+        h: Float,
+        maxW: Float = WorkspaceGeometry.WIDGET_MAX,
+        maxH: Float = WorkspaceGeometry.WIDGET_MAX,
+    ): LayoutRect {
         val page = scheme.pages.getOrNull(pageIndex) ?: scheme.pages.first()
         return WorkspaceGeometry.findDropPosition(
             occupied = page.widgets.map { it.rect } + page.touchpad,
             w = w,
             h = h,
             existingCount = page.widgets.size,
+            maxW = maxW,
+            maxH = maxH,
         )
     }
 }

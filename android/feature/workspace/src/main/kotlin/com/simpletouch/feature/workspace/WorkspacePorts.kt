@@ -149,6 +149,84 @@ interface ClipboardPort {
     fun delete(id: Long)
 }
 
+// ===== 0.42.0 PC 磁贴板（多板库；内容/布局/动作全部在 PC 端） =====
+
+/** 磁贴板摘要（属性面板板选择；内容由 TILE_SYNC 运行时注入）。 */
+data class TileBoardSummary(
+    val id: String,
+    val name: String,
+    val columns: Int,
+    val tileCount: Int,
+)
+
+/** 单块磁贴视图（row/col/span 为 PC 自由画布拖放吸附后的绝对坐标；手机直接定位渲染）。 */
+data class TileView(
+    val id: Int,
+    val row: Int,
+    val col: Int,
+    val spanW: Int,
+    val spanH: Int,
+    /** 0xAARRGGBB；alpha 恒不透明。 */
+    val colorArgb: Int,
+    /** 32 位小写 hex；null=无图标。 */
+    val iconId: String?,
+    val label: String,
+    val liveKind: Int,
+    val liveStyle: Int,
+    val liveFlags: Int,
+    val liveAux: Int,
+)
+
+data class TileBoardView(
+    val id: String,
+    val name: String,
+    val columns: Int,
+    /** 扁平磁贴列表；无分组层，允许空格与自定义摆放。 */
+    val tiles: List<TileView>,
+) {
+    val tileCount: Int get() = tiles.size
+    fun summary(): TileBoardSummary = TileBoardSummary(id, name, columns, tileCount)
+}
+
+/** 动态磁贴状态（0.43 起使用；v1 静态板恒 null）。 */
+data class TileLiveStateView(
+    val kind: Int,
+    val flags: Int,
+    /** 0..100；null=无进度。 */
+    val progress: Int?,
+    /** 动态图片/封面 iconId（32 位 hex）；null=无。 */
+    val imageId: String?,
+    val line1: String,
+    val line2: String,
+)
+
+/**
+ * 磁贴板端口（0.42.0）：PC 布局快照 + 图标缓存 + 动作回发。手机只发 boardId+tileId，
+ * 目标/执行/校验全部在 PC；[supported] 为已连接且 PC caps.tiles。
+ */
+interface TileBoardPort {
+    /** 当前全量板快照（TILE_SYNC 整体替换；未同步/断线时为空）。 */
+    val boards: List<TileBoardView>
+
+    /** PC 指定默认板 id（32 位 hex）；null=无默认。 */
+    val defaultBoardId: String?
+
+    /** 已连接但尚未收到完整文档（组件显示「同步中」）。 */
+    val syncing: Boolean
+
+    /** 已连接且 PC caps.tiles（与 WidgetCapabilities 同源）。 */
+    val supported: Boolean
+
+    /** 动态状态（0.43；静态板返回 null）。 */
+    fun state(boardId: String, tileId: Int): TileLiveStateView?
+
+    /** 图标/动态图片解析：组合期纯缓存查询（缺失返回 null=占位，app 层按需发 REQ）。 */
+    fun resolveIcon(iconId: String): ImageBitmap?
+
+    /** 点按磁贴（PC 执行动作并回 TILE_RESULT；失败由 app 层 Toast）。 */
+    fun sendAction(boardId: String, tileId: Int)
+}
+
 // ===== 0.36.0 文件夹映射（PC 端配置目录；手机只读） =====
 
 /** PC 共享文件夹（FOLDER_SYNC 条目投影；rootId 32 位小写 hex）。 */

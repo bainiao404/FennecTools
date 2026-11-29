@@ -1,6 +1,6 @@
 # SimpleTouch 通信协议规范
 
-> **协议版本 v2.1**（HELLO.ver u16 = 2；0.41.0 起，additive）｜ v2.0 基础上新增双向文件夹同步 `SYNC_*`(0x68–0x78)、caps bit17 `FOLDER_SYNC`、`FOLDER_SYNC` root flags bit1/2；`HELLO.ver` 仍为 2，旧 0.40 对端可互连但不具备同步能力｜ v2.0：消息中心 `MSG_*`(0x60–0x67)，`FILE_*`(0x31–0x35) 退役；caps bit5 改为 `ATTACHMENT`、新增 bit16 `CHAT`｜ **不兼容 v1**：HELLO.ver≠2 → BYE(3) 并断开｜ 定稿：2026-11-28
+> **协议版本 v2.2**（HELLO.ver u16 = 2；0.42.0 起，additive）｜ v2.1 基础上新增画布磁贴板 `TILE_*`(0x79–0x7D)、caps bit18 `TILES`（2026-11-30 修订：TILE_SYNC 文档 v2 = 自由画布网格吸附，无分组；v1 不复用）；`HELLO.ver` 仍为 2，旧 0.41 对端可互连但不具备磁贴能力｜ v2.1：双向文件夹同步 `SYNC_*`(0x68–0x78)、caps bit17 `FOLDER_SYNC`｜ v2.0：消息中心 `MSG_*`(0x60–0x67)，`FILE_*`(0x31–0x35) 退役；caps bit5 改为 `ATTACHMENT`、新增 bit16 `CHAT`｜ **不兼容 v1**：HELLO.ver≠2 → BYE(3) 并断开｜ 定稿：2026-11-30
 > 本文件是协议的**唯一权威来源**。任何变更必须先改本文件与 `test-vectors.json`，再动双端实现（三同步原则）。
 > 双端编解码单测必须加载同一份 `docs/protocol/test-vectors.json`。
 
@@ -168,6 +168,11 @@ mode: 1=令牌认证；2=配对
 | 0x76 | SYNC_FILE_RESULT | 双向 | 10+ | 文件终态（校验/IO/取消/变更） |
 | 0x77 | SYNC_END | 手机→PC | 25 | 会话结束统计 |
 | 0x78 | SYNC_CANCEL | 双向 | 4 | 取消会话/传输 |
+| 0x79 | TILE_SYNC | PC→手机 | 11..4096 | 磁贴板布局文档分片（v2.2/0.42.0，全量文档；见 §4） |
+| 0x7A | TILE_ACTION | 手机→PC | 18 | 磁贴点按（boardId+tileId，动作由 PC 执行；v2.2/0.42.0） |
+| 0x7B | TILE_RESULT | PC→手机 | 19 | 磁贴动作结果回执（v2.2/0.42.0） |
+| 0x7C | TILE_ICON_REQ | 手机→PC | 16 | 请求磁贴图标/图片（v2.2/0.42.0，拉取模式） |
+| 0x7D | TILE_ICON | PC→手机 | ≥21 | 磁贴图标/图片 PNG 分片（v2.2/0.42.0） |
 
 ## 4. 载荷字段定义
 
@@ -202,6 +207,7 @@ mode: 1=令牌认证；2=配对
 | 15 | LAN (0x8000) | 支持局域网 TCP 通道（v1.12/0.37.0 起；**静态位**——PC=可提供 TCP 监听，手机=具备 TCP 客户端与配对能力；当前是否可用由 `LAN_INFO.flags` 动态告知） |
 | 16 | CHAT (0x10000) | 支持文本消息与送达回执（`MSG_TEXT` 0x60 / `MSG_DELIVERED` 0x61 + 会话 UI；v2.0/0.40.0 起；**静态位**） |
 | 17 | FOLDER_SYNC (0x20000) | 支持双向文件夹自动同步（`SYNC_*` 0x68–0x78，v2.1/0.41.0 起；**静态位**——PC 具备同步服务，手机具备 SAF 扫描/写入；是否建立会话由手机 profile 的链路配置决定） |
+| 18 | TILES (0x40000) | 支持画布磁贴板（`TILE_*` 0x79–0x7D，v2.2/0.42.0 起；**静态位**——PC 具备磁贴编辑器/布局与动作执行，手机具备磁贴渲染/图标缓存/动作回发；v2.3 起 bit19 另行门控动态状态） |
 
 > 以下 §4 各子节中的「兼容」注记描述 **v1.x 内部演进**（当时主版本恒为 1）。自 v2.0 起不再向后兼容：
 > `HELLO.ver != 2` 直接 BYE(3)，旧客户端无法建立会话。
@@ -389,6 +395,81 @@ item 结构：
 - 门控：HELLO.caps bit9（TASKBAR）——**静态位**，PC 端无条件置位（shell 枚举无外部依赖）；
   手机端组件入口按 bit9 灰显降级（text 组件先例）
 - 兼容：旧 PC 按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；主版本仍为 1
+
+### TILE_* (0x79–0x7D)：画布磁贴板（v2.2/0.42.0 新增）
+
+PC 端编辑**磁贴板**（多板/自由画布/网格吸附/磁贴内容与动作），手机画布 `TileBoard` 组件只绑定、
+渲染与点按。**PC 是唯一布局/动作源**；手机只回发 `boardId+tileId`，不持有路径/URL/命令。
+板是**扁平磁贴列表**：无分组/组标题，每个磁贴持久化拖放吸附后的绝对 `row/col/span`；
+允许空格，手机按坐标直接渲染。布局文档按帧分片、全量替换；图标按拉取模式传输。
+
+| type | 名称 | 方向 | payload |
+| ---- | ---- | ---- | ---- |
+| 0x79 | TILE_SYNC | PC→手机 | `[revision:u32][total:u32][offset:u16][flags:u8][data:≤4085B]` |
+| 0x7A | TILE_ACTION | 手机→PC | `[boardId:16B][tileId:u16]` |
+| 0x7B | TILE_RESULT | PC→手机 | `[boardId:16B][tileId:u16][result:u8]` |
+| 0x7C | TILE_ICON_REQ | 手机→PC | `[iconId:16B]` |
+| 0x7D | TILE_ICON | PC→手机 | `[iconId:16B][total:u32][flags:u8][data:≤4075B]` |
+
+**TILE_SYNC**
+- `revision`：PC 端布局版本，保存/热更新时自增；同一 revision 的分片连续发送，接收方按
+  `offset` 累积；新 revision 到达即丢弃旧半包并重新开始。
+- `total`：完整文档字节数，**1..131072（128KiB）**；`offset+data.size ≤ total`；FIN
+  （`flags bit0`）必须恰好到达 `total`，否则为协议错误。
+- `flags` 仅 bit0=FIN，其余位保留恒 0。
+- 单帧 data 上限 = 4096 − 4 − 4 − 2 − 1 = **4085B**。
+- 只允许一个文档重组缓冲；断线/切换链路清空。FIN 后整包解析，解析失败保留旧文档并记日志。
+
+布局文档（version=2，自由画布；v1 分组格式已废弃，不做兼容）：
+
+```text
+[u8 ver=2][16B defaultBoardId][u8 boardCount]
+board: [16B id][u8 nameLen][name][u8 columns][u16 tileCount]
+tile:  [u16 id][u8 row][u8 col][u8 spanW][u8 spanH][u32 colorARGB]
+       [16B iconId][u8 labelLen][label]
+       [u8 liveKind][u8 liveStyle][u8 liveFlags][u8 liveAux]
+```
+
+- `boardCount`：0..8；0=清空（手机显示「暂无磁贴板」）。`defaultBoardId` 全 0=无默认板；
+  组件未绑定 boardId 时按 `defaultBoardId` → 第一块板 → 空态解析。
+- board：`id` 16B（32 位小写 hex 为双端字符串键）、`name` ≤64B、`columns` 2..6、
+  `tileCount` 0..64（每板 ≤64）。
+- tile：`id` u16 非 0、板内唯一；`row` 0..63、`col < columns`、`col+spanW ≤ columns`；
+  `spanW` 1..3、`spanH` 1..2；`colorARGB` alpha 固定 FF（接收方强制不透明）；
+  `iconId` 全 0=无图标；`label` ≤48B；文字均 UTF-8。
+- `row/col` 是 PC 编辑器拖放后**网格吸附的绝对坐标**，随 `tiles.json` 持久化；手机不重排。
+  同板磁贴矩形不得重叠；未占用的单元格就是画布空格（手机按 `max(row+spanH)` 留白）。
+- `liveKind`：0=静态、1=时钟、2=应用状态、3=系统指标、4=媒体、5=天气；
+  `liveStyle`：0=图标+标题、1=大字、2=进度、3=媒体、4=状态徽标。
+  0.42 中四个 live 字段恒 0（0.43 启用）；0.42 手机读到非 0 值时按静态回退渲染。
+- 文档内不包含动作目标；手机不持久化 PC 绝对路径/URL/命令。
+
+**TILE_ACTION**
+- boardId/tileId 必须匹配 PC 当前布局；PC 校验后执行动作（应用启动/激活、文件或目录打开、
+  URL 打开）。未知/已删除 id 回 `TILE_RESULT(NOT_FOUND)`，不执行任何命令。
+- 应用语义：目标已有窗口且不在前台→激活/还原；已在前台→最小化（与任务栏单击一致）；
+  未运行→启动。文件动作拒绝可执行/脚本扩展名（exe 请用应用磁贴）；URL 仅 http/https。
+- `result`：`0`=OK、`1`=NOT_FOUND、`2`=DENIED、`3`=FAILED、`4`=BUSY；手机对非 0 弹 Toast。
+
+**TILE_ICON_REQ / TILE_ICON**
+- `iconId = MD5(图标来源描述)` 前 16B，32 位小写 hex 为手机磁盘缓存键；静态应用/文件/文件夹
+  图标、URL favicon、自定义图、内置图标、媒体封面/天气条件图共用。
+- `total`：完整 PNG 字节数，**0..524288（512KiB）**；正常图 1..512KiB，ERROR 时 total=0。
+- `flags`：bit0=FIN、bit1=ERROR，其余位保留恒 0。ERROR 帧必须 FIN 且 data 为空，接收方
+  本会话不再重试该 iconId。
+- 单帧 data 上限 = 4096 − 16 − 4 − 1 = **4075B**；同一 iconId 的分片顺序发送，接收方按
+  iconId 分组累积并校验总字节数与 `total` 一致；不同 iconId 可交错（各自缓冲）。
+- 拉取模式：手机缓存命中不发请求；PC 端未知 iconId 回 ERROR；PC 端内存/磁盘缓存命中直接
+  分帧回发。
+
+**门控与兼容**
+- 门控：HELLO.caps bit18（TILES）——**静态位**；PC 仅在手机声明 bit18 后推送 TILE_SYNC；
+  手机组件按 PC 是否声明 bit18 灰显「PC 不支持」。
+- 旧 PC 按「未知 type 丢弃」忽略 0x79–0x7D；旧手机忽略 caps 未知 bit 与未知 type；主版本仍为 2。
+- **TILE_SYNC 文档 v1（分组）已退役**：本版双端统一 doc v2（自由画布），收到 v1 直接拒绝；
+  0.42.0 未发布旧格式，无需迁移（用户确认无需向后兼容）。
+- 安全：手机只发 id；PC 只执行当前配置内动作；文档/图标/文本全限长；TILE_SYNC 走 Control
+  lane，TILE_ICON 走 Interactive lane，TILE_RESULT 走 Control lane。
 
 ### MSG_* (0x60–0x67)：消息中心（v2.0/0.40.0 新增，双向）
 
@@ -786,4 +867,4 @@ LAN_INFO_REQ (手机→PC): 空载荷
 - 双端单测要求：① 解码字段断言正确；② 以相同 seq 重新编码后与向量逐字节一致
 - 局域网 TCP 认证前导：`lan-auth-vectors.json`（令牌/配对 proof、pairKey、AES-GCM 封装）
 - 局域网 UDP 发现：`lan-discovery-vectors.json`（查询/应答/畸形样本）
-- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、CLIPBOARD_IMAGE×4（单帧 FIN / 两帧非 FIN+FIN / ACK 已入库）、CLIPBOARD_PASTE×4（文本单帧 FIN / 文本两帧非 FIN+FIN / 图片 FIN）、CLIPBOARD_PASTE_ACK（已执行）、MSG×10（TEXT 单帧 FIN / 同 id 两帧非 FIN+FIN、DELIVERED 批量、FILE_OFFER chat/folder、FILE_ACCEPT 忙、FILE_DATA、FILE_CANCEL、FILE_RESULT OK）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、MIC×7（REQ 开启/关闭、CFG 48k mono 48kbps asc=1188、DATA、STAT、STOP 失败/端点冲突）、FOLDER×13（SYNC 双 root/空、LIST_REQ、LIST OK/错误、ACTION 打开/下载、RESULT、THUMB_REQ/THUMB、PREVIEW_REQ/图片/文本截断）、PING/PONG、BYE、LAN_INFO×2（监听中/未监听）+ LAN_INFO_REQ
+- 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、CLIPBOARD_IMAGE×4（单帧 FIN / 两帧非 FIN+FIN / ACK 已入库）、CLIPBOARD_PASTE×4（文本单帧 FIN / 文本两帧非 FIN+FIN / 图片 FIN）、CLIPBOARD_PASTE_ACK（已执行）、MSG×10（TEXT 单帧 FIN / 同 id 两帧非 FIN+FIN、DELIVERED 批量、FILE_OFFER chat/folder、FILE_ACCEPT 忙、FILE_DATA、FILE_CANCEL、FILE_RESULT OK）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、MIC×7（REQ 开启/关闭、CFG 48k mono 48kbps asc=1188、DATA、STAT、STOP 失败/端点冲突）、FOLDER×13（SYNC 双 root/空、LIST_REQ、LIST OK/错误、ACTION 打开/下载、RESULT、THUMB_REQ/THUMB、PREVIEW_REQ/图片/文本截断）、TILE×6（SYNC 两片非 FIN+FIN、ACTION、RESULT 失败、ICON_REQ、ICON 单帧 FIN）、PING/PONG、BYE、LAN_INFO×2（监听中/未监听）+ LAN_INFO_REQ

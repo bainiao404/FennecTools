@@ -436,6 +436,72 @@ struct PayloadEncoder {
         return std::move(w).take();
     }
 
+    Bytes operator()(const TileSync& m) const {
+        require_range(static_cast<int>(m.total), 1, static_cast<int>(tile::MaxSyncBytes),
+                      "TILE_SYNC total");
+        if (m.offset >= m.total) throw EncodeError("TILE_SYNC offset exceeds total");
+        require_max(m.data.size(), tile::SyncChunkDataBytes, "TILE_SYNC chunk");
+        if (static_cast<std::uint32_t>(m.offset + m.data.size()) > m.total) {
+            throw EncodeError("TILE_SYNC offset+size exceeds total");
+        }
+        const bool complete = m.offset + m.data.size() == m.total;
+        if (m.fin != complete) throw EncodeError("TILE_SYNC FIN must match total boundary");
+        Writer w;
+        w.u32(m.revision);
+        w.u32(m.total);
+        w.u16(m.offset);
+        w.u8(m.fin ? tile::SyncFlagFin : 0x00);
+        w.raw(m.data);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const TileAction& m) const {
+        if (m.tile_id == 0) throw EncodeError("TILE_ACTION tileId must be non-zero");
+        Writer w;
+        w.hex16(m.board_id, "TILE_ACTION boardId");
+        w.u16(m.tile_id);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const TileResult& m) const {
+        if (m.tile_id == 0) throw EncodeError("TILE_RESULT tileId must be non-zero");
+        require_range(m.result, tile::result::Ok, tile::result::Busy, "TILE_RESULT result");
+        Writer w;
+        w.hex16(m.board_id, "TILE_RESULT boardId");
+        w.u16(m.tile_id);
+        w.u8(m.result);
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const TileIconRequest& m) const {
+        Writer w;
+        w.hex16(m.icon_id, "TILE_ICON_REQ iconId");
+        return std::move(w).take();
+    }
+
+    Bytes operator()(const TileIcon& m) const {
+        require_range(static_cast<int>(m.total), 0, static_cast<int>(tile::MaxIconBytes),
+                      "TILE_ICON total");
+        require_max(m.data.size(), tile::IconChunkDataBytes, "TILE_ICON chunk");
+        if (m.error) {
+            if (!m.fin) throw EncodeError("TILE_ICON ERROR must be FIN");
+            if (m.total != 0 || !m.data.empty()) {
+                throw EncodeError("TILE_ICON ERROR must have total=0 and no data");
+            }
+        } else {
+            if (m.total == 0) throw EncodeError("TILE_ICON total must be non-zero");
+            if (m.data.empty()) throw EncodeError("TILE_ICON data must be non-empty");
+        }
+        std::uint8_t flags = m.fin ? tile::IconFlagFin : 0;
+        if (m.error) flags |= tile::IconFlagError;
+        Writer w;
+        w.hex16(m.icon_id, "TILE_ICON iconId");
+        w.u32(m.total);
+        w.u8(flags);
+        w.raw(m.data);
+        return std::move(w).take();
+    }
+
     Bytes operator()(const ClipboardSet& m) const { return encode_fragment(m.fin, m.data); }
 
     Bytes operator()(const MsgText& m) const {
@@ -1193,6 +1259,78 @@ TaskbarIcon decode_taskbar_icon(Reader& r) {
     return m;
 }
 
+TileSync decode_tile_sync(Reader& r) {
+    if (r.remaining() < tile::SyncHeaderBytes) throw DecodeError("TILE_SYNC too short");
+    TileSync m;
+    m.revision = r.u32();
+    m.total = r.u32();
+    m.offset = r.u16();
+    const auto flags = r.u8();
+    if ((flags & ~tile::SyncFlagFin) != 0) throw DecodeError("TILE_SYNC reserved flags set");
+    if (m.total < 1 || m.total > tile::MaxSyncBytes) throw DecodeError("TILE_SYNC total out of range");
+    if (m.offset >= m.total) throw DecodeError("TILE_SYNC offset exceeds total");
+    m.fin = (flags & tile::SyncFlagFin) != 0;
+    m.data = decode_rest(r);
+    if (m.data.size() > tile::SyncChunkDataBytes) throw DecodeError("TILE_SYNC chunk too large");
+    if (static_cast<std::uint32_t>(m.offset + m.data.size()) > m.total) {
+        throw DecodeError("TILE_SYNC offset+size exceeds total");
+    }
+    const bool complete = m.offset + m.data.size() == m.total;
+    if (m.fin != complete) throw DecodeError("TILE_SYNC FIN/total mismatch");
+    return m;
+}
+
+TileAction decode_tile_action(Reader& r) {
+    r.expect_size(18, "TILE_ACTION");
+    TileAction m;
+    m.board_id = r.hex16();
+    m.tile_id = r.u16();
+    if (m.tile_id == 0) throw DecodeError("TILE_ACTION tileId must be non-zero");
+    return m;
+}
+
+TileResult decode_tile_result(Reader& r) {
+    r.expect_size(19, "TILE_RESULT");
+    TileResult m;
+    m.board_id = r.hex16();
+    m.tile_id = r.u16();
+    if (m.tile_id == 0) throw DecodeError("TILE_RESULT tileId must be non-zero");
+    m.result = r.u8();
+    if (!tile::result::is_valid(m.result)) throw DecodeError("TILE_RESULT result out of range");
+    return m;
+}
+
+TileIconRequest decode_tile_icon_req(Reader& r) {
+    r.expect_size(tile::IconIdBytes, "TILE_ICON_REQ");
+    return TileIconRequest{r.hex16()};
+}
+
+TileIcon decode_tile_icon(Reader& r) {
+    if (r.remaining() < tile::IconHeaderBytes) throw DecodeError("TILE_ICON truncated");
+    TileIcon m;
+    m.icon_id = r.hex16();
+    m.total = r.u32();
+    const auto flags = r.u8();
+    if ((flags & ~(tile::IconFlagFin | tile::IconFlagError)) != 0) {
+        throw DecodeError("TILE_ICON reserved flags set");
+    }
+    m.fin = (flags & tile::IconFlagFin) != 0;
+    m.error = (flags & tile::IconFlagError) != 0;
+    m.data = decode_rest(r);
+    if (m.data.size() > tile::IconChunkDataBytes) throw DecodeError("TILE_ICON chunk too large");
+    if (m.total > tile::MaxIconBytes) throw DecodeError("TILE_ICON total out of range");
+    if (m.error) {
+        if (!m.fin) throw DecodeError("TILE_ICON ERROR must be FIN");
+        if (m.total != 0 || !m.data.empty()) {
+            throw DecodeError("TILE_ICON ERROR must have total=0 and no data");
+        }
+    } else {
+        if (m.total == 0) throw DecodeError("TILE_ICON total must be non-zero");
+        if (m.data.empty()) throw DecodeError("TILE_ICON data must be non-empty");
+    }
+    return m;
+}
+
 MsgText decode_msg_text(Reader& r) {
     constexpr std::size_t kFixed = 8 + 8 + 4 + 1;
     if (r.remaining() < kFixed) throw DecodeError("MSG_TEXT too short");
@@ -1931,6 +2069,11 @@ Message decode_payload(std::uint8_t type, std::span<const std::uint8_t> payload)
         case MsgType::TaskbarAction: return decode_taskbar_action(r);
         case MsgType::TaskbarIconReq: return decode_taskbar_icon_req(r);
         case MsgType::TaskbarIcon: return decode_taskbar_icon(r);
+        case MsgType::TileSync: return decode_tile_sync(r);
+        case MsgType::TileAction: return decode_tile_action(r);
+        case MsgType::TileResult: return decode_tile_result(r);
+        case MsgType::TileIconReq: return decode_tile_icon_req(r);
+        case MsgType::TileIcon: return decode_tile_icon(r);
         case MsgType::ClipboardSet: {
             const auto f = decode_fragment_rest(r, "CLIPBOARD_SET");
             return ClipboardSet{f.fin, std::move(f.data)};
@@ -2053,6 +2196,9 @@ std::uint8_t type_of(const Message& message) noexcept {
         to_byte(MsgType::GamepadBtn),      to_byte(MsgType::GamepadAxis),
         to_byte(MsgType::TaskbarSync),     to_byte(MsgType::TaskbarAction),
         to_byte(MsgType::TaskbarIconReq),  to_byte(MsgType::TaskbarIcon),
+        to_byte(MsgType::TileSync),        to_byte(MsgType::TileAction),
+        to_byte(MsgType::TileResult),      to_byte(MsgType::TileIconReq),
+        to_byte(MsgType::TileIcon),
         to_byte(MsgType::ClipboardSet),    to_byte(MsgType::MsgText),
         to_byte(MsgType::MsgDelivered),   to_byte(MsgType::MsgFileOffer),
         to_byte(MsgType::MsgFileAccept),  to_byte(MsgType::MsgFileData),
@@ -2084,7 +2230,7 @@ std::uint8_t type_of(const Message& message) noexcept {
         to_byte(MsgType::Pong),            to_byte(MsgType::Bye),
         to_byte(MsgType::Unknown),
     };
-    static_assert(kTypes.size() == 71, "Message variant changed; update type table");
+    static_assert(kTypes.size() == 76, "Message variant changed; update type table");
     if (message.index() == kTypes.size() - 1) {
         return std::get<Unknown>(message).type;
     }

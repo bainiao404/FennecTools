@@ -23,6 +23,11 @@ object FrameCodec {
         is StMessage.TaskbarAction -> ProtocolConsts.MsgType.TASKBAR_ACTION
         is StMessage.TaskbarIconRequest -> ProtocolConsts.MsgType.TASKBAR_ICON_REQ
         is StMessage.TaskbarIcon -> ProtocolConsts.MsgType.TASKBAR_ICON
+        is StMessage.TileSync -> ProtocolConsts.MsgType.TILE_SYNC
+        is StMessage.TileAction -> ProtocolConsts.MsgType.TILE_ACTION
+        is StMessage.TileResult -> ProtocolConsts.MsgType.TILE_RESULT
+        is StMessage.TileIconRequest -> ProtocolConsts.MsgType.TILE_ICON_REQ
+        is StMessage.TileIcon -> ProtocolConsts.MsgType.TILE_ICON
         is StMessage.ClipboardSet -> ProtocolConsts.MsgType.CLIPBOARD_SET
         is StMessage.MsgText -> ProtocolConsts.MsgType.MSG_TEXT
         is StMessage.MsgDelivered -> ProtocolConsts.MsgType.MSG_DELIVERED
@@ -166,6 +171,60 @@ object FrameCodec {
             hexTo16(m.iconId, "TASKBAR_ICON iconId") +
                 byteArrayOf(if (m.fin) 0x01 else 0x00) +
                 data
+        }
+        is StMessage.TileSync -> {
+            check(m.total in 1..ProtocolConsts.Tile.MAX_SYNC_BYTES) {
+                "TILE_SYNC total ${m.total} 越界（1..${ProtocolConsts.Tile.MAX_SYNC_BYTES}）"
+            }
+            check(m.offset in 0 until m.total) { "TILE_SYNC offset ${m.offset} 越界（0..${m.total - 1}）" }
+            check(m.data.size <= ProtocolConsts.Tile.SYNC_CHUNK_DATA_BYTES) {
+                "TILE_SYNC 数据块 ${m.data.size} 字节超上限 ${ProtocolConsts.Tile.SYNC_CHUNK_DATA_BYTES}"
+            }
+            check(m.offset + m.data.size <= m.total) {
+                "TILE_SYNC offset+size=${m.offset + m.data.size} 超 total=${m.total}"
+            }
+            if (m.fin) {
+                check(m.offset + m.data.size == m.total) {
+                    "TILE_SYNC FIN 片未到达 total（${m.offset + m.data.size}/${m.total}）"
+                }
+            } else {
+                check(m.offset + m.data.size < m.total) {
+                    "TILE_SYNC 非 FIN 片已到达 total（${m.offset + m.data.size}/${m.total}）"
+                }
+            }
+            u32(m.revision) + u32(m.total) + u16(m.offset) +
+                byteArrayOf((if (m.fin) ProtocolConsts.Tile.SYNC_FLAG_FIN else 0).toByte()) + m.data
+        }
+        is StMessage.TileAction -> {
+            check(m.tileId in 1..0xFFFF) { "TILE_ACTION tileId ${m.tileId} 越界（1..65535）" }
+            hexTo16(m.boardId, "TILE_ACTION boardId") + u16(m.tileId)
+        }
+        is StMessage.TileResult -> {
+            check(m.tileId in 1..0xFFFF) { "TILE_RESULT tileId ${m.tileId} 越界（1..65535）" }
+            check(ProtocolConsts.Tile.Result.isValid(m.result)) {
+                "TILE_RESULT result ${m.result} 越界（0..4）"
+            }
+            hexTo16(m.boardId, "TILE_RESULT boardId") + u16(m.tileId) + byteArrayOf(m.result.toByte())
+        }
+        is StMessage.TileIconRequest -> hexTo16(m.iconId, "TILE_ICON_REQ iconId")
+        is StMessage.TileIcon -> {
+            check(m.total in 0..ProtocolConsts.Tile.MAX_ICON_BYTES) {
+                "TILE_ICON total ${m.total} 越界（0..${ProtocolConsts.Tile.MAX_ICON_BYTES}）"
+            }
+            check(m.data.size <= ProtocolConsts.Tile.ICON_CHUNK_DATA_BYTES) {
+                "TILE_ICON 数据块 ${m.data.size} 字节超上限 ${ProtocolConsts.Tile.ICON_CHUNK_DATA_BYTES}"
+            }
+            if (m.error) {
+                check(m.fin) { "TILE_ICON ERROR 必须 FIN" }
+                check(m.total == 0 && m.data.isEmpty()) { "TILE_ICON ERROR 必须 total=0 且无数据" }
+            } else {
+                check(m.total > 0) { "TILE_ICON total 必须 >0" }
+                check(m.data.isNotEmpty()) { "TILE_ICON data 不能为空" }
+            }
+            var flags = if (m.fin) ProtocolConsts.Tile.ICON_FLAG_FIN else 0
+            if (m.error) flags = flags or ProtocolConsts.Tile.ICON_FLAG_ERROR
+            hexTo16(m.iconId, "TILE_ICON iconId") + u32(m.total) +
+                byteArrayOf(flags.toByte()) + m.data
         }
         is StMessage.ClipboardSet -> fragment(m.fin, m.data)
         is StMessage.MsgText -> encodeMsgText(m)
@@ -354,6 +413,84 @@ object FrameCodec {
                 fin = p[ProtocolConsts.Taskbar.ICON_ID_BYTES].toInt() and 0x01 != 0,
                 data = p.copyOfRange(ProtocolConsts.Taskbar.ICON_ID_BYTES + 1, p.size),
             )
+        }
+        ProtocolConsts.MsgType.TILE_SYNC -> {
+            requireMin(p, 11)
+            val revision = readU32(p, 0)
+            val total = readU32(p, 4)
+            val offset = readU16(p, 8)
+            val flags = p[10].toInt() and 0xFF
+            if (flags and ProtocolConsts.Tile.SYNC_FLAG_FIN.inv() != 0) {
+                throw ProtocolException("TILE_SYNC flags 保留位非 0: 0x${flags.toString(16)}")
+            }
+            if (total !in 1..ProtocolConsts.Tile.MAX_SYNC_BYTES) {
+                throw ProtocolException("TILE_SYNC total $total 越界（1..${ProtocolConsts.Tile.MAX_SYNC_BYTES}）")
+            }
+            if (offset >= total) throw ProtocolException("TILE_SYNC offset $offset 越界（0..${total - 1}）")
+            val data = p.copyOfRange(11, p.size)
+            if (data.size > ProtocolConsts.Tile.SYNC_CHUNK_DATA_BYTES) {
+                throw ProtocolException("TILE_SYNC 数据块 ${data.size} 超上限 ${ProtocolConsts.Tile.SYNC_CHUNK_DATA_BYTES}")
+            }
+            if (offset + data.size > total) {
+                throw ProtocolException("TILE_SYNC offset+size=${offset + data.size} 超 total=$total")
+            }
+            val fin = flags and ProtocolConsts.Tile.SYNC_FLAG_FIN != 0
+            if (fin && offset + data.size != total) {
+                throw ProtocolException("TILE_SYNC FIN 片未到达 total（${offset + data.size}/$total）")
+            }
+            if (!fin && offset + data.size >= total) {
+                throw ProtocolException("TILE_SYNC 非 FIN 片已到达 total（${offset + data.size}/$total）")
+            }
+            StMessage.TileSync(revision, total, offset, fin, data)
+        }
+        ProtocolConsts.MsgType.TILE_ACTION -> {
+            requireLen(p, 18)
+            val boardId = bytesToHex(p.copyOfRange(0, 16))
+            val tileId = readU16(p, 16)
+            if (tileId == 0) throw ProtocolException("TILE_ACTION tileId=0")
+            StMessage.TileAction(boardId, tileId)
+        }
+        ProtocolConsts.MsgType.TILE_RESULT -> {
+            requireLen(p, 19)
+            val result = p[18].toInt() and 0xFF
+            if (!ProtocolConsts.Tile.Result.isValid(result)) {
+                throw ProtocolException("TILE_RESULT result $result 越界（0..4）")
+            }
+            val tileId = readU16(p, 16)
+            if (tileId == 0) throw ProtocolException("TILE_RESULT tileId=0")
+            StMessage.TileResult(bytesToHex(p.copyOfRange(0, 16)), tileId, result)
+        }
+        ProtocolConsts.MsgType.TILE_ICON_REQ -> {
+            requireLen(p, ProtocolConsts.Tile.ICON_ID_BYTES)
+            StMessage.TileIconRequest(bytesToHex(p))
+        }
+        ProtocolConsts.MsgType.TILE_ICON -> {
+            requireMin(p, ProtocolConsts.Tile.ICON_ID_BYTES + 5)
+            val iconId = bytesToHex(p.copyOfRange(0, ProtocolConsts.Tile.ICON_ID_BYTES))
+            val total = readU32(p, ProtocolConsts.Tile.ICON_ID_BYTES)
+            val flags = p[ProtocolConsts.Tile.ICON_ID_BYTES + 4].toInt() and 0xFF
+            if (flags and (ProtocolConsts.Tile.ICON_FLAG_FIN or ProtocolConsts.Tile.ICON_FLAG_ERROR).inv() != 0) {
+                throw ProtocolException("TILE_ICON flags 保留位非 0: 0x${flags.toString(16)}")
+            }
+            if (total !in 0..ProtocolConsts.Tile.MAX_ICON_BYTES) {
+                throw ProtocolException("TILE_ICON total $total 越界（0..${ProtocolConsts.Tile.MAX_ICON_BYTES}）")
+            }
+            val data = p.copyOfRange(ProtocolConsts.Tile.ICON_ID_BYTES + 5, p.size)
+            if (data.size > ProtocolConsts.Tile.ICON_CHUNK_DATA_BYTES) {
+                throw ProtocolException("TILE_ICON 数据块 ${data.size} 超上限 ${ProtocolConsts.Tile.ICON_CHUNK_DATA_BYTES}")
+            }
+            val fin = flags and ProtocolConsts.Tile.ICON_FLAG_FIN != 0
+            val error = flags and ProtocolConsts.Tile.ICON_FLAG_ERROR != 0
+            if (error) {
+                if (!fin) throw ProtocolException("TILE_ICON ERROR 必须 FIN")
+                if (total != 0 || data.isNotEmpty()) {
+                    throw ProtocolException("TILE_ICON ERROR 必须 total=0 且无数据")
+                }
+            } else {
+                if (total <= 0) throw ProtocolException("TILE_ICON total 必须 >0")
+                if (data.isEmpty()) throw ProtocolException("TILE_ICON data 不能为空")
+            }
+            StMessage.TileIcon(iconId, total, fin, error, data)
         }
         ProtocolConsts.MsgType.MSG_TEXT -> decodeMsgText(p)
         ProtocolConsts.MsgType.MSG_DELIVERED -> decodeMsgDelivered(p)

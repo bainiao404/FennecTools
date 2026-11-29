@@ -75,7 +75,7 @@ std::string hex_of(const Bytes& bytes) {
 TEST_SUITE("protocol") {
     TEST_CASE("all vectors: decode then re-encode is byte-identical") {
         const auto vectors = load_vectors();
-        CHECK(vectors.size() == 85);
+        CHECK(vectors.size() == 91);
 
         for (const auto& vector : vectors) {
             CAPTURE(vector.name);

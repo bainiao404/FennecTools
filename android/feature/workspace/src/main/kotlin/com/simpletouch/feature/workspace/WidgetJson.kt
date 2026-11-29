@@ -183,6 +183,15 @@ object WorkspaceJson {
                     },
                 )
             }
+            // 磁贴板（0.42.0 可加性：config 缺失/board 非法=跟随 PC 默认板；v4 不 bump）
+            is TileBoard -> {
+                put(
+                    "config",
+                    JSONObject().apply {
+                        widget.config.boardId?.let { put("board", it) }
+                    },
+                )
+            }
         }
     }
 
@@ -237,6 +246,12 @@ object WorkspaceJson {
                 rect = rect,
                 shape = shape,
                 config = parseFolderConfig(obj.optJSONObject("config")),
+            )
+            CanvasWidget.TYPE_TILE_BOARD -> TileBoard(
+                id = id,
+                rect = rect,
+                shape = shape,
+                config = parseTileBoardConfig(obj.optJSONObject("config")),
             )
             else -> null
         }
@@ -365,6 +380,14 @@ object WorkspaceJson {
             mode = obj.optString("mode", FolderConfig.MODE_DOCK),
             folderId = obj.optString("folder", "").takeIf { it.isNotEmpty() },
             tapAction = obj.optString("tap", FolderConfig.TAP_OPEN),
+        ).normalized()
+    }
+
+    /** 磁贴板配置解析（0.42.0 可加性：config/board 缺失或非法=跟随 PC 默认板）。 */
+    private fun parseTileBoardConfig(obj: JSONObject?): TileBoardConfig {
+        if (obj == null) return TileBoardConfig.DEFAULT
+        return TileBoardConfig(
+            boardId = obj.optString("board", "").takeIf { it.isNotEmpty() },
         ).normalized()
     }
 

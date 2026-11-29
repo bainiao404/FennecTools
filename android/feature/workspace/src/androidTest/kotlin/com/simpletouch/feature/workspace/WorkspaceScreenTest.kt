@@ -98,6 +98,9 @@ class WorkspaceScreenTest {
         /** 0.36.0 文件夹映射能力（bit14）。 */
         val CAPS_FOLDER = CAPS_FULL.copy(folder = true)
 
+        /** 0.42.0 画布磁贴板能力（bit18）。 */
+        val CAPS_TILES = CAPS_FULL.copy(tiles = true)
+
         // testTag 值与 0.17.0 及之前完全一致（widgetTag 运行时生成同值，此处镜像字面量便于断言）
         fun presetTag(presetId: Long) = "workspace_btn_preset_$presetId"
         fun customTag(id: Long) = "workspace_btn_custom_$id"
@@ -108,6 +111,7 @@ class WorkspaceScreenTest {
         fun joystickTag(id: Long) = "workspace_btn_joystick_$id"
         fun clipboardTag(id: Long) = "workspace_btn_clipboard_$id"
         fun folderTag(id: Long) = "workspace_btn_folder_$id"
+        fun tileBoardTag(id: Long) = "workspace_btn_tileboard_$id"
     }
 
     /** 测试方案：触摸板底部全宽 + 预置「音量+」、自定义、文本输入三个组件（0.27.0 单页包装）。 */
@@ -156,6 +160,61 @@ class WorkspaceScreenTest {
         rect: LayoutRect = LayoutRect(0.02f, 0.02f, 0.46f, 0.2f),
     ): LayoutScheme = scheme().copyPage0(listOf(Folder(id = id, rect = rect, config = config)))
 
+    // ---- 0.42.0 磁贴板 fixtures ----
+
+    private val TILE_BOARD_A = "00112233445566778899aabbccddeeff"
+    private val TILE_BOARD_B = "ffeeddccbbaa99887766554433221100"
+
+    private fun tileView(
+        id: Int,
+        row: Int = 0,
+        col: Int = 0,
+        spanW: Int = 1,
+        spanH: Int = 1,
+        label: String = "磁贴$id",
+        color: Long = 0xFF0078D4L,
+    ) = TileView(
+        id = id,
+        row = row,
+        col = col,
+        spanW = spanW,
+        spanH = spanH,
+        colorArgb = color.toInt(),
+        iconId = null,
+        label = label,
+        liveKind = 0,
+        liveStyle = 0,
+        liveFlags = 0,
+        liveAux = 0,
+    )
+
+    private fun tileBoards(): List<TileBoardView> = listOf(
+        TileBoardView(
+            id = TILE_BOARD_A,
+            name = "工作",
+            columns = 4,
+            tiles = listOf(
+                tileView(1, row = 0, col = 0, spanW = 2, label = "记事本"),
+                tileView(2, row = 0, col = 2, spanH = 2, label = "资源管理器"),
+                tileView(3, row = 1, col = 0, label = "计算器"),
+            ),
+        ),
+        TileBoardView(
+            id = TILE_BOARD_B,
+            name = "娱乐",
+            columns = 3,
+            tiles = listOf(tileView(4, row = 2, col = 1, label = "音乐")),
+        ),
+    )
+
+    private fun tileBoardScheme(
+        boardId: String? = null,
+        id: Long = 42L,
+        rect: LayoutRect = LayoutRect(0.02f, 0.02f, 0.6f, 0.45f),
+    ): LayoutScheme = scheme().copyPage0(
+        listOf(TileBoard(id = id, rect = rect, config = TileBoardConfig(boardId))),
+    )
+
     private val customs = listOf(CustomHotkey(CUSTOM_ID, "测试键", listOf(HotkeyStep(0, 0x41))))
 
     private fun setContent(
@@ -201,6 +260,13 @@ class WorkspaceScreenTest {
         folderOpenFolders: CopyOnWriteArrayList<String>? = null,
         folderDownloads: CopyOnWriteArrayList<String>? = null,
         folderPreviewRequests: CopyOnWriteArrayList<Triple<String, String, Int>>? = null,
+        // 0.42.0 磁贴板：板快照/默认板/同步态/动作/图标
+        tileBoards: List<TileBoardView> = emptyList(),
+        tileDefaultBoardId: String? = null,
+        tileSyncing: Boolean = false,
+        tileSupported: Boolean = false,
+        tileActions: CopyOnWriteArrayList<Pair<String, Int>>? = null,
+        resolveTileIcon: ((String) -> ImageBitmap?)? = null,
         // 0.35.0 顺带修复：自定义键长按编辑回调记录
         customEdits: CopyOnWriteArrayList<Long>? = null,
         // 0.34.0：浅色画布回归（MiTheme 提供 LocalMiDarkTheme=false，WorkspaceScreen 内部
@@ -360,6 +426,17 @@ class WorkspaceScreenTest {
                             override fun cancelPreview() {}
 
                             override val preview get() = folderPreview
+                        },
+                        tile = object : TileBoardPort {
+                            override val boards get() = tileBoards
+                            override val defaultBoardId get() = tileDefaultBoardId
+                            override val syncing get() = tileSyncing
+                            override val supported get() = tileSupported
+                            override fun state(boardId: String, tileId: Int): TileLiveStateView? = null
+                            override fun resolveIcon(iconId: String) = resolveTileIcon?.invoke(iconId)
+                            override fun sendAction(boardId: String, tileId: Int) {
+                                tileActions?.add(boardId to tileId)
+                            }
                         },
                     )
                 }
@@ -2944,5 +3021,111 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(folderTag(20L)).assertExists()
         // 未连接提示（无弹层/无根磁贴）
         composeRule.onNodeWithTag(FOLDER_TILE_TAG_PREFIX + "0").assertDoesNotExist()
+    }
+
+    // ---------- 0.42.0 磁贴板 ----------
+
+    @Test
+    fun runMode_磁贴板渲染分组与跨格_点按下发boardId和tileId() {
+        val actions = CopyOnWriteArrayList<Pair<String, Int>>()
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_TILES,
+            scheme = tileBoardScheme(boardId = TILE_BOARD_A),
+            tileBoards = tileBoards(),
+            tileDefaultBoardId = TILE_BOARD_A,
+            tileSupported = true,
+            tileActions = actions,
+        )
+        composeRule.onNodeWithText("资源管理器").assertExists()
+        composeRule.onNodeWithTag(tileBoardTag(42L)).assertExists()
+        composeRule.onNodeWithTag(TILE_BOARD_CELL_TAG_PREFIX + TILE_BOARD_A.take(8) + "_1")
+            .performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(TILE_BOARD_A to 1), actions.toList())
+    }
+
+    @Test
+    fun runMode_磁贴板未绑定_跟随PC默认板() {
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_TILES,
+            scheme = tileBoardScheme(boardId = null),
+            tileBoards = tileBoards(),
+            tileDefaultBoardId = TILE_BOARD_B,
+            tileSupported = true,
+        )
+        // 板名不在画布渲染；B 板磁贴 4「音乐」在 2/1 行，应可见且不显示 A 板内容
+        composeRule.onNodeWithText("音乐").assertExists()
+        composeRule.onNodeWithText("记事本").assertDoesNotExist()
+        composeRule.onNodeWithTag(TILE_BOARD_CELL_TAG_PREFIX + TILE_BOARD_B.take(8) + "_4")
+            .assertExists()
+    }
+
+    @Test
+    fun runMode_磁贴板绑定失效_显示不存在() {
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_TILES,
+            scheme = tileBoardScheme(boardId = "cc".repeat(16)),
+            tileBoards = tileBoards(),
+            tileDefaultBoardId = TILE_BOARD_A,
+            tileSupported = true,
+        )
+        composeRule.onNodeWithText("磁贴板不存在").assertExists()
+    }
+
+    @Test
+    fun runMode_磁贴板未连接_显示提示不崩溃() {
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_TILES,
+            scheme = tileBoardScheme(),
+            tileBoards = emptyList(),
+            tileSupported = false,
+        )
+        composeRule.onNodeWithText("未连接").assertExists()
+    }
+
+    @Test
+    fun runMode_磁贴板caps缺失灰显() {
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_NONE,
+            scheme = tileBoardScheme(),
+            tileBoards = tileBoards(),
+            tileSupported = true,
+        )
+        // 运行态外层不挂点击（clickable=editing），灰显由内容区提示表达
+        composeRule.onNodeWithText("PC 不支持磁贴板").assertExists()
+        composeRule.onNodeWithTag(tileBoardTag(42L)).assertExists()
+        composeRule.onNodeWithTag(TILE_BOARD_CELL_TAG_PREFIX + TILE_BOARD_A.take(8) + "_1")
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun settings_磁贴板serde往返与非法板id回退默认() {
+        val widget = TileBoard(
+            id = 42L,
+            rect = LayoutRect(0.2f, 0.1f, 0.6f, 0.45f),
+            shape = ButtonShape.PILL,
+            config = TileBoardConfig(TILE_BOARD_A),
+        )
+        assertEquals(widget, WorkspaceJson.parseWidget(WorkspaceJson.writeWidget(widget)))
+        // 非法/大写 board 归一化：解析后回 null=跟随 PC 默认板
+        val upper = WorkspaceJson.parseWidget(
+            JSONObject(
+                """{"type":"tileboard","id":9,"rect":{"x":0.1,"y":0.1,"w":0.4,"h":0.4},""" +
+                    """"config":{"board":"${TILE_BOARD_A.uppercase()}"}}""",
+            ),
+        ) as TileBoard
+        assertEquals(TILE_BOARD_A, upper.config.boardId)
+        val invalid = WorkspaceJson.parseWidget(
+            JSONObject(
+                """{"type":"tileboard","id":9,"rect":{"x":0.1,"y":0.1,"w":0.4,"h":0.4},""" +
+                    """"config":{"board":"bad"}}""",
+            ),
+        ) as TileBoard
+        assertNull(invalid.config.boardId)
     }
 }

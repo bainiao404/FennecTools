@@ -52,6 +52,7 @@ LanSessionRunner::LanSessionRunner(st::domain::CoreExecutor& core,
                                    std::function<void(st::transport::TcpTransport*)>
                                        dispose_transport,
                                    st::domain::MessageRepository* messages,
+                                   st::domain::TileHost tile_host,
                                    QObject* parent)
     : QObject(parent),
       core_(core),
@@ -64,7 +65,8 @@ LanSessionRunner::LanSessionRunner(st::domain::CoreExecutor& core,
       mic_(mic),
       folder_host_(std::move(folder_host)),
       dispose_transport_(std::move(dispose_transport)),
-      messages_(messages) {}
+      messages_(messages),
+      tile_host_(std::move(tile_host)) {}
 
 LanSessionRunner::~LanSessionRunner() {
     if (active_) finalize(true, QStringLiteral("runner destroyed"),
@@ -93,7 +95,7 @@ bool LanSessionRunner::start(st::transport::TcpTransport* transport, QString dev
     writer_->start(*transport_);
     session_ = std::make_unique<st::domain::Session>(
         core_, *writer_, injection_, &hotkeys_, clipboard_, gamepad_, taskbar_, audio_,
-        mic_, folder_host_, messages_);
+        mic_, folder_host_, messages_, tile_host_);
     session_->setPeerIdentity(QStringLiteral("lan:") + device_id_, device_name_);
     session_->setMoveScale(move_scale);
     session_->setHeartbeat(true);
@@ -274,6 +276,15 @@ void LanSessionRunner::notifyFolderRootsChanged(const QString& changed_path) {
     core_.post([this, generation, changed_path]() {
         if (generation != generation_ || !session_) return;
         session_->notifyFolderRootsChanged(changed_path);
+    });
+}
+
+void LanSessionRunner::notifyTilesChanged() {
+    if (!session_) return;
+    const auto generation = generation_;
+    core_.post([this, generation]() {
+        if (generation != generation_ || !session_) return;
+        session_->notifyTilesChanged();
     });
 }
 

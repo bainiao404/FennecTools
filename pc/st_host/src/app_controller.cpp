@@ -31,10 +31,13 @@
 #include "st/platform/lan_crypto.h"
 #include "st/platform/vigem_gamepad.h"
 #include "st/platform/folder_shell.h"
+#include "st/platform/tile_actions.h"
+#include "st/platform/tile_icons.h"
 #include "st/platform/windows_clipboard_port.h"
 #include "st/platform/windows_input_injector.h"
 #include "st/platform/windows_taskbar_service.h"
 #include "st/protocol/constants.h"
+#include "st/protocol/tile_document.h"
 #include "st/transport/lan/lan_addresses.h"
 #include "st/transport/lan/lan_discovery_codec.h"
 #include "st/transport/lan/lan_pairing_code.h"
@@ -107,6 +110,20 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     hotkeys_ = st::domain::HotkeyMap::loadOrCreate(
         QDir(config_dir_).filePath(QStringLiteral("hotkeys.json")), &hotkey_error);
     if (!hotkey_error.isEmpty()) qWarning().noquote() << "[hotkeys]" << hotkey_error;
+
+    QString tile_error;
+    tile_layout_ = std::make_unique<st::domain::TileLayoutStore>(
+        st::domain::TileLayoutStore::loadOrCreate(
+            QDir(config_dir_).filePath(QStringLiteral("tiles.json")), &tile_error));
+    if (!tile_error.isEmpty()) qWarning().noquote() << "[tile]" << tile_error;
+    tile_icons_ = std::make_unique<st::platform::TileIconService>(
+        QDir(config_dir_).filePath(QStringLiteral("tile-icons")),
+        QDir(config_dir_).filePath(QStringLiteral("tile-assets")));
+    tile_icons_->start();
+    {
+        std::lock_guard lock(tile_mutex_);
+        rebuildTileCachesLocked();
+    }
 
     injector_ = st::platform::create_windows_input_injector();
     gamepad_ = st::platform::create_vigem_gamepad();
@@ -181,7 +198,7 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     runner_ = std::make_unique<LinkRunner>(*core_, *injection_, hotkeys_, clipboard_.get(),
                                            gamepad_.get(), taskbar_.get(), audio_.get(),
                                            mic_.get(), folder_host_,
-                                           message_repository_.get());
+                                           message_repository_.get(), makeTileHost());
     runner_->setClipboardSettings(settings_.clipboard_text_enabled,
                                   settings_.clipboard_push_on_connect,
                                   settings_.clipboard_image_enabled,
@@ -723,6 +740,120 @@ void AppController::notifyFolderRootsChanged(const QString& changed_path) {
     if (lan_runner_ != nullptr) lan_runner_->notifyFolderRootsChanged(changed_path);
 }
 
+st::domain::TileLayout AppController::tileLayout() const {
+    std::lock_guard lock(tile_mutex_);
+    return tile_layout_ != nullptr ? tile_layout_->layout() : st::domain::TileLayout{};
+}
+
+QString AppController::tilesPath() const {
+    return tile_layout_ != nullptr ? tile_layout_->path() : QString();
+}
+
+std::uint32_t AppController::tileRevision() const {
+    std::lock_guard lock(tile_mutex_);
+    return tile_layout_ != nullptr ? tile_layout_->revision() : 0;
+}
+
+bool AppController::saveTileLayout(st::domain::TileLayout layout, QString* error) {
+    if (tile_layout_ == nullptr) {
+        if (error != nullptr) *error = QStringLiteral("tiles.json 未加载");
+        return false;
+    }
+    {
+        std::lock_guard lock(tile_mutex_);
+        tile_layout_->set_layout(std::move(layout));
+        if (!tile_layout_->save(error)) return false;
+        rebuildTileCachesLocked();
+    }
+    emit tilesChanged();
+    notifyTilesChanged();
+    qInfo() << "[tile] layout saved revision=" << tileRevision();
+    return true;
+}
+
+void AppController::notifyTilesChanged() {
+    if (runner_ != nullptr) runner_->notifyTilesChanged();
+    if (lan_runner_ != nullptr) lan_runner_->notifyTilesChanged();
+}
+
+st::domain::TileHost AppController::makeTileHost() {
+    st::domain::TileHost host;
+    host.document = [this]() { return tileSnapshot(); };
+    host.request_icon = [this](std::string icon_id, st::domain::TileIconCallback callback) {
+        requestTileIcon(std::move(icon_id), std::move(callback));
+    };
+    host.perform_action = [this](std::string board_id, std::uint16_t tile_id) {
+        return performTileAction(std::move(board_id), tile_id);
+    };
+    return host;
+}
+
+st::domain::TileDocumentSnapshot AppController::tileSnapshot() const {
+    std::lock_guard lock(tile_mutex_);
+    return st::domain::TileDocumentSnapshot{tile_doc_revision_, tile_doc_payload_};
+}
+
+void AppController::requestTileIcon(std::string icon_id, st::domain::TileIconCallback callback) {
+    QMetaObject::invokeMethod(
+        this,
+        [this, icon_id = std::move(icon_id), callback = std::move(callback)]() {
+            QString source;
+            {
+                std::lock_guard lock(tile_mutex_);
+                source = tile_icon_sources_.value(QString::fromStdString(icon_id));
+            }
+            if (source.isEmpty() || tile_icons_ == nullptr) {
+                callback(std::nullopt, true);
+                return;
+            }
+            tile_icons_->request(QString::fromStdString(icon_id), source, callback);
+        },
+        Qt::QueuedConnection);
+}
+
+std::uint8_t AppController::performTileAction(std::string board_id, std::uint16_t tile_id) {
+    st::domain::TileAction action;
+    bool found = false;
+    {
+        std::lock_guard lock(tile_mutex_);
+        if (tile_layout_ != nullptr) {
+            const auto wanted_board = QString::fromStdString(board_id);
+            for (const auto& board : tile_layout_->layout().boards) {
+                if (board.id != wanted_board) continue;
+                for (const auto& tile : board.tiles) {
+                    if (tile.id != tile_id) continue;
+                    action = tile.action;
+                    found = true;
+                    break;
+                }
+                break;
+            }
+        }
+    }
+    if (!found) return st::protocol::tile::result::NotFound;
+    return st::platform::perform_tile_action(action);
+}
+
+void AppController::rebuildTileCachesLocked() {
+    tile_doc_payload_.clear();
+    tile_doc_revision_ = 0;
+    tile_icon_sources_.clear();
+    if (tile_layout_ == nullptr) return;
+    const auto encoded = st::protocol::encode_tile_document(tile_layout_->document());
+    if (!encoded.ok()) {
+        qWarning().noquote() << "[tile] document encode failed:" << encoded.error();
+        return;
+    }
+    tile_doc_payload_ = encoded.value();
+    tile_doc_revision_ = tile_layout_->revision();
+    for (const auto& board : tile_layout_->layout().boards) {
+        for (const auto& tile : board.tiles) {
+            tile_icon_sources_.insert(st::domain::tile_icon_id(tile),
+                                      st::domain::tile_icon_source(tile));
+        }
+    }
+}
+
 void AppController::updateFolderWatchers() {
     if (folder_watcher_ == nullptr) return;
     std::vector<QString> roots;
@@ -1066,8 +1197,8 @@ void AppController::onLanAuthenticated(st::transport::TcpTransport* transport,
         audio_.get(), mic_.get(), folder_host_,
         [this](st::transport::TcpTransport* transport) {
             if (lan_server_ != nullptr) lan_server_->disposeTransport(transport);
-        },
-        message_repository_.get());
+},
+        message_repository_.get(), makeTileHost());
     runner->setClipboardSettings(settings_.clipboard_text_enabled,
                                  settings_.clipboard_push_on_connect,
                                  settings_.clipboard_image_enabled,
@@ -1335,6 +1466,7 @@ void AppController::shutdown() {
     if (core_ != nullptr) core_->stop();
     if (injection_ != nullptr) injection_->stop();
     if (clipboard_ != nullptr) clipboard_->stop();
+    if (tile_icons_ != nullptr) tile_icons_->stop();
     removeLogHandler();
 }
 

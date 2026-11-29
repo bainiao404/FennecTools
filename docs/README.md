@@ -1,6 +1,6 @@
 # SimpleTouch 文档索引
 
-> 更新：2026-11-28 ｜ 当前版本：Android **0.41.0** / PC Qt **0.41.0** ｜ 协议 **v2.1 additive**（双向文件夹同步；0.40 消息中心能力保留）
+> 更新：2026-11-29 ｜ 当前版本：Android **0.42.0** / PC Qt **0.42.0** ｜ 协议 **v2.2 additive**（画布磁贴板；0.41 文件夹同步/0.40 消息中心保留）
 > 仓库：`main` = 当前实现（Android + Qt `pc/`）；`net` = 冻结的 .NET PC Agent（`c98d00e`）。
 
 先读 [任务继承.md](../任务继承.md) 了解当前状态与下一步；本文档只负责导航。
@@ -9,9 +9,9 @@
 
 | 文档 | 内容 | 何时读 |
 | ---- | ---- | ---- |
-| [任务继承.md](../任务继承.md) | 跨会话交接：当前状态、任务清单、环境、硬核经验 #1–#86 | **新会话先读** |
-| [docs/protocol.md](protocol.md) | 协议 v2.0 唯一权威：帧格式、53 类消息、caps、分帧规则 | 动任何协议代码前 |
-| [docs/protocol/test-vectors.json](protocol/test-vectors.json) | 85 条双端同源字节向量 | 改协议时必须“规范→向量→实现”三同步 |
+| [任务继承.md](../任务继承.md) | 跨会话交接：当前状态、任务清单、环境、硬核经验 #1–#89 | **新会话先读** |
+| [docs/protocol.md](protocol.md) | 协议 v2.2 唯一权威：帧格式、消息、caps、分帧规则 | 动任何协议代码前 |
+| [docs/protocol/test-vectors.json](protocol/test-vectors.json) | 91 条双端同源字节向量 | 改协议时必须“规范→向量→实现”三同步 |
 | [docs/pairing-guide.md](pairing-guide.md) | 蓝牙 RFCOMM/LAN 配对、首连、SDP 约束与排障 | 连接/配对问题时 |
 | [README.md](../README.md) | 项目总览、双端架构、构建与测试入口 | 第一次接触项目 |
 | [pc/README.md](../pc/README.md) | PC Qt 构建/运行/测试/打包/CLI/目录 | 开发或发布 PC 端 |
@@ -30,17 +30,18 @@
 | [pc/docs/m6-report.md](../pc/docs/m6-report.md) | M6：六页 UI、历史/诊断、UIA 多缩放回归 |
 | [pc/docs/m7-report.md](../pc/docs/m7-report.md) | M7：fuzz/浸泡/重连/安全审计/便携打包与 **GA 阻断项** |
 | [pc/docs/ui-restyle-report.md](../pc/docs/ui-restyle-report.md) | PC Qt 六页 MIUI 风格 UI 重构（2026-11-27）与 UIA 结果 |
-| [pc/docs/release-notes-0.41.0.md](../pc/docs/release-notes-0.41.0.md) | 0.41.0 发布说明（双向文件夹同步 + 协议 v2.1，当前） |
+| [pc/docs/release-notes-0.42.0.md](../pc/docs/release-notes-0.42.0.md) | 0.42.0 发布说明（画布磁贴板 + 协议 v2.2，当前） |
+| [pc/docs/release-notes-0.41.0.md](../pc/docs/release-notes-0.41.0.md) | 0.41.0 发布说明（双向文件夹同步 + 协议 v2.1） |
 | [pc/docs/release-notes-0.40.0.md](../pc/docs/release-notes-0.40.0.md) | 0.40.0 发布说明（消息中心 + 协议 v2.0） |
 | [pc/docs/release-notes-0.39.0.md](../pc/docs/release-notes-0.39.0.md) | 0.39.0 发布说明（协议 v1.12 历史版） |
 | [design/pc-ui-mockup](../design/pc-ui-mockup/) | PC 端 MIUI 风格 Vue 3 设计参考稿（六页 + 设计规范） |
 
-## 3. Android（M0–0.40）
+## 3. Android（M0–0.42）
 
 ### 验收报告（E2E 数据、踩坑、已知限制）
 
 - 早期 M0–M4 验收与延迟基线（.NET PC 时期）已归档，见 §4；当前功能验收见下方。
-- 功能：[folder-sync-acceptance.md](folder-sync-acceptance.md)、[message-center-acceptance.md](message-center-acceptance.md)、[file-acceptance.md](file-acceptance.md)、[clipboard-acceptance.md](clipboard-acceptance.md)、[audio-acceptance.md](audio-acceptance.md)、[mic-acceptance.md](mic-acceptance.md)、[folder-acceptance.md](folder-acceptance.md)、[lan-acceptance.md](lan-acceptance.md)
+- 功能：[tile-board-acceptance.md](tile-board-acceptance.md)、[folder-sync-acceptance.md](folder-sync-acceptance.md)、[message-center-acceptance.md](message-center-acceptance.md)、[file-acceptance.md](file-acceptance.md)、[clipboard-acceptance.md](clipboard-acceptance.md)、[audio-acceptance.md](audio-acceptance.md)、[mic-acceptance.md](mic-acceptance.md)、[folder-acceptance.md](folder-acceptance.md)、[lan-acceptance.md](lan-acceptance.md)
 - UI/工作台：[ui-drawer-acceptance.md](ui-drawer-acceptance.md)、[workspace-acceptance.md](workspace-acceptance.md)
 
 ### 设计与方案（已实施，改动前读）
@@ -48,11 +49,13 @@
 - [lan-channel-plan.md](lan-channel-plan.md) —— 局域网通道 v1.3（D1–D10）
 - [message-channel-plan.md](message-channel-plan.md) —— 0.40 消息中心 v0.3（统一 MSG_* / SQLite / 附件队列）
 - [folder-sync-plan.md](folder-sync-plan.md) —— 0.41 双向文件夹同步 v2.1（D1–D16，已实施验收）
+- [tile-board-plan.md](tile-board-plan.md) —— 0.42 画布磁贴板（0.42 静态底座已实施；0.43 动态磁贴待实施）
 - [mic-input-plan.md](mic-input-plan.md) —— 麦克风上行 v1.2（D1–D7）
 - [folder-widget-plan.md](folder-widget-plan.md) —— 画布文件夹组件
 - [clipboard-widget-plan.md](clipboard-widget-plan.md) —— 0.38 画布剪贴板内嵌列表（D11–D14）
 - [ui-miui-plan.md](ui-miui-plan.md) —— 0.32 MIUI 风格 UI 改版（P0–P7）
 - [workspace-canvas-visual-plan.md](workspace-canvas-visual-plan.md) —— 画布视觉 v1.2（深色沉浸/组件玻璃化）
+- [tile-board-plan.md](tile-board-plan.md) —— 画布「磁贴开始菜单」组件 v1.0（0.42 静态底座 → 0.43 动态，已审核待实施）
 - [docs/ui-redesign-shots/](ui-redesign-shots/) —— 视觉参考截图
 
 

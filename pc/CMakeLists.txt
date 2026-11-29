@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(SimpleTouchAgent VERSION 0.41.0 LANGUAGES CXX)
+project(SimpleTouchAgent VERSION 0.42.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -20,6 +20,7 @@ add_library(st_protocol STATIC
     st_protocol/src/codec.cpp
     st_protocol/src/frame_reader.cpp
     st_protocol/src/text_splitter.cpp
+    st_protocol/src/tile_document.cpp
 )
 target_include_directories(st_protocol PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/st_protocol/include")
 target_compile_features(st_protocol PUBLIC cxx_std_20)
@@ -69,6 +70,8 @@ add_library(st_domain STATIC
     st_domain/src/folders/folder_sync_models.cpp
     st_domain/src/folders/folder_sync_worker.cpp
     st_domain/src/folders/folder_sync_session.cpp
+    st_domain/src/tiles/tile_layout.cpp
+    st_domain/src/tiles/tile_session.cpp
     st_domain/include/st/domain/session.h
     st_domain/include/st/domain/core_executor.h
     st_domain/include/st/domain/inject_worker.h
@@ -113,6 +116,12 @@ add_library(st_platform STATIC
     st_platform/src/folder_watcher.cpp
     st_platform/include/st/platform/folder_shell.h
     st_platform/include/st/platform/folder_watcher.h
+    st_platform/src/tile_actions.cpp
+    st_platform/include/st/platform/tile_actions.h
+    st_platform/src/tile_icons.cpp
+    st_platform/include/st/platform/tile_icons.h
+    st_platform/src/tile_apps.cpp
+    st_platform/include/st/platform/tile_apps.h
     st_platform/src/vigem_gamepad.cpp
     st_platform/include/st/platform/vigem_gamepad.h
 )
@@ -172,6 +181,8 @@ add_executable(st_agent_ui
     st_ui/main.cpp
     st_ui/gate_window.cpp
     st_ui/gate_window.h
+    st_ui/tile_editor_page.cpp
+    st_ui/tile_editor_page.h
     st_ui/ui.qrc
     st_ui/agent.rc
     st_ui/SimpleTouchAgent.manifest
@@ -187,6 +198,9 @@ add_executable(st_tests
     st_tests/main.cpp
     st_tests/test_vectors.cpp
     st_tests/sync_codec_test.cpp
+    st_tests/tile_codec_test.cpp
+    st_tests/tile_layout_test.cpp
+    st_tests/tile_session_test.cpp
     st_tests/platform_clipboard_test.cpp
     st_tests/core_executor_test.cpp
     st_tests/frame_writer_test.cpp

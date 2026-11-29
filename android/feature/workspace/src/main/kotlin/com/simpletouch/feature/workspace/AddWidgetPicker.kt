@@ -48,6 +48,7 @@ const val PICKER_JOYSTICK_ROW_TAG = "workspace_picker_joystick_row"
 const val PICKER_TASKBAR_ROW_TAG = "workspace_picker_taskbar_row"
 const val PICKER_CLIPBOARD_ROW_TAG = "workspace_picker_clipboard_row"
 const val PICKER_FOLDER_ROW_TAG = "workspace_picker_folder_row"
+const val PICKER_TILE_BOARD_ROW_TAG = "workspace_picker_tile_board_row"
 
 /** 添加组件 picker 弹层 testTag（androidTest 定位）。 */
 const val WIDGET_ADD_PICKER_TAG = "workspace_add_picker"
@@ -79,6 +80,7 @@ internal fun AddWidgetPicker(
     onAddTaskbar: () -> Unit,
     onAddClipboard: () -> Unit,
     onAddFolder: () -> Unit,
+    onAddTileBoard: () -> Unit,
     onCreateCustom: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -253,6 +255,11 @@ internal fun AddWidgetPicker(
                     !caps.folder -> "PC 不支持"
                     else -> null
                 }
+                val tileBoardStatus = when {
+                    atLimit -> "已达上限"
+                    !caps.tiles -> "PC 不支持"
+                    else -> null
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PreviewCard(
                         tag = PICKER_TASKBAR_ROW_TAG,
@@ -294,6 +301,21 @@ internal fun AddWidgetPicker(
                         modifier = Modifier.weight(1f),
                     ) {
                         FolderPreviewVisual(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(30.dp),
+                        )
+                    }
+                    PreviewCard(
+                        tag = PICKER_TILE_BOARD_ROW_TAG,
+                        name = "磁贴板",
+                        desc = "PC 开始菜单",
+                        status = tileBoardStatus,
+                        enabled = tileBoardStatus == null,
+                        onClick = onAddTileBoard,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        TileBoardPreviewVisual(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(30.dp),

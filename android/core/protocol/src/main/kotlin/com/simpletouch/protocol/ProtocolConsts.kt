@@ -85,6 +85,12 @@ object ProtocolConsts {
         const val SYNC_FILE_RESULT = 0x76
         const val SYNC_END = 0x77
         const val SYNC_CANCEL = 0x78
+        // 0x79–0x7D：画布磁贴板 TILE_*（协议 v2.2/0.42.0）
+        const val TILE_SYNC = 0x79
+        const val TILE_ACTION = 0x7A
+        const val TILE_RESULT = 0x7B
+        const val TILE_ICON_REQ = 0x7C
+        const val TILE_ICON = 0x7D
     }
 
     object MouseButton {
@@ -133,6 +139,7 @@ object ProtocolConsts {
         const val LAN = 0x8000
         const val CHAT = 0x10000 // MSG_TEXT / MSG_DELIVERED + 聊天 UI
         const val FOLDER_SYNC = 0x20000 // 双向文件夹同步（SYNC_* 0x68–0x78）
+        const val TILES = 0x40000 // 画布磁贴板（TILE_* 0x79–0x7D，静态位）
     }
 
 
@@ -504,6 +511,73 @@ object ProtocolConsts {
             const val FAILED = 2
             const val SUSPENDED = 3 // 预留（当前不发送；大块传输互斥未启用）
             const val CONFLICT = 4 // 端点冲突（与音频镜像/驱动模式共用同一虚拟声卡 → 回环风险）
+        }
+    }
+
+    /**
+     * TILE_* (0x79–0x7D) 画布磁贴板常量（协议 v2.2/0.42.0，docs/protocol.md §4）。
+     * PC 端是唯一布局/动作源；手机只绑定/渲染/点按并按 iconId 拉取图标。
+     */
+    object Tile {
+        const val MAX_BOARDS = 8
+        const val MAX_TILES_PER_BOARD = 64
+        const val MIN_COLUMNS = 2
+        const val MAX_COLUMNS = 6
+        const val MAX_ROW = 63
+        const val MAX_SPAN_W = 3
+        const val MAX_SPAN_H = 2
+        const val MAX_NAME_BYTES = 64
+        const val MAX_LABEL_BYTES = 48
+
+        /** 完整布局文档上限（128KiB）。 */
+        const val MAX_SYNC_BYTES = 128 * 1024
+
+        /** TILE_SYNC 单帧 data 上限（payload 4096 − rev 4 − total 4 − offset 2 − flags 1）。 */
+        const val SYNC_CHUNK_DATA_BYTES = MAX_PAYLOAD - 4 - 4 - 2 - 1 // 4085
+
+        /** 单张图标 PNG 上限（512KiB）。 */
+        const val MAX_ICON_BYTES = 512 * 1024
+
+        /** iconId 字节数（16B=MD5，32 位小写 hex 为缓存键）。 */
+        const val ICON_ID_BYTES = 16
+
+        /** TILE_ICON 单帧 data 上限（payload 4096 − iconId 16 − total 4 − flags 1）。 */
+        const val ICON_CHUNK_DATA_BYTES = MAX_PAYLOAD - ICON_ID_BYTES - 4 - 1 // 4075
+
+        const val SYNC_FLAG_FIN = 0x01
+        const val ICON_FLAG_FIN = 0x01
+        const val ICON_FLAG_ERROR = 0x02
+
+        /** 磁贴内容形态（v2.3 起启用非 0 值；v2.2 布局文档中必须为 0）。 */
+        object LiveKind {
+            const val STATIC = 0
+            const val CLOCK = 1
+            const val APP_STATUS = 2
+            const val STATS = 3
+            const val MEDIA = 4
+            const val WEATHER = 5
+
+            fun isValid(kind: Int): Boolean = kind in STATIC..WEATHER
+        }
+
+        object LiveStyle {
+            const val ICON_LABEL = 0
+            const val BIG_TEXT = 1
+            const val PROGRESS = 2
+            const val MEDIA = 3
+            const val STATUS_BADGE = 4
+
+            fun isValid(style: Int): Boolean = style in ICON_LABEL..STATUS_BADGE
+        }
+
+        object Result {
+            const val OK = 0
+            const val NOT_FOUND = 1
+            const val DENIED = 2
+            const val FAILED = 3
+            const val BUSY = 4
+
+            fun isValid(result: Int): Boolean = result in OK..BUSY
         }
     }
 

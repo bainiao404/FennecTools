@@ -102,6 +102,8 @@ import com.simpletouch.feature.workspace.SchemeEditorPort
 import com.simpletouch.feature.workspace.SoundPort
 import com.simpletouch.feature.workspace.TaskbarItem
 import com.simpletouch.feature.workspace.TaskbarPort
+import com.simpletouch.feature.workspace.TileBoardPort
+import com.simpletouch.feature.workspace.TileLiveStateView
 import com.simpletouch.feature.workspace.VibePort
 import com.simpletouch.feature.workspace.VibeSegment
 import com.simpletouch.feature.workspace.SchemeManagementSheet
@@ -146,6 +148,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var vibrationPlayer: VibrationPlayer
     private lateinit var taskbarIcons: TaskbarIconStore
     private lateinit var folderThumbs: FolderThumbStore
+    private lateinit var tileIcons: TileIconStore
 
     private val permissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -213,6 +216,7 @@ class MainActivity : ComponentActivity() {
         vibrationPlayer = (application as SimpleTouchApp).vibrationPlayer
         taskbarIcons = (application as SimpleTouchApp).taskbarIcons
         folderThumbs = (application as SimpleTouchApp).folderThumbs
+        tileIcons = (application as SimpleTouchApp).tileIcons
         ensureChatNotificationChannel()
         // 调试/自动化入口：-e auto_touchpad true → 连接建立后自动进入触摸板页；
         // -e auto_send <uri> → 连接+caps 就绪后自动发送该文件（绕过 SAF picker：
@@ -764,6 +768,27 @@ class MainActivity : ComponentActivity() {
                                             override fun cancelPreview() = session.folder.cancelPreview()
 
                                             override val preview get() = session.folder.preview.value
+                                        },
+                                        // 磁贴板端口（0.42.0）：板快照/图标缓存/动作回发；
+                                        // 图标读 TileIconStore revision 订阅到货（miss 由 app 层发 REQ）
+                                        tile = object : TileBoardPort {
+                                            override val boards get() = session.tile.boards
+                                            override val defaultBoardId get() = session.tile.defaultBoardId
+                                            override val syncing get() = session.tile.syncing
+                                            override val supported
+                                                get() = channel != null && session.peerCaps.value.tiles
+
+                                            override fun state(boardId: String, tileId: Int): TileLiveStateView? =
+                                                null // 0.43 动态状态接入点（v1 静态板）
+
+                                            override fun resolveIcon(iconId: String): ImageBitmap? {
+                                                tileIcons.revision
+                                                return tileIcons.resolveIcon(iconId)
+                                            }
+
+                                            override fun sendAction(boardId: String, tileId: Int) {
+                                                channel?.send(InputEvent.TileAction(boardId, tileId))
+                                            }
                                         },
                                     )
                                     if (editorVisible) {

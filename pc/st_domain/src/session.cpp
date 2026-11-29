@@ -29,7 +29,7 @@ constexpr std::uint32_t kDefaultCaps =
     st::protocol::caps::Taskbar | st::protocol::caps::ClipboardImage |
     st::protocol::caps::ClipboardPaste | st::protocol::caps::Folder |
     st::protocol::caps::Lan | st::protocol::caps::Chat |
-    st::protocol::caps::FolderSync;
+    st::protocol::caps::FolderSync | st::protocol::caps::Tiles;
 
 constexpr std::chrono::milliseconds kHandshakeTimeout{5000};
 constexpr std::chrono::milliseconds kControlRetryDelay{20};
@@ -66,7 +66,7 @@ Session::Session(CoreExecutor& core, st::transport::FrameWriter& writer,
                  InjectWorker& injector, const HotkeyMap* hotkeys, IClipboardPort* clipboard,
                  const IGamepad* gamepad, ITaskbarPort* taskbar, IAudioStreamPort* audio,
                  IMicStreamPort* mic, FolderHost folder_host,
-                 MessageRepository* message_repository, QObject* parent)
+                 MessageRepository* message_repository, TileHost tile_host, QObject* parent)
     : QObject(parent),
       core_(core),
       writer_(writer),
@@ -130,6 +130,16 @@ Session::Session(CoreExecutor& core, st::transport::FrameWriter& writer,
             request.purpose = st::protocol::attachment::purpose::FolderDownload;
             return attachments_->enqueue(request);
         });
+    if (tile_host.valid()) {
+        tile_session_ = std::make_unique<TileSession>(
+            core_,
+            [this](const st::protocol::Message& message) { sendControl(message); },
+            [this](const st::protocol::Message& message) {
+                return writer_.send(message, st::transport::Lane::Interactive) ==
+                       st::transport::SendStatus::Queued;
+            },
+            std::move(tile_host));
+    }
     if (clipboard_ != nullptr) {
         clipboard_->setTextChangedCallback([this](std::string text) {
             if (core_.isCoreThread()) {
@@ -418,6 +428,10 @@ void Session::notifyFolderRootsChanged(const QString& changed_path) {
     if (!closed_ && folder_sync_ != nullptr) folder_sync_->notifyRootsChanged(changed_path);
 }
 
+void Session::notifyTilesChanged() {
+    if (!closed_ && tile_session_ != nullptr) tile_session_->notify_layout_changed();
+}
+
 void Session::start(const QString& local_name, std::uint32_t caps) {
     if (!closed_) return;
     closed_ = false;
@@ -442,6 +456,7 @@ void Session::start(const QString& local_name, std::uint32_t caps) {
     if (taskbar_ != nullptr) taskbar_->setSessionActive(false);
     if (folder_session_ != nullptr) folder_session_->setSessionActive(false);
     if (folder_sync_ != nullptr) folder_sync_->setSessionActive(false);
+    if (tile_session_ != nullptr) tile_session_->reset();
     paste_id_ = 0;
     paste_rejected_id_ = 0;
     paste_buffer_.clear();
@@ -604,6 +619,9 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
         if (folder_sync_ != nullptr &&
             (hello->caps & st::protocol::caps::FolderSync) != 0) {
             folder_sync_->setSessionActive(true);
+        }
+        if (tile_session_ != nullptr && (hello->caps & st::protocol::caps::Tiles) != 0) {
+            tile_session_->set_session_active(true);
         }
         if (chat_ != nullptr) {
             if (peer_key_.isEmpty()) {
@@ -794,6 +812,14 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
         if (taskbar_ != nullptr) taskbar_->requestIcon(request->icon_id);
         return;
     }
+    if (const auto* action = std::get_if<st::protocol::TileAction>(&message)) {
+        if (tile_session_ != nullptr) tile_session_->handle_action(*action);
+        return;
+    }
+    if (const auto* request = std::get_if<st::protocol::TileIconRequest>(&message)) {
+        if (tile_session_ != nullptr) tile_session_->handle_icon_request(*request);
+        return;
+    }
     if (const auto* hotkey = std::get_if<st::protocol::Hotkey>(&message)) {
         const HotkeyPreset* preset =
             hotkeys_ == nullptr ? nullptr : hotkeys_->find(hotkey->preset_id);
@@ -883,6 +909,7 @@ void Session::finish(const QString& reason) {
     if (taskbar_ != nullptr) taskbar_->setSessionActive(false);
     if (folder_session_ != nullptr) folder_session_->setSessionActive(false);
     if (folder_sync_ != nullptr) folder_sync_->setSessionActive(false);
+    if (tile_session_ != nullptr) tile_session_->reset();
     paste_id_ = 0;
     paste_rejected_id_ = 0;
     paste_buffer_.clear();

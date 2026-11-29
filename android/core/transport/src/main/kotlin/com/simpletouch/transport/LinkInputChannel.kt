@@ -161,6 +161,9 @@ class LinkInputChannel(
             // 0.24.0 任务栏镜像：动作/图标请求低频点击语义，直入 UNLIMITED FIFO（与点按同路径）
             is InputEvent.TaskbarAction -> link.send(StMessage.TaskbarAction(event.id, event.action))
             is InputEvent.TaskbarIconRequest -> link.send(StMessage.TaskbarIconRequest(event.iconIdHex))
+            // 0.42.0 画布磁贴板：点按/图标请求同为低频点击语义，直入 FIFO
+            is InputEvent.TileAction -> link.send(StMessage.TileAction(event.boardId, event.tileId))
+            is InputEvent.TileIconRequest -> link.send(StMessage.TileIconRequest(event.iconIdHex))
         }
     }
 

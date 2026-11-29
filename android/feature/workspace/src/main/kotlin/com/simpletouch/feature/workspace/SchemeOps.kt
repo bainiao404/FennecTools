@@ -43,8 +43,10 @@ fun CanvasPage.resizeWidget(id: Long, newW: Float?, newH: Float?): CanvasPage {
         return copy(touchpad = WorkspaceGeometry.clampTouchpad(LayoutRect(touchpad.x, touchpad.y, w, h)))
     }
     val target = widgets.firstOrNull { it.id == id } ?: return this
-    val w = (newW ?: target.rect.w).coerceIn(WorkspaceGeometry.WIDGET_MIN, WorkspaceGeometry.WIDGET_MAX)
-    val h = (newH ?: target.rect.h).coerceIn(WorkspaceGeometry.WIDGET_MIN, WorkspaceGeometry.WIDGET_MAX)
+    val (minW, minH) = WorkspaceGeometry.minSizeFor(target)
+    val (maxW, maxH) = WorkspaceGeometry.maxSizeFor(target)
+    val w = (newW ?: target.rect.w).coerceIn(minW, maxW)
+    val h = (newH ?: target.rect.h).coerceIn(minH, maxH)
     val resized = target.withRect(target.rect.copy(w = w, h = h))
     return copy(
         widgets = widgets.map {
@@ -62,6 +64,7 @@ private fun CanvasWidget.withRect(rect: LayoutRect): CanvasWidget = when (this) 
     is Taskbar -> copy(rect = rect)
     is Clipboard -> copy(rect = rect)
     is Folder -> copy(rect = rect)
+    is TileBoard -> copy(rect = rect)
 }
 
 /** 切换组件形状（点按语义组件、任务栏条与剪贴板卡；手势组件视觉自带形状、触摸板无形状概念）。 */
@@ -72,6 +75,7 @@ fun CanvasPage.withShape(id: Long, shape: String): CanvasPage = copy(
             it.id == id && it is Taskbar -> it.copy(shape = shape)
             it.id == id && it is Clipboard -> it.copy(shape = shape)
             it.id == id && it is Folder -> it.copy(shape = shape)
+            it.id == id && it is TileBoard -> it.copy(shape = shape)
             else -> it
         }
     }
@@ -122,6 +126,13 @@ fun CanvasPage.withFolderConfig(id: Long, folder: FolderConfig): CanvasPage = co
     }
 )
 
+/** 更新磁贴板绑定（0.42.0：仅改 boardId；板内容/布局由 PC 下发，归一化非法 hex 为 null）。 */
+fun CanvasPage.withTileBoardConfig(id: Long, tileBoard: TileBoardConfig): CanvasPage = copy(
+    widgets = widgets.map {
+        if (it.id == id && it is TileBoard) it.copy(config = tileBoard.normalized()) else it
+    }
+)
+
 /**
  * 设置组件触发反馈（音效/震动通道统一入口，0.18.0 收敛替代 withWidgetSound/withWidgetVibration
  * 与三张域表双写）：对支持反馈的组件（Action/Knob/Wheel——[CanvasWidget.feedbackOrNull] 域）
@@ -138,6 +149,7 @@ fun CanvasPage.withFeedback(id: Long, transform: (TriggerFeedback) -> TriggerFee
                 is Taskbar -> it
                 is Clipboard -> it
                 is Folder -> it
+                is TileBoard -> it
             }
         } else {
             it
@@ -222,6 +234,13 @@ fun LayoutScheme.withTaskbarConfig(pageIndex: Int, id: Long, taskbar: TaskbarCon
 fun LayoutScheme.withFolderConfig(pageIndex: Int, id: Long, folder: FolderConfig): LayoutScheme =
     updatePage(pageIndex) { it.withFolderConfig(id, folder) }
 
+/** 更新磁贴板绑定（页内，0.42.0）。 */
+fun LayoutScheme.withTileBoardConfig(
+    pageIndex: Int,
+    id: Long,
+    tileBoard: TileBoardConfig,
+): LayoutScheme = updatePage(pageIndex) { it.withTileBoardConfig(id, tileBoard) }
+
 /** 设置组件触发反馈（页内）。 */
 fun LayoutScheme.withFeedback(
     pageIndex: Int,
@@ -288,4 +307,5 @@ fun widgetTag(widget: CanvasWidget): String = when (widget) {
     is Taskbar -> "workspace_btn_${CanvasWidget.TYPE_TASKBAR}_${widget.id}"
     is Clipboard -> "workspace_btn_${CanvasWidget.TYPE_CLIPBOARD}_${widget.id}"
     is Folder -> "workspace_btn_${CanvasWidget.TYPE_FOLDER}_${widget.id}"
+    is TileBoard -> "workspace_btn_${CanvasWidget.TYPE_TILE_BOARD}_${widget.id}"
 }

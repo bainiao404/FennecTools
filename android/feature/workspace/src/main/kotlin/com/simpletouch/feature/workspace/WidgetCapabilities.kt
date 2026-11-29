@@ -40,6 +40,8 @@ object WidgetCapabilities {
             is Clipboard -> caps.clipboardPaste
             // 文件夹（0.36.0）：caps bit14 门控（PC 端目录枚举/ShellExecute/缩略图，静态位）
             is Folder -> caps.folder
+            // 磁贴板（0.42.0）：caps bit18 门控（PC 端布局/图标/动作执行，静态位）
+            is TileBoard -> caps.tiles
         }
 
     /** 组件画布标签（运行态渲染与灰显文案）：预置/自定义查绑定标签、文本=「文本」、手势组件=类型名。 */
@@ -51,6 +53,7 @@ object WidgetCapabilities {
         is Taskbar -> "任务栏"
         is Clipboard -> "剪贴板"
         is Folder -> "文件夹"
+        is TileBoard -> "磁贴"
     }
 
     /** 方向绑定可触发（预置查 consumer/macros、自定义查 customKeys；null=未绑定不可触发）。 */

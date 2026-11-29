@@ -1,4 +1,4 @@
-SimpleTouch Agent 0.41.0 (Qt 6.8.3, protocol v2.1)
+SimpleTouch Agent 0.42.0 (Qt 6.8.3, protocol v2.2)
 ====================================================
 
 Portable Windows x64 package. Extract to any folder and run SimpleTouchAgent.exe.
@@ -15,8 +15,8 @@ Requirements
 
 Data
 ----
-Settings, hotkeys, LAN tokens, message history (messages.db), chat thumbnails and
-route-recovery state live in:
+Settings, hotkeys, LAN tokens, message history (messages.db), chat thumbnails, tile
+boards (tiles.json + tile-icons/), and route-recovery state live in:
   %LOCALAPPDATA%\SimpleTouch\Agent
 Uninstalling/deleting the program folder does not remove this configuration.
 
@@ -27,8 +27,10 @@ First run
 3. Select the device and press "启动连接".
 4. Optional: set the LAN pairing code in the settings page and connect the Android app
    over the local network.
+5. Open the "磁贴" page to build Win10-style tile boards; "保存并下发" pushes them to a
+   connected phone immediately.
 
-Protocol v2.1 is additive: 0.40 peers can still connect, but folder sync needs both ends on 0.41.0. A pre-0.40 Android app is rejected by the handshake.
+Protocol v2.2 is additive: 0.42 peers can still connect, but tile boards need both ends on 0.42.0 (TILE_* + caps.tiles). Older peers simply do not expose the tile widget.
 
 Unsigned build / SmartScreen
 ----------------------------

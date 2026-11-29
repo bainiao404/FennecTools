@@ -34,6 +34,8 @@ class AppController;
 
 namespace st::ui {
 
+class TileEditorPage;
+
 class GateWindow : public QWidget {
     Q_OBJECT
 
@@ -91,6 +93,7 @@ private:
     QWidget* rail_ = nullptr;
     QLabel* titleStatusLabel_ = nullptr;
     QStackedWidget* stack_ = nullptr;
+    TileEditorPage* tilePage_ = nullptr;
     QLabel* railGroupLabel_ = nullptr;
     QPushButton* collapseButton_ = nullptr;
     QPushButton* themeButton_ = nullptr;

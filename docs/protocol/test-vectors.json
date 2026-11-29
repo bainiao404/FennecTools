@@ -425,6 +425,36 @@
       "name": "sync_file_accept_changed",
       "desc": "SYNC_FILE_ACCEPT session=1 xfer=2 result=CHANGED seq=0x2A",
       "hex": "0900742A010000000200000004"
+    },
+    {
+      "name": "tile_sync_chunk_first",
+      "desc": "TILE_SYNC 自由画布文档首片（doc v2, rev=7, total=121, offset=0, 非 FIN）seq=0x3E",
+      "hex": "4b00793e07000000790000000000000200112233445566778899aabbccddeeff0100112233445566778899aabbccddeeff06e58a9ee585ac040200010000000201d47800ff0123456789abcdef0123"
+    },
+    {
+      "name": "tile_sync_chunk_fin",
+      "desc": "TILE_SYNC 自由画布文档末片（offset=64, FIN）seq=0x3F",
+      "hex": "4400793f0700000079000000400001456789abcdef06e4bba3e7a08100000000020000020102b86487ffffeeddccbbaa9988776655443322110009e6b58fe8a788e599a800000000"
+    },
+    {
+      "name": "tile_action",
+      "desc": "TILE_ACTION boardId=00112233445566778899aabbccddeeff tileId=1 seq=0x40",
+      "hex": "12007a4000112233445566778899aabbccddeeff0100"
+    },
+    {
+      "name": "tile_result_failed",
+      "desc": "TILE_RESULT boardId+tileId=1 result=FAILED(3) seq=0x41",
+      "hex": "13007b4100112233445566778899aabbccddeeff010003"
+    },
+    {
+      "name": "tile_icon_req",
+      "desc": "TILE_ICON_REQ iconId=0123456789abcdef0123456789abcdef seq=0x42",
+      "hex": "10007c420123456789abcdef0123456789abcdef"
+    },
+    {
+      "name": "tile_icon_single_fin",
+      "desc": "TILE_ICON 单帧 PNG（total=8, FIN）seq=0x43",
+      "hex": "1d007d430123456789abcdef0123456789abcdef080000000189504e470d0a1a0a"
     }
   ]
 }

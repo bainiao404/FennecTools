@@ -28,6 +28,8 @@ internal fun WidgetSheetHost(
     vibe: VibePort,
     /** PC 共享文件夹快照（0.36.0 文件夹属性面板绑定选择）。 */
     folderRoots: List<FolderRoot> = emptyList(),
+    /** PC 磁贴板摘要（0.42.0 磁贴板属性面板绑定选择）。 */
+    tileBoards: List<TileBoardSummary> = emptyList(),
     scheme: LayoutScheme,
     /** 被编辑组件所在页下标（0.27.0 多页：属性面板回写恒作用该页）。 */
     pageIndex: Int,
@@ -47,6 +49,7 @@ internal fun WidgetSheetHost(
                 icon = icon,
                 vibe = vibe,
                 folderRoots = folderRoots,
+                tileBoards = tileBoards,
                 onDraftChange = onDraftChange,
                 onDismiss = onDismiss,
             )

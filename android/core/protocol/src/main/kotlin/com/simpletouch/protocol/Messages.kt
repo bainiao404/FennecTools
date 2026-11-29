@@ -136,6 +136,60 @@ sealed class StMessage {
     }
 
     /**
+     * 画布磁贴板消息族（协议 v2.2/0.42.0，docs/protocol.md §4 TILE_*）。
+     * PC 是唯一布局/动作源：TILE_SYNC 分片下发布局文档，手机点按只回发 boardId+tileId；
+     * 图标按 iconId 拉取，TILE_RESULT 回执动作结果。
+     */
+
+    /**
+     * 布局文档分片（0x79，PC→手机）：同一 revision 的分片按 offset 累积，FIN 后整包解析。
+     * [total] 为完整文档字节数（≤128KiB）；[offset] 为本片起始偏移；flags bit0=FIN。
+     */
+    data class TileSync(
+        val revision: Int,
+        val total: Int,
+        val offset: Int,
+        val fin: Boolean,
+        val data: ByteArray,
+    ) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is TileSync && other.revision == revision && other.total == total &&
+                other.offset == offset && other.fin == fin && other.data.contentEquals(data)
+
+        override fun hashCode(): Int =
+            revision * 31 + total * 31 + offset * 31 + fin.hashCode() * 31 + data.contentHashCode()
+    }
+
+    /** 磁贴点按（0x7A，手机→PC）：boardId 32 位小写 hex；tileId=板内 u16 稳定 id。 */
+    data class TileAction(val boardId: String, val tileId: Int) : StMessage()
+
+    /** 磁贴动作结果（0x7B，PC→手机）：result 用 ProtocolConsts.Tile.Result（0..4）。 */
+    data class TileResult(val boardId: String, val tileId: Int, val result: Int) : StMessage()
+
+    /** 磁贴图标/图片请求（0x7C，手机→PC）：iconId 32 位小写 hex。 */
+    data class TileIconRequest(val iconId: String) : StMessage()
+
+    /**
+     * 磁贴图标/图片数据（0x7D，PC→手机）：flags bit0=FIN、bit1=ERROR（ERROR 时 total=0、
+     * data 为空）；total 为完整 PNG 字节数（≤512KiB）。
+     */
+    data class TileIcon(
+        val iconId: String,
+        val total: Int,
+        val fin: Boolean,
+        val error: Boolean,
+        val data: ByteArray,
+    ) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is TileIcon && other.iconId == iconId && other.total == total &&
+                other.fin == fin && other.error == error && other.data.contentEquals(data)
+
+        override fun hashCode(): Int =
+            iconId.hashCode() * 31 + total * 31 + fin.hashCode() * 31 + error.hashCode() * 31 +
+                data.contentHashCode()
+    }
+
+    /**
      * 音频镜像消息族（协议 v1.7/0.26.0，docs/protocol.md §4 AUDIO_*）。
      * PC→手机 AAC 连续流 + 手机→PC 启停请求与状态回报（PC 是唯一数据发送方，手机以 REQ 控制启停）。
      */

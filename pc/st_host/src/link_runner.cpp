@@ -36,7 +36,8 @@ LinkRunner::LinkRunner(st::domain::CoreExecutor& core, st::domain::InjectWorker&
                        st::domain::IAudioStreamPort* audio,
                        st::domain::IMicStreamPort* mic,
                        st::domain::FolderHost folder_host,
-                       st::domain::MessageRepository* messages, QObject* parent)
+                       st::domain::MessageRepository* messages,
+                       st::domain::TileHost tile_host, QObject* parent)
     : QObject(parent),
       core_(core),
       injection_(injection),
@@ -47,7 +48,8 @@ LinkRunner::LinkRunner(st::domain::CoreExecutor& core, st::domain::InjectWorker&
       audio_(audio),
       mic_(mic),
       folder_host_(std::move(folder_host)),
-      messages_(messages) {
+      messages_(messages),
+      tile_host_(std::move(tile_host)) {
     retry_timer_.setSingleShot(true);
     connect(&retry_timer_, &QTimer::timeout, this, &LinkRunner::startAttempt);
 }
@@ -165,6 +167,15 @@ void LinkRunner::notifyFolderRootsChanged(const QString& changed_path) {
     });
 }
 
+void LinkRunner::notifyTilesChanged() {
+    if (!session_) return;
+    const auto generation = generation_.load();
+    core_.post([this, generation]() {
+        if (generation != generation_.load() || !session_) return;
+        session_->notifyTilesChanged();
+    });
+}
+
 void LinkRunner::setMoveScale(double scale) {
     config_.move_scale = std::clamp(scale, 0.1, 3.0);
     if (!session_) return;
@@ -242,7 +253,7 @@ void LinkRunner::createLink() {
     writer_->start(*transport_);
     session_ = std::make_unique<st::domain::Session>(core_, *writer_, injection_, &hotkeys_,
                                                      clipboard_, gamepad_, taskbar_, audio_,
-                                                     mic_, folder_host_, messages_);
+                                                     mic_, folder_host_, messages_, tile_host_);
     const QString peer_key = QStringLiteral("bt:") +
                              (config_.address.isEmpty() ? config_.device_name : config_.address);
     peer_key_ = peer_key;

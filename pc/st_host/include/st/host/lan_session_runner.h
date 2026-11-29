@@ -21,6 +21,7 @@
 #include "st/domain/ports/i_mic_stream_port.h"
 #include "st/domain/ports/i_gamepad.h"
 #include "st/domain/ports/i_taskbar_port.h"
+#include "st/domain/tiles/tile_session.h"
 #include "st/protocol/constants.h"
 #include "st/protocol/messages.h"
 #include "st/transport/frame_writer.h"
@@ -50,7 +51,7 @@ public:
                      st::domain::FolderHost folder_host = {},
                      std::function<void(st::transport::TcpTransport*)> dispose_transport = {},
                      st::domain::MessageRepository* messages = nullptr,
-                     QObject* parent = nullptr);
+                     st::domain::TileHost tile_host = {}, QObject* parent = nullptr);
     ~LanSessionRunner() override;
 
     LanSessionRunner(const LanSessionRunner&) = delete;
@@ -79,6 +80,7 @@ public:
     void cancelFileTransfer();
     void notifyFolderRootsChanged();
     void notifyFolderRootsChanged(const QString& changed_path);
+    void notifyTilesChanged();
 
     [[nodiscard]] bool isActive() const { return active_; }
     [[nodiscard]] QString deviceId() const { return device_id_; }
@@ -114,6 +116,7 @@ private:
     st::domain::IMicStreamPort* mic_;
     st::domain::FolderHost folder_host_;
     st::domain::MessageRepository* messages_ = nullptr;
+    st::domain::TileHost tile_host_;
 
     st::transport::TcpTransport* transport_ = nullptr;
     std::function<void(st::transport::TcpTransport*)> dispose_transport_;

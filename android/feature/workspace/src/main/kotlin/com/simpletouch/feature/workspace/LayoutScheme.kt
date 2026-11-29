@@ -204,7 +204,27 @@ data class FolderConfig(
         val MODES = setOf(MODE_DOCK, MODE_CARD, MODE_INLINE, MODE_SHORTCUT)
         val TAP_ACTIONS = setOf(TAP_OPEN, TAP_DOWNLOAD, TAP_PREVIEW)
 
-        val DEFAULT = FolderConfig()
+val DEFAULT = FolderConfig()
+    }
+}
+
+/**
+ * PC 磁贴板组件配置（0.42.0）：[boardId] = 绑定 PC 端磁贴板 id（32 位小写 hex）；
+ * null = 跟随 PC 下发的默认板。板内容（自由画布/磁贴/动作/动态数据）不在手机持久化，
+ * 全部由 TILE_SYNC 运行时下发；手机仅保存绑定关系。
+ */
+data class TileBoardConfig(
+    val boardId: String? = null,
+) {
+    /** 非法 id 回 null（跟随默认板），其余原样；解析与属性面板回写统一走此兜底。 */
+    fun normalized(): TileBoardConfig = copy(
+        boardId = boardId?.trim()?.lowercase()?.takeIf { id ->
+            id.length == 32 && id.all { it in '0'..'9' || it in 'a'..'f' }
+        },
+    )
+
+    companion object {
+        val DEFAULT = TileBoardConfig()
     }
 }
 

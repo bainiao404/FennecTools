@@ -13,14 +13,14 @@
 #include "st/host/app_controller.h"
 
 #ifndef ST_APP_VERSION
-#define ST_APP_VERSION "0.41.0"
+#define ST_APP_VERSION "0.42.0"
 #endif
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);
     const QStringList args = app.arguments();
     if (args.contains(QStringLiteral("--version"))) {
-        std::printf("SimpleTouch Agent %s (Qt %s, protocol v2.1)\n", ST_APP_VERSION,
+        std::printf("SimpleTouch Agent %s (Qt %s, protocol v2.2)\n", ST_APP_VERSION,
                     qVersion());
         return 0;
     }

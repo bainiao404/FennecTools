@@ -22,8 +22,8 @@ android {
         minSdk = 28
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 50
-        versionName = "0.41.0" // 文件夹自动同步：双向镜像、SYNC_* v2.1、LAN/BT 链路开关、批量删除保护、冲突副本
+        versionCode = 51
+        versionName = "0.42.0" // 画布磁贴板：PC 编辑 Win10 式分组磁贴、TILE_* v2.2 全量同步/图标拉取/动作回执
     }
 
     signingConfigs {

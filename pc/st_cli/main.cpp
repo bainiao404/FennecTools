@@ -70,7 +70,7 @@ constexpr std::uint32_t kBaseCaps =
     st::protocol::caps::CustomKeys | st::protocol::caps::Attachment |
     st::protocol::caps::Taskbar | st::protocol::caps::ClipboardImage |
     st::protocol::caps::ClipboardPaste | st::protocol::caps::Folder |
-    st::protocol::caps::Lan | st::protocol::caps::Chat;
+    st::protocol::caps::Lan | st::protocol::caps::Chat | st::protocol::caps::Tiles;
 
 QString find_vectors(const QString& explicit_path) {
     QStringList candidates;

@@ -3,6 +3,7 @@
 #pragma once
 
 #include <QObject>
+#include <QHash>
 #include <QString>
 #include <QStringList>
 #include <QVector>
@@ -20,6 +21,9 @@
 #include "st/domain/inject_worker.h"
 #include "st/domain/folders/folder_session.h"
 #include "st/domain/ports/i_taskbar_port.h"
+#include "st/domain/tiles/tile_layout.h"
+#include "st/domain/tiles/tile_session.h"
+#include "st/platform/tile_icons.h"
 #include "st/host/lan_server.h"
 #include "st/host/link_runner.h"
 #include "st/platform/folder_watcher.h"
@@ -173,6 +177,16 @@ public:
     void setFolderAllowSyncExecutable(bool enabled);
     bool setSharedFolderSyncWritable(const QString& id, bool enabled);
 
+    // ---- Tile board (0.42.0 / protocol v2.2) ----
+    [[nodiscard]] st::domain::TileLayout tileLayout() const;
+    [[nodiscard]] QString tilesPath() const;
+    [[nodiscard]] std::uint32_t tileRevision() const;
+    bool saveTileLayout(st::domain::TileLayout layout, QString* error = nullptr);
+    void notifyTilesChanged();
+    [[nodiscard]] st::platform::TileIconService* tileIconService() const {
+        return tile_icons_.get();
+    }
+
     // ---- Clipboard page (M6) ----
     [[nodiscard]] bool clipboardPortReady() const { return clipboard_ready_; }
     [[nodiscard]] bool clipboardTextEnabled() const {
@@ -219,6 +233,7 @@ signals:
     void fileHistoryChanged();
     void chatChanged(QString peer_key);
     void sharedFoldersChanged();
+    void tilesChanged();
     void clipboardRecordsChanged();
     void clipboardSnapshotChanged(QString textPreview, QString imagePreview);
     /// 蓝牙链路已排定退避重连（attempt/delay/maxRetries 供 UI 显示剩余秒数）
@@ -243,6 +258,11 @@ private:
     void onLanServerListening(bool listening, quint16 port, const QString& error);
     void applyLanRuntimeSettings();
     bool saveSettings();
+    st::domain::TileHost makeTileHost();
+    [[nodiscard]] st::domain::TileDocumentSnapshot tileSnapshot() const;
+    void requestTileIcon(std::string icon_id, st::domain::TileIconCallback callback);
+    std::uint8_t performTileAction(std::string board_id, std::uint16_t tile_id);
+    void rebuildTileCachesLocked();
     void onFileProgress(QString direction, QString name, qint64 bytes_done,
                         qint64 total_bytes, int state, QString error);
     bool sendChatText(const QString& peer_key, const QString& text, QString* error);
@@ -272,6 +292,12 @@ private:
     std::unique_ptr<AudioStreamService> audio_;
     std::unique_ptr<MicStreamService> mic_;
     st::domain::FolderHost folder_host_;
+    std::unique_ptr<st::platform::TileIconService> tile_icons_;
+    std::unique_ptr<st::domain::TileLayoutStore> tile_layout_;
+    mutable std::mutex tile_mutex_;
+    std::vector<std::uint8_t> tile_doc_payload_;
+    std::uint32_t tile_doc_revision_ = 0;
+    QHash<QString, QString> tile_icon_sources_;
     std::unique_ptr<st::platform::FolderWatcherManager> folder_watcher_;
     std::unique_ptr<SqliteMessageRepository> message_repository_;
     std::unique_ptr<ChatController> chat_controller_;

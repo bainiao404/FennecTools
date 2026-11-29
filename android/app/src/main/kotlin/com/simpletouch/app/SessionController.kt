@@ -69,6 +69,15 @@ class SessionController(context: Context) {
     /** 任务栏图标到货回调（0.24.0，app 装配层接 TaskbarIconStore.onIconReceived）。 */
     var onTaskbarIcon: ((iconId: String, png: ByteArray) -> Unit)? = null
 
+    /** 磁贴图标/图片到货回调（0.42.0，app 装配层接 TileIconStore.onIconReceived）。 */
+    var onTileIcon: ((iconId: String, png: ByteArray) -> Unit)? = null
+
+    /** 磁贴图标 ERROR 回执（0.42.0，本会话不再重试该 id）。 */
+    var onTileIconError: ((iconId: String) -> Unit)? = null
+
+    /** 链路断开/切换：允许重连后重新拉取此前失败的磁贴图标。 */
+    var onTileSessionReset: (() -> Unit)? = null
+
     /** 文件夹缩略图到货回调（0.36.0，app 装配层接 FolderThumbStore.onThumbReceived）。 */
     var onFolderThumb: ((thumbId: String, png: ByteArray) -> Unit)? = null
 
@@ -107,6 +116,9 @@ class SessionController(context: Context) {
             if (old != null && old !== link) {
                 // 切换会话：旧链路的业务状态立即收尾（音频/麦克风/文件/文件夹/剪贴板）
                 taskbarIconBuffers.clear()
+                tileIconBuffers.clear()
+                tile.onDisconnected()
+                onTileSessionReset?.invoke()
                 folderThumbBuffers.clear()
                 folder.onDisconnected()
                 clipboard.onDisconnected()
@@ -168,6 +180,7 @@ class SessionController(context: Context) {
                         KeyboardChannelHolder.caps = caps
                     }
                     if (caps.folderSync) sync.onConnected(link.kind)
+                    if (caps.tiles) tile.onConnected() else tile.onDisconnected()
                 }
                 is StMessage.Ready -> log("PC READY（注入器就绪）")
                 is StMessage.Ping -> {
@@ -208,6 +221,38 @@ class SessionController(context: Context) {
                     }
                 }
                 is StMessage.TaskbarAction, is StMessage.TaskbarIconRequest -> Unit // 仅手机→PC 方向
+                is StMessage.TileSync -> tile.handleSync(message)
+                is StMessage.TileResult -> tile.handleResult(message)
+                is StMessage.TileIcon -> {
+                    if (message.error) {
+                        tileIconBuffers.remove(message.iconId)
+                        mainHandler.post {
+                            log("TILE_ICON ERROR id=${message.iconId.take(8)}…")
+                            onTileIconError?.invoke(message.iconId)
+                        }
+                    } else {
+                        val buffer = tileIconBuffers.getOrPut(message.iconId) {
+                            java.io.ByteArrayOutputStream()
+                        }
+                        if (message.total > ProtocolConsts.Tile.MAX_ICON_BYTES ||
+                            buffer.size() + message.data.size > message.total
+                        ) {
+                            tileIconBuffers.remove(message.iconId)
+                            log("TILE_ICON 超限丢弃 id=${message.iconId.take(8)}…")
+                        } else {
+                            buffer.write(message.data)
+                            if (message.fin && buffer.size() == message.total) {
+                                tileIconBuffers.remove(message.iconId)
+                                val png = buffer.toByteArray()
+                                mainHandler.post {
+                                    log("TILE_ICON id=${message.iconId.take(8)}… bytes=${png.size}")
+                                    onTileIcon?.invoke(message.iconId, png)
+                                }
+                            }
+                        }
+                    }
+                }
+                is StMessage.TileAction, is StMessage.TileIconRequest -> Unit // 仅手机→PC 方向
                 is StMessage.FolderSync, is StMessage.FolderList, is StMessage.FolderResult,
                 is StMessage.FolderPreview -> folder.handleFrame(message)
                 is StMessage.SyncBeginAck, is StMessage.SyncManifest, is StMessage.SyncHash,
@@ -254,6 +299,9 @@ class SessionController(context: Context) {
             log("连接断开: ${error?.message ?: "对端正常关闭"}")
             // 半包残留清理，防止跨会话污染
             taskbarIconBuffers.clear()
+                tileIconBuffers.clear()
+                tile.onDisconnected()
+                onTileSessionReset?.invoke()
             folderThumbBuffers.clear()
             folder.onDisconnected()
             sync.onDisconnected()
@@ -343,6 +391,9 @@ class SessionController(context: Context) {
         send = { msg -> folderSend(msg) },
     )
 
+    /** 0.42.0 PC 磁贴板控制器（TILE_SYNC/ACTION/RESULT/ICON；内容只读）。 */
+    val tile = TileBoardController(log = { msg -> log(msg) })
+
     /** 0.41.0 文件夹自动同步控制器（SYNC_*；SAF/Room/计划在单线程 worker）。 */
     val sync = SyncController(
         context.applicationContext,
@@ -357,6 +408,9 @@ class SessionController(context: Context) {
 
     /** TASKBAR_ICON 分帧累积缓冲（0.24.0：按 iconId 分组防多图标交错；仅读循环线程访问）。 */
     private val taskbarIconBuffers = HashMap<String, java.io.ByteArrayOutputStream>()
+
+    /** TILE_ICON 分帧累积缓冲（0.42.0：按 iconId 分组 + total/总量校验；仅读循环线程访问）。 */
+    private val tileIconBuffers = HashMap<String, java.io.ByteArrayOutputStream>()
 
     /** FOLDER_THUMB 分帧累积缓冲（0.36.0：按 thumbId 分组；仅读循环线程访问）。 */
     private val folderThumbBuffers = HashMap<String, java.io.ByteArrayOutputStream>()
@@ -549,7 +603,7 @@ class SessionController(context: Context) {
                         ProtocolConsts.CapsBits.CLIPBOARD_IMAGE or ProtocolConsts.CapsBits.CLIPBOARD_PASTE or
                         ProtocolConsts.CapsBits.MIC or ProtocolConsts.CapsBits.FOLDER or
                         ProtocolConsts.CapsBits.LAN or ProtocolConsts.CapsBits.CHAT or
-                        ProtocolConsts.CapsBits.FOLDER_SYNC,
+                        ProtocolConsts.CapsBits.FOLDER_SYNC or ProtocolConsts.CapsBits.TILES,
                     name = Build.MODEL ?: "Android",
                 ),
             )
@@ -569,6 +623,9 @@ class SessionController(context: Context) {
         sync.onDisconnected()
         folderThumbBuffers.clear()
         taskbarIconBuffers.clear()
+                tileIconBuffers.clear()
+                tile.onDisconnected()
+                onTileSessionReset?.invoke()
         channel.value?.close()
         channel.value = null
         connectedAtMs.value = null

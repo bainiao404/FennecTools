@@ -21,6 +21,7 @@
 #include "st/domain/ports/i_mic_stream_port.h"
 #include "st/domain/ports/i_gamepad.h"
 #include "st/domain/ports/i_taskbar_port.h"
+#include "st/domain/tiles/tile_session.h"
 #include "st/protocol/constants.h"
 #include "st/protocol/messages.h"
 #include "st/transport/frame_writer.h"
@@ -65,7 +66,7 @@ public:
                st::domain::IMicStreamPort* mic = nullptr,
                st::domain::FolderHost folder_host = {},
                st::domain::MessageRepository* messages = nullptr,
-               QObject* parent = nullptr);
+               st::domain::TileHost tile_host = {}, QObject* parent = nullptr);
     ~LinkRunner() override;
 
     LinkRunner(const LinkRunner&) = delete;
@@ -93,6 +94,7 @@ public:
     void cancelFileTransfer();
     void notifyFolderRootsChanged();
     void notifyFolderRootsChanged(const QString& changed_path);
+    void notifyTilesChanged();
 
     // Synchronous shutdown: sends BYE when a link is active, tears everything down.
     void stop();
@@ -149,6 +151,7 @@ private:
     st::domain::IMicStreamPort* mic_;
     st::domain::FolderHost folder_host_;
     st::domain::MessageRepository* messages_ = nullptr;
+    st::domain::TileHost tile_host_;
 
     LinkConfig config_;
     bool clipboard_text_enabled_ = true;

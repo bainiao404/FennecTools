@@ -1,14 +1,14 @@
 # SimpleTouch —— 手机 → PC 外设（蓝牙 / 局域网）
 
 把 Android 手机/平板变成 PC 的外设：**触摸板、快捷键面板、文字输入、剪贴板同步与快捷粘贴、
-PC 声卡/麦克风、文件互传、任务栏镜像、共享文件夹**。
+PC 声卡/麦克风、文件互传、任务栏镜像、共享文件夹、磁贴板**。
 
 当前仓库同时维护两端：
 
 | 端 | 技术栈 | 状态 |
 |----|--------|------|
-| Android | Kotlin / Compose / Gradle 多模块 | **0.41.0**：双向文件夹自动同步上线（[验收报告](docs/folder-sync-acceptance.md)），协议 v2.1 |
-| PC | C++20 / Qt 6.8.3 / CMake / MSVC | **0.41.0**：双向文件夹同步 + 协议 v2.1；M1–M7 完成；GA 仍被 8h/24h 长跑、签名、Win11 与 QtBluetooth 重连句柄问题阻断（详见 [pc/docs/m7-report.md](pc/docs/m7-report.md)） |
+| Android | Kotlin / Compose / Gradle 多模块 | **0.42.0**：画布磁贴板（PC 编辑自由画布磁贴，手机只展示/点按），协议 v2.2 |
+| PC | C++20 / Qt 6.8.3 / CMake / MSVC | **0.42.0**：磁贴编辑器 + 协议 v2.2；M1–M7 完成；GA 仍被 8h/24h 长跑、签名、Win11 与 QtBluetooth 重连句柄问题阻断（详见 [pc/docs/m7-report.md](pc/docs/m7-report.md)） |
 
 > 旧 .NET PC Agent 已冻结在 `net` 分支（最后一个 .NET 提交 `c98d00e`）。`main` 的 `pc/`
 > 是 Qt/C++ 新实现；两端线协议一致（v2.0），Android 无需改动。
@@ -24,6 +24,9 @@ PC 声卡/麦克风、文件互传、任务栏镜像、共享文件夹**。
   会话列表未读排序、SQLite/Room 持久化、图片缩略图、后台通知（正文不含消息内容）；
   原文件页并入会话「文件」tab，PC 保留「共享」页。
 - **任务栏镜像**：手机画布 dock 显示 PC 任务栏图标，支持激活/最小化/关闭/启动（含确认）。
+- **磁贴板**：PC「磁贴」页编辑 Win10 式自由画布（多板/2–6 列/1×1–2×2/拖放网格吸附，允许空格），
+  磁贴动作=启动应用/
+  打开文件或文件夹/打开网址；手机画布组件绑定板并精确渲染，点按只回发 id，动作与校验在 PC。
 - **共享文件夹**：PC「共享」页配置根目录；手机浏览/下载/在 PC 打开；图片/文本预览；路径沙箱。
 - **音频**：PC→手机镜像/驱动双模式（IPolicyConfig 接管/还原/强杀恢复）；手机→PC 麦克风
   （MF AAC 解码 → WASAPI 写 CABLE Input）；文件/剪贴板互斥时自动暂停。
@@ -39,11 +42,11 @@ Android (Kotlin, Gradle)                          PC (C++20 / Qt6)
 ├─ core/bluetooth    RFCOMM 服务端                 ├─ st_domain     CoreExecutor/Session/MessageService/附件/ChatSessionBridge
 ├─ core/net          局域网 TCP/UDP 发现           ├─ st_host       AppController/LinkRunner/SQLite Repository/ChatController
 ├─ core/message      消息模型/文本分片/送达         ├─ st_platform   Windows 注入/剪贴板/任务栏/音频/文件夹
-├─ core/storage      Room 消息库                   ├─ st_ui         Qt Widgets 七页 UI（含消息页）+ UIA
+├─ core/storage      Room 消息库                   ├─ st_ui         Qt Widgets 八页 UI（含磁贴页）+ UIA
 ├─ core/attachments  附件队列（聊天+文件夹下载共用） └─ st_cli        CLI / probes / 测试
 ├─ feature/*         触摸板/快捷键/IME/画布/消息
 └─ app               会话控制器/前台服务/聊天装配
-                     └──── RFCOMM / TCP（协议 v2.0）────┘
+                     └──── RFCOMM / TCP（协议 v2.2）────┘
 ```
 
 PC 线程模型：**CoreExecutor 单写者**负责会话/服务状态机；RX、注入、剪贴板、任务栏、音频、
@@ -60,9 +63,9 @@ Bulk 四条车道。协议规范见 [docs/protocol.md](docs/protocol.md)。
 
 配对细节与 SDP 缓存约束见 [docs/pairing-guide.md](docs/pairing-guide.md)。
 
-### PC（Qt 0.41.0）
+### PC（Qt 0.42.0）
 
-- 便携包：`pc/out/SimpleTouchAgent-0.41.0-win64.zip`（由 `pc/package.bat` 生成），解压运行
+- 便携包：`pc/out/SimpleTouchAgent-0.42.0-win64.zip`（由 `pc/package.bat` 生成），解压运行
   `SimpleTouchAgent.exe`；配置位于 `%LOCALAPPDATA%\SimpleTouch\Agent`。
 - 或从源码构建（VS 2022 + CMake ≥3.25 + Ninja + Qt 6.8.3）：
 
@@ -72,7 +75,7 @@ build.bat release --test
 package.bat
 ```
 
-- UI 七页：连接 / 设置 / 消息 / 共享 / 剪贴板 / 日志 / 后续功能；托盘常驻，单实例。
+- UI 八页：连接 / 设置 / 消息 / 共享 / 剪贴板 / 磁贴 / 日志 / 后续功能；托盘常驻，单实例。
 - CLI/诊断：`st_agent.exe --ping|--session|--selftest|--probe ...`，完整命令见
   [pc/README.md](pc/README.md)。
 
@@ -99,7 +102,7 @@ package.bat
   - [docs/qt-rewrite-plan-v2.md](docs/qt-rewrite-plan-v2.md) —— PC 重构架构/并发/QoS/验收计划
   - [pc/docs/m7-report.md](pc/docs/m7-report.md) —— 硬化、fuzz/浸泡/重连/安全/打包与 GA 阻断项
   - [pc/docs/release-notes-0.40.0.md](pc/docs/release-notes-0.40.0.md) —— 发布说明与已知限制
-  - [design/pc-ui-mockup](design/pc-ui-mockup/) —— PC 端 MIUI 风格 Vue 3 视觉参考稿（六页基础稿 + 设计规范；0.40 消息页以 Qt 实现为准）
+  - [design/pc-ui-mockup](design/pc-ui-mockup/) —— PC 端 MIUI 风格 Vue 3 视觉参考稿（六页基础稿 + 设计规范；0.40 消息页、0.42 磁贴页以 Qt 实现为准）
   - `pc/docs/m1-report.md … m6-report.md`、`phase0-report.md` —— 各里程碑验收证据
 - **方案（已确认）**
   - [docs/message-channel-plan.md](docs/message-channel-plan.md) —— 双端「消息」页 + 文件传输并入设计 v0.3（协议 v2.0，决策已确认）

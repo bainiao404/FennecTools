@@ -17,6 +17,13 @@ object WorkspaceGeometry {
     /** 组件最大宽/高。 */
     const val WIDGET_MAX = 0.5f
 
+    /** 磁贴板最小宽/高（0.42.0：板内网格需要基本可读区）。 */
+    const val TILE_BOARD_MIN_W = 0.18f
+    const val TILE_BOARD_MIN_H = 0.12f
+
+    /** 磁贴板最大宽/高（可全屏，便于 4–6 列磁贴；其余组件仍受 [WIDGET_MAX] 约束）。 */
+    const val TILE_BOARD_MAX = 1.0f
+
     /** 触摸板最小宽（保可用手势区）。 */
     const val TOUCHPAD_MIN_W = 0.3f
 
@@ -57,9 +64,16 @@ object WorkspaceGeometry {
      * 画布无空位时回退按 [existingCount] 错开的默认落位（0.10.0 错位公式）。
      * 纯函数无 Android 依赖，JVM 单测覆盖。
      */
-    fun findDropPosition(occupied: List<LayoutRect>, w: Float, h: Float, existingCount: Int): LayoutRect {
-        val width = w.coerceIn(WIDGET_MIN, WIDGET_MAX)
-        val height = h.coerceIn(WIDGET_MIN, WIDGET_MAX)
+    fun findDropPosition(
+        occupied: List<LayoutRect>,
+        w: Float,
+        h: Float,
+        existingCount: Int,
+        maxW: Float = WIDGET_MAX,
+        maxH: Float = WIDGET_MAX,
+    ): LayoutRect {
+        val width = w.coerceIn(WIDGET_MIN, maxW)
+        val height = h.coerceIn(WIDGET_MIN, maxH)
         val maxIx = ((1f - width) / DROP_SCAN_STEP).toInt()
         val maxIy = ((1f - height) / DROP_SCAN_STEP).toInt()
         val candidates = mutableListOf<Triple<Float, Float, Float>>() // (x, y, 距中心距离平方)
@@ -114,11 +128,35 @@ object WorkspaceGeometry {
         is Clipboard -> widget.copy(rect = clampWidgetRect(widget.rect))
         // 文件夹（0.36.0）：几何钳制 + 模式/绑定/点按动作归一化
         is Folder -> widget.copy(rect = clampWidgetRect(widget.rect), config = widget.config.normalized())
+        // 磁贴板（0.42.0）：per-type 尺寸（可全屏）+ 绑定板归一化
+        is TileBoard -> widget.copy(
+            rect = clampWidgetRect(widget.rect, TILE_BOARD_MAX, TILE_BOARD_MAX,
+                TILE_BOARD_MIN_W, TILE_BOARD_MIN_H),
+            config = widget.config.normalized(),
+        )
     }
 
-    private fun clampWidgetRect(rect: LayoutRect): LayoutRect =
-        clampRect(rect, WIDGET_MIN, WIDGET_MIN).let {
-            LayoutRect(it.x, it.y, it.w.coerceIn(WIDGET_MIN, WIDGET_MAX), it.h.coerceIn(WIDGET_MIN, WIDGET_MAX))
+    /** 组件最小宽高（编辑缩放/落位共用；磁贴板可大于全局 0.5 上限）。 */
+    fun minSizeFor(widget: CanvasWidget): Pair<Float, Float> = when (widget) {
+        is TileBoard -> TILE_BOARD_MIN_W to TILE_BOARD_MIN_H
+        else -> WIDGET_MIN to WIDGET_MIN
+    }
+
+    /** 组件最大宽高（磁贴板 1.0，其余 0.5）。 */
+    fun maxSizeFor(widget: CanvasWidget): Pair<Float, Float> = when (widget) {
+        is TileBoard -> TILE_BOARD_MAX to TILE_BOARD_MAX
+        else -> WIDGET_MAX to WIDGET_MAX
+    }
+
+    private fun clampWidgetRect(
+        rect: LayoutRect,
+        maxW: Float = WIDGET_MAX,
+        maxH: Float = WIDGET_MAX,
+        minW: Float = WIDGET_MIN,
+        minH: Float = WIDGET_MIN,
+    ): LayoutRect =
+        clampRect(rect, minW, minH).let {
+            LayoutRect(it.x, it.y, it.w.coerceIn(minW, maxW), it.h.coerceIn(minH, maxH))
         }
 
     fun clampTouchpad(rect: LayoutRect): LayoutRect = clampRect(rect, TOUCHPAD_MIN_W, TOUCHPAD_MIN_H)

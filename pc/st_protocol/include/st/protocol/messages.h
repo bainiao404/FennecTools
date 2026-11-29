@@ -98,6 +98,40 @@ struct TaskbarIcon {
     std::vector<std::uint8_t> data;  // PNG chunk
 };
 
+// TILE_SYNC (v2.2): one fragment of the tile-board layout document. All fragments of
+// one revision share total/revision and are sent contiguously; FIN means the document
+// reached total bytes and is ready to parse.
+struct TileSync {
+    std::uint32_t revision = 0;
+    std::uint32_t total = 0;
+    std::uint16_t offset = 0;
+    bool fin = false;
+    std::vector<std::uint8_t> data;
+};
+
+struct TileAction {
+    std::string board_id;  // 32 lowercase hex
+    std::uint16_t tile_id = 0;
+};
+
+struct TileResult {
+    std::string board_id;
+    std::uint16_t tile_id = 0;
+    std::uint8_t result = 0;  // tile::result
+};
+
+struct TileIconRequest {
+    std::string icon_id;
+};
+
+struct TileIcon {
+    std::string icon_id;
+    std::uint32_t total = 0;
+    bool fin = false;
+    bool error = false;
+    std::vector<std::uint8_t> data;
+};
+
 struct ClipboardSet {
     bool fin = false;
     std::vector<std::uint8_t> data;  // UTF-8 bytes
@@ -477,7 +511,7 @@ struct Unknown {
 using Message = std::variant<
     Hello, Ready, MouseMove, MouseButton, MouseScroll, Key, Text, Hotkey, HotkeyKeys,
     GamepadTap, GamepadBtn, GamepadAxis, TaskbarSync, TaskbarAction, TaskbarIconRequest,
-    TaskbarIcon, ClipboardSet, MsgText, MsgDelivered, MsgFileOffer, MsgFileAccept,
+    TaskbarIcon, TileSync, TileAction, TileResult, TileIconRequest, TileIcon, ClipboardSet, MsgText, MsgDelivered, MsgFileOffer, MsgFileAccept,
     MsgFileData, MsgFileCancel, MsgFileResult, MsgTyping, AudioReq, AudioCfg, AudioData,
     AudioStat, AudioStop, ClipboardImage, ClipboardImageAck, ClipboardPaste,
     ClipboardPasteAck, MicReq, MicCfg, MicData, MicStat, MicStop, FolderSync,

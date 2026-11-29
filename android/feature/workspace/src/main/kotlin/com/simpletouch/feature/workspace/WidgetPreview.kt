@@ -265,3 +265,36 @@ internal fun FolderPreviewVisual(modifier: Modifier = Modifier) {
         }
     }
 }
+
+/** 磁贴板预览（0.42.0）：Win10 式 2×2 彩色磁贴网格，最后一块跨两列示意自由画布摆放。 */
+@Composable
+internal fun TileBoardPreviewVisual(modifier: Modifier = Modifier) {
+    val canvas = LocalCanvasColors.current
+    val shape = RoundedCornerShape(10.dp)
+    val colors = listOf(
+        Color(0xFF0078D4),
+        Color(0xFF8764B8),
+        Color(0xFF00B294),
+        Color(0xFFFF9F0A),
+    )
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(canvas.bg)
+            .background(canvas.glassStrong)
+            .border(1.dp, canvas.line, shape)
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Box(Modifier.size(13.dp).clip(RoundedCornerShape(2.dp)).background(colors[0]))
+                Box(Modifier.size(13.dp).clip(RoundedCornerShape(2.dp)).background(colors[1]))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                Box(Modifier.size(13.dp).clip(RoundedCornerShape(2.dp)).background(colors[2]))
+                Box(Modifier.size(13.dp).clip(RoundedCornerShape(2.dp)).background(colors[3]))
+            }
+        }
+    }
+}

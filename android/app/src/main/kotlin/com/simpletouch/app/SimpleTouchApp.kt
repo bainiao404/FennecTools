@@ -45,6 +45,10 @@ class SimpleTouchApp : Application(), MiThemeModeProvider {
     lateinit var folderThumbs: FolderThumbStore
         private set
 
+    /** 磁贴图标/动态图片仓库（0.42.0）：iconId PNG 磁盘缓存（跨会话稳定）。 */
+    lateinit var tileIcons: TileIconStore
+        private set
+
     override fun onCreate() {
         super.onCreate()
         session = SessionController(this)
@@ -95,6 +99,21 @@ class SimpleTouchApp : Application(), MiThemeModeProvider {
         }
         session.onFolderThumb = { thumbId, png -> folderThumbs.onThumbReceived(thumbId, png) }
         session.folder.onActionResult = { action, result -> showFolderActionResult(action, result) }
+
+        // 0.42.0 磁贴板：图标拉取 + 动作结果 Toast + 断线清失败集合
+        tileIcons = TileIconStore(this) { iconId ->
+            if (session.peerCaps.value.tiles) {
+                session.channel.value?.send(InputEvent.TileIconRequest(iconId))
+            }
+        }
+        session.onTileIcon = { iconId, png -> tileIcons.onIconReceived(iconId, png) }
+        session.onTileIconError = { iconId -> tileIcons.onIconError(iconId) }
+        session.onTileSessionReset = { tileIcons.clearFailures() }
+        session.tile.onResult = { _, _, result ->
+            TileBoardController.resultText(result)?.let { text ->
+                Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+            }
+        }
     }
 
     /** 文件夹动作结果 Toast（0.36.0；控制器回调保证主线程）。 */

@@ -32,6 +32,7 @@
 #include "st/domain/ports/i_mic_stream_port.h"
 #include "st/domain/ports/i_gamepad.h"
 #include "st/domain/ports/i_taskbar_port.h"
+#include "st/domain/tiles/tile_session.h"
 #include "st/protocol/constants.h"
 #include "st/protocol/messages.h"
 #include "st/transport/frame_writer.h"
@@ -47,7 +48,7 @@ public:
             const IGamepad* gamepad = nullptr, ITaskbarPort* taskbar = nullptr,
             IAudioStreamPort* audio = nullptr, IMicStreamPort* mic = nullptr,
             FolderHost folder_host = {}, MessageRepository* message_repository = nullptr,
-            QObject* parent = nullptr);
+            TileHost tile_host = {}, QObject* parent = nullptr);
     ~Session() override;
 
     void setMoveScale(double scale);
@@ -72,6 +73,8 @@ public:
     void notifyFolderRootsChanged();
     // Core thread: a watched root changed on disk; forwards the path to the sync session.
     void notifyFolderRootsChanged(const QString& changed_path);
+    // Core thread: PC tile layout saved; resend TILE_SYNC when the phone is connected.
+    void notifyTilesChanged();
 
     // Core thread: link is connected; sends HELLO and arms the 5s handshake timeout.
     void start(const QString& local_name = QStringLiteral("SimpleTouch.PC"),
@@ -231,6 +234,7 @@ private:
     std::unique_ptr<ChatSessionBridge> chat_;
     std::unique_ptr<FolderSession> folder_session_;
     std::unique_ptr<FolderSyncSession> folder_sync_;
+    std::unique_ptr<TileSession> tile_session_;
     QString peer_key_;
     QString peer_name_;
     QString file_save_dir_;
