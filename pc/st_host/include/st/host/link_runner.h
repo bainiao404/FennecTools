@@ -38,6 +38,8 @@ class Session;
 
 namespace st::host {
 
+class FrameWriterSender;
+
 enum class LinkState { Idle, Connecting, Connected, Reconnecting, Stopped };
 
 struct LinkConfig {
@@ -168,6 +170,7 @@ private:
 
     std::unique_ptr<st::transport::RfcommTransport> transport_;
     std::unique_ptr<st::transport::FrameWriter> writer_;
+    std::unique_ptr<FrameWriterSender> sender_;
     std::unique_ptr<st::domain::Session> session_;
     std::atomic<std::uint64_t> generation_{0};
 

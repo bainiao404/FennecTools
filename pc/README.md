@@ -71,7 +71,7 @@ package.bat
   set ST_SOAK_SECONDS=120
   out\build\release\bin\st_tests.exe -tc="*soak*"
   ```
-- 分层依赖门禁（Python 3，`--strict` 仅放行脚本内的已知基线）：
+- 分层依赖门禁（Python 3，当前零基线，`--strict` 应直接通过）：
   ```bat
   python tools\check_layers.py --strict
   ```

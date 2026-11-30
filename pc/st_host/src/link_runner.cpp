@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "st/domain/session.h"
+#include "st/host/frame_writer_sender.h"
 #include "st/transport/frame_writer.h"
 #include "st/transport/rfcomm_transport.h"
 
@@ -251,7 +252,8 @@ void LinkRunner::createLink() {
     transport_ = std::make_unique<st::transport::RfcommTransport>();
     writer_ = std::make_unique<st::transport::FrameWriter>();
     writer_->start(*transport_);
-    session_ = std::make_unique<st::domain::Session>(core_, *writer_, injection_, &hotkeys_,
+    sender_ = std::make_unique<FrameWriterSender>(*writer_);
+    session_ = std::make_unique<st::domain::Session>(core_, *sender_, injection_, &hotkeys_,
                                                      clipboard_, gamepad_, taskbar_, audio_,
                                                      mic_, folder_host_, messages_, tile_host_);
     const QString peer_key = QStringLiteral("bt:") +
@@ -406,6 +408,7 @@ void LinkRunner::finalizeLink(bool graceful, const QString& reason, std::uint8_t
     core_.flush(std::chrono::milliseconds(500));
 
     session_.reset();
+    sender_.reset();
     writer_.reset();
     transport_.reset();
     finalizing_ = false;

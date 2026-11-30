@@ -96,8 +96,7 @@ TEST_CASE("chat controller: send handlers receive peer key and validate files") 
             if (error != nullptr) error->clear();
             return true;
         },
-        [&](const QString& peer, const QString& path, const QString& caption,
-            QString* error) {
+        [&](const QString&, const QString& path, const QString&, QString* error) {
             sent_path = path;
             if (error != nullptr) error->clear();
             return true;

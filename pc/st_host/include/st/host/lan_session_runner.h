@@ -37,6 +37,8 @@ class Session;
 
 namespace st::host {
 
+class FrameWriterSender;
+
 class LanSessionRunner : public QObject {
     Q_OBJECT
 
@@ -121,6 +123,7 @@ private:
     st::transport::TcpTransport* transport_ = nullptr;
     std::function<void(st::transport::TcpTransport*)> dispose_transport_;
     std::unique_ptr<st::transport::FrameWriter> writer_;
+    std::unique_ptr<FrameWriterSender> sender_;
     std::unique_ptr<st::domain::Session> session_;
     std::vector<st::protocol::ParsedFrame> pending_frames_;
     QString device_id_;

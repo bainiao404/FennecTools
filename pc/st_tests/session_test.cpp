@@ -14,6 +14,7 @@
 #include "st/domain/core_executor.h"
 #include "st/domain/inject_worker.h"
 #include "st/domain/session.h"
+#include "st/host/frame_writer_sender.h"
 #include "st/transport/frame_writer.h"
 #include "test_support.h"
 
@@ -58,6 +59,7 @@ class SessionHarness {
 public:
     RecordingSink sink;
     st::transport::FrameWriter writer;
+    st::host::FrameWriterSender sender;
     RecordingInjector injector;
     FakeGamepad gamepad;
     st::domain::InjectWorker worker;
@@ -75,12 +77,13 @@ public:
 
     SessionHarness()
         : writer(),
+          sender(writer),
           worker(injector, &gamepad),
           core(),
           hotkeys(st::domain::HotkeyMap::loadOrCreate(QString())),
           clipboard(),
           taskbar(),
-          session(core, writer, worker, &hotkeys, &clipboard, &gamepad, &taskbar, &audio,
+          session(core, sender, worker, &hotkeys, &clipboard, &gamepad, &taskbar, &audio,
                     &mic) {
         audio.setAvailable(false);
         mic.setAvailable(false);

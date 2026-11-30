@@ -18,6 +18,7 @@
 #include "st/domain/core_executor.h"
 #include "st/domain/inject_worker.h"
 #include "st/domain/session.h"
+#include "st/host/frame_writer_sender.h"
 #include "st/transport/frame_writer.h"
 #include "test_support.h"
 
@@ -59,6 +60,7 @@ TEST_CASE("soak: optional session endurance run") {
 
     st::test::RecordingSink sink;
     st::transport::FrameWriter writer;
+    st::host::FrameWriterSender sender(writer);
     st::test::RecordingInjector injector;
     st::test::FakeGamepad gamepad;
     st::domain::InjectWorker worker(injector, &gamepad);
@@ -69,7 +71,7 @@ TEST_CASE("soak: optional session endurance run") {
     st::test::FakeAudioStreamPort audio;
     st::test::FakeMicStreamPort mic;
     audio.setAvailable(true);
-    st::domain::Session session(core, writer, worker, &hotkeys, &clipboard, &gamepad,
+    st::domain::Session session(core, sender, worker, &hotkeys, &clipboard, &gamepad,
                                 &taskbar, &audio, &mic);
     writer.start(sink);
     worker.start();

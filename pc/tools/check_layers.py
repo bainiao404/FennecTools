@@ -52,12 +52,8 @@ ALLOWED: dict[str, set[str]] = {
 }
 
 # Current, explicitly owned exceptions. Key: (module, include path) -> reason.
-KNOWN_DEBT: dict[tuple[str, str], str] = {
-    (
-        "st_domain",
-        "st/transport/frame_writer.h",
-    ): "S2A: Session 仍直接持有 FrameWriter；改为 domain IFrameSink 后移除",
-}
+# Empty after S2A: Session now depends on st::domain::IMessageSender.
+KNOWN_DEBT: dict[tuple[str, str], str] = {}
 
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]')
 

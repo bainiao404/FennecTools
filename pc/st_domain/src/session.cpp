@@ -62,14 +62,14 @@ std::string image_fingerprint(const std::string& png) {
 
 }  // namespace
 
-Session::Session(CoreExecutor& core, st::transport::FrameWriter& writer,
+Session::Session(CoreExecutor& core, IMessageSender& sender,
                  InjectWorker& injector, const HotkeyMap* hotkeys, IClipboardPort* clipboard,
                  const IGamepad* gamepad, ITaskbarPort* taskbar, IAudioStreamPort* audio,
                  IMicStreamPort* mic, FolderHost folder_host,
                  MessageRepository* message_repository, TileHost tile_host, QObject* parent)
     : QObject(parent),
       core_(core),
-      writer_(writer),
+      sender_(sender),
       injector_(injector),
       hotkeys_(hotkeys),
       clipboard_(clipboard),
@@ -135,8 +135,8 @@ Session::Session(CoreExecutor& core, st::transport::FrameWriter& writer,
             core_,
             [this](const st::protocol::Message& message) { sendControl(message); },
             [this](const st::protocol::Message& message) {
-                return writer_.send(message, st::transport::Lane::Interactive) ==
-                       st::transport::SendStatus::Queued;
+                return sender_.send(message, st::domain::SendLane::Interactive) ==
+                       st::domain::SendStatus::Queued;
             },
             std::move(tile_host));
     }
@@ -227,11 +227,11 @@ Session::Session(CoreExecutor& core, st::transport::FrameWriter& writer,
             if (!guard || !guard->handshake_done_ || guard->closed_) return;
             const st::protocol::MicStat stat{buffered, underruns, dropped};
             if (core_ptr->isCoreThread()) {
-                guard->writer_.send(stat, st::transport::Lane::Interactive);
+                guard->sender_.send(stat, st::domain::SendLane::Interactive);
             } else {
                 core_ptr->post([guard, stat]() {
                     if (!guard || guard->closed_ || !guard->handshake_done_) return;
-                    guard->writer_.send(stat, st::transport::Lane::Interactive);
+                    guard->sender_.send(stat, st::domain::SendLane::Interactive);
                 });
             }
         });
@@ -540,8 +540,8 @@ void Session::updateLanInfo(std::optional<st::protocol::LanInfo> info) {
 void Session::sendLanInfo() {
     if (!lan_info_.has_value()) return;
     if (!handshake_done_ || closed_) return;
-    if (writer_.send(*lan_info_, st::transport::Lane::Control) !=
-        st::transport::SendStatus::Queued) {
+    if (sender_.send(*lan_info_, st::domain::SendLane::Control) !=
+        st::domain::SendStatus::Queued) {
         qWarning() << "[session] LAN_INFO enqueue failed";
         return;
     }
@@ -998,12 +998,12 @@ void Session::sendClipboardFrame(std::uint64_t generation) {
 
     const bool fin = push_index_ + 1 == push_frames_.size();
     st::protocol::ClipboardSet message{fin, push_frames_[push_index_]};
-    const auto status = writer_.send(
-        message, st::transport::Lane::Interactive,
-        [this, generation](st::transport::WriteStatus written) {
+    const auto status = sender_.send(
+        message, st::domain::SendLane::Interactive,
+        [this, generation](st::domain::WriteStatus written) {
             core_.post([this, generation, written]() {
                 if (closed_ || generation != push_generation_) return;
-                if (written == st::transport::WriteStatus::Ok) {
+                if (written == st::domain::WriteStatus::Ok) {
                     ++push_index_;
                     sendClipboardFrame(generation);
                     return;
@@ -1018,9 +1018,9 @@ void Session::sendClipboardFrame(std::uint64_t generation) {
             });
         });
 
-    if (status == st::transport::SendStatus::Queued) return;
-    if (status == st::transport::SendStatus::Busy ||
-        status == st::transport::SendStatus::Backpressured) {
+    if (status == st::domain::SendStatus::Queued) return;
+    if (status == st::domain::SendStatus::Busy ||
+        status == st::domain::SendStatus::Backpressured) {
         core_.postAfter(kClipboardRetryDelay,
                         [this, generation]() { sendClipboardFrame(generation); });
         return;
@@ -1118,12 +1118,12 @@ void Session::sendClipboardImageFrame(std::uint64_t generation) {
         reinterpret_cast<const std::uint8_t*>(image_png_.data() + image_offset_),
         reinterpret_cast<const std::uint8_t*>(image_png_.data() + image_offset_ + chunk));
 
-    const auto status = writer_.send(
-        message, st::transport::Lane::Interactive,
-        [this, generation, chunk](st::transport::WriteStatus written) {
+    const auto status = sender_.send(
+        message, st::domain::SendLane::Interactive,
+        [this, generation, chunk](st::domain::WriteStatus written) {
             core_.post([this, generation, chunk, written]() {
                 if (closed_ || generation != image_generation_) return;
-                if (written == st::transport::WriteStatus::Ok) {
+                if (written == st::domain::WriteStatus::Ok) {
                     image_offset_ += chunk;
                     sendClipboardImageFrame(generation);
                     return;
@@ -1139,9 +1139,9 @@ void Session::sendClipboardImageFrame(std::uint64_t generation) {
                 emit clipboardPushFinished(false, QStringLiteral("链路写入失败"));
             });
         });
-    if (status == st::transport::SendStatus::Queued) return;
-    if (status == st::transport::SendStatus::Busy ||
-        status == st::transport::SendStatus::Backpressured) {
+    if (status == st::domain::SendStatus::Queued) return;
+    if (status == st::domain::SendStatus::Busy ||
+        status == st::domain::SendStatus::Backpressured) {
         core_.postAfter(kClipboardRetryDelay,
                         [this, generation]() { sendClipboardImageFrame(generation); });
         return;
@@ -1346,8 +1346,8 @@ void Session::handleTaskbarIcon(std::string icon_id, std::optional<std::string> 
         icon.fin = fin;
         icon.data.assign(reinterpret_cast<const std::uint8_t*>(data.data() + offset),
                          reinterpret_cast<const std::uint8_t*>(data.data() + offset + chunk));
-        const auto status = writer_.send(icon, st::transport::Lane::Interactive);
-        if (status != st::transport::SendStatus::Queued) {
+        const auto status = sender_.send(icon, st::domain::SendLane::Interactive);
+        if (status != st::domain::SendStatus::Queued) {
             qWarning() << "[session] TASKBAR_ICON enqueue failed:"
                        << static_cast<int>(status);
             return;
@@ -1420,13 +1420,13 @@ void Session::sendAudioConfig(AudioStreamInfo info, int attempt) {
     cfg.channels = static_cast<std::uint8_t>(info.channels);
     cfg.bitrate_kbps = static_cast<std::uint16_t>(info.bitrate_kbps);
     cfg.asc.assign(info.asc.begin(), info.asc.end());
-    const auto status = writer_.send(cfg, st::transport::Lane::Control);
-    if (status == st::transport::SendStatus::Queued) {
+    const auto status = sender_.send(cfg, st::domain::SendLane::Control);
+    if (status == st::domain::SendStatus::Queued) {
         audio_cfg_sent_ = true;
         return;
     }
-    if ((status == st::transport::SendStatus::Busy ||
-         status == st::transport::SendStatus::Backpressured) &&
+    if ((status == st::domain::SendStatus::Busy ||
+         status == st::domain::SendStatus::Backpressured) &&
         attempt < 5) {
         core_.postAfter(kClipboardRetryDelay, [this, info = std::move(info), attempt]() mutable {
             sendAudioConfig(std::move(info), attempt + 1);
@@ -1450,8 +1450,8 @@ void Session::handleAudioFrame(std::string aac) {
     st::protocol::AudioData message;
     message.data.assign(reinterpret_cast<const std::uint8_t*>(aac.data()),
                         reinterpret_cast<const std::uint8_t*>(aac.data() + aac.size()));
-    const auto status = writer_.send(message, st::transport::Lane::Interactive);
-    if (status == st::transport::SendStatus::Queued) {
+    const auto status = sender_.send(message, st::domain::SendLane::Interactive);
+    if (status == st::domain::SendStatus::Queued) {
         ++audio_frames_;
         if (audio_frames_ == 1 || audio_frames_ % 500 == 0) {
             qInfo() << "[session] AUDIO_DATA frames=" << audio_frames_
@@ -1596,22 +1596,22 @@ void Session::resetMicState() {
 
 bool Session::sendFileData(const st::protocol::Message& message,
                            std::function<void(bool)> completion) {
-    const auto status = writer_.send(
-        message, st::transport::Lane::Interactive,
-        [this, completion = std::move(completion)](st::transport::WriteStatus written) {
+    const auto status = sender_.send(
+        message, st::domain::SendLane::Interactive,
+        [this, completion = std::move(completion)](st::domain::WriteStatus written) {
             core_.post([completion = std::move(completion), written]() {
                 if (completion) {
-                    completion(written == st::transport::WriteStatus::Ok);
+                    completion(written == st::domain::WriteStatus::Ok);
                 }
             });
         });
-    return status == st::transport::SendStatus::Queued;
+    return status == st::domain::SendStatus::Queued;
 }
 
 void Session::sendControl(const st::protocol::Message& message, int attempt) {
-    const auto status = writer_.send(message, st::transport::Lane::Control);
-    if (status == st::transport::SendStatus::Queued) return;
-    if (status == st::transport::SendStatus::Backpressured && !closed_ && attempt < 5) {
+    const auto status = sender_.send(message, st::domain::SendLane::Control);
+    if (status == st::domain::SendStatus::Queued) return;
+    if (status == st::domain::SendStatus::Backpressured && !closed_ && attempt < 5) {
         core_.postAfter(kControlRetryDelay, [this, message, attempt]() {
             if (!closed_) sendControl(message, attempt + 1);
         });

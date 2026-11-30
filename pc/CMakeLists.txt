@@ -80,6 +80,7 @@ add_library(st_domain STATIC
     st_domain/include/st/domain/screen_time/screen_time_limit_evaluator.h
     st_domain/include/st/domain/screen_time/screen_time_break_evaluator.h
     st_domain/include/st/domain/session.h
+    st_domain/include/st/domain/ports/i_message_sender.h
     st_domain/include/st/domain/core_executor.h
     st_domain/include/st/domain/inject_worker.h
     st_domain/include/st/domain/config/hotkey_map.h
@@ -87,7 +88,7 @@ add_library(st_domain STATIC
     st_domain/include/st/domain/config/agent_settings.h
 )
 target_include_directories(st_domain PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/st_domain/include")
-target_link_libraries(st_domain PUBLIC st_transport st_protocol Qt6::Core)
+target_link_libraries(st_domain PUBLIC st_protocol Qt6::Core)
 target_compile_features(st_domain PUBLIC cxx_std_20)
 if(MSVC)
     target_compile_options(st_domain PRIVATE /W4 /WX)
@@ -147,6 +148,7 @@ endif()
 
 add_library(st_host STATIC
     st_host/src/link_runner.cpp
+    st_host/src/frame_writer_sender.cpp
     st_host/src/app_controller.cpp
     st_host/src/lan_auth.cpp
     st_host/src/lan_server.cpp
@@ -165,6 +167,7 @@ add_library(st_host STATIC
     st_host/include/st/host/screen_time/sqlite_screen_time_repository.h
     st_host/include/st/host/screen_time/screen_time_service.h
     st_host/include/st/host/link_runner.h
+    st_host/include/st/host/frame_writer_sender.h
     st_host/include/st/host/app_controller.h
     st_host/include/st/host/audio_stream_service.h
     st_host/include/st/host/mic_stream_service.h

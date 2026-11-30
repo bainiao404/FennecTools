@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "st/domain/session.h"
+#include "st/host/frame_writer_sender.h"
 #include "st/transport/frame_writer.h"
 #include "st/transport/lan/tcp_transport.h"
 
@@ -93,8 +94,9 @@ bool LanSessionRunner::start(st::transport::TcpTransport* transport, QString dev
 
     writer_ = std::make_unique<st::transport::FrameWriter>();
     writer_->start(*transport_);
+    sender_ = std::make_unique<FrameWriterSender>(*writer_);
     session_ = std::make_unique<st::domain::Session>(
-        core_, *writer_, injection_, &hotkeys_, clipboard_, gamepad_, taskbar_, audio_,
+        core_, *sender_, injection_, &hotkeys_, clipboard_, gamepad_, taskbar_, audio_,
         mic_, folder_host_, messages_, tile_host_);
     session_->setPeerIdentity(QStringLiteral("lan:") + device_id_, device_name_);
     session_->setMoveScale(move_scale);
@@ -376,6 +378,7 @@ void LanSessionRunner::finalize(bool graceful, const QString& reason,
     core_.flush(300ms);
 
     session_.reset();
+    sender_.reset();
     writer_.reset();
     transport_ = nullptr;
     pending_frames_.clear();

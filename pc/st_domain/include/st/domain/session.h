@@ -3,7 +3,8 @@
 // Threading contract (plan v2 §4.1): every method except the constructor/accessors runs
 // on the CoreExecutor thread. Transport callbacks are bridged by the host into
 // handleFrame()/handleDisconnected(); nothing here touches a socket or blocks on I/O.
-// Sends go through the QoS FrameWriter (Control lane); input goes to InjectWorker.
+// Sends go through the domain IMessageSender port (host adapts QoS FrameWriter); input
+// goes to InjectWorker.
 #pragma once
 
 #include <QObject>
@@ -29,13 +30,13 @@
 #include "st/domain/messages/message_service.h"
 #include "st/domain/ports/i_clipboard_port.h"
 #include "st/domain/ports/i_audio_stream_port.h"
+#include "st/domain/ports/i_message_sender.h"
 #include "st/domain/ports/i_mic_stream_port.h"
 #include "st/domain/ports/i_gamepad.h"
 #include "st/domain/ports/i_taskbar_port.h"
 #include "st/domain/tiles/tile_session.h"
 #include "st/protocol/constants.h"
 #include "st/protocol/messages.h"
-#include "st/transport/frame_writer.h"
 
 namespace st::domain {
 
@@ -43,7 +44,7 @@ class Session : public QObject {
     Q_OBJECT
 
 public:
-    Session(CoreExecutor& core, st::transport::FrameWriter& writer, InjectWorker& injector,
+    Session(CoreExecutor& core, IMessageSender& sender, InjectWorker& injector,
             const HotkeyMap* hotkeys = nullptr, IClipboardPort* clipboard = nullptr,
             const IGamepad* gamepad = nullptr, ITaskbarPort* taskbar = nullptr,
             IAudioStreamPort* audio = nullptr, IMicStreamPort* mic = nullptr,
@@ -170,7 +171,7 @@ private:
     void handleAttachmentEvent(const AttachmentEvent& event);
 
     CoreExecutor& core_;
-    st::transport::FrameWriter& writer_;
+    IMessageSender& sender_;
     InjectWorker& injector_;
     const HotkeyMap* hotkeys_;      // owned by the host; outlives the session
     IClipboardPort* clipboard_;     // owned by the host; outlives the session
