@@ -33,7 +33,6 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
-#include <QPainter>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QProgressBar>
@@ -45,7 +44,6 @@
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStyle>
-#include <QSvgRenderer>
 #include <QTableWidget>
 #include <QScrollBar>
 #include <QTabWidget>
@@ -61,6 +59,7 @@
 
 #include "st/host/app_controller.h"
 #include "st/host/chat/chat_controller.h"
+#include "clipboard_page.h"
 #include "logs_page.h"
 #include "screen_time_page.h"
 #include "tile_editor_page.h"
@@ -546,63 +545,6 @@ QString format_size(qint64 bytes) {
         return QStringLiteral("%1 KB").arg(static_cast<double>(bytes) / 1024.0, 0, 'f', 1);
     }
     return QStringLiteral("%1 B").arg(bytes);
-}
-
-QPixmap tintedPixmap(const QString& name, const QColor& color, int size) {
-    QSvgRenderer renderer(QStringLiteral(":/ui/icons/%1.svg").arg(name));
-    QPixmap pixmap(size, size);
-    pixmap.fill(Qt::transparent);
-    if (!renderer.isValid()) return pixmap;
-    QPainter painter(&pixmap);
-    painter.setRenderHint(QPainter::Antialiasing, true);
-    renderer.render(&painter, QRectF(0, 0, size, size));
-    painter.setCompositionMode(QPainter::CompositionMode_SourceIn);
-    painter.fillRect(pixmap.rect(), color);
-    return pixmap;
-}
-
-QIcon tintedIcon(const QString& name, const QColor& color) {
-    return QIcon(tintedPixmap(name, color, 40));
-}
-
-QLabel* iconLabel(const QString& name, const QColor& color, int size = 20) {
-    auto* label = new QLabel();
-    label->setFixedSize(size, size);
-    label->setPixmap(tintedPixmap(name, color, size));
-    label->setAlignment(Qt::AlignCenter);
-    return label;
-}
-
-QFrame* makeDivider(QWidget* parent) {
-    auto* line = new QFrame(parent);
-    line->setObjectName(QStringLiteral("rowDivider"));
-    line->setFixedHeight(1);
-    return line;
-}
-
-QWidget* makeRow(QWidget* parent, const QString& icon, const QColor& color,
-                 const QString& title, const QString& subtitle, QWidget* trailing) {
-    auto* row = new QWidget(parent);
-    row->setMinimumHeight(56);
-    auto* h = new QHBoxLayout(row);
-    h->setContentsMargins(18, 12, 18, 12);
-    h->setSpacing(14);
-    if (!icon.isEmpty()) h->addWidget(iconLabel(icon, color));
-    auto* text = new QVBoxLayout();
-    text->setSpacing(2);
-    auto* titleLabel = new QLabel(title, row);
-    titleLabel->setObjectName(QStringLiteral("rowTitle"));
-    titleLabel->setAccessibleName(title);
-    text->addWidget(titleLabel);
-    if (!subtitle.isEmpty()) {
-        auto* subLabel = new QLabel(subtitle, row);
-        subLabel->setObjectName(QStringLiteral("rowSub"));
-        subLabel->setWordWrap(true);
-        text->addWidget(subLabel);
-    }
-    h->addLayout(text, 1);
-    if (trailing != nullptr) h->addWidget(trailing, 0, Qt::AlignVCenter);
-    return row;
 }
 
 QWidget* makeSegmentedRow(QWidget* parent, const QString& icon, const QColor& color,
@@ -2369,179 +2311,13 @@ void GateWindow::buildUi() {
 
     // 3: Clipboard
     {
-        auto* page = makePage(QStringLiteral("剪贴板"), QString(), 4, this, false);
-        auto* scroll = new QScrollArea(page);
-        scroll->setObjectName(QStringLiteral("clipboardScroll"));
-        scroll->setWidgetResizable(true);
-        scroll->setFrameShape(QFrame::NoFrame);
-        auto* content = new QWidget(scroll);
-        auto* columns = new QHBoxLayout(content);
-        columns->setContentsMargins(0, 0, 0, 0);
-        columns->setSpacing(18);
-        auto* left = new QWidget(content);
-        auto* left_layout = new QVBoxLayout(left);
-        left_layout->setContentsMargins(0, 0, 0, 0);
-        left_layout->setSpacing(18);
-        auto* right = new QWidget(content);
-        auto* right_layout = new QVBoxLayout(right);
-        right_layout->setContentsMargins(0, 0, 0, 0);
-        right_layout->setSpacing(18);
-        columns->addWidget(left, 3);
-        columns->addWidget(right, 2);
-        scroll->setWidget(content);
-        qobject_cast<QVBoxLayout*>(page->layout())->addWidget(scroll, 1);
-
-        auto* push_button = new QPushButton(QStringLiteral("立即推送"), page);
-        push_button->setObjectName(QStringLiteral("clipboardPushNowButton"));
-        push_button->setAccessibleName(QStringLiteral("立即推送当前剪贴板"));
-        push_button->setCursor(Qt::PointingHandCursor);
-        push_button->setIcon(tintedIcon(QStringLiteral("bolt"), QColor(Qt::white)));
-        push_button->setIconSize(QSize(15, 15));
-
-        // 当前剪贴板
-        auto* status_card = makeCard(page);
-        auto* status_layout = new QVBoxLayout(status_card);
-        status_layout->setContentsMargins(0, 0, 0, 14);
-        status_layout->setSpacing(0);
-        auto* status_trailing = new QWidget(status_card);
-        auto* status_trailing_layout = new QHBoxLayout(status_trailing);
-        status_trailing_layout->setContentsMargins(0, 0, 0, 0);
-        status_trailing_layout->setSpacing(8);
-        status_trailing_layout->addWidget(makeTag(QStringLiteral("实时"), "tagAccent"));
-        status_trailing_layout->addWidget(push_button);
-        status_layout->addWidget(makeCardSection(
-            status_card, QStringLiteral("当前剪贴板"), status_trailing));
-        clipStatusLabel_ = new QLabel(QStringLiteral("剪贴板端口: 启动中"), status_card);
-        clipStatusLabel_->setObjectName(QStringLiteral("clipboardStatusLabel"));
-        clipStatusLabel_->setAccessibleName(QStringLiteral("剪贴板状态"));
-        clipStatusLabel_->setWordWrap(true);
-        clipStatusLabel_->setContentsMargins(18, 4, 18, 8);
-        status_layout->addWidget(clipStatusLabel_);
-        clipCurrentLabel_ = new QLabel(QStringLiteral("当前剪贴板: 读取中…"), status_card);
-        clipCurrentLabel_->setObjectName(QStringLiteral("clipboardCurrentLabel"));
-        clipCurrentLabel_->setAccessibleName(QStringLiteral("当前剪贴板内容"));
-        clipCurrentLabel_->setWordWrap(true);
-        clipCurrentLabel_->setMinimumHeight(72);
-        clipCurrentLabel_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
-        auto* clip_preview_wrap = new QWidget(status_card);
-        auto* clip_wrap_layout = new QVBoxLayout(clip_preview_wrap);
-        clip_wrap_layout->setContentsMargins(18, 0, 18, 0);
-        auto* clip_preview = new QFrame(clip_preview_wrap);
-        clip_preview->setObjectName(QStringLiteral("clipPreview"));
-        auto* clip_preview_layout = new QVBoxLayout(clip_preview);
-        clip_preview_layout->setContentsMargins(14, 12, 14, 12);
-        clip_preview_layout->addWidget(clipCurrentLabel_);
-        clip_wrap_layout->addWidget(clip_preview);
-        status_layout->addWidget(clip_preview_wrap);
-        clipMetaLabel_ = new QLabel(status_card);
-        clipMetaLabel_->setObjectName(QStringLiteral("hintText"));
-        clipMetaLabel_->setContentsMargins(18, 8, 18, 0);
-        status_layout->addWidget(clipMetaLabel_);
-        left_layout->addWidget(status_card);
-
-        // 同步设置
-        auto* switch_card = makeCard(page);
-        auto* switch_layout = new QVBoxLayout(switch_card);
-        switch_layout->setContentsMargins(0, 0, 0, 14);
-        switch_layout->setSpacing(0);
-        switch_layout->addWidget(makeCardSection(switch_card, QStringLiteral("同步设置")));
-        clipTextCheck_ = new QCheckBox(switch_card);
-        clipTextCheck_->setObjectName(QStringLiteral("clipboardTextCheck"));
-        clipTextCheck_->setAccessibleName(QStringLiteral("文本同步"));
-        switch_layout->addWidget(makeRow(
-            switch_card, QStringLiteral("text"), QColor(QStringLiteral("#3482FF")),
-            QStringLiteral("文本同步"), QStringLiteral("PC 复制文本 → 手机剪贴板历史"),
-            clipTextCheck_));
-        switch_layout->addWidget(makeDivider(switch_card));
-        clipImageCheck_ = new QCheckBox(switch_card);
-        clipImageCheck_->setObjectName(QStringLiteral("clipboardImageCheck"));
-        clipImageCheck_->setAccessibleName(QStringLiteral("图片同步"));
-        switch_layout->addWidget(makeRow(
-            switch_card, QStringLiteral("image"), QColor(QStringLiteral("#FF9F0A")),
-            QStringLiteral("图片同步"), QStringLiteral("PC 复制图片 → PNG → 手机历史"),
-            clipImageCheck_));
-        switch_layout->addWidget(makeDivider(switch_card));
-        clipPushCheck_ = new QCheckBox(switch_card);
-        clipPushCheck_->setObjectName(QStringLiteral("clipboardPushCheck"));
-        clipPushCheck_->setAccessibleName(QStringLiteral("连接时补推"));
-        switch_layout->addWidget(makeRow(
-            switch_card, QStringLiteral("download"), QColor(QStringLiteral("#35C759")),
-            QStringLiteral("连接时补推当前剪贴板"),
-            QStringLiteral("一连上就能在手机端粘贴"), clipPushCheck_));
-        switch_layout->addWidget(makeDivider(switch_card));
-        clipMaxCombo_ = new QComboBox(switch_card);
-        clipMaxCombo_->setObjectName(QStringLiteral("clipboardMaxCombo"));
-        clipMaxCombo_->setAccessibleName(QStringLiteral("剪贴板图片上限"));
-        for (const int kb : {512, 1024, 2048, 4096}) {
-            clipMaxCombo_->addItem(QStringLiteral("%1 KB").arg(kb), kb);
-        }
-        clipMaxCombo_->setFixedWidth(140);
-        switch_layout->addWidget(makeRow(
-            switch_card, QStringLiteral("image"), QColor(QStringLiteral("#8A8D96")),
-            QStringLiteral("图片上限"),
-            QStringLiteral("超出上限的图片跳过（协议硬上限 4 MB）"), clipMaxCombo_));
-        left_layout->addWidget(switch_card);
-        left_layout->addStretch(1);
-
-        // 记录
-        auto* records_card = makeCard(page);
-        auto* records_layout = new QVBoxLayout(records_card);
-        records_layout->setContentsMargins(0, 0, 0, 12);
-        records_layout->setSpacing(0);
-        records_layout->addWidget(makeCardSection(records_card, QStringLiteral("推送记录")));
-        clipRecordsTable_ = new QTableWidget(0, 5, records_card);
-        clipRecordsTable_->setObjectName(QStringLiteral("clipboardRecordsTable"));
-        clipRecordsTable_->setAccessibleName(QStringLiteral("剪贴板推送记录"));
-        clipRecordsTable_->setHorizontalHeaderLabels({QStringLiteral("时间"),
-                                                      QStringLiteral("类型"),
-                                                      QStringLiteral("内容"),
-                                                      QStringLiteral("状态"),
-                                                      QStringLiteral("说明")});
-        clipRecordsTable_->horizontalHeader()->setSectionResizeMode(0,
-                                                                     QHeaderView::ResizeToContents);
-        clipRecordsTable_->horizontalHeader()->setSectionResizeMode(1,
-                                                                     QHeaderView::ResizeToContents);
-        clipRecordsTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-        clipRecordsTable_->horizontalHeader()->setSectionResizeMode(3,
-                                                                     QHeaderView::ResizeToContents);
-        clipRecordsTable_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
-        clipRecordsTable_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        clipRecordsTable_->verticalHeader()->setVisible(false);
-        clipRecordsTable_->verticalHeader()->setDefaultSectionSize(34);
-        clipRecordsTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        clipRecordsTable_->setMinimumHeight(360);
-        clipRecordsTable_->setShowGrid(false);
-        {
-            // QTableWidget 忽略自身 contentsMargins，用容器包裹实现内边距
-            auto* table_wrap = new QWidget(records_card);
-            auto* table_wrap_layout = new QVBoxLayout(table_wrap);
-            table_wrap_layout->setContentsMargins(18, 2, 18, 6);
-            table_wrap_layout->addWidget(clipRecordsTable_);
-            records_layout->addWidget(table_wrap);
-        }
-        right_layout->addWidget(records_card, 1);
-
-        if (controller_ != nullptr) {
-            connect(clipTextCheck_, &QCheckBox::toggled, this, [this](bool checked) {
-                controller_->setClipboardTextEnabled(checked);
-            });
-            connect(clipImageCheck_, &QCheckBox::toggled, this, [this](bool checked) {
-                controller_->setClipboardImageEnabled(checked);
-            });
-            connect(clipPushCheck_, &QCheckBox::toggled, this, [this](bool checked) {
-                controller_->setClipboardPushOnConnect(checked);
-            });
-            connect(clipMaxCombo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
-                    [this](int index) {
-                        controller_->setClipboardImageMaxKb(
-                            clipMaxCombo_->itemData(index).toInt());
-                    });
-            connect(push_button, &QPushButton::clicked, this, [this]() {
-                controller_->pushClipboardNow();
-                appendLog(QStringLiteral("剪贴板"), QStringLiteral("立即推送"));
-            });
-        }
-        stack_->addWidget(page);
+        clipboardPage_ = new ClipboardPage(
+            controller_,
+            [this](const QString& event, const QString& result) {
+                appendLog(event, result);
+            },
+            this);
+        stack_->addWidget(clipboardPage_);
     }
 
     // 5: Tiles (0.42.0)
@@ -2703,7 +2479,7 @@ void GateWindow::buildUi() {
         if (row == 3) refreshFilesUi();
         if (row == 4) {
             controller_->requestClipboardSnapshot();
-            refreshClipboardUi();
+            if (clipboardPage_ != nullptr) clipboardPage_->refresh();
         }
         if (row == 5 && tilePage_ != nullptr) tilePage_->refresh();
         if (row == 6 && screenTimePage_ != nullptr) screenTimePage_->refresh();
@@ -2898,7 +2674,7 @@ void GateWindow::showPage(int index) {
     if (index == 2) refreshChatUi();
     if (index == 4) {
         if (controller_ != nullptr) controller_->requestClipboardSnapshot();
-        refreshClipboardUi();
+        if (clipboardPage_ != nullptr) clipboardPage_->refresh();
     }
     if (index == 5 && tilePage_ != nullptr) tilePage_->refresh();
     if (index == 6 && screenTimePage_ != nullptr) screenTimePage_->refresh();
@@ -3037,9 +2813,9 @@ void GateWindow::wireController() {
     connect(controller_, &st::host::AppController::sharedFoldersChanged, this,
             [this]() { refreshFilesUi(); });
     connect(controller_, &st::host::AppController::clipboardRecordsChanged, this,
-            [this]() { refreshClipboardUi(); });
+            [this]() { if (clipboardPage_ != nullptr) clipboardPage_->refresh(); });
     connect(controller_, &st::host::AppController::clipboardSnapshotChanged, this,
-            [this](const QString&, const QString&) { refreshClipboardUi(); });
+            [this](const QString&, const QString&) { if (clipboardPage_ != nullptr) clipboardPage_->refresh(); });
     if (auto* chat = controller_->chatController()) {
         connect(chat, &st::host::ChatController::conversationsChanged, this,
                 [this]() { refreshChatUi(); });
@@ -3054,7 +2830,7 @@ void GateWindow::wireController() {
     refreshLanUi();
     refreshChatUi();
     refreshFilesUi();
-    refreshClipboardUi();
+    if (clipboardPage_ != nullptr) clipboardPage_->refresh();
 }
 
 void GateWindow::refreshControllerState() {
@@ -3279,83 +3055,6 @@ void GateWindow::refreshFileProgressUi() {
         state == static_cast<int>(st::domain::AttachmentState::Receiving);
     if (sendFileButton_ != nullptr) sendFileButton_->setEnabled(!in_flight);
     if (cancelFileButton_ != nullptr) cancelFileButton_->setEnabled(in_flight);
-}
-
-void GateWindow::refreshClipboardUi() {
-    if (controller_ == nullptr) return;
-    if (clipTextCheck_ != nullptr) {
-        const QSignalBlocker blocker(clipTextCheck_);
-        clipTextCheck_->setChecked(controller_->clipboardTextEnabled());
-    }
-    if (clipImageCheck_ != nullptr) {
-        const QSignalBlocker blocker(clipImageCheck_);
-        clipImageCheck_->setChecked(controller_->clipboardImageEnabled());
-    }
-    if (clipPushCheck_ != nullptr) {
-        const QSignalBlocker blocker(clipPushCheck_);
-        clipPushCheck_->setChecked(controller_->clipboardPushOnConnect());
-    }
-    if (clipMaxCombo_ != nullptr) {
-        const QSignalBlocker blocker(clipMaxCombo_);
-        const int index = clipMaxCombo_->findData(controller_->clipboardImageMaxKb());
-        if (index >= 0) clipMaxCombo_->setCurrentIndex(index);
-    }
-    if (clipStatusLabel_ != nullptr) {
-        const QString text =
-            QStringLiteral("剪贴板端口: %1 · 文本: %2 · 图片: %3 · 连接补推: %4")
-                .arg(controller_->clipboardPortReady() ? QStringLiteral("就绪")
-                                                       : QStringLiteral("不可用"),
-                     controller_->clipboardTextEnabled() ? QStringLiteral("开")
-                                                         : QStringLiteral("关"),
-                     controller_->clipboardImageEnabled() ? QStringLiteral("开")
-                                                          : QStringLiteral("关"),
-                     controller_->clipboardPushOnConnect() ? QStringLiteral("开")
-                                                           : QStringLiteral("关"));
-        clipStatusLabel_->setText(text);
-        clipStatusLabel_->setAccessibleName(text);
-    }
-    if (clipCurrentLabel_ != nullptr) {
-        QString text = QStringLiteral("空（或尚未读取）");
-        QString meta = QStringLiteral("等待剪贴板内容");
-        if (!controller_->clipboardTextPreview().isEmpty()) {
-            text = controller_->clipboardTextPreview();
-            const int chars = QApplication::clipboard()->text().size();
-            meta = QStringLiteral("文本 · %1 字符").arg(chars > 0 ? chars : text.size());
-        } else if (!controller_->clipboardImagePreview().isEmpty()) {
-            text = controller_->clipboardImagePreview();
-            meta = QStringLiteral("图片 · PNG");
-        }
-        clipCurrentLabel_->setText(text);
-        clipCurrentLabel_->setAccessibleName(text);
-        if (clipMetaLabel_ != nullptr) {
-            clipMetaLabel_->setText(meta);
-            clipMetaLabel_->setAccessibleName(QStringLiteral("剪贴板摘要: ") + meta);
-        }
-    }
-    if (clipRecordsTable_ != nullptr) {
-        const QSignalBlocker blocker(clipRecordsTable_);
-        clipRecordsTable_->setRowCount(0);
-        const auto records = controller_->clipboardRecords();
-        int row = 0;
-        for (const auto& record : records) {
-            clipRecordsTable_->insertRow(row);
-            clipRecordsTable_->setItem(row, 0, new QTableWidgetItem(record.time));
-            auto* kind_item = new QTableWidgetItem(record.kind);
-            kind_item->setForeground(QColor(QStringLiteral("#3482FF")));
-            clipRecordsTable_->setItem(row, 1, kind_item);
-            clipRecordsTable_->setItem(row, 2, new QTableWidgetItem(record.size));
-            auto* state_item = new QTableWidgetItem(record.state);
-            if (record.state.contains(QStringLiteral("完成")) ||
-                record.state.contains(QStringLiteral("成功"))) {
-                state_item->setForeground(QColor(QStringLiteral("#35C759")));
-            } else if (!record.state.isEmpty()) {
-                state_item->setForeground(QColor(QStringLiteral("#FF3B30")));
-            }
-            clipRecordsTable_->setItem(row, 3, state_item);
-            clipRecordsTable_->setItem(row, 4, new QTableWidgetItem(record.detail));
-            ++row;
-        }
-    }
 }
 
 void GateWindow::refreshLanUi() {

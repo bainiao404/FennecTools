@@ -34,6 +34,7 @@ class AppController;
 
 namespace st::ui {
 
+class ClipboardPage;
 class LogsPage;
 class ScreenTimePage;
 class TileEditorPage;
@@ -68,7 +69,6 @@ private:
     // Progress-only refresh: avoids rebuilding the folder/history tables for every
     // coalesced 32 KiB transfer step.
     void refreshFileProgressUi();
-    void refreshClipboardUi();
     void refreshChatUi();
     void refreshChatThread();
     void selectChatPeer(const QString& peer_key, const QString& peer_name,
@@ -97,6 +97,7 @@ private:
     QWidget* rail_ = nullptr;
     QLabel* titleStatusLabel_ = nullptr;
     QStackedWidget* stack_ = nullptr;
+    ClipboardPage* clipboardPage_ = nullptr;
     LogsPage* logsPage_ = nullptr;
     ScreenTimePage* screenTimePage_ = nullptr;
     TileEditorPage* tilePage_ = nullptr;
@@ -151,14 +152,6 @@ QPushButton* lanRemoveButton_ = nullptr;
     QCheckBox* folderSyncExecCheck_ = nullptr;
     QLabel* fileSaveDirLabel_ = nullptr;
     QTableWidget* fileHistoryTable_ = nullptr;
-    QCheckBox* clipTextCheck_ = nullptr;
-    QCheckBox* clipImageCheck_ = nullptr;
-    QCheckBox* clipPushCheck_ = nullptr;
-    QComboBox* clipMaxCombo_ = nullptr;
-    QLabel* clipStatusLabel_ = nullptr;
-    QLabel* clipMetaLabel_ = nullptr;
-    QLabel* clipCurrentLabel_ = nullptr;
-    QTableWidget* clipRecordsTable_ = nullptr;
     QListWidget* chatConversations_ = nullptr;
     QLabel* chatPeerName_ = nullptr;
     QLabel* chatPeerMeta_ = nullptr;
