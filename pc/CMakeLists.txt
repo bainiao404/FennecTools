@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(SimpleTouchAgent VERSION 0.42.0 LANGUAGES CXX)
+project(SimpleTouchAgent VERSION 0.44.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -72,6 +72,13 @@ add_library(st_domain STATIC
     st_domain/src/folders/folder_sync_session.cpp
     st_domain/src/tiles/tile_layout.cpp
     st_domain/src/tiles/tile_session.cpp
+    st_domain/src/screen_time/screen_time_tracker.cpp
+    st_domain/src/screen_time/screen_time_limit_evaluator.cpp
+    st_domain/src/screen_time/screen_time_break_evaluator.cpp
+    st_domain/include/st/domain/screen_time/screen_time_model.h
+    st_domain/include/st/domain/screen_time/screen_time_tracker.h
+    st_domain/include/st/domain/screen_time/screen_time_limit_evaluator.h
+    st_domain/include/st/domain/screen_time/screen_time_break_evaluator.h
     st_domain/include/st/domain/session.h
     st_domain/include/st/domain/core_executor.h
     st_domain/include/st/domain/inject_worker.h
@@ -124,10 +131,14 @@ add_library(st_platform STATIC
     st_platform/include/st/platform/tile_apps.h
     st_platform/src/vigem_gamepad.cpp
     st_platform/include/st/platform/vigem_gamepad.h
+    st_platform/src/desktop_monitor.cpp
+    st_platform/include/st/platform/desktop_monitor.h
+    st_platform/src/input_stats_monitor.cpp
+    st_platform/include/st/platform/input_stats_monitor.h
 )
 target_include_directories(st_platform PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/st_platform/include")
 target_link_libraries(st_platform PUBLIC st_domain Qt6::Gui shell32 dwmapi ole32 propsys user32 gdi32
-    mfplat mf mfuuid bcrypt)
+    mfplat mf mfuuid bcrypt wtsapi32 version uuid)
 target_compile_definitions(st_platform PRIVATE WIN32_LEAN_AND_MEAN)
 target_compile_features(st_platform PUBLIC cxx_std_20)
 if(MSVC)
@@ -146,9 +157,13 @@ add_library(st_host STATIC
     st_host/src/chat/sqlite_message_repository.cpp
     st_host/src/chat/thumbnail_service.cpp
     st_host/src/chat/chat_controller.cpp
+    st_host/src/screen_time/sqlite_screen_time_repository.cpp
+    st_host/src/screen_time/screen_time_service.cpp
     st_host/include/st/host/chat/chat_controller.h
     st_host/include/st/host/chat/sqlite_message_repository.h
     st_host/include/st/host/chat/thumbnail_service.h
+    st_host/include/st/host/screen_time/sqlite_screen_time_repository.h
+    st_host/include/st/host/screen_time/screen_time_service.h
     st_host/include/st/host/link_runner.h
     st_host/include/st/host/app_controller.h
     st_host/include/st/host/audio_stream_service.h
@@ -183,6 +198,10 @@ add_executable(st_agent_ui
     st_ui/gate_window.h
     st_ui/tile_editor_page.cpp
     st_ui/tile_editor_page.h
+    st_ui/screen_time_page.cpp
+    st_ui/screen_time_page.h
+    st_ui/input_heatmap_widgets.cpp
+    st_ui/input_heatmap_widgets.h
     st_ui/ui.qrc
     st_ui/agent.rc
     st_ui/SimpleTouchAgent.manifest
@@ -201,6 +220,7 @@ add_executable(st_tests
     st_tests/tile_codec_test.cpp
     st_tests/tile_layout_test.cpp
     st_tests/tile_session_test.cpp
+    st_tests/screen_time_test.cpp
     st_tests/platform_clipboard_test.cpp
     st_tests/core_executor_test.cpp
     st_tests/frame_writer_test.cpp
@@ -216,6 +236,7 @@ add_executable(st_tests
     st_tests/file_transfer_test.cpp
     st_tests/message_service_test.cpp
     st_tests/sqlite_message_repository_test.cpp
+    st_tests/sqlite_screen_time_repository_test.cpp
     st_tests/chat_session_bridge_test.cpp
     st_tests/chat_controller_test.cpp
     st_tests/thumbnail_service_test.cpp

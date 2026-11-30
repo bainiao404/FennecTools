@@ -8,6 +8,7 @@
 #include <QTemporaryDir>
 
 #include "st/domain/config/agent_settings.h"
+#include "st/domain/screen_time/screen_time_model.h"
 
 using st::domain::AgentSettings;
 
@@ -220,4 +221,96 @@ TEST_CASE("agent settings: M6 clipboard/file fields round-trip") {
     CHECK(object.value(QStringLiteral("clipboardImageMaxKb")).toInt() == 4096);
     CHECK(object.value(QStringLiteral("fileSaveDirectory")).toString() ==
           QStringLiteral("D:/Incoming"));
+}
+
+TEST_CASE("agent settings: screen time fields round-trip and sanitize") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    const auto path = QDir(dir.path()).filePath(QStringLiteral("settings.json"));
+    AgentSettings settings;
+    settings.screen_time_enabled = false;
+    settings.screen_time_idle_seconds = 60;
+    settings.screen_time_daily_goal_minutes = 480;
+    settings.screen_time_retention_days = 180;
+    settings.screen_time_input_stats_enabled = false;
+    settings.screen_time_input_heatmap_enabled = false;
+    settings.screen_time_quiet_enabled = true;
+    settings.screen_time_quiet_start = QStringLiteral("22:30");
+    settings.screen_time_quiet_end = QStringLiteral("07:15");
+    settings.screen_time_limits = {
+        {QStringLiteral("C:/Apps/Chrome.EXE"), QStringLiteral("Chrome"), 180, true},
+        {QStringLiteral("c:/apps/chrome.exe"), QStringLiteral("Duplicate"), 30, false},
+        {QString(), QStringLiteral("bad"), 10, true},
+        {QStringLiteral("C:/Apps/Code.exe"), QString(), 0, true},
+    };
+    settings.screen_time_break_reminders = {
+        {QStringLiteral("C:/Apps/Code.EXE"), QStringLiteral("VS Code"), 45},
+        {QStringLiteral("c:/apps/code.exe"), QStringLiteral("Duplicate"), 90},
+        {QStringLiteral("C:/Apps/Chrome.EXE"), QString(), 0},
+        {QString(), QStringLiteral("bad"), 30},
+    };
+    QString error;
+    REQUIRE(settings.save(path, &error));
+
+    const auto loaded = AgentSettings::loadOrCreate(path, &error);
+    CHECK(error.isEmpty());
+    CHECK(!loaded.screen_time_enabled);
+    CHECK(loaded.screen_time_idle_seconds == 60);
+    CHECK(loaded.screen_time_daily_goal_minutes == 480);
+    CHECK(loaded.screen_time_retention_days == 180);
+    CHECK(!loaded.screen_time_input_stats_enabled);
+    CHECK(!loaded.screen_time_input_heatmap_enabled);
+    CHECK(loaded.screen_time_quiet_enabled);
+    CHECK(loaded.screen_time_quiet_start == QStringLiteral("22:30"));
+    CHECK(loaded.screen_time_quiet_end == QStringLiteral("07:15"));
+    REQUIRE(loaded.screen_time_limits.size() == 2);
+    const QString chrome_key =
+        st::domain::normalize_screen_time_app_key(QStringLiteral("C:/Apps/Chrome.EXE"));
+    const QString code_key =
+        st::domain::normalize_screen_time_app_key(QStringLiteral("C:/Apps/Code.exe"));
+    CHECK(loaded.screen_time_limits[0].app_key == chrome_key);
+    CHECK(loaded.screen_time_limits[0].daily_minutes == 180);
+    CHECK(loaded.screen_time_limits[0].enabled);
+    CHECK(loaded.screen_time_limits[1].app_key == code_key);
+    CHECK(loaded.screen_time_limits[1].daily_minutes == 1);
+    CHECK(loaded.screen_time_limits[1].display_name == code_key);
+    REQUIRE(loaded.screen_time_break_reminders.size() == 2);
+    CHECK(loaded.screen_time_break_reminders[0].app_key == code_key);
+    CHECK(loaded.screen_time_break_reminders[0].display_name == QStringLiteral("VS Code"));
+    CHECK(loaded.screen_time_break_reminders[0].minutes == 45);
+    CHECK(loaded.screen_time_break_reminders[1].app_key == chrome_key);
+    CHECK(loaded.screen_time_break_reminders[1].display_name == chrome_key);
+    CHECK(loaded.screen_time_break_reminders[1].minutes == 1);  // clamp
+
+    QFile file(path);
+    REQUIRE(file.open(QIODevice::ReadOnly));
+    const auto object = QJsonDocument::fromJson(file.readAll()).object();
+    CHECK(object.value(QStringLiteral("screenTimeEnabled")).toBool() == false);
+    CHECK(object.value(QStringLiteral("screenTimeIdleSeconds")).toInt() == 60);
+    CHECK(object.value(QStringLiteral("screenTimeInputStatsEnabled")).toBool() == false);
+    CHECK(object.value(QStringLiteral("screenTimeInputHeatmapEnabled")).toBool() == false);
+    CHECK(object.value(QStringLiteral("screenTimeLimits")).toArray().size() == 2);
+    CHECK(object.value(QStringLiteral("screenTimeBreakReminders")).toArray().size() == 2);
+
+    QJsonObject invalid;
+    invalid.insert(QStringLiteral("screenTimeIdleSeconds"), 9999);
+    invalid.insert(QStringLiteral("screenTimeDailyGoalMinutes"), -5);
+    invalid.insert(QStringLiteral("screenTimeRetentionDays"), 999);
+    invalid.insert(QStringLiteral("screenTimeQuietStart"), QStringLiteral("9:00"));
+    invalid.insert(QStringLiteral("screenTimeQuietEnd"), QStringLiteral("25:00"));
+    invalid.insert(QStringLiteral("screenTimeLimits"), QJsonArray{QJsonObject{}});
+    invalid.insert(QStringLiteral("screenTimeBreakReminders"), QJsonArray{QJsonObject{}});
+    QFile overwrite(path);
+    REQUIRE(overwrite.open(QIODevice::WriteOnly | QIODevice::Truncate));
+    overwrite.write(QJsonDocument(invalid).toJson());
+    overwrite.close();
+    const auto sanitized = AgentSettings::loadOrCreate(path, &error);
+    CHECK(sanitized.screen_time_idle_seconds == 3600);
+    CHECK(sanitized.screen_time_daily_goal_minutes == 0);
+    CHECK(sanitized.screen_time_retention_days == 365);
+    CHECK(sanitized.screen_time_quiet_start == QStringLiteral("23:00"));
+    CHECK(sanitized.screen_time_quiet_end == QStringLiteral("07:00"));
+    CHECK(sanitized.screen_time_input_heatmap_enabled);  // additive key defaults on
+    CHECK(sanitized.screen_time_limits.isEmpty());
+    CHECK(sanitized.screen_time_break_reminders.isEmpty());  // default off
 }

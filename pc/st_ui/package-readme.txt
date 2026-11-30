@@ -1,5 +1,5 @@
-SimpleTouch Agent 0.42.0 (Qt 6.8.3, protocol v2.2)
-====================================================
+SimpleTouch Agent 0.44.0 (Qt 6.8.3, protocol v2.2 on this branch)
+================================================================
 
 Portable Windows x64 package. Extract to any folder and run SimpleTouchAgent.exe.
 No installer and no administrator rights are required.
@@ -16,7 +16,8 @@ Requirements
 Data
 ----
 Settings, hotkeys, LAN tokens, message history (messages.db), chat thumbnails, tile
-boards (tiles.json + tile-icons/), and route-recovery state live in:
+boards (tiles.json + tile-icons/), screen-time history (screen_time.db), and
+route-recovery state live in:
   %LOCALAPPDATA%\SimpleTouch\Agent
 Uninstalling/deleting the program folder does not remove this configuration.
 
@@ -29,6 +30,14 @@ First run
    over the local network.
 5. Open the "磁贴" page to build Win10-style tile boards; "保存并下发" pushes them to a
    connected phone immediately.
+6. Open the "时间" page for PC screen time (PC-only): today/week usage, per-app daily
+   limits with notifications, and quiet-hours reminders; an input card counts physical
+   keys/clicks/wheel/mouse movement. Keyboard and mouse heatmaps show per-key totals and
+   a coarse 128x72 virtual-desktop grid (no key content/sequences, raw coordinates or
+   paths; injected phone/automation input excluded). Optional per-app continuous-use
+   reminders (off by default) notify once when an app has been in the foreground for
+   a configured 1-480 minutes; switching apps or going idle restarts the timer. Data
+   stays local and reminders only notify; they never close/minimize apps.
 
 Protocol v2.2 is additive: 0.42 peers can still connect, but tile boards need both ends on 0.42.0 (TILE_* + caps.tiles). Older peers simply do not expose the tile widget.
 

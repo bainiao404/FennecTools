@@ -63,6 +63,7 @@
 #include "st/host/app_controller.h"
 #include "st/host/chat/chat_controller.h"
 #include "st/platform/audio_endpoints.h"
+#include "screen_time_page.h"
 #include "tile_editor_page.h"
 
 namespace st::ui {
@@ -125,7 +126,7 @@ QFrame#tipCard { background: #EAF2FF; border: none; border-radius: 20px; }
 #roadmapLabel { font-size: 12px; color: #777B85; }
 #sectionTitle { font-size: 17px; font-weight: 600; color: #17181C; }
 #rowTitle { font-size: 14px; font-weight: 500; color: #17181C; }
-#rowSub { font-size: 12px; color: #8A8D96; }
+#rowSub, #screenTimeKeyboardHeatStats, #screenTimePointerHeatStats { font-size: 12px; color: #8A8D96; }
 #configDirLabel, #audioStatusLabel, #micStatusLabel { font-size: 11px; color: #8A8D96; }
 #valueText { font-size: 12px; font-weight: 600; color: #5A5D66; }
 #muted { color: #8A8D96; font-size: 11px; }
@@ -139,11 +140,11 @@ QLabel#tagAccent { color: #3482FF; font-size: 11px; font-weight: 600; }
 QLabel#tagMuted { color: #8A8D96; font-size: 11px; font-weight: 600; }
 
 QPushButton { border: none; background: transparent; color: #5A5D66; font-size: 12px; }
-QPushButton#accent { background: #3482FF; color: #FFFFFF; border: 1px solid #3482FF;
+QPushButton#accent, QPushButton#screenTimeBreakSave { background: #3482FF; color: #FFFFFF; border: 1px solid #3482FF;
                      border-radius: 18px; padding: 9px 18px; font-size: 13px;
                      font-weight: 600; }
-QPushButton#accent:hover { background: #2574F5; }
-QPushButton#accent:disabled { background: #B9D3FF; color: #FFFFFF; }
+QPushButton#accent:hover, QPushButton#screenTimeBreakSave:hover { background: #2574F5; }
+QPushButton#accent:disabled, QPushButton#screenTimeBreakSave:disabled { background: #B9D3FF; color: #FFFFFF; }
 QPushButton#connectButton { background: #3482FF; color: #FFFFFF; border: 1px solid #3482FF;
                             border-radius: 18px; padding: 9px 20px; font-size: 13px;
                             font-weight: 600; }
@@ -362,8 +363,48 @@ QPushButton#chatAttach:hover { background: #EAF2FF; color: #3482FF; }
 QPushButton#chatAttach[pressed="true"] { background: #DCEAFF; }
 )";
 
+const char kQssScreenTime[] = R"(
+#screenTimeValue { font-size: 30px; font-weight: 700; color: #17181C; }
+#screenTimeGoal { font-size: 12px; color: #5A5D66; }
+#screenTimeMeta { font-size: 12px; color: #8A8D96; }
+#screenTimeLegend { font-size: 11px; color: #8A8D96; }
+#rankName { font-size: 13px; font-weight: 600; color: #17181C; }
+#rankMeta { font-size: 11px; color: #8A8D96; }
+#rankDuration { font-size: 12px; font-weight: 600; color: #5A5D66; }
+#rankPercent { font-size: 11px; color: #8A8D96; }
+#limitName { font-size: 13px; font-weight: 600; color: #17181C; }
+#limitMeta { font-size: 11px; color: #8A8D96; }
+#screenTimeEmpty { font-size: 12px; color: #8A8D96; padding: 18px 8px; }
+#screenTimeInputKey, #screenTimeInputClick, #screenTimeInputWheel, #screenTimeInputMove {
+    font-size: 22px; font-weight: 700; color: #17181C;
+}
+#inputLabel { font-size: 11px; color: #8A8D96; }
+#privacyNote { background: #F6F7FA; border-radius: 12px; padding: 10px;
+               color: #8A8D96; font-size: 11px; }
+QListWidget#screenTimeLimitList { background: transparent; border: none; outline: 0;
+                                 color: #17181C; font-size: 13px; }
+QListWidget#screenTimeLimitList::item { padding: 6px 8px; border-radius: 10px; }
+QListWidget#screenTimeLimitList::item:selected { background: #EAF2FF; color: #3482FF; }
+QPushButton#screenTimeSettingsButton, QPushButton#screenTimeAddLimitButton {
+    background: #FFFFFF; color: #3482FF; border: 1px solid #3482FF;
+    border-radius: 18px; padding: 8px 16px; font-size: 13px; font-weight: 600;
+}
+QPushButton#screenTimeSettingsButton:hover, QPushButton#screenTimeAddLimitButton:hover {
+    background: #EAF2FF;
+}
+QPushButton#screenTimeLimitBrowse { background: transparent; color: #3482FF;
+    border-radius: 10px; padding: 6px 8px; font-size: 12px; font-weight: 600; }
+QPushButton#screenTimeLimitBrowse:hover { background: #EAF2FF; }
+QPushButton#screenTimeAppDetailButton { background: transparent; color: #3482FF;
+    border-radius: 10px; padding: 6px 8px; font-size: 12px; font-weight: 600; }
+QPushButton#screenTimeAppDetailButton:hover { background: #EAF2FF; }
+QDialog { background: #F3F4F7; }
+QDialog QLabel { color: #17181C; }
+)";
+
 QString themeQss(bool dark) {
-    QString qss = QString::fromUtf8(kQss) + QString::fromUtf8(kQssChat);
+    QString qss = QString::fromUtf8(kQss) + QString::fromUtf8(kQssChat) +
+                  QString::fromUtf8(kQssScreenTime);
     if (!dark) return qss;
     // Targeted replacements avoid turning white button text or the slider knob dark.
     const std::pair<const char*, const char*> map[] = {
@@ -784,6 +825,7 @@ GateWindow::GateWindow(st::host::AppController* controller, QWidget* parent)
     darkTheme_ = ui_settings.value(QStringLiteral("dark"), false).toBool();
     setStyleSheet(themeQss(darkTheme_));
     buildUi();
+    if (screenTimePage_ != nullptr) screenTimePage_->setDarkTheme(darkTheme_);
     buildTray();
     if (controller_ != nullptr) {
         wireController();
@@ -981,14 +1023,16 @@ void GateWindow::buildUi() {
     const QStringList labels = {QStringLiteral("连接"), QStringLiteral("设置"),
                                 QStringLiteral("消息"), QStringLiteral("共享"),
                                 QStringLiteral("剪贴板"), QStringLiteral("磁贴"),
-                                QStringLiteral("日志"), QStringLiteral("后续功能")};
+                                QStringLiteral("时间"), QStringLiteral("日志"),
+                                QStringLiteral("后续功能")};
     const QStringList iconNames = {QStringLiteral("link"), QStringLiteral("settings"),
                                    QStringLiteral("note"), QStringLiteral("folder-open"),
                                    QStringLiteral("clipboard"), QStringLiteral("grid"),
-                                   QStringLiteral("terminal"), QStringLiteral("bolt")};
-    const QColor iconColors[8] = {QColor("#3482FF"), QColor("#8A8D96"), QColor("#00C2B2"),
+                                   QStringLiteral("clock"), QStringLiteral("terminal"),
+                                   QStringLiteral("bolt")};
+    const QColor iconColors[9] = {QColor("#3482FF"), QColor("#8A8D96"), QColor("#00C2B2"),
                                   QColor("#FF9F0A"), QColor("#35C759"), QColor("#3482FF"),
-                                  QColor("#A66BFF"), QColor("#00C2B2")};
+                                  QColor("#00C2B2"), QColor("#A66BFF"), QColor("#00C2B2")};
     for (int i = 0; i < labels.size(); ++i) {
         auto* item = new QListWidgetItem(labels[i], nav_);
         item->setSizeHint(QSize(0, 44));
@@ -1958,7 +2002,7 @@ void GateWindow::buildUi() {
         about_layout->addWidget(makeRow(
             about_card, QStringLiteral("info"), QColor(QStringLiteral("#8A8D96")),
             QStringLiteral("版本"), QStringLiteral("Windows 10 19044+ · Qt 6.8.3"),
-            makeTag(QStringLiteral("0.40.0"), "tagMuted")));
+            makeTag(QStringLiteral("0.44.0"), "tagMuted")));
         right_layout->addWidget(about_card);
         right_layout->addStretch(1);
 
@@ -2536,9 +2580,15 @@ void GateWindow::buildUi() {
         stack_->addWidget(tilePage_);
     }
 
-    // 6: Logs
+    // 6: Screen time (0.44.0, PC-only)
     {
-        auto* page = makePage(QStringLiteral("日志"), QString(), 6, this, false);
+        screenTimePage_ = new ScreenTimePage(controller_, this);
+        stack_->addWidget(screenTimePage_);
+    }
+
+    // 7: Logs
+    {
+        auto* page = makePage(QStringLiteral("日志"), QString(), 7, this, false);
         auto* layout = qobject_cast<QVBoxLayout*>(page->layout());
         auto* columns = new QWidget(page);
         auto* column_layout = new QHBoxLayout(columns);
@@ -2671,7 +2721,7 @@ void GateWindow::buildUi() {
             info_layout->addWidget(row);
         };
         add_info(QStringLiteral("版本"),
-                 QStringLiteral("0.42.0 · Qt %1").arg(QString::fromLatin1(qVersion())));
+                 QStringLiteral("0.44.0 · Qt %1").arg(QString::fromLatin1(qVersion())));
         add_info(QStringLiteral("协议"), QStringLiteral("v2.2 additive · 76 类消息"));
         add_info(QStringLiteral("连接"),
                  controller_ != nullptr
@@ -2728,9 +2778,9 @@ void GateWindow::buildUi() {
         stack_->addWidget(page);
     }
 
-    // 7: Roadmap
+    // 8: Roadmap
     {
-        auto* page = makePage(QStringLiteral("后续功能"), QStringLiteral("0.42.0 之后的候选能力与 GA 前必须闭合的工程项。"), 7, this);
+        auto* page = makePage(QStringLiteral("后续功能"), QStringLiteral("0.42.0 之后的候选能力与 GA 前必须闭合的工程项。"), 8, this);
         auto* layout = qobject_cast<QVBoxLayout*>(page->layout());
         auto* label = new QLabel(
             QStringLiteral("0.40.0 已交付消息中心（协议 v2.0）；以下为后续候选，"
@@ -2863,7 +2913,8 @@ void GateWindow::buildUi() {
         if (row < 0 || row >= stack_->count()) return;
         stack_->setCurrentIndex(row);
         if (controller_ == nullptr) return;
-        // 页面顺序：0 连接 / 1 设置 / 2 消息 / 3 共享 / 4 剪贴板 / 5 磁贴 / 6 日志 / 7 后续
+        // 页面顺序：0 连接 / 1 设置 / 2 消息 / 3 共享 / 4 剪贴板 /
+        // 5 磁贴 / 6 时间 / 7 日志 / 8 后续
         if (row == 2) refreshChatUi();
         if (row == 3) refreshFilesUi();
         if (row == 4) {
@@ -2871,6 +2922,7 @@ void GateWindow::buildUi() {
             refreshClipboardUi();
         }
         if (row == 5 && tilePage_ != nullptr) tilePage_->refresh();
+        if (row == 6 && screenTimePage_ != nullptr) screenTimePage_->refresh();
     };
     connect(nav_, &QListWidget::currentRowChanged, this, show_page);
     // UIA SelectionItemPattern.Select changes the selection but not always the current row;
@@ -3065,6 +3117,7 @@ void GateWindow::showPage(int index) {
         refreshClipboardUi();
     }
     if (index == 5 && tilePage_ != nullptr) tilePage_->refresh();
+    if (index == 6 && screenTimePage_ != nullptr) screenTimePage_->refresh();
 }
 
 void GateWindow::setDarkTheme(bool dark) {
@@ -3081,6 +3134,46 @@ void GateWindow::wireController() {
                 if (tray_ != nullptr && tray_->isVisible()) {
                     tray_->setToolTip(QStringLiteral("SimpleTouch Agent — ") + status);
                 }
+            });
+    connect(controller_, &st::host::AppController::screenTimeNotice, this,
+            [this](st::domain::ScreenTimeNotice notice) {
+                if (tray_ == nullptr || !tray_->isVisible()) return;
+                auto duration_text = [](qint64 ms) {
+                    const qint64 minutes = std::max<qint64>(0, ms) / 60000;
+                    if (minutes >= 60) {
+                        return QStringLiteral("%1 小时 %2 分")
+                            .arg(minutes / 60)
+                            .arg(minutes % 60);
+                    }
+                    return QStringLiteral("%1 分钟").arg(minutes);
+                };
+                QString body;
+                switch (notice.kind) {
+                    case st::domain::ScreenTimeNoticeKind::Limit80:
+                        body = QStringLiteral("%1 今日已用 %2，达到限额的 80%")
+                                   .arg(notice.app_name,
+                                        duration_text(notice.used_ms));
+                        break;
+                    case st::domain::ScreenTimeNoticeKind::Limit100:
+                        body = QStringLiteral("%1 今日已用 %2，已达到限额")
+                                   .arg(notice.app_name,
+                                        duration_text(notice.used_ms));
+                        break;
+                    case st::domain::ScreenTimeNoticeKind::DailyGoal:
+                        body = QStringLiteral("今日使用已达目标 %1")
+                                   .arg(duration_text(notice.limit_ms));
+                        break;
+                    case st::domain::ScreenTimeNoticeKind::QuietHours:
+                        body = QStringLiteral("停用时间已开始，建议休息。");
+                        break;
+                    case st::domain::ScreenTimeNoticeKind::BreakReminder:
+                        body = QStringLiteral("%1 已连续使用 %2，建议休息一下。")
+                                   .arg(notice.app_name,
+                                        duration_text(notice.used_ms));
+                        break;
+                }
+                tray_->showMessage(QStringLiteral("SimpleTouch · 屏幕时间"), body,
+                                   QSystemTrayIcon::Information, 4000);
             });
     connect(controller_, &st::host::AppController::connected, this,
             [this](const QString& peer, std::uint16_t, std::uint32_t caps) {
@@ -3675,6 +3768,7 @@ void GateWindow::refreshWindowIcons() {
 void GateWindow::applyTheme() {
     setStyleSheet(themeQss(darkTheme_));
     refreshWindowIcons();
+    if (screenTimePage_ != nullptr) screenTimePage_->setDarkTheme(darkTheme_);
     if (themeButton_ != nullptr) {
         themeButton_->setIcon(tintedIcon(darkTheme_ ? QStringLiteral("sun")
                                                    : QStringLiteral("moon"),

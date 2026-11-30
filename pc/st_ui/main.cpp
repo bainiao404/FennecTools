@@ -13,7 +13,7 @@
 #include "st/host/app_controller.h"
 
 #ifndef ST_APP_VERSION
-#define ST_APP_VERSION "0.42.0"
+#define ST_APP_VERSION "0.44.0"
 #endif
 
 int main(int argc, char** argv) {

@@ -27,6 +27,22 @@ struct AgentSharedFolder {
     bool sync_writable = false;  // v2.1: allow paired phone two-way sync writes
 };
 
+struct AgentScreenTimeLimit {
+    QString app_key;        // normalized absolute exe path (lowercase, backslash)
+    QString display_name;
+    int daily_minutes = 60;
+    bool enabled = true;
+};
+
+// Per-app continuous-use reminder (0.44.0 additive). No entries = feature off.
+struct AgentScreenTimeBreakReminder {
+    QString app_key;        // normalized absolute exe path (lowercase, backslash)
+    QString display_name;
+    int minutes = 45;       // continuous foreground threshold, 5..480
+
+    bool operator==(const AgentScreenTimeBreakReminder&) const = default;
+};
+
 struct AgentSettings {
     double move_scale = 1.0;
     QString device_name;
@@ -61,6 +77,21 @@ struct AgentSettings {
     bool mic_auto_takeover = false;
     QString mic_preferred_render;   // empty = first virtual render endpoint
     QString mic_preferred_capture;  // empty = pair by name/keyword
+
+    // Screen time (PC-only 0.44.0); additive keys, no settings version bump.
+    bool screen_time_enabled = true;
+    int screen_time_idle_seconds = 300;  // 0 = no idle pause (screen-on only)
+    int screen_time_daily_goal_minutes = 0;  // 0 = no goal
+    int screen_time_retention_days = 90;
+    bool screen_time_input_stats_enabled = true;  // aggregate key/mouse counts
+    // Per-key press totals + 128x72 virtual-desktop cells for the heatmaps (local only).
+    bool screen_time_input_heatmap_enabled = true;
+    bool screen_time_quiet_enabled = false;
+    QString screen_time_quiet_start = QStringLiteral("23:00");
+    QString screen_time_quiet_end = QStringLiteral("07:00");
+    QVector<AgentScreenTimeLimit> screen_time_limits;
+    // Empty = continuous-use reminders are off (default). Each entry opts in one app.
+    QVector<AgentScreenTimeBreakReminder> screen_time_break_reminders;
 
     static AgentSettings loadOrCreate(const QString& path, QString* error = nullptr);
     bool save(const QString& path, QString* error = nullptr) const;

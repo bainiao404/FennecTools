@@ -2,6 +2,7 @@
 // injection worker, clipboard port, ViGEm gamepad and the reconnect LinkRunner.
 #pragma once
 
+#include <QDate>
 #include <QObject>
 #include <QHash>
 #include <QString>
@@ -21,6 +22,7 @@
 #include "st/domain/inject_worker.h"
 #include "st/domain/folders/folder_session.h"
 #include "st/domain/ports/i_taskbar_port.h"
+#include "st/domain/screen_time/screen_time_model.h"
 #include "st/domain/tiles/tile_layout.h"
 #include "st/domain/tiles/tile_session.h"
 #include "st/platform/tile_icons.h"
@@ -47,6 +49,7 @@ class AudioStreamService;
 class MicStreamService;
 class SqliteMessageRepository;
 class ChatController;
+class ScreenTimeService;
 
 struct FileHistoryEntry {
     QString time;
@@ -215,6 +218,71 @@ public:
     void openConfigFolder();
     [[nodiscard]] QString diagnosticSummary() const;
 
+    // ---- Screen time (PC-only 0.44.0) ----
+    [[nodiscard]] ScreenTimeService* screenTimeService() const {
+        return screen_time_.get();
+    }
+    [[nodiscard]] bool screenTimeEnabled() const {
+        return settings_.screen_time_enabled;
+    }
+    void setScreenTimeEnabled(bool enabled);
+    [[nodiscard]] int screenTimeIdleSeconds() const {
+        return settings_.screen_time_idle_seconds;
+    }
+    void setScreenTimeIdleSeconds(int seconds);
+    [[nodiscard]] int screenTimeDailyGoalMinutes() const {
+        return settings_.screen_time_daily_goal_minutes;
+    }
+    void setScreenTimeDailyGoalMinutes(int minutes);
+    [[nodiscard]] int screenTimeRetentionDays() const {
+        return settings_.screen_time_retention_days;
+    }
+    void setScreenTimeRetentionDays(int days);
+    [[nodiscard]] bool screenTimeQuietEnabled() const {
+        return settings_.screen_time_quiet_enabled;
+    }
+    void setScreenTimeQuietEnabled(bool enabled);
+    [[nodiscard]] QString screenTimeQuietStart() const {
+        return settings_.screen_time_quiet_start;
+    }
+    [[nodiscard]] QString screenTimeQuietEnd() const {
+        return settings_.screen_time_quiet_end;
+    }
+    void setScreenTimeQuietWindow(const QString& start, const QString& end);
+    [[nodiscard]] st::domain::ScreenTimeToday screenTimeToday() const;
+    [[nodiscard]] QVector<st::domain::ScreenTimeDaySummary> screenTimeDays(
+        int count) const;
+    [[nodiscard]] QVector<st::domain::ScreenTimeAppUsage> screenTimeAppUsage(
+        const QDate& start, const QDate& end) const;
+    [[nodiscard]] QVector<st::domain::ScreenTimeInputDay> screenTimeInputDays(
+        int count) const;
+    [[nodiscard]] bool screenTimeInputStatsEnabled() const {
+        return settings_.screen_time_input_stats_enabled;
+    }
+    void setScreenTimeInputStatsEnabled(bool enabled);
+    [[nodiscard]] bool screenTimeInputHeatmapEnabled() const {
+        return settings_.screen_time_input_heatmap_enabled;
+    }
+    void setScreenTimeInputHeatmapEnabled(bool enabled);
+    [[nodiscard]] st::domain::ScreenTimeInputHeat screenTimeInputHeat(int days) const;
+    [[nodiscard]] double screenTimePointerAspect() const;
+    [[nodiscard]] QVector<st::domain::ScreenTimeLimit> screenTimeLimits() const;
+    bool setScreenTimeLimit(const QString& app_key, const QString& display_name,
+                            int daily_minutes, bool enabled,
+                            QString* error = nullptr);
+    bool removeScreenTimeLimit(const QString& app_key);
+    [[nodiscard]] QVector<st::domain::AgentScreenTimeBreakReminder>
+    screenTimeBreakReminders() const {
+        return settings_.screen_time_break_reminders;
+    }
+    bool setScreenTimeBreakReminder(const QString& app_key,
+                                    const QString& display_name, int minutes,
+                                    QString* error = nullptr);
+    bool removeScreenTimeBreakReminder(const QString& app_key);
+    void clearScreenTimeUsage();
+    [[nodiscard]] QString screenTimeDatabasePath() const;
+    [[nodiscard]] QString screenTimeLastError() const;
+
     // Stops the link and every host service. Idempotent; called from aboutToQuit.
     void shutdown();
 
@@ -236,6 +304,8 @@ signals:
     void tilesChanged();
     void clipboardRecordsChanged();
     void clipboardSnapshotChanged(QString textPreview, QString imagePreview);
+    void screenTimeChanged();
+    void screenTimeNotice(st::domain::ScreenTimeNotice notice);
     /// 蓝牙链路已排定退避重连（attempt/delay/maxRetries 供 UI 显示剩余秒数）
     void retryScheduled(int attempt, int delayMs, int maxRetries);
     void retryCleared();
@@ -301,6 +371,7 @@ private:
     std::unique_ptr<st::platform::FolderWatcherManager> folder_watcher_;
     std::unique_ptr<SqliteMessageRepository> message_repository_;
     std::unique_ptr<ChatController> chat_controller_;
+    std::unique_ptr<ScreenTimeService> screen_time_;
     std::unique_ptr<LinkRunner> runner_;
 
     std::unique_ptr<LanServer> lan_server_;

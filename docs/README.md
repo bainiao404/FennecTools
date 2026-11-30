@@ -1,6 +1,8 @@
 # SimpleTouch 文档索引
 
-> 更新：2026-11-29 ｜ 当前版本：Android **0.42.0** / PC Qt **0.42.0** ｜ 协议 **v2.2 additive**（画布磁贴板；0.41 文件夹同步/0.40 消息中心保留）
+> 更新：2026-11-30 ｜ main：Android **0.42.0** / PC Qt **0.42.0**（tag `0.42.0-done`）
+> ｜ 分支 `feature/0.44.0-screen-time`：PC **0.44.0** 屏幕时间已实施，待 0.43 后合并
+> ｜ 协议 **v2.2 additive**（屏幕时间不新增协议）
 > 仓库：`main` = 当前实现（Android + Qt `pc/`）；`net` = 冻结的 .NET PC Agent（`c98d00e`）。
 
 先读 [任务继承.md](../任务继承.md) 了解当前状态与下一步；本文档只负责导航。
@@ -9,7 +11,7 @@
 
 | 文档 | 内容 | 何时读 |
 | ---- | ---- | ---- |
-| [任务继承.md](../任务继承.md) | 跨会话交接：当前状态、任务清单、环境、硬核经验 #1–#89 | **新会话先读** |
+| [任务继承.md](../任务继承.md) | 跨会话交接：当前状态、任务清单、环境、硬核经验 #1–#91 | **新会话先读** |
 | [docs/protocol.md](protocol.md) | 协议 v2.2 唯一权威：帧格式、消息、caps、分帧规则 | 动任何协议代码前 |
 | [docs/protocol/test-vectors.json](protocol/test-vectors.json) | 91 条双端同源字节向量 | 改协议时必须“规范→向量→实现”三同步 |
 | [docs/pairing-guide.md](pairing-guide.md) | 蓝牙 RFCOMM/LAN 配对、首连、SDP 约束与排障 | 连接/配对问题时 |
@@ -30,7 +32,10 @@
 | [pc/docs/m6-report.md](../pc/docs/m6-report.md) | M6：六页 UI、历史/诊断、UIA 多缩放回归 |
 | [pc/docs/m7-report.md](../pc/docs/m7-report.md) | M7：fuzz/浸泡/重连/安全审计/便携打包与 **GA 阻断项** |
 | [pc/docs/ui-restyle-report.md](../pc/docs/ui-restyle-report.md) | PC Qt 六页 MIUI 风格 UI 重构（2026-11-27）与 UIA 结果 |
-| [pc/docs/release-notes-0.42.0.md](../pc/docs/release-notes-0.42.0.md) | 0.42.0 发布说明（画布磁贴板 + 协议 v2.2，当前） |
+| [pc/docs/release-notes-0.42.0.md](../pc/docs/release-notes-0.42.0.md) | 0.42.0 发布说明（画布磁贴板 + 协议 v2.2，当前 main） |
+| [pc/docs/release-notes-0.44.0.md](../pc/docs/release-notes-0.44.0.md) | 0.44.0 发布说明（PC 屏幕时间，PC-only） |
+| [docs/screen-time-plan.md](screen-time-plan.md) | PC 屏幕时间设计（D2/D3/D6/D7、D11–D14 热点图/连续提醒已确认，已实施） |
+| [docs/screen-time-acceptance.md](screen-time-acceptance.md) | PC 屏幕时间验收（单测/UIA/桌面 E2E/热点图/连续提醒/截图） |
 | [pc/docs/release-notes-0.41.0.md](../pc/docs/release-notes-0.41.0.md) | 0.41.0 发布说明（双向文件夹同步 + 协议 v2.1） |
 | [pc/docs/release-notes-0.40.0.md](../pc/docs/release-notes-0.40.0.md) | 0.40.0 发布说明（消息中心 + 协议 v2.0） |
 | [pc/docs/release-notes-0.39.0.md](../pc/docs/release-notes-0.39.0.md) | 0.39.0 发布说明（协议 v1.12 历史版） |

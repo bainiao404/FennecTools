@@ -7,7 +7,7 @@ set "ROOT=%~dp0"
 set "QTDIR=D:\Qt\6.8.3\msvc2022_64"
 set "SRC=%ROOT%out\build\release\bin"
 set "STAGE=%ROOT%out\package\SimpleTouchAgent"
-set "ZIP=%ROOT%out\SimpleTouchAgent-0.42.0-win64.zip"
+set "ZIP=%ROOT%out\SimpleTouchAgent-0.44.0-win64.zip"
 set "ORIG_PATH=%PATH%"
 
 if not exist "%SRC%\st_agent_ui.exe" (
@@ -80,7 +80,7 @@ if errorlevel 1 (
   echo ZIP creation failed
   exit /b 1
 )
-powershell -NoProfile -Command "(Get-FileHash '%ZIP%' -Algorithm SHA256).Hash + '  SimpleTouchAgent-0.42.0-win64.zip' | Set-Content '%ZIP%.sha256'"
+powershell -NoProfile -Command "(Get-FileHash '%ZIP%' -Algorithm SHA256).Hash + '  SimpleTouchAgent-0.44.0-win64.zip' | Set-Content '%ZIP%.sha256'"
 if errorlevel 1 exit /b 1
 
 for %%F in ("%ZIP%") do echo package: %%~fF (%%~zF bytes)

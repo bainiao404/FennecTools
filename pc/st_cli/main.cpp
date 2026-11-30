@@ -43,6 +43,8 @@
 #include "st/platform/audio_mic.h"
 #include "st/platform/audio_probe.h"
 #include "st/platform/audio_route.h"
+#include "st/platform/desktop_monitor.h"
+#include "st/platform/input_stats_monitor.h"
 #include "st/platform/input_probe.h"
 #include "st/platform/taskbar_probe.h"
 #include "st/platform/windows_clipboard.h"
@@ -55,7 +57,7 @@
 #include "st/transport/rfcomm_transport.h"
 
 #ifndef ST_APP_VERSION
-#define ST_APP_VERSION "0.39.0-dev"
+#define ST_APP_VERSION "0.44.0-dev"
 #endif
 
 namespace {
@@ -1153,6 +1155,85 @@ int run_input_probe(int tap_gap_ms, bool skip_text) {
     return failures == 0 ? 0 : 1;
 }
 
+int run_screen_time_probe(int seconds) {
+    st::platform::DesktopMonitor monitor;
+    QString error;
+    if (!monitor.start(&error)) {
+        std::fprintf(stderr, "screen-time probe: %s\n", error.toUtf8().constData());
+        return 1;
+    }
+    QEventLoop loop;
+    QTimer tick;
+    tick.setInterval(1000);
+    qint64 last_monotonic = -1;
+    QObject::connect(&tick, &QTimer::timeout, &loop, [&]() {
+        const auto sample = monitor.sample();
+        qint64 dt_ms = 0;
+        if (last_monotonic >= 0) dt_ms = sample.monotonic_ms - last_monotonic;
+        last_monotonic = sample.monotonic_ms;
+        QJsonObject json;
+        json.insert(QStringLiteral("t"), static_cast<double>(sample.monotonic_ms));
+        json.insert(QStringLiteral("app_key"), sample.app_key);
+        json.insert(QStringLiteral("name"), sample.display_name);
+        json.insert(QStringLiteral("idle_ms"), static_cast<double>(sample.idle_ms));
+        json.insert(QStringLiteral("locked"), sample.locked);
+        json.insert(QStringLiteral("display_on"), sample.display_on);
+        json.insert(QStringLiteral("session_active"), sample.session_active);
+        json.insert(QStringLiteral("dt_ms"), static_cast<double>(dt_ms));
+        const QByteArray line = QJsonDocument(json).toJson(QJsonDocument::Compact);
+        std::printf("%s\n", line.constData());
+        std::fflush(stdout);
+    });
+    QTimer::singleShot(seconds * 1000, &loop, &QEventLoop::quit);
+    tick.start();
+    loop.exec();
+    tick.stop();
+    monitor.stop();
+    return 0;
+}
+
+int run_input_stats_probe(int seconds, bool include_injected) {
+    st::platform::InputStatsMonitor monitor;
+    monitor.set_include_injected(include_injected);
+    QString error;
+    if (!monitor.start(&error)) {
+        std::fprintf(stderr, "input-stats probe: %s\n", error.toUtf8().constData());
+        return 1;
+    }
+    QEventLoop loop;
+    QTimer tick;
+    tick.setInterval(1000);
+    QObject::connect(&tick, &QTimer::timeout, &loop, [&]() {
+        monitor.sample_pointer_cell();
+        const auto delta = monitor.take_delta();
+        QJsonObject json;
+        json.insert(QStringLiteral("keys"), static_cast<double>(delta.key_presses));
+        json.insert(QStringLiteral("clicks"), static_cast<double>(delta.mouse_clicks));
+        json.insert(QStringLiteral("wheel"), static_cast<double>(delta.wheel_notches));
+        json.insert(QStringLiteral("move_px"), static_cast<double>(delta.mouse_move_px));
+        const auto cells = [](const QHash<int, quint64>& values) {
+            QJsonObject object;
+            for (auto it = values.cbegin(); it != values.cend(); ++it) {
+                object.insert(QString::number(it.key(), 16),
+                              static_cast<double>(it.value()));
+            }
+            return object;
+        };
+        json.insert(QStringLiteral("key_counts"), cells(delta.key_counts));
+        json.insert(QStringLiteral("move_cells"), cells(delta.move_cells));
+        json.insert(QStringLiteral("click_cells"), cells(delta.click_cells));
+        const QByteArray line = QJsonDocument(json).toJson(QJsonDocument::Compact);
+        std::printf("%s\n", line.constData());
+        std::fflush(stdout);
+    });
+    QTimer::singleShot(seconds * 1000, &loop, &QEventLoop::quit);
+    tick.start();
+    loop.exec();
+    tick.stop();
+    monitor.stop();
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1276,6 +1357,21 @@ int main(int argc, char** argv) {
             if (ok && parsed >= 10 && parsed <= 200) gap_ms = parsed;
             return run_input_probe(gap_ms, args.contains(QStringLiteral("--skip-text")));
         }
+        if (sub == QStringLiteral("screen-time")) {
+            int seconds = 10;
+            bool ok = false;
+            const int parsed = option(QStringLiteral("--seconds")).toInt(&ok);
+            if (ok && parsed > 0 && parsed <= 600) seconds = parsed;
+            return run_screen_time_probe(seconds);
+        }
+        if (sub == QStringLiteral("input-stats")) {
+            int seconds = 10;
+            bool ok = false;
+            const int parsed = option(QStringLiteral("--seconds")).toInt(&ok);
+            if (ok && parsed > 0 && parsed <= 600) seconds = parsed;
+            return run_input_stats_probe(
+                seconds, args.contains(QStringLiteral("--include-injected")));
+        }
         std::fprintf(stderr, "usage: --probe clipboard [--seconds N] [--set-text X] "
                              "[--set-png file] [--out dir]\n");
         std::fprintf(stderr, "       --probe taskbar [--out dir] [--icon-size N]\n");
@@ -1285,6 +1381,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "       --probe decode [--frames file] [--asc hex] [--rate N] "
                              "[--channels N] [--render name] [--capture name]\n");
         std::fprintf(stderr, "       --probe input [--tap-gap-ms N] [--skip-text]\n");
+        std::fprintf(stderr, "       --probe screen-time [--seconds N]\n");
+        std::fprintf(stderr, "       --probe input-stats [--seconds N] [--include-injected]\n");
         std::fprintf(stderr, "       --probe hotkey [--config-dir <dir>]\n");
         std::fprintf(stderr, "       --probe volume\n");
         return 2;

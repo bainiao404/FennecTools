@@ -25,6 +25,7 @@
 #include "st/host/chat/chat_controller.h"
 #include "st/host/chat/sqlite_message_repository.h"
 #include "st/host/mic_stream_service.h"
+#include "st/host/screen_time/screen_time_service.h"
 #include "st/host/lan_auth.h"
 #include "st/host/lan_discovery_responder.h"
 #include "st/host/lan_session_runner.h"
@@ -163,6 +164,15 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
         return audio->streaming() && audio->captureEndpointId() == render_id;
     });
 
+    screen_time_ = std::make_unique<ScreenTimeService>(config_dir_, settings_);
+    connect(screen_time_.get(), &ScreenTimeService::notice, this,
+            [this](st::domain::ScreenTimeNotice notice) {
+                emit screenTimeNotice(std::move(notice));
+            });
+    connect(screen_time_.get(), &ScreenTimeService::changed, this,
+            &AppController::screenTimeChanged);
+    screen_time_->start();
+
     folder_host_.roots = [this]() {
         std::vector<st::domain::FolderRoot> roots;
         for (const auto& folder : settings_.shared_folders) {
@@ -260,6 +270,7 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
 
 AppController::~AppController() {
     shutdown();
+    screen_time_.reset();
     lan_runner_.reset();
     lan_discovery_.reset();
     lan_server_.reset();
@@ -729,6 +740,237 @@ QString AppController::diagnosticSummary() const {
                 .arg(settings_.clipboard_push_on_connect ? QStringLiteral("on")
                                                          : QStringLiteral("off"));
     return text;
+}
+
+void AppController::setScreenTimeEnabled(bool enabled) {
+    if (settings_.screen_time_enabled == enabled) return;
+    settings_.screen_time_enabled = enabled;
+    saveSettings();
+    if (screen_time_ != nullptr) screen_time_->setSettings(settings_);
+    emit screenTimeChanged();
+}
+
+void AppController::setScreenTimeIdleSeconds(int seconds) {
+    seconds = std::clamp(seconds, 0, 3600);
+    if (settings_.screen_time_idle_seconds == seconds) return;
+    settings_.screen_time_idle_seconds = seconds;
+    saveSettings();
+    if (screen_time_ != nullptr) screen_time_->setSettings(settings_);
+}
+
+void AppController::setScreenTimeDailyGoalMinutes(int minutes) {
+    minutes = std::clamp(minutes, 0, 1440);
+    if (settings_.screen_time_daily_goal_minutes == minutes) return;
+    settings_.screen_time_daily_goal_minutes = minutes;
+    saveSettings();
+    if (screen_time_ != nullptr) screen_time_->setSettings(settings_);
+}
+
+void AppController::setScreenTimeRetentionDays(int days) {
+    days = std::clamp(days, 30, 365);
+    if (settings_.screen_time_retention_days == days) return;
+    settings_.screen_time_retention_days = days;
+    saveSettings();
+    if (screen_time_ != nullptr) screen_time_->setSettings(settings_);
+}
+
+void AppController::setScreenTimeQuietEnabled(bool enabled) {
+    if (settings_.screen_time_quiet_enabled == enabled) return;
+    settings_.screen_time_quiet_enabled = enabled;
+    saveSettings();
+    if (screen_time_ != nullptr) screen_time_->setSettings(settings_);
+}
+
+void AppController::setScreenTimeQuietWindow(const QString& start, const QString& end) {
+    const QTime start_time = QTime::fromString(start, QStringLiteral("HH:mm"));
+    const QTime end_time = QTime::fromString(end, QStringLiteral("HH:mm"));
+    if (!start_time.isValid() || !end_time.isValid()) return;
+    const QString normalized_start = start_time.toString(QStringLiteral("HH:mm"));
+    const QString normalized_end = end_time.toString(QStringLiteral("HH:mm"));
+    if (settings_.screen_time_quiet_start == normalized_start &&
+        settings_.screen_time_quiet_end == normalized_end) {
+        return;
+    }
+    settings_.screen_time_quiet_start = normalized_start;
+    settings_.screen_time_quiet_end = normalized_end;
+    saveSettings();
+    if (screen_time_ != nullptr) screen_time_->setSettings(settings_);
+}
+
+st::domain::ScreenTimeToday AppController::screenTimeToday() const {
+    if (screen_time_ != nullptr) return screen_time_->today();
+    st::domain::ScreenTimeToday empty;
+    empty.summary.day = QDate::currentDate().toString(Qt::ISODate);
+    empty.state = st::domain::ScreenTimeState::Disabled;
+    return empty;
+}
+
+QVector<st::domain::ScreenTimeDaySummary> AppController::screenTimeDays(
+    int count) const {
+    return screen_time_ != nullptr ? screen_time_->days(count)
+                                   : QVector<st::domain::ScreenTimeDaySummary>{};
+}
+
+QVector<st::domain::ScreenTimeAppUsage> AppController::screenTimeAppUsage(
+    const QDate& start, const QDate& end) const {
+    return screen_time_ != nullptr ? screen_time_->appUsage(start, end)
+                                   : QVector<st::domain::ScreenTimeAppUsage>{};
+}
+
+QVector<st::domain::ScreenTimeInputDay> AppController::screenTimeInputDays(
+    int count) const {
+    return screen_time_ != nullptr ? screen_time_->inputDays(count)
+                                   : QVector<st::domain::ScreenTimeInputDay>{};
+}
+
+void AppController::setScreenTimeInputStatsEnabled(bool enabled) {
+    if (settings_.screen_time_input_stats_enabled == enabled) return;
+    settings_.screen_time_input_stats_enabled = enabled;
+    saveSettings();
+    if (screen_time_ != nullptr) screen_time_->setSettings(settings_);
+}
+
+void AppController::setScreenTimeInputHeatmapEnabled(bool enabled) {
+    if (settings_.screen_time_input_heatmap_enabled == enabled) return;
+    settings_.screen_time_input_heatmap_enabled = enabled;
+    saveSettings();
+    if (screen_time_ != nullptr) screen_time_->setSettings(settings_);
+}
+
+st::domain::ScreenTimeInputHeat AppController::screenTimeInputHeat(int days) const {
+    return screen_time_ != nullptr ? screen_time_->inputHeat(days)
+                                   : st::domain::ScreenTimeInputHeat{};
+}
+
+double AppController::screenTimePointerAspect() const {
+    return screen_time_ != nullptr ? screen_time_->pointerAspect() : 16.0 / 9.0;
+}
+
+QVector<st::domain::ScreenTimeLimit> AppController::screenTimeLimits() const {
+    return screen_time_ != nullptr ? screen_time_->limits()
+                                   : QVector<st::domain::ScreenTimeLimit>{};
+}
+
+bool AppController::setScreenTimeLimit(const QString& app_key,
+                                       const QString& display_name, int daily_minutes,
+                                       bool enabled, QString* error) {
+    const QString key = st::domain::normalize_screen_time_app_key(app_key);
+    if (key.isEmpty()) {
+        if (error != nullptr) *error = QStringLiteral("应用标识为空");
+        return false;
+    }
+    st::domain::AgentScreenTimeLimit* existing = nullptr;
+    for (auto& limit : settings_.screen_time_limits) {
+        if (limit.app_key == key) {
+            existing = &limit;
+            break;
+        }
+    }
+    if (existing == nullptr &&
+        settings_.screen_time_limits.size() >= st::domain::kScreenTimeMaxLimits) {
+        if (error != nullptr) *error = QStringLiteral("最多只能配置 64 个限额");
+        return false;
+    }
+    st::domain::AgentScreenTimeLimit limit;
+    limit.app_key = key;
+    limit.display_name = display_name.trimmed();
+    if (limit.display_name.isEmpty()) limit.display_name = key;
+    limit.daily_minutes = std::clamp(daily_minutes, 1, 1440);
+    limit.enabled = enabled;
+    if (existing != nullptr) {
+        *existing = limit;
+    } else {
+        settings_.screen_time_limits.push_back(limit);
+    }
+    if (!saveSettings()) {
+        if (error != nullptr) *error = QStringLiteral("保存设置失败");
+        return false;
+    }
+    if (screen_time_ != nullptr) screen_time_->setSettings(settings_);
+    return true;
+}
+
+bool AppController::removeScreenTimeLimit(const QString& app_key) {
+    const QString key = st::domain::normalize_screen_time_app_key(app_key);
+    for (auto it = settings_.screen_time_limits.begin();
+         it != settings_.screen_time_limits.end(); ++it) {
+        if (it->app_key != key) continue;
+        settings_.screen_time_limits.erase(it);
+        saveSettings();
+        if (screen_time_ != nullptr) screen_time_->setSettings(settings_);
+        return true;
+    }
+    return false;
+}
+
+bool AppController::setScreenTimeBreakReminder(const QString& app_key,
+                                               const QString& display_name,
+                                               int minutes, QString* error) {
+    const QString key = st::domain::normalize_screen_time_app_key(app_key);
+    if (key.isEmpty()) {
+        if (error != nullptr) *error = QStringLiteral("应用标识为空");
+        return false;
+    }
+    st::domain::AgentScreenTimeBreakReminder* existing = nullptr;
+    for (auto& reminder : settings_.screen_time_break_reminders) {
+        if (reminder.app_key == key) {
+            existing = &reminder;
+            break;
+        }
+    }
+    if (existing == nullptr &&
+        settings_.screen_time_break_reminders.size() >=
+            st::domain::kScreenTimeMaxLimits) {
+        if (error != nullptr) *error = QStringLiteral("最多只能配置 64 个连续提醒");
+        return false;
+    }
+    st::domain::AgentScreenTimeBreakReminder reminder;
+    reminder.app_key = key;
+    reminder.display_name = display_name.trimmed();
+    if (reminder.display_name.isEmpty()) reminder.display_name = key;
+    reminder.minutes = std::clamp(minutes, 5, 480);
+    if (existing != nullptr) {
+        *existing = reminder;
+    } else {
+        settings_.screen_time_break_reminders.push_back(reminder);
+    }
+    if (!saveSettings()) {
+        if (error != nullptr) *error = QStringLiteral("保存设置失败");
+        return false;
+    }
+    if (screen_time_ != nullptr) screen_time_->setSettings(settings_);
+    return true;
+}
+
+bool AppController::removeScreenTimeBreakReminder(const QString& app_key) {
+    const QString key = st::domain::normalize_screen_time_app_key(app_key);
+    for (auto it = settings_.screen_time_break_reminders.begin();
+         it != settings_.screen_time_break_reminders.end(); ++it) {
+        if (it->app_key != key) continue;
+        settings_.screen_time_break_reminders.erase(it);
+        saveSettings();
+        if (screen_time_ != nullptr) screen_time_->setSettings(settings_);
+        return true;
+    }
+    return false;
+}
+
+void AppController::clearScreenTimeUsage() {
+    if (screen_time_ != nullptr) {
+        screen_time_->clearUsage();
+    } else {
+        emit screenTimeChanged();
+    }
+}
+
+QString AppController::screenTimeDatabasePath() const {
+    return screen_time_ != nullptr
+               ? screen_time_->databasePath()
+               : QDir(config_dir_).filePath(QStringLiteral("screen_time.db"));
+}
+
+QString AppController::screenTimeLastError() const {
+    return screen_time_ != nullptr ? screen_time_->lastError() : QString();
 }
 
 void AppController::notifyFolderRootsChanged() {
@@ -1457,6 +1699,7 @@ void AppController::shutdown() {
     if (shutdown_) return;
     shutdown_ = true;
     link_desired_ = false;
+    if (screen_time_ != nullptr) screen_time_->stop();
     if (lan_runner_ != nullptr) lan_runner_->stop();
     stopLanServices();
     if (runner_ != nullptr) runner_->stop();

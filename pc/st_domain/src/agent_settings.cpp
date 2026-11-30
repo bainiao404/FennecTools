@@ -9,8 +9,11 @@
 #include <QJsonParseError>
 #include <QSaveFile>
 #include <QCryptographicHash>
+#include <QSet>
 
 #include <algorithm>
+
+#include "st/domain/screen_time/screen_time_model.h"
 
 namespace st::domain {
 namespace {
@@ -107,6 +110,112 @@ bool valid_hex32(const QString& text) {
         if (!digit && !lower) return false;
     }
     return true;
+}
+
+bool valid_hhmm(const QString& text) {
+    if (text.size() != 5 || text.at(2) != QLatin1Char(':')) return false;
+    bool hour_ok = false;
+    bool minute_ok = false;
+    const int hour = text.left(2).toInt(&hour_ok);
+    const int minute = text.mid(3, 2).toInt(&minute_ok);
+    return hour_ok && minute_ok && hour >= 0 && hour < 24 && minute >= 0 && minute < 60;
+}
+
+QVector<AgentScreenTimeLimit> sanitize_screen_time_limits(
+    const QVector<AgentScreenTimeLimit>& input) {
+    QVector<AgentScreenTimeLimit> out;
+    QSet<QString> seen;
+    for (const auto& limit : input) {
+        const QString app_key = normalize_screen_time_app_key(limit.app_key);
+        if (app_key.isEmpty() || seen.contains(app_key)) continue;
+        seen.insert(app_key);
+        AgentScreenTimeLimit clean;
+        clean.app_key = app_key;
+        clean.display_name = truncate_utf8(limit.display_name.trimmed(), 128);
+        if (clean.display_name.isEmpty()) clean.display_name = app_key;
+        clean.daily_minutes = std::clamp(limit.daily_minutes, 1, 1440);
+        clean.enabled = limit.enabled;
+        out.push_back(clean);
+        if (out.size() >= kScreenTimeMaxLimits) break;
+    }
+    return out;
+}
+
+QJsonArray screen_time_limits_json(const QVector<AgentScreenTimeLimit>& limits) {
+    QJsonArray array;
+    for (const auto& limit : limits) {
+        QJsonObject object;
+        object.insert(QStringLiteral("app"), limit.app_key);
+        object.insert(QStringLiteral("name"), limit.display_name);
+        object.insert(QStringLiteral("minutes"), limit.daily_minutes);
+        object.insert(QStringLiteral("enabled"), limit.enabled);
+        array.append(object);
+    }
+    return array;
+}
+
+QVector<AgentScreenTimeLimit> parse_screen_time_limits(const QJsonValue& value) {
+    QVector<AgentScreenTimeLimit> raw;
+    if (!value.isArray()) return raw;
+    for (const auto& item : value.toArray()) {
+        if (!item.isObject()) continue;
+        const auto object = item.toObject();
+        AgentScreenTimeLimit limit;
+        limit.app_key = object.value(QStringLiteral("app")).toString();
+        limit.display_name = object.value(QStringLiteral("name")).toString();
+        limit.daily_minutes = object.value(QStringLiteral("minutes")).toInt(60);
+        limit.enabled = bool_or(object, QStringLiteral("enabled"), true);
+        raw.push_back(limit);
+    }
+    return sanitize_screen_time_limits(raw);
+}
+
+QVector<AgentScreenTimeBreakReminder> sanitize_screen_time_break_reminders(
+    const QVector<AgentScreenTimeBreakReminder>& input) {
+    QVector<AgentScreenTimeBreakReminder> out;
+    QSet<QString> seen;
+    for (const auto& reminder : input) {
+        const QString app_key = normalize_screen_time_app_key(reminder.app_key);
+        if (app_key.isEmpty() || seen.contains(app_key)) continue;
+        seen.insert(app_key);
+        AgentScreenTimeBreakReminder clean;
+        clean.app_key = app_key;
+        clean.display_name = truncate_utf8(reminder.display_name.trimmed(), 128);
+        if (clean.display_name.isEmpty()) clean.display_name = app_key;
+        clean.minutes = std::clamp(reminder.minutes, 1, 480);
+        out.push_back(clean);
+        if (out.size() >= kScreenTimeMaxLimits) break;
+    }
+    return out;
+}
+
+QJsonArray screen_time_break_reminders_json(
+    const QVector<AgentScreenTimeBreakReminder>& reminders) {
+    QJsonArray array;
+    for (const auto& reminder : reminders) {
+        QJsonObject object;
+        object.insert(QStringLiteral("app"), reminder.app_key);
+        object.insert(QStringLiteral("name"), reminder.display_name);
+        object.insert(QStringLiteral("minutes"), reminder.minutes);
+        array.append(object);
+    }
+    return array;
+}
+
+QVector<AgentScreenTimeBreakReminder> parse_screen_time_break_reminders(
+    const QJsonValue& value) {
+    QVector<AgentScreenTimeBreakReminder> raw;
+    if (!value.isArray()) return raw;
+    for (const auto& item : value.toArray()) {
+        if (!item.isObject()) continue;
+        const auto object = item.toObject();
+        AgentScreenTimeBreakReminder reminder;
+        reminder.app_key = object.value(QStringLiteral("app")).toString();
+        reminder.display_name = object.value(QStringLiteral("name")).toString();
+        reminder.minutes = object.value(QStringLiteral("minutes")).toInt(45);
+        raw.push_back(reminder);
+    }
+    return sanitize_screen_time_break_reminders(raw);
 }
 
 QJsonObject default_object() {
@@ -275,6 +384,38 @@ AgentSettings AgentSettings::loadOrCreate(const QString& path, QString* error) {
         object.value(QStringLiteral("micPreferredRender")).toString();
     settings.mic_preferred_capture =
         object.value(QStringLiteral("micPreferredCapture")).toString();
+
+    settings.screen_time_enabled =
+        bool_or(object, QStringLiteral("screenTimeEnabled"), true);
+    settings.screen_time_idle_seconds =
+        std::clamp(object.value(QStringLiteral("screenTimeIdleSeconds")).toInt(300), 0,
+                   3600);
+    settings.screen_time_daily_goal_minutes =
+        std::clamp(object.value(QStringLiteral("screenTimeDailyGoalMinutes")).toInt(0), 0,
+                   1440);
+    settings.screen_time_retention_days =
+        std::clamp(object.value(QStringLiteral("screenTimeRetentionDays")).toInt(90), 30,
+                   365);
+    settings.screen_time_input_stats_enabled =
+        bool_or(object, QStringLiteral("screenTimeInputStatsEnabled"), true);
+    settings.screen_time_input_heatmap_enabled =
+        bool_or(object, QStringLiteral("screenTimeInputHeatmapEnabled"), true);
+    settings.screen_time_quiet_enabled =
+        bool_or(object, QStringLiteral("screenTimeQuietEnabled"), false);
+    settings.screen_time_quiet_start = object.value(QStringLiteral("screenTimeQuietStart"))
+                                           .toString(QStringLiteral("23:00"));
+    if (!valid_hhmm(settings.screen_time_quiet_start)) {
+        settings.screen_time_quiet_start = QStringLiteral("23:00");
+    }
+    settings.screen_time_quiet_end = object.value(QStringLiteral("screenTimeQuietEnd"))
+                                         .toString(QStringLiteral("07:00"));
+    if (!valid_hhmm(settings.screen_time_quiet_end)) {
+        settings.screen_time_quiet_end = QStringLiteral("07:00");
+    }
+    settings.screen_time_limits =
+        parse_screen_time_limits(object.value(QStringLiteral("screenTimeLimits")));
+    settings.screen_time_break_reminders = parse_screen_time_break_reminders(
+        object.value(QStringLiteral("screenTimeBreakReminders")));
     return settings;
 }
 
@@ -307,6 +448,24 @@ bool AgentSettings::save(const QString& path, QString* error) const {
     object.insert(QStringLiteral("micAutoTakeover"), mic_auto_takeover);
     object.insert(QStringLiteral("micPreferredRender"), mic_preferred_render);
     object.insert(QStringLiteral("micPreferredCapture"), mic_preferred_capture);
+    object.insert(QStringLiteral("screenTimeEnabled"), screen_time_enabled);
+    object.insert(QStringLiteral("screenTimeIdleSeconds"), screen_time_idle_seconds);
+    object.insert(QStringLiteral("screenTimeDailyGoalMinutes"),
+                  screen_time_daily_goal_minutes);
+    object.insert(QStringLiteral("screenTimeRetentionDays"), screen_time_retention_days);
+    object.insert(QStringLiteral("screenTimeInputStatsEnabled"),
+                  screen_time_input_stats_enabled);
+    object.insert(QStringLiteral("screenTimeInputHeatmapEnabled"),
+                  screen_time_input_heatmap_enabled);
+    object.insert(QStringLiteral("screenTimeQuietEnabled"), screen_time_quiet_enabled);
+    object.insert(QStringLiteral("screenTimeQuietStart"), screen_time_quiet_start);
+    object.insert(QStringLiteral("screenTimeQuietEnd"), screen_time_quiet_end);
+    object.insert(QStringLiteral("screenTimeLimits"),
+                  screen_time_limits_json(sanitize_screen_time_limits(screen_time_limits)));
+    object.insert(
+        QStringLiteral("screenTimeBreakReminders"),
+        screen_time_break_reminders_json(
+            sanitize_screen_time_break_reminders(screen_time_break_reminders)));
 
     QDir().mkpath(QFileInfo(path).absolutePath());
     QSaveFile out(path);

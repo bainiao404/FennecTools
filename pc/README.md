@@ -1,14 +1,16 @@
 # SimpleTouch PC Agent — C++20 / Qt 6.8.3
 
-PC 端 Qt/C++ 实现（`st_*` 静态库 + `st_agent` CLI + `st_agent_ui` 八页 UI）。
-线协议为 **v2.2 additive**（0.42.0 画布磁贴板；0.41 文件夹同步/0.40 消息中心能力保留）；旧 .NET PC Agent 保留在 **`net` 分支**，
+PC 端 Qt/C++ 实现（`st_*` 静态库 + `st_agent` CLI + `st_agent_ui` **九页** UI）。
+线协议为 **v2.2 additive**（0.42.0 画布磁贴板；0.41 文件夹同步/0.40 消息中心能力保留）；
+**0.44.0 屏幕时间为 PC-only，不新增协议消息/caps**。当前分支基于 0.42.0，合并前需先完成
+0.43.0 动态磁贴（v2.3）。旧 .NET PC Agent 保留在 **`net` 分支**，
 `main` 的 `pc/` 自 2026-11-27 起为当前实现。
 
 ## 状态
 
 - Phase-0 门禁（CMake/Qt/蓝牙/剪贴板/任务栏/音频 A0–A2/UIA/打包）全过。
 - **M1–M6 完成**：单写者内核、RFCOMM/LAN、热键、剪贴板、任务栏、文件夹、
-  音频镜像/驱动、麦克风、八页 UI。
+  音频镜像/驱动、麦克风、九页 UI。
 - **M7 硬化完成，GA 未闭合**：确定性 fuzz、120s 浸泡、50/50 重连、安全审计、便携 ZIP
   已完成；仍被 QtBluetooth 重连句柄增长、8h/24h 长跑、无签名证书、Win11 干净机未验阻断。
   详见 [docs/m7-report.md](docs/m7-report.md)。
@@ -31,7 +33,17 @@ PC 端 Qt/C++ 实现（`st_*` 静态库 + `st_agent` CLI + `st_agent_ui` 八页 
   `st_host/chat`（SQLite `messages.db` 独立 DB 线程、schema v1、缩略图）；
   UI「消息」页（会话列表/聊天气泡/文件 tab/拖放/通知）、原文件页收敛为「共享」页。
 
-测试：**208 cases / 9428 assertions**（`build.bat release --test`）。
+- **屏幕时间（0.44.0，PC-only）**：导航「时间」页；`st_domain/screen_time`
+  （1 Hz tracker/分桶/跨天、80%/100% 限额与目标 evaluator、静音时段）、
+  `st_platform/desktop_monitor`（前台 app/UWP/空闲/WTS 锁屏/显示电源通知）、
+  `st_platform/input_stats_monitor`（键鼠聚合计数、逐键/128×72 网格热点、默认排除注入）、
+  `st_host/screen_time`（`ScreenTimeService` + `screen_time.db` SQLite schema v4，60 s
+  绝对快照）+ 自绘目标环/7 天/24 小时图/应用排行/输入统计/键盘与鼠标热图/限额/
+  连续使用提醒（默认关闭，按应用阈值）/详情弹层。V1 提醒不阻断；Android/协议零改动。设计
+  [../docs/screen-time-plan.md](../docs/screen-time-plan.md)、
+  验收 [../docs/screen-time-acceptance.md](../docs/screen-time-acceptance.md)。
+
+测试：**233 cases / 9722 assertions**（`build.bat release --test`）。
 
 ## 依赖
 
@@ -52,7 +64,7 @@ package.bat
 ```
 
 - 产物：`out/build/release/bin/st_agent.exe`、`st_agent_ui.exe`、`st_tests.exe`。
-- `package.bat` 生成 `out/SimpleTouchAgent-0.42.0-win64.zip` + `.sha256`，并做 clean-PATH
+- `package.bat` 生成 `out/SimpleTouchAgent-0.44.0-win64.zip` + `.sha256`，并做 clean-PATH
   `--version`/`--smoke` 冒烟；不执行签名（无证书）。
 - 长跑测试（默认跳过）：
   ```bat
@@ -77,7 +89,7 @@ out\build\release\bin\st_agent.exe --selftest
 out\build\release\bin\st_agent.exe --ping "Xiaomi Pad 5 Pro" --count 10
 ```
 
-UI 八页：连接 / 设置 / 消息 / 共享 / 剪贴板 / 磁贴 / 日志 / 后续功能。配置、热键、LAN 令牌与音频路由
+UI 九页：连接 / 设置 / 消息 / 共享 / 剪贴板 / 磁贴 / 时间 / 日志 / 后续功能。配置、热键、LAN 令牌与音频路由
 状态在 `%LOCALAPPDATA%\SimpleTouch\Agent`（可用 `--config-dir` 覆盖）。
 
 常用诊断命令：
@@ -91,6 +103,8 @@ st_agent.exe --probe mirror --seconds 10 [--driver] [--virtual "CABLE Input"]
 st_agent.exe --probe mic-level --seconds 5 [--capture "CABLE Output"]
 st_agent.exe --probe route [--set "CABLE Input"] [--restore] [--keep]
 st_agent.exe --probe input [--tap-gap-ms 55] [--skip-text]
+st_agent.exe --probe screen-time [--seconds 10]
+st_agent.exe --probe input-stats [--seconds 10] [--include-injected]
 st_agent.exe --probe hotkey [--config-dir dir]
 st_agent.exe --probe gamepad
 st_agent.exe --probe volume
@@ -141,6 +155,7 @@ LICENSES/       LGPL-3.0、ViGEmClient MIT
 - [docs/release-notes-0.40.0.md](docs/release-notes-0.40.0.md) —— 0.40.0 消息中心发布说明
 - [docs/release-notes-0.41.0.md](docs/release-notes-0.41.0.md) —— 0.41.0 双向文件夹同步发布说明
 - [docs/release-notes-0.42.0.md](docs/release-notes-0.42.0.md) —— 0.42.0 画布磁贴板发布说明
+- [docs/release-notes-0.44.0.md](docs/release-notes-0.44.0.md) —— 0.44.0 PC 屏幕时间发布说明
 
 - [../docs/protocol.md](../docs/protocol.md) —— 协议规范
 
