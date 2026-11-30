@@ -9,9 +9,7 @@
 class QLabel;
 class QLineEdit;
 class QListWidget;
-class QTextEdit;
 class QPlainTextEdit;
-class QProgressBar;
 class QPushButton;
 class QCheckBox;
 class QComboBox;
@@ -37,6 +35,7 @@ namespace st::ui {
 class ClipboardPage;
 class LogsPage;
 class ScreenTimePage;
+class SharedPage;
 class TileEditorPage;
 
 class GateWindow : public QWidget {
@@ -65,10 +64,6 @@ private:
     void wireController();
     void refreshControllerState();
     void refreshLanUi();
-    void refreshFilesUi();
-    // Progress-only refresh: avoids rebuilding the folder/history tables for every
-    // coalesced 32 KiB transfer step.
-    void refreshFileProgressUi();
     void refreshChatUi();
     void refreshChatThread();
     void selectChatPeer(const QString& peer_key, const QString& peer_name,
@@ -100,6 +95,7 @@ private:
     ClipboardPage* clipboardPage_ = nullptr;
     LogsPage* logsPage_ = nullptr;
     ScreenTimePage* screenTimePage_ = nullptr;
+    SharedPage* sharedPage_ = nullptr;
     TileEditorPage* tilePage_ = nullptr;
     QLabel* railGroupLabel_ = nullptr;
     QPushButton* collapseButton_ = nullptr;
@@ -142,16 +138,6 @@ private:
     QListWidget* lanPairedList_ = nullptr;
 QPushButton* lanRemoveButton_ = nullptr;
     QTableWidget* logTable_ = nullptr;
-    QProgressBar* fileProgress_ = nullptr;
-    QLabel* fileProgressLabel_ = nullptr;
-    QPushButton* sendFileButton_ = nullptr;
-    QPushButton* cancelFileButton_ = nullptr;
-    QTableWidget* sharedFolderTable_ = nullptr;
-    QCheckBox* folderExecCheck_ = nullptr;
-    QCheckBox* folderSyncWritableCheck_ = nullptr;
-    QCheckBox* folderSyncExecCheck_ = nullptr;
-    QLabel* fileSaveDirLabel_ = nullptr;
-    QTableWidget* fileHistoryTable_ = nullptr;
     QListWidget* chatConversations_ = nullptr;
     QLabel* chatPeerName_ = nullptr;
     QLabel* chatPeerMeta_ = nullptr;

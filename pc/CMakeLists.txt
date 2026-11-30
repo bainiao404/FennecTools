@@ -205,6 +205,8 @@ add_executable(st_agent_ui
     st_ui/logs_page.h
     st_ui/clipboard_page.cpp
     st_ui/clipboard_page.h
+    st_ui/shared_page.cpp
+    st_ui/shared_page.h
     st_ui/tile_editor_page.cpp
     st_ui/tile_editor_page.h
     st_ui/screen_time_page.cpp

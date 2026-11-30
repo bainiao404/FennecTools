@@ -35,7 +35,6 @@
 #include <QMimeData>
 #include <QPixmap>
 #include <QPlainTextEdit>
-#include <QProgressBar>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
@@ -62,6 +61,7 @@
 #include "clipboard_page.h"
 #include "logs_page.h"
 #include "screen_time_page.h"
+#include "shared_page.h"
 #include "tile_editor_page.h"
 #include "widget_components.h"
 
@@ -2073,240 +2073,8 @@ void GateWindow::buildUi() {
 
     // 2: Files
     {
-        auto* page = makePage(QStringLiteral("共享"), QString(), 3, this, false);
-        auto* scroll = new QScrollArea(page);
-        scroll->setObjectName(QStringLiteral("filesScroll"));
-        scroll->setWidgetResizable(true);
-        scroll->setFrameShape(QFrame::NoFrame);
-        auto* content = new QWidget(scroll);
-        auto* columns = new QHBoxLayout(content);
-        columns->setContentsMargins(0, 0, 0, 0);
-        columns->setSpacing(18);
-        auto* left = new QWidget(content);
-        auto* left_layout = new QVBoxLayout(left);
-        left_layout->setContentsMargins(0, 0, 0, 0);
-        left_layout->setSpacing(18);
-        auto* right = new QWidget(content);
-        auto* right_layout = new QVBoxLayout(right);
-        right_layout->setContentsMargins(0, 0, 0, 0);
-        right_layout->setSpacing(18);
-        columns->addWidget(left, 3);
-        columns->addWidget(right, 2);
-        scroll->setWidget(content);
-        qobject_cast<QVBoxLayout*>(page->layout())->addWidget(scroll, 1);
-
-
-        // 共享文件夹
-        auto* shared_card = makeCard(page);
-        auto* shared_layout = new QVBoxLayout(shared_card);
-        shared_layout->setContentsMargins(0, 0, 0, 4);
-        shared_layout->setSpacing(0);
-        auto* add_folder = new QPushButton(QStringLiteral("＋ 添加"), shared_card);
-        add_folder->setObjectName(QStringLiteral("sharedFolderAddButton"));
-        add_folder->setAccessibleName(QStringLiteral("添加共享文件夹"));
-        add_folder->setCursor(Qt::PointingHandCursor);
-        shared_layout->addWidget(makeCardSection(
-            shared_card, QStringLiteral("共享文件夹"), add_folder));
-        auto* shared_hint = new QLabel(
-            QStringLiteral("只保存在 PC；手机端可浏览、在 PC 打开、下载与预览，最多 8 个。"),
-            shared_card);
-        shared_hint->setObjectName(QStringLiteral("hintText"));
-        shared_hint->setWordWrap(true);
-        shared_hint->setContentsMargins(18, 0, 18, 8);
-        shared_layout->addWidget(shared_hint);
-        sharedFolderTable_ = new QTableWidget(0, 3, shared_card);
-        sharedFolderTable_->setObjectName(QStringLiteral("sharedFolderTable"));
-        sharedFolderTable_->setAccessibleName(QStringLiteral("共享文件夹列表"));
-        sharedFolderTable_->setHorizontalHeaderLabels(
-            {QStringLiteral("名称"), QStringLiteral("路径"), QStringLiteral("状态")});
-        sharedFolderTable_->horizontalHeader()->setSectionResizeMode(0,
-                                                                     QHeaderView::ResizeToContents);
-        sharedFolderTable_->horizontalHeader()->setSectionResizeMode(1,
-                                                                     QHeaderView::Stretch);
-        sharedFolderTable_->horizontalHeader()->setSectionResizeMode(2,
-                                                                     QHeaderView::ResizeToContents);
-        sharedFolderTable_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        sharedFolderTable_->verticalHeader()->setVisible(false);
-        sharedFolderTable_->verticalHeader()->setDefaultSectionSize(56);
-        sharedFolderTable_->setIconSize(QSize(20, 20));
-        sharedFolderTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
-        sharedFolderTable_->setSelectionMode(QAbstractItemView::SingleSelection);
-        sharedFolderTable_->setMinimumHeight(160);
-        sharedFolderTable_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-        sharedFolderTable_->setShowGrid(false);
-        {
-            // QTableWidget 忽略自身 contentsMargins，用容器包裹实现内边距
-            auto* table_wrap = new QWidget(shared_card);
-            auto* table_wrap_layout = new QVBoxLayout(table_wrap);
-            table_wrap_layout->setContentsMargins(18, 2, 18, 6);
-            table_wrap_layout->addWidget(sharedFolderTable_, 1);
-            shared_layout->addWidget(table_wrap, 1);
-        }
-        auto* folder_buttons = new QHBoxLayout();
-        folder_buttons->setContentsMargins(18, 8, 18, 10);
-        folder_buttons->setSpacing(4);
-        auto* rename_folder = new QPushButton(QStringLiteral("重命名"), shared_card);
-        rename_folder->setObjectName(QStringLiteral("sharedFolderRenameButton"));
-        rename_folder->setAccessibleName(QStringLiteral("重命名共享文件夹"));
-        auto* remove_folder = new QPushButton(QStringLiteral("移除"), shared_card);
-        remove_folder->setObjectName(QStringLiteral("sharedFolderRemoveButton"));
-        remove_folder->setAccessibleName(QStringLiteral("移除共享文件夹"));
-        auto* open_folder = new QPushButton(QStringLiteral("打开"), shared_card);
-        open_folder->setObjectName(QStringLiteral("sharedFolderOpenButton"));
-        open_folder->setAccessibleName(QStringLiteral("打开共享文件夹"));
-        auto* refresh_folders = new QPushButton(QStringLiteral("刷新"), shared_card);
-        refresh_folders->setObjectName(QStringLiteral("sharedFolderRefreshButton"));
-        refresh_folders->setAccessibleName(QStringLiteral("刷新共享文件夹"));
-        for (auto* button : {rename_folder, remove_folder, open_folder, refresh_folders}) {
-            button->setCursor(Qt::PointingHandCursor);
-        }
-        folder_buttons->addWidget(rename_folder);
-        folder_buttons->addWidget(remove_folder);
-        folder_buttons->addWidget(open_folder);
-        folder_buttons->addStretch();
-        folder_buttons->addWidget(refresh_folders);
-        shared_layout->addLayout(folder_buttons);
-
-        // 安全选项（独立卡片）
-        auto* security_card = makeCard(page);
-        auto* security_layout = new QVBoxLayout(security_card);
-        security_layout->setContentsMargins(0, 4, 0, 4);
-        security_layout->setSpacing(0);
-        folderExecCheck_ = new QCheckBox(security_card);
-        folderExecCheck_->setObjectName(QStringLiteral("folderExecCheck"));
-        folderExecCheck_->setAccessibleName(QStringLiteral("允许打开可执行文件"));
-        security_layout->addWidget(makeRow(
-            security_card, QStringLiteral("shield"), QColor(QStringLiteral("#FF9F0A")),
-            QStringLiteral("允许手机打开可执行/脚本文件"),
-            QStringLiteral("风险等同在 PC 上双击运行，默认关闭"), folderExecCheck_));
-        folderSyncWritableCheck_ = new QCheckBox(security_card);
-        folderSyncWritableCheck_->setObjectName(QStringLiteral("folderSyncWritableCheck"));
-        folderSyncWritableCheck_->setAccessibleName(QStringLiteral("允许手机写入共享文件夹"));
-        security_layout->addWidget(makeRow(
-            security_card, QStringLiteral("refresh"), QColor(QStringLiteral("#3482FF")),
-            QStringLiteral("允许手机写入共享文件夹（双向同步）"),
-            QStringLiteral("仅对当前选中目录生效；手机可创建/修改/删除文件，默认关闭"),
-            folderSyncWritableCheck_));
-        folderSyncExecCheck_ = new QCheckBox(security_card);
-        folderSyncExecCheck_->setObjectName(QStringLiteral("folderSyncExecCheck"));
-        folderSyncExecCheck_->setAccessibleName(QStringLiteral("允许同步可执行文件"));
-        security_layout->addWidget(makeRow(
-            security_card, QStringLiteral("shield"), QColor(QStringLiteral("#FF9F0A")),
-            QStringLiteral("允许同步上传可执行/脚本文件"),
-            QStringLiteral("风险等同写入并运行文件，默认关闭"), folderSyncExecCheck_));
-        left_layout->addWidget(shared_card, 1);
-        left_layout->addWidget(security_card);
-
-        // 保存目录
-        auto* save_card = makeCard(page);
-        auto* save_layout = new QHBoxLayout(save_card);
-        save_layout->setContentsMargins(18, 13, 18, 13);
-        save_layout->setSpacing(12);
-        save_layout->addWidget(iconLabel(QStringLiteral("download"),
-                                         QColor(QStringLiteral("#3482FF"))));
-        auto* save_text = new QVBoxLayout();
-        save_text->setSpacing(2);
-        auto* save_title = new QLabel(QStringLiteral("接收保存目录"), save_card);
-        save_title->setObjectName(QStringLiteral("rowTitle"));
-        save_text->addWidget(save_title);
-        fileSaveDirLabel_ = new QLabel(save_card);
-        fileSaveDirLabel_->setObjectName(QStringLiteral("fileSaveDirLabel"));
-        fileSaveDirLabel_->setAccessibleName(QStringLiteral("接收保存目录"));
-        fileSaveDirLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        save_text->addWidget(fileSaveDirLabel_);
-        save_layout->addLayout(save_text, 1);
-        auto* change_dir = new QPushButton(QStringLiteral("更改…"), save_card);
-        change_dir->setObjectName(QStringLiteral("fileSaveDirButton"));
-        change_dir->setAccessibleName(QStringLiteral("更改接收保存目录"));
-        change_dir->setCursor(Qt::PointingHandCursor);
-        save_layout->addWidget(change_dir);
-        right_layout->addWidget(save_card);
-        right_layout->addStretch(1);
-
-        if (controller_ != nullptr) {
-            connect(add_folder, &QPushButton::clicked, this, [this]() {
-                const QString path = QFileDialog::getExistingDirectory(
-                    this, QStringLiteral("添加共享文件夹"));
-                if (path.isEmpty()) return;
-                QString error;
-                if (!controller_->addSharedFolder(path, {}, &error)) {
-                    QMessageBox::warning(this, QStringLiteral("共享文件夹"), error);
-                }
-            });
-            connect(rename_folder, &QPushButton::clicked, this, [this]() {
-                auto* row = sharedFolderTable_->currentRow() >= 0
-                                ? sharedFolderTable_->item(sharedFolderTable_->currentRow(), 0)
-                                : nullptr;
-                if (row == nullptr) return;
-                bool ok = false;
-                const QString current = row->text();
-                const QString name = QInputDialog::getText(
-                    this, QStringLiteral("重命名共享文件夹"), QStringLiteral("显示名称"),
-                    QLineEdit::Normal, current, &ok);
-                if (!ok) return;
-                controller_->renameSharedFolder(row->data(Qt::UserRole).toString(), name);
-            });
-            connect(remove_folder, &QPushButton::clicked, this, [this]() {
-                auto* row = sharedFolderTable_->currentRow() >= 0
-                                ? sharedFolderTable_->item(sharedFolderTable_->currentRow(), 0)
-                                : nullptr;
-                if (row == nullptr) return;
-                const auto answer = QMessageBox::question(
-                    this, QStringLiteral("移除共享文件夹"),
-                    QStringLiteral("移除「%1」？手机端将不再看到该目录。").arg(row->text()));
-                if (answer != QMessageBox::Yes) return;
-                controller_->removeSharedFolder(row->data(Qt::UserRole).toString());
-            });
-            connect(open_folder, &QPushButton::clicked, this, [this]() {
-                auto* row = sharedFolderTable_->currentRow() >= 0
-                                ? sharedFolderTable_->item(sharedFolderTable_->currentRow(), 0)
-                                : nullptr;
-                if (row != nullptr) {
-                    controller_->openSharedFolder(row->data(Qt::UserRole).toString());
-                }
-            });
-            connect(refresh_folders, &QPushButton::clicked, this,
-                    [this]() { refreshFilesUi(); });
-            connect(folderExecCheck_, &QCheckBox::toggled, this, [this](bool checked) {
-                controller_->setFolderAllowOpenExecutable(checked);
-            });
-            connect(folderSyncExecCheck_, &QCheckBox::toggled, this, [this](bool checked) {
-                controller_->setFolderAllowSyncExecutable(checked);
-            });
-            connect(folderSyncWritableCheck_, &QCheckBox::toggled, this, [this](bool checked) {
-                auto* row = sharedFolderTable_->currentRow() >= 0
-                                ? sharedFolderTable_->item(sharedFolderTable_->currentRow(), 0)
-                                : nullptr;
-                if (row == nullptr) return;
-                if (checked) {
-                    const auto answer = QMessageBox::question(
-                        this, QStringLiteral("允许手机写入"),
-                        QStringLiteral("手机将可创建、修改、删除该目录中的文件；仅对已配对设备生效。"));
-                    if (answer != QMessageBox::Yes) {
-                        const QSignalBlocker blocker(folderSyncWritableCheck_);
-                        folderSyncWritableCheck_->setChecked(false);
-                        return;
-                    }
-                }
-                if (!controller_->setSharedFolderSyncWritable(
-                        row->data(Qt::UserRole).toString(), checked)) {
-                    const QSignalBlocker blocker(folderSyncWritableCheck_);
-                    folderSyncWritableCheck_->setChecked(false);
-                }
-            });
-            connect(sharedFolderTable_, &QTableWidget::itemSelectionChanged, this,
-                    [this]() { refreshFilesUi(); });
-            connect(change_dir, &QPushButton::clicked, this, [this]() {
-                const QString path = QFileDialog::getExistingDirectory(
-                    this, QStringLiteral("接收文件保存目录"),
-                    controller_->fileSaveDirectory());
-                if (!path.isEmpty()) {
-                    controller_->setFileSaveDirectory(path);
-                    refreshFilesUi();
-                }
-            });
-        }
-        stack_->addWidget(page);
+        sharedPage_ = new SharedPage(controller_, this);
+        stack_->addWidget(sharedPage_);
     }
 
     // 3: Clipboard
@@ -2476,7 +2244,7 @@ void GateWindow::buildUi() {
         // 页面顺序：0 连接 / 1 设置 / 2 消息 / 3 共享 / 4 剪贴板 /
         // 5 磁贴 / 6 时间 / 7 日志 / 8 后续
         if (row == 2) refreshChatUi();
-        if (row == 3) refreshFilesUi();
+        if (row == 3 && sharedPage_ != nullptr) sharedPage_->refresh();
         if (row == 4) {
             controller_->requestClipboardSnapshot();
             if (clipboardPage_ != nullptr) clipboardPage_->refresh();
@@ -2690,7 +2458,7 @@ void GateWindow::wireController() {
             [this](const QString& status) {
                 appendLog(QStringLiteral("状态"), status);
                 refreshControllerState();
-                refreshFilesUi();
+                if (sharedPage_ != nullptr) sharedPage_->refresh();
                 if (tray_ != nullptr && tray_->isVisible()) {
                     tray_->setToolTip(QStringLiteral("SimpleTouch Agent — ") + status);
                 }
@@ -2804,18 +2572,20 @@ void GateWindow::wireController() {
                 appendLog(QStringLiteral("传输"), display.isEmpty() ? QStringLiteral("无")
                                                                      : display);
                 refreshControllerState();
-                refreshFilesUi();
+                if (sharedPage_ != nullptr) sharedPage_->refresh();
             });
-    connect(controller_, &st::host::AppController::fileProgressChanged, this,
-            [this]() { refreshFileProgressUi(); });
-    connect(controller_, &st::host::AppController::fileHistoryChanged, this,
-            [this]() { refreshFilesUi(); });
     connect(controller_, &st::host::AppController::sharedFoldersChanged, this,
-            [this]() { refreshFilesUi(); });
+            [this]() {
+                if (sharedPage_ != nullptr) sharedPage_->refresh();
+            });
     connect(controller_, &st::host::AppController::clipboardRecordsChanged, this,
-            [this]() { if (clipboardPage_ != nullptr) clipboardPage_->refresh(); });
+            [this]() {
+                if (clipboardPage_ != nullptr) clipboardPage_->refresh();
+            });
     connect(controller_, &st::host::AppController::clipboardSnapshotChanged, this,
-            [this](const QString&, const QString&) { if (clipboardPage_ != nullptr) clipboardPage_->refresh(); });
+            [this](const QString&, const QString&) {
+                if (clipboardPage_ != nullptr) clipboardPage_->refresh();
+            });
     if (auto* chat = controller_->chatController()) {
         connect(chat, &st::host::ChatController::conversationsChanged, this,
                 [this]() { refreshChatUi(); });
@@ -2829,7 +2599,7 @@ void GateWindow::wireController() {
     refreshControllerState();
     refreshLanUi();
     refreshChatUi();
-    refreshFilesUi();
+    if (sharedPage_ != nullptr) sharedPage_->refresh();
     if (clipboardPage_ != nullptr) clipboardPage_->refresh();
 }
 
@@ -2901,160 +2671,6 @@ void GateWindow::refreshControllerState() {
     if (chatInput_ != nullptr) chatInput_->setEnabled(chat_enabled);
     if (chatSendButton_ != nullptr) chatSendButton_->setEnabled(chat_enabled);
     if (chatAttachButton_ != nullptr) chatAttachButton_->setEnabled(chat_enabled);
-}
-
-void GateWindow::refreshFilesUi() {
-    if (controller_ == nullptr) return;
-    if (fileSaveDirLabel_ != nullptr) {
-        const QString path = QDir::toNativeSeparators(controller_->fileSaveDirectory());
-        fileSaveDirLabel_->setText(path);
-        fileSaveDirLabel_->setAccessibleName(QStringLiteral("接收保存目录: ") + path);
-    }
-    if (folderExecCheck_ != nullptr) {
-        const QSignalBlocker blocker(folderExecCheck_);
-        folderExecCheck_->setChecked(controller_->folderAllowOpenExecutable());
-    }
-    if (folderSyncExecCheck_ != nullptr) {
-        const QSignalBlocker blocker(folderSyncExecCheck_);
-        folderSyncExecCheck_->setChecked(controller_->folderAllowSyncExecutable());
-    }
-
-    if (sharedFolderTable_ != nullptr) {
-        const QSignalBlocker blocker(sharedFolderTable_);
-        const int selected_row = sharedFolderTable_->currentRow();
-        sharedFolderTable_->setRowCount(0);
-        const auto folders = controller_->sharedFolders();
-        int row = 0;
-        for (const auto& folder : folders) {
-            sharedFolderTable_->insertRow(row);
-            auto* name = new QTableWidgetItem(
-                tintedIcon(QStringLiteral("folder"), QColor(QStringLiteral("#FF9F0A"))),
-                folder.name);
-            name->setData(Qt::UserRole, folder.id);
-            sharedFolderTable_->setItem(row, 0, name);
-            sharedFolderTable_->setItem(
-                row, 1, new QTableWidgetItem(QDir::toNativeSeparators(folder.path)));
-            const bool available = QFileInfo(folder.path).isDir();
-            const bool writable = available && folder.sync_writable;
-            auto* status = new QTableWidgetItem(writable ? QStringLiteral("双向")
-                                                         : QStringLiteral("可用"));
-            status->setForeground(writable ? QColor(QStringLiteral("#3482FF"))
-                                           : QColor(QStringLiteral("#35C759")));
-            if (!available) {
-                status->setText(QStringLiteral("缺失"));
-                status->setForeground(QColor(QStringLiteral("#FF3B30")));
-            }
-            sharedFolderTable_->setItem(row, 2, status);
-            if (row == sharedFolderTable_->currentRow()) {
-                if (folderSyncWritableCheck_ != nullptr) {
-                    const QSignalBlocker sync_blocker(folderSyncWritableCheck_);
-                    folderSyncWritableCheck_->setChecked(folder.sync_writable);
-                }
-            }
-            ++row;
-        }
-        if (selected_row >= 0 && selected_row < sharedFolderTable_->rowCount()) {
-            sharedFolderTable_->selectRow(selected_row);
-        }
-        if (folderSyncWritableCheck_ != nullptr) {
-            const int current = sharedFolderTable_->currentRow();
-            const bool writable = current >= 0 && current < folders.size() &&
-                                  folders[current].sync_writable;
-            const QSignalBlocker sync_blocker(folderSyncWritableCheck_);
-            folderSyncWritableCheck_->setChecked(writable);
-            folderSyncWritableCheck_->setEnabled(current >= 0);
-        }
-    }
-
-    refreshFileProgressUi();
-
-    if (fileHistoryTable_ != nullptr) {
-        const QSignalBlocker blocker(fileHistoryTable_);
-        fileHistoryTable_->setRowCount(0);
-        const auto history = controller_->fileHistory();
-        int row = 0;
-        for (const auto& entry : history) {
-            fileHistoryTable_->insertRow(row);
-            fileHistoryTable_->setItem(row, 0, new QTableWidgetItem(entry.time));
-            auto* direction_item = new QTableWidgetItem(entry.direction);
-            direction_item->setForeground(QColor(QStringLiteral("#3482FF")));
-            fileHistoryTable_->setItem(row, 1, direction_item);
-            fileHistoryTable_->setItem(row, 2, new QTableWidgetItem(entry.name));
-            fileHistoryTable_->setItem(
-                row, 3, new QTableWidgetItem(format_size(entry.bytes)));
-            auto* result_item = new QTableWidgetItem(entry.result);
-            if (entry.result.contains(QStringLiteral("成功")) ||
-                entry.result.contains(QStringLiteral("完成"))) {
-                result_item->setForeground(QColor(QStringLiteral("#35C759")));
-            } else if (entry.result.contains(QStringLiteral("失败")) ||
-                       entry.result.contains(QStringLiteral("取消"))) {
-                result_item->setForeground(QColor(QStringLiteral("#FF3B30")));
-            } else {
-                result_item->setForeground(QColor(QStringLiteral("#3482FF")));
-            }
-            fileHistoryTable_->setItem(row, 4, result_item);
-            ++row;
-        }
-    }
-}
-
-void GateWindow::refreshFileProgressUi() {
-    if (controller_ == nullptr) return;
-    const int state = controller_->fileProgressState();
-    const qint64 done = controller_->fileProgressDone();
-    const qint64 total = controller_->fileProgressTotal();
-    QString state_text = QStringLiteral("当前没有传输任务");
-    if (state >= 0) {
-        QString phase;
-        switch (static_cast<st::domain::AttachmentState>(state)) {
-            case st::domain::AttachmentState::Queued:
-                phase = QStringLiteral("排队中");
-                break;
-            case st::domain::AttachmentState::Sending:
-                phase = QStringLiteral("传输中");
-                break;
-            case st::domain::AttachmentState::WaitAccept:
-                phase = QStringLiteral("等待手机接收");
-                break;
-            case st::domain::AttachmentState::Receiving:
-                phase = QStringLiteral("接收中");
-                break;
-            case st::domain::AttachmentState::Completed:
-                phase = QStringLiteral("已完成");
-                break;
-            case st::domain::AttachmentState::Failed:
-                phase = QStringLiteral("失败");
-                break;
-            case st::domain::AttachmentState::Cancelled:
-                phase = QStringLiteral("已取消");
-                break;
-        }
-        state_text = QStringLiteral("%1 · %2 · %3 / %4")
-                         .arg(controller_->fileProgressDirection(),
-                              controller_->fileProgressName(), phase,
-                              format_size(total));
-        if (!controller_->fileProgressError().isEmpty()) {
-            state_text += QStringLiteral(" · ") + controller_->fileProgressError();
-        }
-    }
-    if (fileProgressLabel_ != nullptr) {
-        fileProgressLabel_->setText(state_text);
-        fileProgressLabel_->setAccessibleName(QStringLiteral("文件传输状态: ") + state_text);
-    }
-    if (fileProgress_ != nullptr) {
-        const int percent = total > 0
-                                ? static_cast<int>(std::clamp<qint64>(
-                                      done * 100 / total, 0, 100))
-                                : 0;
-        fileProgress_->setValue(percent);
-    }
-    const bool in_flight =
-        state == static_cast<int>(st::domain::AttachmentState::Queued) ||
-        state == static_cast<int>(st::domain::AttachmentState::Sending) ||
-        state == static_cast<int>(st::domain::AttachmentState::WaitAccept) ||
-        state == static_cast<int>(st::domain::AttachmentState::Receiving);
-    if (sendFileButton_ != nullptr) sendFileButton_->setEnabled(!in_flight);
-    if (cancelFileButton_ != nullptr) cancelFileButton_->setEnabled(in_flight);
 }
 
 void GateWindow::refreshLanUi() {
