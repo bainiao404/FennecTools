@@ -19,6 +19,7 @@
 #include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFont>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
@@ -36,6 +37,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QPlainTextEdit>
+#include <QTextDocument>
 #include <QTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
@@ -62,7 +64,6 @@
 
 #include "st/host/app_controller.h"
 #include "st/host/chat/chat_controller.h"
-#include "st/platform/audio_endpoints.h"
 #include "screen_time_page.h"
 #include "tile_editor_page.h"
 
@@ -451,6 +452,17 @@ QString themeQss(bool dark) {
         qss.replace(QString::fromLatin1(from), QString::fromLatin1(to));
     }
     return qss;
+}
+
+QString logLineHtml(const QString& line) {
+    QString escaped = line.toHtmlEscaped();
+    escaped.replace(QStringLiteral("[INFO]"),
+                    QStringLiteral("<span style='color:#5FA8FF;'>[INFO]</span>"));
+    escaped.replace(QStringLiteral("[WARN]"),
+                    QStringLiteral("<span style='color:#FF9F0A;'>[WARN]</span>"));
+    escaped.replace(QStringLiteral("[ERROR]"),
+                    QStringLiteral("<span style='color:#FF3B30;'>[ERROR]</span>"));
+    return escaped;
 }
 
 class FileDropButton : public QPushButton {
@@ -1614,7 +1626,7 @@ void GateWindow::buildUi() {
         virtual_combo->setAccessibleName(QStringLiteral("虚拟声卡"));
         virtual_combo->addItem(QStringLiteral("自动选择（第一个虚拟声卡）"), QString());
         if (controller_ != nullptr) {
-            const auto render_endpoints = st::platform::listRenderEndpoints();
+            const auto render_endpoints = controller_->audioRenderEndpoints();
             const QString preferred = controller_->audioVirtualDevice();
             int selected_virtual = 0;
             for (const auto& endpoint : render_endpoints) {
@@ -1622,7 +1634,7 @@ void GateWindow::buildUi() {
                     QStringLiteral("%1%2")
                         .arg(endpoint.suspected_virtual ? QStringLiteral("[虚拟] ")
                                                         : QString())
-                        .arg(endpoint.displayName());
+                        .arg(endpoint.display_name);
                 virtual_combo->addItem(label, endpoint.id);
                 const int index = virtual_combo->count() - 1;
                 if (!preferred.isEmpty() &&
@@ -1701,12 +1713,12 @@ void GateWindow::buildUi() {
         mic_capture->setAccessibleName(QStringLiteral("配对录音端点"));
         mic_capture->addItem(QStringLiteral("自动按名称配对（CABLE Output）"), QString());
         if (controller_ != nullptr) {
-            for (const auto& endpoint : st::platform::listRenderEndpoints()) {
+            for (const auto& endpoint : controller_->audioRenderEndpoints()) {
                 const QString label =
                     QStringLiteral("%1%2")
                         .arg(endpoint.suspected_virtual ? QStringLiteral("[虚拟] ")
                                                         : QString())
-                        .arg(endpoint.displayName());
+                        .arg(endpoint.display_name);
                 mic_render->addItem(label, endpoint.id);
             }
             const QString mic_render_pref = controller_->micPreferredRender();
@@ -1719,12 +1731,12 @@ void GateWindow::buildUi() {
                     }
                 }
             }
-            for (const auto& endpoint : st::platform::listCaptureEndpoints()) {
+            for (const auto& endpoint : controller_->audioCaptureEndpoints()) {
                 const QString label =
                     QStringLiteral("%1%2")
                         .arg(endpoint.suspected_virtual ? QStringLiteral("[虚拟] ")
                                                         : QString())
-                        .arg(endpoint.displayName());
+                        .arg(endpoint.display_name);
                 mic_capture->addItem(label, endpoint.id);
             }
             const QString mic_capture_pref = controller_->micPreferredCapture();
@@ -2657,6 +2669,17 @@ void GateWindow::buildUi() {
         logText_->setAccessibleName(QStringLiteral("运行日志文本"));
         logText_->setReadOnly(true);
         logText_->setMinimumHeight(430);
+        logText_->document()->setMaximumBlockCount(1000);
+        {
+            QFont log_font(QStringLiteral("Consolas"));
+            log_font.setStyleHint(QFont::Monospace);
+            log_font.setPixelSize(11);
+            logText_->setFont(log_font);
+        }
+        logFlushTimer_ = new QTimer(this);
+        logFlushTimer_->setSingleShot(true);
+        logFlushTimer_->setInterval(100);
+        connect(logFlushTimer_, &QTimer::timeout, this, &GateWindow::flushLogs);
         auto* log_margin = new QWidget(log_card);
         auto* log_margin_layout = new QVBoxLayout(log_margin);
         log_margin_layout->setContentsMargins(18, 0, 18, 0);
@@ -3247,7 +3270,7 @@ void GateWindow::wireController() {
                 refreshFilesUi();
             });
     connect(controller_, &st::host::AppController::fileProgressChanged, this,
-            [this]() { refreshFilesUi(); });
+            [this]() { refreshFileProgressUi(); });
     connect(controller_, &st::host::AppController::fileHistoryChanged, this,
             [this]() { refreshFilesUi(); });
     connect(controller_, &st::host::AppController::sharedFoldersChanged, this,
@@ -3406,6 +3429,40 @@ void GateWindow::refreshFilesUi() {
         }
     }
 
+    refreshFileProgressUi();
+
+    if (fileHistoryTable_ != nullptr) {
+        const QSignalBlocker blocker(fileHistoryTable_);
+        fileHistoryTable_->setRowCount(0);
+        const auto history = controller_->fileHistory();
+        int row = 0;
+        for (const auto& entry : history) {
+            fileHistoryTable_->insertRow(row);
+            fileHistoryTable_->setItem(row, 0, new QTableWidgetItem(entry.time));
+            auto* direction_item = new QTableWidgetItem(entry.direction);
+            direction_item->setForeground(QColor(QStringLiteral("#3482FF")));
+            fileHistoryTable_->setItem(row, 1, direction_item);
+            fileHistoryTable_->setItem(row, 2, new QTableWidgetItem(entry.name));
+            fileHistoryTable_->setItem(
+                row, 3, new QTableWidgetItem(format_size(entry.bytes)));
+            auto* result_item = new QTableWidgetItem(entry.result);
+            if (entry.result.contains(QStringLiteral("成功")) ||
+                entry.result.contains(QStringLiteral("完成"))) {
+                result_item->setForeground(QColor(QStringLiteral("#35C759")));
+            } else if (entry.result.contains(QStringLiteral("失败")) ||
+                       entry.result.contains(QStringLiteral("取消"))) {
+                result_item->setForeground(QColor(QStringLiteral("#FF3B30")));
+            } else {
+                result_item->setForeground(QColor(QStringLiteral("#3482FF")));
+            }
+            fileHistoryTable_->setItem(row, 4, result_item);
+            ++row;
+        }
+    }
+}
+
+void GateWindow::refreshFileProgressUi() {
+    if (controller_ == nullptr) return;
     const int state = controller_->fileProgressState();
     const qint64 done = controller_->fileProgressDone();
     const qint64 total = controller_->fileProgressTotal();
@@ -3461,35 +3518,6 @@ void GateWindow::refreshFilesUi() {
         state == static_cast<int>(st::domain::AttachmentState::Receiving);
     if (sendFileButton_ != nullptr) sendFileButton_->setEnabled(!in_flight);
     if (cancelFileButton_ != nullptr) cancelFileButton_->setEnabled(in_flight);
-
-    if (fileHistoryTable_ != nullptr) {
-        const QSignalBlocker blocker(fileHistoryTable_);
-        fileHistoryTable_->setRowCount(0);
-        const auto history = controller_->fileHistory();
-        int row = 0;
-        for (const auto& entry : history) {
-            fileHistoryTable_->insertRow(row);
-            fileHistoryTable_->setItem(row, 0, new QTableWidgetItem(entry.time));
-            auto* direction_item = new QTableWidgetItem(entry.direction);
-            direction_item->setForeground(QColor(QStringLiteral("#3482FF")));
-            fileHistoryTable_->setItem(row, 1, direction_item);
-            fileHistoryTable_->setItem(row, 2, new QTableWidgetItem(entry.name));
-            fileHistoryTable_->setItem(
-                row, 3, new QTableWidgetItem(format_size(entry.bytes)));
-            auto* result_item = new QTableWidgetItem(entry.result);
-            if (entry.result.contains(QStringLiteral("成功")) ||
-                entry.result.contains(QStringLiteral("完成"))) {
-                result_item->setForeground(QColor(QStringLiteral("#35C759")));
-            } else if (entry.result.contains(QStringLiteral("失败")) ||
-                       entry.result.contains(QStringLiteral("取消"))) {
-                result_item->setForeground(QColor(QStringLiteral("#FF3B30")));
-            } else {
-                result_item->setForeground(QColor(QStringLiteral("#3482FF")));
-            }
-            fileHistoryTable_->setItem(row, 4, result_item);
-            ++row;
-        }
-    }
 }
 
 void GateWindow::refreshClipboardUi() {
@@ -3708,11 +3736,42 @@ void GateWindow::appendLogLine(const QString& line) {
     if (logText_ == nullptr) return;
     logLines_.append(line);
     while (logLines_.size() > 1000) logLines_.removeFirst();
-    renderLogs();
+    pendingLogLines_.append(line);
+    if (logFlushTimer_ == nullptr) {
+        renderLogs();
+    } else if (!logFlushTimer_->isActive()) {
+        logFlushTimer_->start();
+    }
+}
+
+void GateWindow::flushLogs() {
+    if (logText_ == nullptr) {
+        pendingLogLines_.clear();
+        return;
+    }
+    if (pendingLogLines_.isEmpty()) return;
+    const QString needle = logSearch_ != nullptr ? logSearch_->text().trimmed() : QString();
+    const bool filtering =
+        logFilter_ != QStringLiteral("ALL") || !needle.isEmpty();
+    if (filtering) {
+        pendingLogLines_.clear();
+        renderLogs();
+        return;
+    }
+    const QStringList batch = std::move(pendingLogLines_);
+    pendingLogLines_.clear();
+    // Append is O(batch); a full setHtml of 1000 lines per log line was O(n^2).
+    for (const QString& line : batch) {
+        logText_->append(logLineHtml(line));
+    }
+    auto* bar = logText_->verticalScrollBar();
+    if (bar != nullptr) bar->setValue(bar->maximum());
 }
 
 void GateWindow::renderLogs() {
     if (logText_ == nullptr) return;
+    if (logFlushTimer_ != nullptr) logFlushTimer_->stop();
+    pendingLogLines_.clear();
     const QString needle = logSearch_ != nullptr ? logSearch_->text().trimmed() : QString();
     QStringList out;
     for (const QString& line : logLines_) {
@@ -3726,14 +3785,7 @@ void GateWindow::renderLogs() {
     QString html = QStringLiteral(
         "<div style='font-family:Consolas,monospace;font-size:11px;color:#D7DAE0;'>");
     for (const QString& line : out) {
-        QString escaped = line.toHtmlEscaped();
-        escaped.replace(QStringLiteral("[INFO]"),
-                        QStringLiteral("<span style='color:#5FA8FF;'>[INFO]</span>"));
-        escaped.replace(QStringLiteral("[WARN]"),
-                        QStringLiteral("<span style='color:#FF9F0A;'>[WARN]</span>"));
-        escaped.replace(QStringLiteral("[ERROR]"),
-                        QStringLiteral("<span style='color:#FF3B30;'>[ERROR]</span>"));
-        html += escaped + QStringLiteral("<br/>");
+        html += logLineHtml(line) + QStringLiteral("<br/>");
     }
     html += QStringLiteral("</div>");
     logText_->setHtml(html);

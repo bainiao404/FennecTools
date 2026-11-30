@@ -64,6 +64,9 @@ private:
     void refreshControllerState();
     void refreshLanUi();
     void refreshFilesUi();
+    // Progress-only refresh: avoids rebuilding the folder/history tables for every
+    // coalesced 32 KiB transfer step.
+    void refreshFileProgressUi();
     void refreshClipboardUi();
     void refreshChatUi();
     void refreshChatThread();
@@ -86,6 +89,7 @@ private:
     void applyTheme();
     void appendLog(const QString& event, const QString& result);
     void appendLogLine(const QString& line);
+    void flushLogs();
     void renderLogs();
 
     st::host::AppController* controller_ = nullptr;
@@ -139,7 +143,9 @@ private:
     QTableWidget* logTable_ = nullptr;
     QTextEdit* logText_ = nullptr;
     QLineEdit* logSearch_ = nullptr;
+    QTimer* logFlushTimer_ = nullptr;
     QStringList logLines_;
+    QStringList pendingLogLines_;
     QString logFilter_ = QStringLiteral("ALL");
     QProgressBar* fileProgress_ = nullptr;
     QLabel* fileProgressLabel_ = nullptr;

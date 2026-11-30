@@ -7,6 +7,7 @@
 #include <QHash>
 #include <QString>
 #include <QStringList>
+#include <QTimer>
 #include <QVector>
 
 #include <array>
@@ -25,10 +26,8 @@
 #include "st/domain/screen_time/screen_time_model.h"
 #include "st/domain/tiles/tile_layout.h"
 #include "st/domain/tiles/tile_session.h"
-#include "st/platform/tile_icons.h"
 #include "st/host/lan_server.h"
 #include "st/host/link_runner.h"
-#include "st/platform/folder_watcher.h"
 #include "st/transport/lan/lan_device_book.h"
 
 namespace st::domain {
@@ -40,6 +39,11 @@ class IInputInjector;
 namespace st::transport {
 class TcpTransport;
 }
+
+namespace st::platform {
+class FolderWatcherManager;
+class TileIconService;
+}  // namespace st::platform
 
 namespace st::host {
 
@@ -65,6 +69,22 @@ struct ClipboardRecord {
     QString size;
     QString state;
     QString detail;
+};
+
+// UI-facing snapshots of platform enumerations: keeps st_ui free of st/platform
+// includes so pages can be built/tested without Win32 headers.
+struct AudioEndpointChoice {
+    QString id;
+    QString friendly_name;
+    QString interface_name;
+    QString display_name;
+    bool suspected_virtual = false;
+};
+
+struct TileAppChoice {
+    QString name;
+    QString identity;
+    QString args;
 };
 
 class AppController : public QObject {
@@ -135,6 +155,8 @@ public:
     [[nodiscard]] QString audioVirtualDevice() const { return settings_.audio_virtual_device; }
     [[nodiscard]] QString audioActiveVirtualName() const;
     [[nodiscard]] int audioFrameRate() const;
+    [[nodiscard]] QVector<AudioEndpointChoice> audioRenderEndpoints() const;
+    [[nodiscard]] QVector<AudioEndpointChoice> audioCaptureEndpoints() const;
     void setAudioBitrate(int kbps);
     bool setAudioOutputMode(const QString& mode);
     void setAudioVirtualDevice(const QString& id_or_name);
@@ -186,9 +208,10 @@ public:
     [[nodiscard]] std::uint32_t tileRevision() const;
     bool saveTileLayout(st::domain::TileLayout layout, QString* error = nullptr);
     void notifyTilesChanged();
-    [[nodiscard]] st::platform::TileIconService* tileIconService() const {
-        return tile_icons_.get();
-    }
+    [[nodiscard]] bool tileIconPreviewAvailable() const;
+    void requestTileIconPreview(const QString& icon_id, const QString& source,
+                                st::domain::TileIconCallback callback);
+    [[nodiscard]] QVector<TileAppChoice> tileApps() const;
 
     // ---- Clipboard page (M6) ----
     [[nodiscard]] bool clipboardPortReady() const { return clipboard_ready_; }
@@ -335,6 +358,9 @@ private:
     void rebuildTileCachesLocked();
     void onFileProgress(QString direction, QString name, qint64 bytes_done,
                         qint64 total_bytes, int state, QString error);
+    // Coalesces 32 KiB progress events to ~10 Hz for the UI; terminal states flush
+    // immediately so completion/failure is never delayed by the throttle window.
+    void flushFileProgress();
     bool sendChatText(const QString& peer_key, const QString& text, QString* error);
     bool sendChatAttachment(const QString& peer_key, const QString& path,
                             const QString& caption, QString* error);
@@ -402,6 +428,8 @@ private:
     qint64 file_current_done_ = 0;
     qint64 file_current_total_ = 0;
     int file_current_state_ = -1;
+    QTimer file_progress_timer_;
+    bool file_progress_dirty_ = false;
 
     QString state_text_ = QStringLiteral("未连接");
     bool initialized_ = false;

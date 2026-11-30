@@ -35,3 +35,19 @@ android/keystore/
 # ===== UI 参考样板（Vue）=====
 design/*/node_modules/
 design/*/dist/
+
+# ===== tools/ 本地调试产物（截图 / UI dump / 临时进程文件）=====
+tools/*.png
+tools/*.xml
+tools/*.out
+tools/*.pid
+tools/*.txt
+tools/*.json
+tools/*.tar
+tools/*.bin
+tools/backup_*/
+tools/canvas_p55_backup/
+tools/com_probe*/
+tools/e2e_*/
+tools/p3_e2e/
+tools/settings_backup_*/

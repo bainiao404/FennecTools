@@ -42,8 +42,6 @@
 
 #include "st/domain/tiles/tile_layout.h"
 #include "st/host/app_controller.h"
-#include "st/platform/tile_apps.h"
-#include "st/platform/tile_icons.h"
 #include "st/protocol/constants.h"
 
 namespace st::ui {
@@ -632,11 +630,11 @@ void TileEditorPage::rebuildCanvas() {
         return;
     }
     const auto resolver = [this](QToolButton* button, const st::domain::TileItem& tile) {
-        if (controller_ == nullptr || controller_->tileIconService() == nullptr) return;
+        if (controller_ == nullptr || !controller_->tileIconPreviewAvailable()) return;
         const auto icon_id = st::domain::tile_icon_id(tile);
         const auto source = st::domain::tile_icon_source(tile);
         QPointer<QToolButton> guarded(button);
-        controller_->tileIconService()->request(
+        controller_->requestTileIconPreview(
             icon_id, source,
             [guarded](std::optional<std::string> png, bool error) {
                 if (!guarded || error || !png.has_value()) return;
@@ -871,7 +869,9 @@ void TileEditorPage::updateTileIcon(QToolButton* button, const st::domain::TileI
 }
 
 void TileEditorPage::chooseAppTile() {
-    const auto apps = st::platform::scan_tile_apps();
+    const auto apps = controller_ != nullptr
+                          ? controller_->tileApps()
+                          : QVector<st::host::TileAppChoice>{};
     if (apps.isEmpty()) {
         QMessageBox::information(this, QStringLiteral("选择应用"),
                                  QStringLiteral("未扫描到开始菜单应用；可在“文件”磁贴中选择 exe。"));

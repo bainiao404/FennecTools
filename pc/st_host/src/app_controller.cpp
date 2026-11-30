@@ -29,10 +29,13 @@
 #include "st/host/lan_auth.h"
 #include "st/host/lan_discovery_responder.h"
 #include "st/host/lan_session_runner.h"
+#include "st/platform/audio_endpoints.h"
+#include "st/platform/folder_watcher.h"
 #include "st/platform/lan_crypto.h"
 #include "st/platform/vigem_gamepad.h"
 #include "st/platform/folder_shell.h"
 #include "st/platform/tile_actions.h"
+#include "st/platform/tile_apps.h"
 #include "st/platform/tile_icons.h"
 #include "st/platform/windows_clipboard_port.h"
 #include "st/platform/windows_input_injector.h"
@@ -78,6 +81,11 @@ void message_handler(QtMsgType type, const QMessageLogContext& context,
 AppController::AppController(const QString& config_dir_arg, QObject* parent)
     : QObject(parent) {
     installLogHandler();
+
+    file_progress_timer_.setSingleShot(true);
+    file_progress_timer_.setInterval(100);
+    connect(&file_progress_timer_, &QTimer::timeout, this,
+            &AppController::flushFileProgress);
 
     QString dir_error;
     config_dir_ = st::domain::resolveConfigDir(config_dir_arg, &dir_error);
@@ -390,6 +398,30 @@ QString AppController::audioActiveVirtualName() const {
 }
 
 int AppController::audioFrameRate() const { return audio_ != nullptr ? audio_->lastFrameRate() : 0; }
+
+QVector<AudioEndpointChoice> AppController::audioRenderEndpoints() const {
+    QVector<AudioEndpointChoice> out;
+    const auto endpoints = st::platform::listRenderEndpoints();
+    out.reserve(endpoints.size());
+    for (const auto& endpoint : endpoints) {
+        out.push_back(AudioEndpointChoice{endpoint.id, endpoint.friendly_name,
+                                          endpoint.interface_name, endpoint.displayName(),
+                                          endpoint.suspected_virtual});
+    }
+    return out;
+}
+
+QVector<AudioEndpointChoice> AppController::audioCaptureEndpoints() const {
+    QVector<AudioEndpointChoice> out;
+    const auto endpoints = st::platform::listCaptureEndpoints();
+    out.reserve(endpoints.size());
+    for (const auto& endpoint : endpoints) {
+        out.push_back(AudioEndpointChoice{endpoint.id, endpoint.friendly_name,
+                                          endpoint.interface_name, endpoint.displayName(),
+                                          endpoint.suspected_virtual});
+    }
+    return out;
+}
 
 void AppController::setAudioBitrate(int kbps) {
     settings_.audio_bitrate_kbps = std::clamp(kbps, 96, 256);
@@ -1053,6 +1085,27 @@ void AppController::requestTileIcon(std::string icon_id, st::domain::TileIconCal
         Qt::QueuedConnection);
 }
 
+bool AppController::tileIconPreviewAvailable() const { return tile_icons_ != nullptr; }
+
+void AppController::requestTileIconPreview(const QString& icon_id, const QString& source,
+                                           st::domain::TileIconCallback callback) {
+    if (tile_icons_ == nullptr) {
+        callback(std::nullopt, true);
+        return;
+    }
+    tile_icons_->request(icon_id, source, std::move(callback));
+}
+
+QVector<TileAppChoice> AppController::tileApps() const {
+    QVector<TileAppChoice> out;
+    const auto apps = st::platform::scan_tile_apps();
+    out.reserve(apps.size());
+    for (const auto& app : apps) {
+        out.push_back(TileAppChoice{app.name, app.identity, app.args});
+    }
+    return out;
+}
+
 std::uint8_t AppController::performTileAction(std::string board_id, std::uint16_t tile_id) {
     st::domain::TileAction action;
     bool found = false;
@@ -1139,7 +1192,25 @@ void AppController::onFileProgress(QString direction, QString name, qint64 bytes
         if (file_history_.size() > 100) file_history_.resize(100);
         emit fileHistoryChanged();
         requestClipboardSnapshot();
+        file_progress_dirty_ = false;
+        file_progress_timer_.stop();
+        emit fileProgressChanged();
+        return;
     }
+
+    file_progress_dirty_ = true;
+    if (!file_progress_timer_.isActive()) {
+        // First event of a throttle window goes out immediately so the UI reacts at
+        // once; subsequent 32 KiB steps are coalesced into the single-shot timer.
+        file_progress_dirty_ = false;
+        emit fileProgressChanged();
+        file_progress_timer_.start();
+    }
+}
+
+void AppController::flushFileProgress() {
+    if (!file_progress_dirty_) return;
+    file_progress_dirty_ = false;
     emit fileProgressChanged();
 }
 

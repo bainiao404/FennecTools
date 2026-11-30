@@ -1,6 +1,7 @@
 // Minimal Result<T, Error> used at module boundaries (no exceptions across layers).
 #pragma once
 
+#include <cassert>
 #include <optional>
 #include <string>
 #include <utility>
@@ -20,9 +21,20 @@ public:
     [[nodiscard]] bool ok() const noexcept { return value_.has_value(); }
     explicit operator bool() const noexcept { return ok(); }
 
-    T& value() & { return *value_; }
-    const T& value() const& { return *value_; }
-    T&& value() && { return std::move(*value_); }
+    // Callers must check ok()/operator bool first. Debug builds fail fast instead of
+    // dereferencing an empty optional; release builds keep the old zero-cost path.
+    T& value() & {
+        assert(value_.has_value() && "Result::value() called when !ok()");
+        return *value_;
+    }
+    const T& value() const& {
+        assert(value_.has_value() && "Result::value() called when !ok()");
+        return *value_;
+    }
+    T&& value() && {
+        assert(value_.has_value() && "Result::value() called when !ok()");
+        return std::move(*value_);
+    }
 
     const std::string& error() const& { return error_; }
 
