@@ -34,6 +34,7 @@ class AppController;
 
 namespace st::ui {
 
+class LogsPage;
 class ScreenTimePage;
 class TileEditorPage;
 
@@ -89,8 +90,6 @@ private:
     void applyTheme();
     void appendLog(const QString& event, const QString& result);
     void appendLogLine(const QString& line);
-    void flushLogs();
-    void renderLogs();
 
     st::host::AppController* controller_ = nullptr;
 
@@ -98,6 +97,7 @@ private:
     QWidget* rail_ = nullptr;
     QLabel* titleStatusLabel_ = nullptr;
     QStackedWidget* stack_ = nullptr;
+    LogsPage* logsPage_ = nullptr;
     ScreenTimePage* screenTimePage_ = nullptr;
     TileEditorPage* tilePage_ = nullptr;
     QLabel* railGroupLabel_ = nullptr;
@@ -139,14 +139,8 @@ private:
     QLabel* lanPairStatLabel_ = nullptr;
     QLabel* lanPairedStatLabel_ = nullptr;
     QListWidget* lanPairedList_ = nullptr;
-    QPushButton* lanRemoveButton_ = nullptr;
+QPushButton* lanRemoveButton_ = nullptr;
     QTableWidget* logTable_ = nullptr;
-    QTextEdit* logText_ = nullptr;
-    QLineEdit* logSearch_ = nullptr;
-    QTimer* logFlushTimer_ = nullptr;
-    QStringList logLines_;
-    QStringList pendingLogLines_;
-    QString logFilter_ = QStringLiteral("ALL");
     QProgressBar* fileProgress_ = nullptr;
     QLabel* fileProgressLabel_ = nullptr;
     QPushButton* sendFileButton_ = nullptr;
