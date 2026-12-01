@@ -742,7 +742,8 @@ void GateWindow::buildUi() {
 
     // 6: Screen time (0.44.0, PC-only)
     {
-        screenTimePage_ = new ScreenTimePage(controller_, this);
+        screenTimePage_ = new ScreenTimePage(
+            controller_ != nullptr ? controller_->screenTimeController() : nullptr, this);
         stack_->addWidget(screenTimePage_);
     }
 

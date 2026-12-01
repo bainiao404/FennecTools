@@ -44,7 +44,7 @@
 #include <algorithm>
 #include <functional>
 
-#include "st/host/app_controller.h"
+#include "st/host/screen_time_controller.h"
 
 namespace st::ui {
 namespace {
@@ -490,12 +490,12 @@ private:
     bool dark_ = false;
 };
 
-ScreenTimePage::ScreenTimePage(st::host::AppController* controller, QWidget* parent)
+ScreenTimePage::ScreenTimePage(st::host::ScreenTimeController* controller, QWidget* parent)
     : QWidget(parent), controller_(controller) {
     setObjectName(QStringLiteral("page-6"));
     buildUi();
     if (controller_ != nullptr) {
-        connect(controller_, &st::host::AppController::screenTimeChanged, this,
+        connect(controller_, &st::host::ScreenTimeController::changed, this,
                 &ScreenTimePage::refresh);
     }
 }
@@ -963,7 +963,7 @@ void ScreenTimePage::buildQuietHours(QWidget* parent) {
     quietCheck_->setAccessibleName(QStringLiteral("启用停用时间"));
     connect(quietCheck_, &QCheckBox::toggled, this, [this](bool checked) {
         if (updating_ || controller_ == nullptr) return;
-        controller_->setScreenTimeQuietEnabled(checked);
+        controller_->setQuietEnabled(checked);
         refreshQuietHours();
     });
     head->addWidget(quietCheck_);
@@ -1004,7 +1004,7 @@ void ScreenTimePage::buildQuietHours(QWidget* parent) {
 
     auto commit = [this]() {
         if (updating_ || controller_ == nullptr) return;
-        controller_->setScreenTimeQuietWindow(quietStart_->text().trimmed(),
+        controller_->setQuietWindow(quietStart_->text().trimmed(),
                                               quietEnd_->text().trimmed());
         refreshQuietHours();
     };
@@ -1020,10 +1020,10 @@ void ScreenTimePage::buildQuietHours(QWidget* parent) {
 
 void ScreenTimePage::refresh() {
     if (controller_ == nullptr) return;
-    today_ = controller_->screenTimeToday();
-    week_ = controller_->screenTimeDays(7);
-    limits_ = controller_->screenTimeLimits();
-    break_reminders_ = controller_->screenTimeBreakReminders();
+    today_ = controller_->today();
+    week_ = controller_->days(7);
+    limits_ = controller_->limits();
+    break_reminders_ = controller_->breakReminders();
     refreshHero();
     refreshChart();
     refreshRanking();
@@ -1037,7 +1037,7 @@ void ScreenTimePage::refresh() {
 void ScreenTimePage::refreshHero() {
     if (durationLabel_ == nullptr) return;
     durationLabel_->setText(format_duration(today_.summary.active_ms));
-    const int goal = controller_ != nullptr ? controller_->screenTimeDailyGoalMinutes() : 0;
+    const int goal = controller_ != nullptr ? controller_->dailyGoalMinutes() : 0;
     if (goal > 0) {
         const qint64 goal_ms = static_cast<qint64>(goal) * 60 * 1000;
         if (today_.summary.active_ms >= goal_ms) {
@@ -1119,7 +1119,7 @@ void ScreenTimePage::refreshRanking() {
     if (controller_ == nullptr || rankingHost_ == nullptr) return;
     if (week_ranking_) {
         const QDate today = QDate::currentDate();
-        ranking_apps_ = controller_->screenTimeAppUsage(today.addDays(-6), today);
+        ranking_apps_ = controller_->appUsage(today.addDays(-6), today);
     } else {
         ranking_apps_ = today_.apps;
     }
@@ -1233,7 +1233,7 @@ void ScreenTimePage::rebuildRanking() {
 
 void ScreenTimePage::refreshInputStats() {
     if (inputKeyLabel_ == nullptr || controller_ == nullptr) return;
-    const bool enabled = controller_->screenTimeInputStatsEnabled();
+    const bool enabled = controller_->inputStatsEnabled();
     auto number = [](qint64 value) { return QLocale().toString(value); };
     if (!enabled) {
         inputKeyLabel_->setText(QStringLiteral("—"));
@@ -1253,7 +1253,7 @@ void ScreenTimePage::refreshInputStats() {
         QStringLiteral("%1 px").arg(number(input.mouse_move_px)));
 
     st::domain::ScreenTimeInputStats week;
-    for (const auto& day : controller_->screenTimeInputDays(7)) week.add(day.stats);
+    for (const auto& day : controller_->inputDays(7)) week.add(day.stats);
     inputWeekLabel_->setText(
         QStringLiteral("最近 7 天：按键 %1 · 点击 %2 · 滚轮 %3 · 移动 %4 px")
             .arg(number(week.key_presses))
@@ -1274,11 +1274,11 @@ void ScreenTimePage::refreshHeatmaps() {
     const QString range = heat_days_ == 1   ? QStringLiteral("今日")
                           : heat_days_ == 7 ? QStringLiteral("最近 7 天")
                                             : QStringLiteral("最近 30 天");
-    const bool stats_enabled = controller_->screenTimeInputStatsEnabled();
-    const bool detailed = controller_->screenTimeInputHeatmapEnabled();
+    const bool stats_enabled = controller_->inputStatsEnabled();
+    const bool detailed = controller_->inputHeatmapEnabled();
     if (!stats_enabled || !detailed) {
         keyboardHeat_->set_data({}, dark_);
-        pointerHeat_->set_data({}, {}, controller_->screenTimePointerAspect(), dark_);
+        pointerHeat_->set_data({}, {}, controller_->pointerAspect(), dark_);
         const QString reason = !stats_enabled ? QStringLiteral("输入统计已关闭")
                                               : QStringLiteral("热点图明细已关闭");
         keyboardHeatStats_->setText(
@@ -1290,10 +1290,10 @@ void ScreenTimePage::refreshHeatmaps() {
     }
 
     const st::domain::ScreenTimeInputHeat heat =
-        controller_->screenTimeInputHeat(heat_days_);
+        controller_->inputHeat(heat_days_);
     keyboardHeat_->set_data(heat.keys, dark_);
     pointerHeat_->set_data(heat.move_cells, heat.click_cells,
-                           controller_->screenTimePointerAspect(), dark_);
+                           controller_->pointerAspect(), dark_);
     pointerHeat_->set_layer(pointer_layer_);
 
     QSet<int> keys;
@@ -1459,10 +1459,10 @@ void ScreenTimePage::refreshBreakReminders() {
 void ScreenTimePage::refreshQuietHours() {
     if (controller_ == nullptr || quietCheck_ == nullptr) return;
     updating_ = true;
-    quietCheck_->setChecked(controller_->screenTimeQuietEnabled());
-    quietStart_->setText(controller_->screenTimeQuietStart());
-    quietEnd_->setText(controller_->screenTimeQuietEnd());
-    quietStatus_->setText(controller_->screenTimeQuietEnabled()
+    quietCheck_->setChecked(controller_->quietEnabled());
+    quietStart_->setText(controller_->quietStart());
+    quietEnd_->setText(controller_->quietEnd());
+    quietStatus_->setText(controller_->quietEnabled()
                               ? QStringLiteral("已启用 · 只提醒，不锁定电脑")
                               : QStringLiteral("未启用 · 到点不会提醒"));
     updating_ = false;
@@ -1550,10 +1550,10 @@ void ScreenTimePage::openSettings() {
 
     auto* enabled = new QCheckBox(QStringLiteral("启用屏幕时间统计"), &dialog);
     enabled->setObjectName(QStringLiteral("screenTimeEnabled"));
-    enabled->setChecked(controller_->screenTimeEnabled());
+    enabled->setChecked(controller_->enabled());
     enabled->setAccessibleName(QStringLiteral("启用屏幕时间统计"));
     connect(enabled, &QCheckBox::toggled, this, [this](bool checked) {
-        if (controller_ != nullptr) controller_->setScreenTimeEnabled(checked);
+        if (controller_ != nullptr) controller_->setEnabled(checked);
         refresh();
     });
     layout->addWidget(enabled);
@@ -1562,9 +1562,9 @@ void ScreenTimePage::openSettings() {
         QStringLiteral("统计键盘/鼠标输入（仅次数与移动像素）"), &dialog);
     input_stats->setObjectName(QStringLiteral("screenTimeInputStats"));
     input_stats->setAccessibleName(QStringLiteral("统计键盘鼠标输入"));
-    input_stats->setChecked(controller_->screenTimeInputStatsEnabled());
+    input_stats->setChecked(controller_->inputStatsEnabled());
     connect(input_stats, &QCheckBox::toggled, this, [this](bool checked) {
-        if (controller_ != nullptr) controller_->setScreenTimeInputStatsEnabled(checked);
+        if (controller_ != nullptr) controller_->setInputStatsEnabled(checked);
         refresh();
     });
     layout->addWidget(input_stats);
@@ -1573,9 +1573,9 @@ void ScreenTimePage::openSettings() {
         QStringLiteral("记录热点图明细（逐键次数 + 128×72 屏幕网格）"), &dialog);
     heatmap->setObjectName(QStringLiteral("screenTimeInputHeatmap"));
     heatmap->setAccessibleName(QStringLiteral("记录热点图明细"));
-    heatmap->setChecked(controller_->screenTimeInputHeatmapEnabled());
+    heatmap->setChecked(controller_->inputHeatmapEnabled());
     connect(heatmap, &QCheckBox::toggled, this, [this](bool checked) {
-        if (controller_ != nullptr) controller_->setScreenTimeInputHeatmapEnabled(checked);
+        if (controller_ != nullptr) controller_->setInputHeatmapEnabled(checked);
         refresh();
     });
     layout->addWidget(heatmap);
@@ -1590,13 +1590,13 @@ void ScreenTimePage::openSettings() {
     idle->addItem(QStringLiteral("10 分钟"), 600);
     idle->addItem(QStringLiteral("30 分钟"), 1800);
     idle->addItem(QStringLiteral("关闭空闲判定（仅亮屏）"), 0);
-    int idle_index = idle->findData(controller_->screenTimeIdleSeconds());
+    int idle_index = idle->findData(controller_->idleSeconds());
     idle->setCurrentIndex(idle_index >= 0 ? idle_index : 1);
     idle->setAccessibleName(QStringLiteral("空闲判定"));
     connect(idle, qOverload<int>(&QComboBox::currentIndexChanged), this,
             [this, idle](int index) {
                 if (controller_ != nullptr) {
-                    controller_->setScreenTimeIdleSeconds(idle->itemData(index).toInt());
+                    controller_->setIdleSeconds(idle->itemData(index).toInt());
                 }
             });
     form->addRow(QStringLiteral("空闲判定"), idle);
@@ -1606,10 +1606,10 @@ void ScreenTimePage::openSettings() {
     goal->setRange(0, 1440);
     goal->setSpecialValueText(QStringLiteral("不设目标"));
     goal->setSuffix(QStringLiteral(" 分钟"));
-    goal->setValue(controller_->screenTimeDailyGoalMinutes());
+    goal->setValue(controller_->dailyGoalMinutes());
     goal->setAccessibleName(QStringLiteral("每日目标"));
     connect(goal, qOverload<int>(&QSpinBox::valueChanged), this, [this](int value) {
-        if (controller_ != nullptr) controller_->setScreenTimeDailyGoalMinutes(value);
+        if (controller_ != nullptr) controller_->setDailyGoalMinutes(value);
     });
     form->addRow(QStringLiteral("每日目标"), goal);
 
@@ -1619,13 +1619,13 @@ void ScreenTimePage::openSettings() {
     retention->addItem(QStringLiteral("90 天"), 90);
     retention->addItem(QStringLiteral("180 天"), 180);
     retention->addItem(QStringLiteral("365 天"), 365);
-    const int retention_index = retention->findData(controller_->screenTimeRetentionDays());
+    const int retention_index = retention->findData(controller_->retentionDays());
     retention->setCurrentIndex(retention_index >= 0 ? retention_index : 1);
     retention->setAccessibleName(QStringLiteral("明细保留"));
     connect(retention, qOverload<int>(&QComboBox::currentIndexChanged), this,
             [this, retention](int index) {
                 if (controller_ != nullptr) {
-                    controller_->setScreenTimeRetentionDays(
+                    controller_->setRetentionDays(
                         retention->itemData(index).toInt());
                 }
             });
@@ -1653,7 +1653,7 @@ void ScreenTimePage::openSettings() {
             QStringLiteral("删除本机所有屏幕时间明细和总览？应用限额设置会保留。"),
             QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
         if (answer != QMessageBox::Yes || controller_ == nullptr) return;
-        controller_->clearScreenTimeUsage();
+        controller_->clearUsage();
         refresh();
     });
     buttons->addWidget(clear);
@@ -1698,15 +1698,15 @@ void ScreenTimePage::openBreakReminderDialog(const QString& edit_key) {
 
     QHash<QString, st::domain::ScreenTimeAppUsage> entries;
     const QDate today = QDate::currentDate();
-    for (const auto& app : controller_->screenTimeAppUsage(today.addDays(-30), today)) {
+    for (const auto& app : controller_->appUsage(today.addDays(-30), today)) {
         if (is_special_app(app.app_key)) continue;
         entries.insert(app.app_key, app);
     }
-    for (const auto& app : controller_->screenTimeToday().apps) {
+    for (const auto& app : controller_->today().apps) {
         if (is_special_app(app.app_key)) continue;
         entries.insert(app.app_key, app);
     }
-    for (const auto& reminder : controller_->screenTimeBreakReminders()) {
+    for (const auto& reminder : controller_->breakReminders()) {
         if (entries.contains(reminder.app_key)) continue;
         st::domain::ScreenTimeAppUsage app;
         app.app_key = reminder.app_key;
@@ -1770,7 +1770,7 @@ void ScreenTimePage::openBreakReminderDialog(const QString& edit_key) {
     layout->addWidget(note);
 
     const auto rule_minutes = [this](const QString& key) -> int {
-        for (const auto& reminder : controller_->screenTimeBreakReminders()) {
+        for (const auto& reminder : controller_->breakReminders()) {
             if (reminder.app_key == key) return reminder.minutes;
         }
         return 0;
@@ -1807,7 +1807,7 @@ void ScreenTimePage::openBreakReminderDialog(const QString& edit_key) {
     remove->setObjectName(QStringLiteral("screenTimeBreakDelete"));
     remove->setAccessibleName(QStringLiteral("删除连续提醒"));
     remove->setCursor(Qt::PointingHandCursor);
-    remove->setVisible(!controller_->screenTimeBreakReminders().isEmpty());
+    remove->setVisible(!controller_->breakReminders().isEmpty());
     buttons->addWidget(remove);
     auto* cancel = new QPushButton(QStringLiteral("取消"), &dialog);
     cancel->setObjectName(QStringLiteral("screenTimeBreakCancel"));
@@ -1827,7 +1827,7 @@ void ScreenTimePage::openBreakReminderDialog(const QString& edit_key) {
         if (key.isEmpty() && !list->selectedItems().isEmpty()) {
             key = list->selectedItems().first()->data(Qt::UserRole).toString();
         }
-        if (key.isEmpty() || !controller_->removeScreenTimeBreakReminder(key)) {
+        if (key.isEmpty() || !controller_->removeBreakReminder(key)) {
             QMessageBox::information(&dialog, QStringLiteral("连续使用提醒"),
                                      QStringLiteral("所选应用尚未配置连续提醒。"));
             return;
@@ -1848,7 +1848,7 @@ void ScreenTimePage::openBreakReminderDialog(const QString& edit_key) {
             return;
         }
         QString error;
-        if (!controller_->setScreenTimeBreakReminder(key, name, minutes->value(),
+        if (!controller_->setBreakReminder(key, name, minutes->value(),
                                                      &error)) {
             QMessageBox::warning(&dialog, QStringLiteral("连续使用提醒"), error);
             return;
@@ -1881,11 +1881,11 @@ void ScreenTimePage::openAddLimit() {
     list->setMinimumHeight(230);
     QHash<QString, st::domain::ScreenTimeAppUsage> entries;
     const QDate today = QDate::currentDate();
-    for (const auto& app : controller_->screenTimeAppUsage(today.addDays(-30), today)) {
+    for (const auto& app : controller_->appUsage(today.addDays(-30), today)) {
         if (is_special_app(app.app_key)) continue;
         entries.insert(app.app_key, app);
     }
-    for (const auto& app : controller_->screenTimeToday().apps) {
+    for (const auto& app : controller_->today().apps) {
         if (is_special_app(app.app_key)) continue;
         entries.insert(app.app_key, app);
     }
@@ -1951,7 +1951,7 @@ void ScreenTimePage::openAddLimit() {
         picked_key.clear();
         picked->clear();
         const QString key = current->data(Qt::UserRole).toString();
-        for (const auto& limit : controller_->screenTimeLimits()) {
+        for (const auto& limit : controller_->limits()) {
             if (limit.app_key != key) continue;
             minutes->setValue(limit.daily_minutes);
             enabled->setChecked(limit.enabled);
@@ -1978,7 +1978,7 @@ void ScreenTimePage::openAddLimit() {
             return;
         }
         QString error;
-        if (!controller_->setScreenTimeLimit(key, name, minutes->value(),
+        if (!controller_->setLimit(key, name, minutes->value(),
                                              enabled->isChecked(), &error)) {
             QMessageBox::warning(&dialog, QStringLiteral("添加限额"), error);
             return;
@@ -2008,7 +2008,7 @@ void ScreenTimePage::openAddLimit() {
 
 void ScreenTimePage::openAppDetail(const QString& app_key) {
     if (controller_ == nullptr) return;
-    const auto today = controller_->screenTimeToday();
+    const auto today = controller_->today();
     st::domain::ScreenTimeAppUsage usage;
     usage.app_key = app_key;
     usage.display_name = app_key;
@@ -2020,7 +2020,7 @@ void ScreenTimePage::openAppDetail(const QString& app_key) {
     }
     const QDate date = QDate::currentDate();
     qint64 week_ms = usage.active_ms;
-    for (const auto& app : controller_->screenTimeAppUsage(date.addDays(-6), date)) {
+    for (const auto& app : controller_->appUsage(date.addDays(-6), date)) {
         if (app.app_key == app_key) {
             week_ms = app.active_ms;
             break;
@@ -2029,7 +2029,7 @@ void ScreenTimePage::openAppDetail(const QString& app_key) {
 
     st::domain::ScreenTimeLimit limit;
     bool has_limit = false;
-    for (const auto& configured : controller_->screenTimeLimits()) {
+    for (const auto& configured : controller_->limits()) {
         if (configured.app_key == app_key) {
             limit = configured;
             has_limit = true;
@@ -2106,7 +2106,7 @@ void ScreenTimePage::openAppDetail(const QString& app_key) {
     save->setEnabled(!special);
     connect(save, &QPushButton::clicked, this, [&]() {
         QString error;
-        if (!controller_->setScreenTimeLimit(app_key, usage.display_name,
+        if (!controller_->setLimit(app_key, usage.display_name,
                                              minutes->value(),
                                              limit_enabled->isChecked(), &error)) {
             QMessageBox::warning(&dialog, QStringLiteral("保存限额"), error);
@@ -2119,7 +2119,7 @@ void ScreenTimePage::openAppDetail(const QString& app_key) {
         auto* remove = new QPushButton(QStringLiteral("删除限额"), &dialog);
         remove->setObjectName(QStringLiteral("dangerGhost"));
         connect(remove, &QPushButton::clicked, this, [&]() {
-            controller_->removeScreenTimeLimit(app_key);
+            controller_->removeLimit(app_key);
             dialog.accept();
         });
         buttons->addWidget(remove);

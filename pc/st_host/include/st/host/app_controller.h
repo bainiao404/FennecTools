@@ -54,6 +54,7 @@ class MicStreamService;
 class SqliteMessageRepository;
 class ChatController;
 class ClipboardController;
+class ScreenTimeController;
 class ScreenTimeService;
 
 struct FileHistoryEntry {
@@ -213,70 +214,10 @@ public:
     void openConfigFolder();
     [[nodiscard]] QString diagnosticSummary() const;
 
-    // ---- Screen time (PC-only 0.44.0) ----
-    [[nodiscard]] ScreenTimeService* screenTimeService() const {
-        return screen_time_.get();
+    // ---- Screen time (PC-only 0.44.0 / S2B facade) ----
+    [[nodiscard]] ScreenTimeController* screenTimeController() const {
+        return screen_time_controller_.get();
     }
-    [[nodiscard]] bool screenTimeEnabled() const {
-        return settings_.screen_time_enabled;
-    }
-    void setScreenTimeEnabled(bool enabled);
-    [[nodiscard]] int screenTimeIdleSeconds() const {
-        return settings_.screen_time_idle_seconds;
-    }
-    void setScreenTimeIdleSeconds(int seconds);
-    [[nodiscard]] int screenTimeDailyGoalMinutes() const {
-        return settings_.screen_time_daily_goal_minutes;
-    }
-    void setScreenTimeDailyGoalMinutes(int minutes);
-    [[nodiscard]] int screenTimeRetentionDays() const {
-        return settings_.screen_time_retention_days;
-    }
-    void setScreenTimeRetentionDays(int days);
-    [[nodiscard]] bool screenTimeQuietEnabled() const {
-        return settings_.screen_time_quiet_enabled;
-    }
-    void setScreenTimeQuietEnabled(bool enabled);
-    [[nodiscard]] QString screenTimeQuietStart() const {
-        return settings_.screen_time_quiet_start;
-    }
-    [[nodiscard]] QString screenTimeQuietEnd() const {
-        return settings_.screen_time_quiet_end;
-    }
-    void setScreenTimeQuietWindow(const QString& start, const QString& end);
-    [[nodiscard]] st::domain::ScreenTimeToday screenTimeToday() const;
-    [[nodiscard]] QVector<st::domain::ScreenTimeDaySummary> screenTimeDays(
-        int count) const;
-    [[nodiscard]] QVector<st::domain::ScreenTimeAppUsage> screenTimeAppUsage(
-        const QDate& start, const QDate& end) const;
-    [[nodiscard]] QVector<st::domain::ScreenTimeInputDay> screenTimeInputDays(
-        int count) const;
-    [[nodiscard]] bool screenTimeInputStatsEnabled() const {
-        return settings_.screen_time_input_stats_enabled;
-    }
-    void setScreenTimeInputStatsEnabled(bool enabled);
-    [[nodiscard]] bool screenTimeInputHeatmapEnabled() const {
-        return settings_.screen_time_input_heatmap_enabled;
-    }
-    void setScreenTimeInputHeatmapEnabled(bool enabled);
-    [[nodiscard]] st::domain::ScreenTimeInputHeat screenTimeInputHeat(int days) const;
-    [[nodiscard]] double screenTimePointerAspect() const;
-    [[nodiscard]] QVector<st::domain::ScreenTimeLimit> screenTimeLimits() const;
-    bool setScreenTimeLimit(const QString& app_key, const QString& display_name,
-                            int daily_minutes, bool enabled,
-                            QString* error = nullptr);
-    bool removeScreenTimeLimit(const QString& app_key);
-    [[nodiscard]] QVector<st::domain::AgentScreenTimeBreakReminder>
-    screenTimeBreakReminders() const {
-        return settings_.screen_time_break_reminders;
-    }
-    bool setScreenTimeBreakReminder(const QString& app_key,
-                                    const QString& display_name, int minutes,
-                                    QString* error = nullptr);
-    bool removeScreenTimeBreakReminder(const QString& app_key);
-    void clearScreenTimeUsage();
-    [[nodiscard]] QString screenTimeDatabasePath() const;
-    [[nodiscard]] QString screenTimeLastError() const;
 
     // Stops the link and every host service. Idempotent; called from aboutToQuit.
     void shutdown();
@@ -297,7 +238,6 @@ signals:
     void chatChanged(QString peer_key);
     void sharedFoldersChanged();
     void tilesChanged();
-    void screenTimeChanged();
     void screenTimeNotice(st::domain::ScreenTimeNotice notice);
     /// 蓝牙链路已排定退避重连（attempt/delay/maxRetries 供 UI 显示剩余秒数）
     void retryScheduled(int attempt, int delayMs, int maxRetries);
@@ -366,6 +306,7 @@ private:
     std::unique_ptr<SqliteMessageRepository> message_repository_;
     std::unique_ptr<ChatController> chat_controller_;
     std::unique_ptr<ScreenTimeService> screen_time_;
+    std::unique_ptr<ScreenTimeController> screen_time_controller_;
     std::unique_ptr<LinkRunner> runner_;
 
     std::unique_ptr<LanServer> lan_server_;

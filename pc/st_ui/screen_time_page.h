@@ -1,6 +1,6 @@
 // PC screen-time page (0.44.0): today's ring/usage composition, 7-day + 24-hour
 // chart, app ranking, per-app limits and quiet-hours reminder. Data comes from
-// AppController/ScreenTimeService; this page never touches Win32 or SQLite directly.
+// ScreenTimeController; this page never touches Win32 or SQLite directly.
 #pragma once
 
 #include <QFileIconProvider>
@@ -21,7 +21,7 @@ class QShowEvent;
 class QTimer;
 
 namespace st::host {
-class AppController;
+class ScreenTimeController;
 }
 
 namespace st::ui {
@@ -34,7 +34,7 @@ class ScreenTimePage : public QWidget {
     Q_OBJECT
 
 public:
-    explicit ScreenTimePage(st::host::AppController* controller,
+    explicit ScreenTimePage(st::host::ScreenTimeController* controller,
                             QWidget* parent = nullptr);
 
     void refresh();
@@ -78,7 +78,7 @@ private:
     [[nodiscard]] QString stateTone(st::domain::ScreenTimeState state) const;
     void updateStatusTag();
 
-    st::host::AppController* controller_ = nullptr;
+    st::host::ScreenTimeController* controller_ = nullptr;
     bool dark_ = false;
     bool chart_day_mode_ = false;
     bool week_ranking_ = false;
