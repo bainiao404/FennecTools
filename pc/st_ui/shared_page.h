@@ -9,19 +9,20 @@ class QLabel;
 class QTableWidget;
 
 namespace st::host {
-class AppController;
+class SharedFilesController;
 }
 
 namespace st::ui {
 
 class SharedPage : public QWidget {
 public:
-    explicit SharedPage(st::host::AppController* controller, QWidget* parent = nullptr);
+    explicit SharedPage(st::host::SharedFilesController* controller,
+                        QWidget* parent = nullptr);
 
     void refresh();
 
 private:
-    st::host::AppController* controller_ = nullptr;
+    st::host::SharedFilesController* controller_ = nullptr;
     QTableWidget* folder_table_ = nullptr;
     QCheckBox* allow_open_exec_ = nullptr;
     QCheckBox* allow_sync_write_ = nullptr;

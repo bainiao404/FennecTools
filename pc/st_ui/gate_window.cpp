@@ -719,7 +719,8 @@ void GateWindow::buildUi() {
 
     // 2: Files
     {
-        sharedPage_ = new SharedPage(controller_, this);
+        sharedPage_ = new SharedPage(
+            controller_ != nullptr ? controller_->sharedFilesController() : nullptr, this);
         stack_->addWidget(sharedPage_);
     }
 
@@ -1063,11 +1064,7 @@ void GateWindow::wireController() {
                 refreshControllerState();
                 if (sharedPage_ != nullptr) sharedPage_->refresh();
             });
-    connect(controller_, &st::host::AppController::sharedFoldersChanged, this,
-            [this]() {
-                if (sharedPage_ != nullptr) sharedPage_->refresh();
-            });
-    refreshControllerState();
+        refreshControllerState();
     refreshLanUi();
     if (sharedPage_ != nullptr) sharedPage_->refresh();
     if (clipboardPage_ != nullptr) clipboardPage_->refresh();

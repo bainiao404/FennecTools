@@ -57,6 +57,7 @@ class ClipboardController;
 class ScreenTimeController;
 class ScreenTimeService;
 class SettingsController;
+class SharedFilesController;
 
 struct FileHistoryEntry {
     QString time;
@@ -144,8 +145,6 @@ public:
     }
 
     // ---- Files (M6) ----
-    [[nodiscard]] QString fileSaveDirectory() const;
-    void setFileSaveDirectory(const QString& path);
     void sendFileToPhone(const QString& path, QString* error = nullptr);
     void cancelFileTransfer();
     [[nodiscard]] QVector<FileHistoryEntry> fileHistory() const { return file_history_; }
@@ -156,19 +155,10 @@ public:
     [[nodiscard]] qint64 fileProgressTotal() const { return file_current_total_; }
     [[nodiscard]] int fileProgressState() const { return file_current_state_; }
 
-    [[nodiscard]] QVector<st::domain::AgentSharedFolder> sharedFolders() const {
-        return settings_.shared_folders;
+    // ---- Shared files page (S2B facade) ----
+    [[nodiscard]] SharedFilesController* sharedFilesController() const {
+        return shared_files_controller_.get();
     }
-    bool addSharedFolder(const QString& path, const QString& name = {},
-                         QString* error = nullptr);
-    bool removeSharedFolder(const QString& id);
-    bool renameSharedFolder(const QString& id, const QString& name);
-    void openSharedFolder(const QString& id);
-    bool folderAllowOpenExecutable() const { return settings_.folder_allow_open_executable; }
-    void setFolderAllowOpenExecutable(bool enabled);
-    bool folderAllowSyncExecutable() const { return settings_.folder_allow_sync_executable; }
-    void setFolderAllowSyncExecutable(bool enabled);
-    bool setSharedFolderSyncWritable(const QString& id, bool enabled);
 
     // ---- Tile board (0.42.0 / protocol v2.2) ----
     [[nodiscard]] st::domain::TileLayout tileLayout() const;
@@ -210,7 +200,6 @@ signals:
     void fileProgressChanged();
     void fileHistoryChanged();
     void chatChanged(QString peer_key);
-    void sharedFoldersChanged();
     void tilesChanged();
     void screenTimeNotice(st::domain::ScreenTimeNotice notice);
     /// 蓝牙链路已排定退避重连（attempt/delay/maxRetries 供 UI 显示剩余秒数）
@@ -270,6 +259,7 @@ private:
     std::unique_ptr<AudioStreamService> audio_;
     std::unique_ptr<MicStreamService> mic_;
     std::unique_ptr<SettingsController> settings_controller_;
+    std::unique_ptr<SharedFilesController> shared_files_controller_;
     st::domain::FolderHost folder_host_;
     std::unique_ptr<st::platform::TileIconService> tile_icons_;
     std::unique_ptr<st::domain::TileLayoutStore> tile_layout_;

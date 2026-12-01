@@ -29,6 +29,7 @@
 #include "st/host/screen_time/screen_time_service.h"
 #include "st/host/screen_time_controller.h"
 #include "st/host/settings_controller.h"
+#include "st/host/shared_files_controller.h"
 #include "st/host/lan_auth.h"
 #include "st/host/lan_discovery_responder.h"
 #include "st/host/lan_session_runner.h"
@@ -102,6 +103,18 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     if (!settings_error.isEmpty()) qWarning().noquote() << "[settings]" << settings_error;
     ensureLanIdentity();
     loadLanBook();
+
+    shared_files_controller_ = std::make_unique<SharedFilesController>(
+        settings_, [this]() { return saveSettings(); },
+        [this]() {
+            notifyFolderRootsChanged();
+            updateFolderWatchers();
+        },
+        [this](const QString& dir) {
+            if (runner_ != nullptr) runner_->setFileSaveDirectory(dir);
+            if (lan_runner_ != nullptr) lan_runner_->setFileSaveDirectory(dir);
+        },
+        [](const QString& path) { st::platform::openFolderPath(path, false); });
 
     message_repository_ = std::make_unique<SqliteMessageRepository>(
         QDir(config_dir_).filePath(QStringLiteral("messages.db")));
@@ -323,6 +336,7 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
 
 AppController::~AppController() {
     shutdown();
+    shared_files_controller_.reset();
     settings_controller_.reset();
     screen_time_controller_.reset();
     screen_time_.reset();
@@ -437,24 +451,6 @@ bool AppController::audioAvailable() const {
 
 bool AppController::micAvailable() const { return mic_ != nullptr && mic_->available(); }
 
-QString AppController::fileSaveDirectory() const {
-    if (!settings_.file_save_directory.trimmed().isEmpty()) {
-        return QDir::cleanPath(settings_.file_save_directory);
-    }
-    QString base = QStandardPaths::writableLocation(QStandardPaths::DownloadLocation);
-    if (base.isEmpty()) base = QDir::homePath();
-    return QDir(base).filePath(QStringLiteral("SimpleTouch"));
-}
-
-void AppController::setFileSaveDirectory(const QString& path) {
-    settings_.file_save_directory = QDir::cleanPath(path.trimmed());
-    if (runner_ != nullptr) runner_->setFileSaveDirectory(settings_.file_save_directory);
-    if (lan_runner_ != nullptr) {
-        lan_runner_->setFileSaveDirectory(settings_.file_save_directory);
-    }
-    saveSettings();
-}
-
 void AppController::sendFileToPhone(const QString& path, QString* error) {
     const bool lan_active = lan_runner_ != nullptr && lan_runner_->isActive();
     const bool bt_active = runner_ != nullptr && runner_->state() == LinkState::Connected;
@@ -515,106 +511,6 @@ bool AppController::sendChatAttachment(const QString& peer_key, const QString& p
         return runner_->sendChatAttachment(path, caption, error);
     }
     if (error != nullptr) *error = QStringLiteral("该会话当前未连接");
-    return false;
-}
-
-bool AppController::addSharedFolder(const QString& path, const QString& name,
-                                    QString* error) {
-    if (settings_.shared_folders.size() >= 8) {
-        if (error != nullptr) *error = QStringLiteral("最多 8 个共享文件夹");
-        return false;
-    }
-    const QFileInfo info(path);
-    if (!info.isDir() || !QDir::isAbsolutePath(path)) {
-        if (error != nullptr) *error = QStringLiteral("目录不存在或不是绝对路径");
-        return false;
-    }
-    const QString clean_path = QDir::cleanPath(info.absoluteFilePath());
-    const QString normalized = clean_path.toLower();
-    const QByteArray hash = QCryptographicHash::hash(normalized.toUtf8(),
-                                                     QCryptographicHash::Md5);
-    const QString id = QString::fromLatin1(hash.left(16).toHex());
-    for (const auto& folder : settings_.shared_folders) {
-        if (folder.id == id) {
-            if (error != nullptr) *error = QStringLiteral("该目录已添加");
-            return false;
-        }
-    }
-    st::domain::AgentSharedFolder folder;
-    folder.id = id;
-    folder.path = clean_path;
-    folder.name = name.trimmed();
-    if (folder.name.isEmpty()) folder.name = QFileInfo(clean_path).fileName();
-    if (folder.name.isEmpty()) folder.name = QStringLiteral("文件夹");
-    folder.name = folder.name.left(64);
-    settings_.shared_folders.push_back(folder);
-    saveSettings();
-    notifyFolderRootsChanged();
-    updateFolderWatchers();
-    emit sharedFoldersChanged();
-    return true;
-}
-
-bool AppController::removeSharedFolder(const QString& id) {
-    const auto before = settings_.shared_folders.size();
-    settings_.shared_folders.erase(
-        std::remove_if(settings_.shared_folders.begin(), settings_.shared_folders.end(),
-                       [&id](const st::domain::AgentSharedFolder& folder) {
-                           return folder.id == id;
-                       }),
-        settings_.shared_folders.end());
-    if (settings_.shared_folders.size() == before) return false;
-    saveSettings();
-    notifyFolderRootsChanged();
-    updateFolderWatchers();
-    emit sharedFoldersChanged();
-    return true;
-}
-
-bool AppController::renameSharedFolder(const QString& id, const QString& name) {
-    for (auto& folder : settings_.shared_folders) {
-        if (folder.id != id) continue;
-        QString clean = name.trimmed();
-        if (clean.isEmpty()) clean = QFileInfo(folder.path).fileName();
-        if (clean.isEmpty()) clean = QStringLiteral("文件夹");
-        folder.name = clean.left(64);
-        saveSettings();
-        notifyFolderRootsChanged();
-        emit sharedFoldersChanged();
-        return true;
-    }
-    return false;
-}
-
-void AppController::openSharedFolder(const QString& id) {
-    for (const auto& folder : settings_.shared_folders) {
-        if (folder.id != id) continue;
-        st::platform::openFolderPath(folder.path, false);
-        return;
-    }
-}
-
-void AppController::setFolderAllowOpenExecutable(bool enabled) {
-    settings_.folder_allow_open_executable = enabled;
-    saveSettings();
-}
-
-void AppController::setFolderAllowSyncExecutable(bool enabled) {
-    settings_.folder_allow_sync_executable = enabled;
-    saveSettings();
-}
-
-bool AppController::setSharedFolderSyncWritable(const QString& id, bool enabled) {
-    for (auto& folder : settings_.shared_folders) {
-        if (folder.id != id) continue;
-        if (folder.sync_writable == enabled) return true;
-        folder.sync_writable = enabled;
-        saveSettings();
-        notifyFolderRootsChanged();
-        updateFolderWatchers();
-        emit sharedFoldersChanged();
-        return true;
-    }
     return false;
 }
 

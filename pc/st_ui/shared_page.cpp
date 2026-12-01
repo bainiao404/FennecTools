@@ -20,12 +20,12 @@
 #include <QTableWidgetItem>
 #include <QVBoxLayout>
 
-#include "st/host/app_controller.h"
+#include "st/host/shared_files_controller.h"
 #include "widget_components.h"
 
 namespace st::ui {
 
-SharedPage::SharedPage(st::host::AppController* controller, QWidget* parent)
+SharedPage::SharedPage(st::host::SharedFilesController* controller, QWidget* parent)
     : QWidget(parent), controller_(controller) {
     setObjectName(QStringLiteral("page-3"));
     auto* layout = new QVBoxLayout(this);
@@ -179,6 +179,8 @@ SharedPage::SharedPage(st::host::AppController* controller, QWidget* parent)
     right_layout->addStretch(1);
 
     if (controller_ != nullptr) {
+        connect(controller_, &st::host::SharedFilesController::changed, this,
+                [this]() { refresh(); });
         connect(add_folder, &QPushButton::clicked, this, [this]() {
             const QString path =
                 QFileDialog::getExistingDirectory(this, QStringLiteral("添加共享文件夹"));
