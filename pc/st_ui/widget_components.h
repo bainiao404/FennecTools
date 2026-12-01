@@ -2,7 +2,11 @@
 // Extracted from gate_window.cpp so page classes can stop sharing one translation unit.
 #pragma once
 
+#include <QPair>
 #include <QString>
+#include <QVector>
+
+#include <functional>
 
 class QColor;
 class QFrame;
@@ -23,6 +27,18 @@ QWidget* makeCardSection(QWidget* parent, const QString& title,
                          QWidget* trailing = nullptr);
 QWidget* makeRow(QWidget* parent, const QString& icon, const QColor& color,
                  const QString& title, const QString& subtitle, QWidget* trailing);
+QWidget* makeSegmentedRow(QWidget* parent, const QString& icon, const QColor& color,
+                          const QString& title, const QString& subtitle,
+                          QWidget* segmented);
+QWidget* makeGroupHeader(QWidget* parent, const QString& title,
+                         QWidget* trailing = nullptr);
+QWidget* makeFieldRow(QWidget* parent, const QString& label, QWidget* field);
+QWidget* makeSegmented(QWidget* parent,
+                       const QVector<QPair<QString, QString>>& options,
+                       const QString& current, const QString& automation_id,
+                       const QString& accessible_name,
+                       std::function<void(const QString&)> on_changed);
+void setSegmentedCurrent(QWidget* segmented, const QString& value);
 QLabel* makeTag(const QString& text, const char* tone = "tagMuted");
 
 }  // namespace st::ui
