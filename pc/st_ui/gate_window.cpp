@@ -726,7 +726,7 @@ void GateWindow::buildUi() {
     // 3: Clipboard
     {
         clipboardPage_ = new ClipboardPage(
-            controller_,
+            controller_ != nullptr ? controller_->clipboardController() : nullptr,
             [this](const QString& event, const QString& result) {
                 appendLog(event, result);
             },
@@ -891,9 +891,9 @@ void GateWindow::buildUi() {
         // 5 磁贴 / 6 时间 / 7 日志 / 8 后续
         if (row == 2 && chatPage_ != nullptr) chatPage_->refresh();
         if (row == 3 && sharedPage_ != nullptr) sharedPage_->refresh();
-        if (row == 4) {
-            controller_->requestClipboardSnapshot();
-            if (clipboardPage_ != nullptr) clipboardPage_->refresh();
+        if (row == 4 && clipboardPage_ != nullptr) {
+            clipboardPage_->requestSnapshot();
+            clipboardPage_->refresh();
         }
         if (row == 5 && tilePage_ != nullptr) tilePage_->refresh();
         if (row == 6 && screenTimePage_ != nullptr) screenTimePage_->refresh();
@@ -966,9 +966,9 @@ void GateWindow::showPage(int index) {
         nav_->setCurrentRow(index);
     }
     if (index == 2 && chatPage_ != nullptr) chatPage_->refresh();
-    if (index == 4) {
-        if (controller_ != nullptr) controller_->requestClipboardSnapshot();
-        if (clipboardPage_ != nullptr) clipboardPage_->refresh();
+    if (index == 4 && clipboardPage_ != nullptr) {
+        clipboardPage_->requestSnapshot();
+        clipboardPage_->refresh();
     }
     if (index == 5 && tilePage_ != nullptr) tilePage_->refresh();
     if (index == 6 && screenTimePage_ != nullptr) screenTimePage_->refresh();
@@ -1065,14 +1065,6 @@ void GateWindow::wireController() {
     connect(controller_, &st::host::AppController::sharedFoldersChanged, this,
             [this]() {
                 if (sharedPage_ != nullptr) sharedPage_->refresh();
-            });
-    connect(controller_, &st::host::AppController::clipboardRecordsChanged, this,
-            [this]() {
-                if (clipboardPage_ != nullptr) clipboardPage_->refresh();
-            });
-    connect(controller_, &st::host::AppController::clipboardSnapshotChanged, this,
-            [this](const QString&, const QString&) {
-                if (clipboardPage_ != nullptr) clipboardPage_->refresh();
             });
     refreshControllerState();
     refreshLanUi();

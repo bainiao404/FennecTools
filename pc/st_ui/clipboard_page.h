@@ -13,7 +13,7 @@ class QLabel;
 class QTableWidget;
 
 namespace st::host {
-class AppController;
+class ClipboardController;
 }
 
 namespace st::ui {
@@ -23,13 +23,14 @@ public:
     using LogCallback =
         std::function<void(const QString& event, const QString& result)>;
 
-    explicit ClipboardPage(st::host::AppController* controller, LogCallback log,
+    explicit ClipboardPage(st::host::ClipboardController* controller, LogCallback log,
                            QWidget* parent = nullptr);
 
     void refresh();
+    void requestSnapshot();
 
 private:
-    st::host::AppController* controller_ = nullptr;
+    st::host::ClipboardController* controller_ = nullptr;
     LogCallback log_;
     QCheckBox* text_check_ = nullptr;
     QCheckBox* image_check_ = nullptr;

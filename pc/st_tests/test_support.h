@@ -629,6 +629,15 @@ public:
         if (callback) callback(std::move(png));
     }
 
+    void emitReady(bool ok, std::string error = {}) {
+        ReadyCallback callback;
+        {
+            std::lock_guard lock(mutex_);
+            callback = ready_callback_;
+        }
+        if (callback) callback(ok, std::move(error));
+    }
+
     std::vector<std::string> writes() const {
         std::lock_guard lock(mutex_);
         return writes_;

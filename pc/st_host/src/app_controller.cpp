@@ -23,6 +23,7 @@
 #include "st/domain/ports/i_input_injector.h"
 #include "st/host/audio_stream_service.h"
 #include "st/host/chat/chat_controller.h"
+#include "st/host/clipboard_controller.h"
 #include "st/host/chat/sqlite_message_repository.h"
 #include "st/host/mic_stream_service.h"
 #include "st/host/screen_time/screen_time_service.h"
@@ -142,11 +143,19 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     injection_->start();
 
     clipboard_ = st::platform::create_windows_clipboard_port();
-    clipboard_->setReadyCallback([this](bool ok, std::string error) {
-        clipboard_ready_ = ok;
-        emit clipboardReady(ok, QString::fromStdString(error));
-        if (ok) requestClipboardSnapshot();
+    clipboard_controller_ = std::make_unique<ClipboardController>(
+        clipboard_.get(), settings_,
+        [this]() { return saveSettings(); },
+        [this]() { applyClipboardSettingsToRunners(); });
+    clipboard_controller_->setPushNowHandler([this]() {
+        if (lan_runner_ != nullptr && lan_runner_->isActive()) {
+            lan_runner_->pushClipboardNow();
+        } else if (runner_ != nullptr) {
+            runner_->pushClipboardNow();
+        }
     });
+    connect(clipboard_controller_.get(), &ClipboardController::readyChanged, this,
+            [this](bool ok, const QString& error) { emit clipboardReady(ok, error); });
     clipboard_->start();
 
     taskbar_ = st::platform::create_windows_taskbar_service();
@@ -228,18 +237,12 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
                 onFileProgress(std::move(direction), std::move(name), done, total, state,
                                std::move(error));
             });
-    connect(runner_.get(), &LinkRunner::clipboardPushStarted, this,
-            [this](QString kind, int bytes) {
-                onClipboardPushStarted(std::move(kind), bytes);
-            });
-    connect(runner_.get(), &LinkRunner::clipboardPushFinished, this,
-            [this](bool ok, QString detail) {
-                onClipboardPushFinished(ok, std::move(detail));
-            });
-    connect(runner_.get(), &LinkRunner::clipboardPasteApplied, this,
-            [this](quint32 id, quint8 kind, quint8 result) {
-                onClipboardPasteApplied(id, kind, result);
-            });
+    connect(runner_.get(), &LinkRunner::clipboardPushStarted,
+            clipboard_controller_.get(), &ClipboardController::pushStarted);
+    connect(runner_.get(), &LinkRunner::clipboardPushFinished,
+            clipboard_controller_.get(), &ClipboardController::pushFinished);
+    connect(runner_.get(), &LinkRunner::clipboardPasteApplied,
+            clipboard_controller_.get(), &ClipboardController::pasteApplied);
     connect(runner_.get(), &LinkRunner::chatChanged, this, &AppController::chatChanged,
             Qt::QueuedConnection);
     connect(runner_.get(), &LinkRunner::chatChanged, chat_controller_.get(),
@@ -283,6 +286,7 @@ AppController::~AppController() {
     lan_discovery_.reset();
     lan_server_.reset();
     runner_.reset();
+    clipboard_controller_.reset();
     clipboard_.reset();
     taskbar_.reset();
     injection_.reset();
@@ -649,30 +653,6 @@ bool AppController::setSharedFolderSyncWritable(const QString& id, bool enabled)
     return false;
 }
 
-void AppController::setClipboardTextEnabled(bool enabled) {
-    settings_.clipboard_text_enabled = enabled;
-    saveSettings();
-    applyClipboardSettingsToRunners();
-}
-
-void AppController::setClipboardPushOnConnect(bool enabled) {
-    settings_.clipboard_push_on_connect = enabled;
-    saveSettings();
-    applyClipboardSettingsToRunners();
-}
-
-void AppController::setClipboardImageEnabled(bool enabled) {
-    settings_.clipboard_image_enabled = enabled;
-    saveSettings();
-    applyClipboardSettingsToRunners();
-}
-
-void AppController::setClipboardImageMaxKb(int kb) {
-    settings_.clipboard_image_max_kb = std::clamp(kb, 512, 4096);
-    saveSettings();
-    applyClipboardSettingsToRunners();
-}
-
 void AppController::applyClipboardSettingsToRunners() {
     if (runner_ != nullptr) {
         runner_->setClipboardSettings(settings_.clipboard_text_enabled,
@@ -686,43 +666,6 @@ void AppController::applyClipboardSettingsToRunners() {
                                           settings_.clipboard_image_enabled,
                                           settings_.clipboard_image_max_kb);
     }
-}
-
-void AppController::pushClipboardNow() {
-    if (lan_runner_ != nullptr && lan_runner_->isActive()) {
-        lan_runner_->pushClipboardNow();
-    } else if (runner_ != nullptr) {
-        runner_->pushClipboardNow();
-    }
-    requestClipboardSnapshot();
-}
-
-void AppController::requestClipboardSnapshot() {
-    if (clipboard_ == nullptr) return;
-    QPointer<AppController> guard(this);
-    clipboard_->readText([guard](std::optional<std::string> text) {
-        if (!guard) return;
-        if (text.has_value() && !text->empty()) {
-            const QString value = QString::fromUtf8(text->data(),
-                                                    static_cast<qsizetype>(text->size()));
-            guard->clipboard_text_preview_ =
-                value.size() > 160 ? value.left(160) + QStringLiteral("…") : value;
-            guard->clipboard_image_preview_.clear();
-            emit guard->clipboardSnapshotChanged(guard->clipboard_text_preview_, {});
-            return;
-        }
-        guard->clipboard_text_preview_.clear();
-        guard->clipboard_->readImage([guard](std::optional<std::string> png) {
-            if (!guard) return;
-            if (png.has_value() && !png->empty()) {
-                guard->clipboard_image_preview_ =
-                    QStringLiteral("图片 %1 KB").arg(png->size() / 1024);
-            } else {
-                guard->clipboard_image_preview_.clear();
-            }
-            emit guard->clipboardSnapshotChanged({}, guard->clipboard_image_preview_);
-        });
-    });
 }
 
 void AppController::openConfigFolder() {
@@ -764,7 +707,9 @@ QString AppController::diagnosticSummary() const {
                 .arg(mic_ != nullptr && mic_->routeApplied() ? QStringLiteral("applied")
                                                              : QStringLiteral("-"));
     text += QStringLiteral("clipboard=%1 text=%2 image=%3 pushOnConnect=%4\n")
-                .arg(clipboardPortReady() ? QStringLiteral("ready") : QStringLiteral("down"))
+                .arg(clipboard_controller_ != nullptr && clipboard_controller_->portReady()
+                     ? QStringLiteral("ready")
+                     : QStringLiteral("down"))
                 .arg(settings_.clipboard_text_enabled ? QStringLiteral("on")
                                                       : QStringLiteral("off"))
                 .arg(settings_.clipboard_image_enabled ? QStringLiteral("on")
@@ -1191,7 +1136,7 @@ void AppController::onFileProgress(QString direction, QString name, qint64 bytes
         file_history_.prepend(entry);
         if (file_history_.size() > 100) file_history_.resize(100);
         emit fileHistoryChanged();
-        requestClipboardSnapshot();
+        if (clipboard_controller_ != nullptr) clipboard_controller_->requestSnapshot();
         file_progress_dirty_ = false;
         file_progress_timer_.stop();
         emit fileProgressChanged();
@@ -1226,44 +1171,6 @@ QString format_bytes(qint64 bytes) {
     return QStringLiteral("%1 B").arg(bytes);
 }
 }  // namespace
-
-void AppController::onClipboardPushStarted(QString kind, int bytes) {
-    ClipboardRecord record;
-    record.time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
-    record.kind = std::move(kind);
-    record.size = format_bytes(bytes);
-    record.state = QStringLiteral("发送中");
-    clipboard_records_.prepend(record);
-    if (clipboard_records_.size() > 50) clipboard_records_.resize(50);
-    emit clipboardRecordsChanged();
-}
-
-void AppController::onClipboardPushFinished(bool ok, QString detail) {
-    for (auto& record : clipboard_records_) {
-        if (record.state != QStringLiteral("发送中") &&
-            record.state != QStringLiteral("等待 ACK")) {
-            continue;
-        }
-        record.state = ok ? QStringLiteral("成功") : QStringLiteral("失败");
-        record.detail = std::move(detail);
-        break;
-    }
-    emit clipboardRecordsChanged();
-}
-
-void AppController::onClipboardPasteApplied(quint32 id, quint8 kind, quint8 result) {
-    ClipboardRecord record;
-    record.time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
-    record.kind = kind == 2 ? QStringLiteral("图片") : QStringLiteral("文本");
-    record.size = QStringLiteral("#%1").arg(id);
-    record.state = result == 0 ? QStringLiteral("已粘贴") : QStringLiteral("失败");
-    record.detail = result == 0 ? QStringLiteral("手机 → PC → Ctrl+V")
-                                : QStringLiteral("result=%1").arg(result);
-    clipboard_records_.prepend(record);
-    if (clipboard_records_.size() > 50) clipboard_records_.resize(50);
-    emit clipboardRecordsChanged();
-    requestClipboardSnapshot();
-}
 
 bool AppController::saveSettings() {
     QString error;
@@ -1524,18 +1431,12 @@ void AppController::onLanAuthenticated(st::transport::TcpTransport* transport,
                 onFileProgress(std::move(direction), std::move(name), done, total, state,
                                std::move(error));
             });
-    connect(raw, &LanSessionRunner::clipboardPushStarted, this,
-            [this](QString kind, int bytes) {
-                onClipboardPushStarted(std::move(kind), bytes);
-            });
-    connect(raw, &LanSessionRunner::clipboardPushFinished, this,
-            [this](bool ok, QString detail) {
-                onClipboardPushFinished(ok, std::move(detail));
-            });
-    connect(raw, &LanSessionRunner::clipboardPasteApplied, this,
-            [this](quint32 id, quint8 kind, quint8 result) {
-                onClipboardPasteApplied(id, kind, result);
-            });
+    connect(raw, &LanSessionRunner::clipboardPushStarted,
+            clipboard_controller_.get(), &ClipboardController::pushStarted);
+    connect(raw, &LanSessionRunner::clipboardPushFinished,
+            clipboard_controller_.get(), &ClipboardController::pushFinished);
+    connect(raw, &LanSessionRunner::clipboardPasteApplied,
+            clipboard_controller_.get(), &ClipboardController::pasteApplied);
     connect(raw, &LanSessionRunner::chatChanged, this, &AppController::chatChanged,
             Qt::QueuedConnection);
     connect(raw, &LanSessionRunner::chatChanged, chat_controller_.get(),

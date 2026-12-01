@@ -18,12 +18,12 @@
 
 #include <utility>
 
-#include "st/host/app_controller.h"
+#include "st/host/clipboard_controller.h"
 #include "widget_components.h"
 
 namespace st::ui {
 
-ClipboardPage::ClipboardPage(st::host::AppController* controller, LogCallback log,
+ClipboardPage::ClipboardPage(st::host::ClipboardController* controller, LogCallback log,
                              QWidget* parent)
     : QWidget(parent), controller_(controller), log_(std::move(log)) {
     setObjectName(QStringLiteral("page-4"));
@@ -181,22 +181,26 @@ ClipboardPage::ClipboardPage(st::host::AppController* controller, LogCallback lo
     right_layout->addWidget(records_card, 1);
 
     if (controller_ != nullptr) {
+        connect(controller_, &st::host::ClipboardController::recordsChanged, this,
+                [this]() { refresh(); });
+        connect(controller_, &st::host::ClipboardController::snapshotChanged, this,
+                [this](const QString&, const QString&) { refresh(); });
         connect(text_check_, &QCheckBox::toggled, this, [this](bool checked) {
-            controller_->setClipboardTextEnabled(checked);
+            controller_->setTextEnabled(checked);
         });
         connect(image_check_, &QCheckBox::toggled, this, [this](bool checked) {
-            controller_->setClipboardImageEnabled(checked);
+            controller_->setImageEnabled(checked);
         });
         connect(push_check_, &QCheckBox::toggled, this, [this](bool checked) {
-            controller_->setClipboardPushOnConnect(checked);
+            controller_->setPushOnConnect(checked);
         });
         connect(max_combo_, qOverload<int>(&QComboBox::currentIndexChanged), this,
                 [this](int index) {
-                    controller_->setClipboardImageMaxKb(
+                    controller_->setImageMaxKb(
                         max_combo_->itemData(index).toInt());
                 });
         connect(push_button, &QPushButton::clicked, this, [this]() {
-            controller_->pushClipboardNow();
+            controller_->pushNow();
             if (log_) log_(QStringLiteral("剪贴板"), QStringLiteral("立即推送"));
         });
     }
@@ -206,31 +210,31 @@ void ClipboardPage::refresh() {
     if (controller_ == nullptr) return;
     if (text_check_ != nullptr) {
         const QSignalBlocker blocker(text_check_);
-        text_check_->setChecked(controller_->clipboardTextEnabled());
+        text_check_->setChecked(controller_->textEnabled());
     }
     if (image_check_ != nullptr) {
         const QSignalBlocker blocker(image_check_);
-        image_check_->setChecked(controller_->clipboardImageEnabled());
+        image_check_->setChecked(controller_->imageEnabled());
     }
     if (push_check_ != nullptr) {
         const QSignalBlocker blocker(push_check_);
-        push_check_->setChecked(controller_->clipboardPushOnConnect());
+        push_check_->setChecked(controller_->pushOnConnect());
     }
     if (max_combo_ != nullptr) {
         const QSignalBlocker blocker(max_combo_);
-        const int index = max_combo_->findData(controller_->clipboardImageMaxKb());
+        const int index = max_combo_->findData(controller_->imageMaxKb());
         if (index >= 0) max_combo_->setCurrentIndex(index);
     }
     if (status_label_ != nullptr) {
         const QString text =
             QStringLiteral("剪贴板端口: %1 · 文本: %2 · 图片: %3 · 连接补推: %4")
-                .arg(controller_->clipboardPortReady() ? QStringLiteral("就绪")
+                .arg(controller_->portReady() ? QStringLiteral("就绪")
                                                        : QStringLiteral("不可用"),
-                     controller_->clipboardTextEnabled() ? QStringLiteral("开")
+                     controller_->textEnabled() ? QStringLiteral("开")
                                                          : QStringLiteral("关"),
-                     controller_->clipboardImageEnabled() ? QStringLiteral("开")
+                     controller_->imageEnabled() ? QStringLiteral("开")
                                                           : QStringLiteral("关"),
-                     controller_->clipboardPushOnConnect() ? QStringLiteral("开")
+                     controller_->pushOnConnect() ? QStringLiteral("开")
                                                            : QStringLiteral("关"));
         status_label_->setText(text);
         status_label_->setAccessibleName(text);
@@ -238,12 +242,12 @@ void ClipboardPage::refresh() {
     if (current_label_ != nullptr) {
         QString text = QStringLiteral("空（或尚未读取）");
         QString meta = QStringLiteral("等待剪贴板内容");
-        if (!controller_->clipboardTextPreview().isEmpty()) {
-            text = controller_->clipboardTextPreview();
+        if (!controller_->textPreview().isEmpty()) {
+            text = controller_->textPreview();
             const int chars = QApplication::clipboard()->text().size();
             meta = QStringLiteral("文本 · %1 字符").arg(chars > 0 ? chars : text.size());
-        } else if (!controller_->clipboardImagePreview().isEmpty()) {
-            text = controller_->clipboardImagePreview();
+        } else if (!controller_->imagePreview().isEmpty()) {
+            text = controller_->imagePreview();
             meta = QStringLiteral("图片 · PNG");
         }
         current_label_->setText(text);
@@ -256,7 +260,7 @@ void ClipboardPage::refresh() {
     if (records_table_ != nullptr) {
         const QSignalBlocker blocker(records_table_);
         records_table_->setRowCount(0);
-        const auto records = controller_->clipboardRecords();
+        const auto records = controller_->records();
         int row = 0;
         for (const auto& record : records) {
             records_table_->insertRow(row);
@@ -277,6 +281,10 @@ void ClipboardPage::refresh() {
             ++row;
         }
     }
+}
+
+void ClipboardPage::requestSnapshot() {
+    if (controller_ != nullptr) controller_->requestSnapshot();
 }
 
 }  // namespace st::ui

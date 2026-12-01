@@ -53,6 +53,7 @@ class AudioStreamService;
 class MicStreamService;
 class SqliteMessageRepository;
 class ChatController;
+class ClipboardController;
 class ScreenTimeService;
 
 struct FileHistoryEntry {
@@ -61,14 +62,6 @@ struct FileHistoryEntry {
     QString name;
     qint64 bytes = 0;
     QString result;
-};
-
-struct ClipboardRecord {
-    QString time;
-    QString kind;
-    QString size;
-    QString state;
-    QString detail;
 };
 
 // UI-facing snapshots of platform enumerations: keeps st_ui free of st/platform
@@ -213,30 +206,9 @@ public:
                                 st::domain::TileIconCallback callback);
     [[nodiscard]] QVector<TileAppChoice> tileApps() const;
 
-    // ---- Clipboard page (M6) ----
-    [[nodiscard]] bool clipboardPortReady() const { return clipboard_ready_; }
-    [[nodiscard]] bool clipboardTextEnabled() const {
-        return settings_.clipboard_text_enabled;
-    }
-    [[nodiscard]] bool clipboardPushOnConnect() const {
-        return settings_.clipboard_push_on_connect;
-    }
-    [[nodiscard]] bool clipboardImageEnabled() const {
-        return settings_.clipboard_image_enabled;
-    }
-    [[nodiscard]] int clipboardImageMaxKb() const {
-        return settings_.clipboard_image_max_kb;
-    }
-    void setClipboardTextEnabled(bool enabled);
-    void setClipboardPushOnConnect(bool enabled);
-    void setClipboardImageEnabled(bool enabled);
-    void setClipboardImageMaxKb(int kb);
-    void pushClipboardNow();
-    void requestClipboardSnapshot();
-    [[nodiscard]] QString clipboardTextPreview() const { return clipboard_text_preview_; }
-    [[nodiscard]] QString clipboardImagePreview() const { return clipboard_image_preview_; }
-    [[nodiscard]] QVector<ClipboardRecord> clipboardRecords() const {
-        return clipboard_records_;
+    // ---- Clipboard page (M6 / S2B facade) ----
+    [[nodiscard]] ClipboardController* clipboardController() const {
+        return clipboard_controller_.get();
     }
     void openConfigFolder();
     [[nodiscard]] QString diagnosticSummary() const;
@@ -325,8 +297,6 @@ signals:
     void chatChanged(QString peer_key);
     void sharedFoldersChanged();
     void tilesChanged();
-    void clipboardRecordsChanged();
-    void clipboardSnapshotChanged(QString textPreview, QString imagePreview);
     void screenTimeChanged();
     void screenTimeNotice(st::domain::ScreenTimeNotice notice);
     /// 蓝牙链路已排定退避重连（attempt/delay/maxRetries 供 UI 显示剩余秒数）
@@ -364,9 +334,6 @@ private:
     bool sendChatText(const QString& peer_key, const QString& text, QString* error);
     bool sendChatAttachment(const QString& peer_key, const QString& path,
                             const QString& caption, QString* error);
-    void onClipboardPushStarted(QString kind, int bytes);
-    void onClipboardPushFinished(bool ok, QString detail);
-    void onClipboardPasteApplied(quint32 id, quint8 kind, quint8 result);
     void notifyFolderRootsChanged();
     void notifyFolderRootsChanged(const QString& changed_path);
     void updateFolderWatchers();
@@ -384,6 +351,7 @@ private:
     std::unique_ptr<st::domain::CoreExecutor> core_;
     std::unique_ptr<st::domain::InjectWorker> injection_;
     std::unique_ptr<st::domain::IClipboardPort> clipboard_;
+    std::unique_ptr<ClipboardController> clipboard_controller_;
     std::unique_ptr<st::domain::ITaskbarPort> taskbar_;
     std::unique_ptr<AudioStreamService> audio_;
     std::unique_ptr<MicStreamService> mic_;
@@ -417,11 +385,7 @@ private:
     bool bt_paused_for_lan_ = false;
     bool link_desired_ = false;
 
-    bool clipboard_ready_ = false;
-    QString clipboard_text_preview_;
-    QString clipboard_image_preview_;
     QVector<FileHistoryEntry> file_history_;
-    QVector<ClipboardRecord> clipboard_records_;
     QString file_current_name_;
     QString file_current_direction_;
     QString file_current_error_;
