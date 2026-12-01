@@ -21,7 +21,7 @@ struct ChatMessage;
 }
 
 namespace st::host {
-class AppController;
+class ChatController;
 }
 
 namespace st::ui {
@@ -33,7 +33,7 @@ public:
     using NotifyCallback =
         std::function<void(const QString& title, const QString& body)>;
 
-    explicit ChatPage(st::host::AppController* controller, LogCallback log,
+    explicit ChatPage(st::host::ChatController* controller, LogCallback log,
                       NotifyCallback notify, QWidget* parent = nullptr);
 
     void refresh();
@@ -50,7 +50,7 @@ private:
     void onMessageReceived(const QString& peer_key, const QString& peer_name,
                            const QString& preview);
 
-    st::host::AppController* controller_ = nullptr;
+    st::host::ChatController* controller_ = nullptr;
     LogCallback log_;
     NotifyCallback notify_;
     QString peer_key_;

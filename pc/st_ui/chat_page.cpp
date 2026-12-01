@@ -32,7 +32,6 @@
 #include <algorithm>
 #include <utility>
 
-#include "st/host/app_controller.h"
 #include "st/host/chat/chat_controller.h"
 #include "widget_components.h"
 
@@ -176,7 +175,7 @@ QString deliveryText(st::domain::DeliveryState state) {
 
 }  // namespace
 
-ChatPage::ChatPage(st::host::AppController* controller, LogCallback log,
+ChatPage::ChatPage(st::host::ChatController* controller, LogCallback log,
                    NotifyCallback notify, QWidget* parent)
     : QWidget(parent),
       controller_(controller),
@@ -323,16 +322,14 @@ ChatPage::ChatPage(st::host::AppController* controller, LogCallback log,
     layout->addLayout(columns, 1);
 
     if (controller_ != nullptr) {
-        if (auto* chat = controller_->chatController()) {
-            connect(chat, &st::host::ChatController::conversationsChanged, this,
-                    [this]() { refresh(); });
-            connect(chat, &st::host::ChatController::messagesChanged, this,
-                    [this](const QString& peer_key) {
-                        if (peer_key == peer_key_) refreshThread();
-                    });
-            connect(chat, &st::host::ChatController::messageReceived, this,
-                    &ChatPage::onMessageReceived);
-        }
+        connect(controller_, &st::host::ChatController::conversationsChanged, this,
+                [this]() { refresh(); });
+        connect(controller_, &st::host::ChatController::messagesChanged, this,
+                [this](const QString& peer_key) {
+                    if (peer_key == peer_key_) refreshThread();
+                });
+        connect(controller_, &st::host::ChatController::messageReceived, this,
+                &ChatPage::onMessageReceived);
     }
     selectPeer(QString(), QString(), false);
     refresh();
@@ -340,7 +337,7 @@ ChatPage::ChatPage(st::host::AppController* controller, LogCallback log,
 
 void ChatPage::refresh() {
     if (conversations_ == nullptr) return;
-    auto* chat = controller_ != nullptr ? controller_->chatController() : nullptr;
+    auto* chat = controller_;
     const QString previous = peer_key_;
     const QSignalBlocker blocker(conversations_);
     {
@@ -456,7 +453,7 @@ void ChatPage::selectPeer(const QString& peer_key, const QString& peer_name,
     updateComposerEnabled();
     refreshThread();
     if (mark_seen && !peer_key.isEmpty()) {
-        auto* chat = controller_ != nullptr ? controller_->chatController() : nullptr;
+        auto* chat = controller_;
         if (chat != nullptr) {
             QTimer::singleShot(0, this, [this, chat, peer_key]() {
                 chat->markSeen(peer_key);
@@ -481,7 +478,7 @@ void ChatPage::setLinkReady(bool ready) {
 void ChatPage::refreshThread() {
     if (messages_layout_ == nullptr) return;
     clearLayout(messages_layout_);
-    auto* chat = controller_ != nullptr ? controller_->chatController() : nullptr;
+    auto* chat = controller_;
     if (files_table_ != nullptr) files_table_->setRowCount(0);
     if (chat == nullptr || peer_key_.isEmpty()) {
         auto* empty = new QLabel(QStringLiteral("连接手机后，这里会显示会话与消息。"),
@@ -654,7 +651,7 @@ void ChatPage::appendMessage(const st::domain::ChatMessage& message) {
 
 void ChatPage::sendInput() {
     if (input_ == nullptr || peer_key_.isEmpty() || controller_ == nullptr) return;
-    auto* chat = controller_->chatController();
+    auto* chat = controller_;
     if (chat == nullptr) return;
     const QString text = input_->toPlainText().trimmed();
     if (text.isEmpty()) return;
@@ -673,7 +670,7 @@ void ChatPage::sendAttachmentFile(const QString& path) {
                                  QStringLiteral("请先在左侧选择会话。"));
         return;
     }
-    auto* chat = controller_->chatController();
+    auto* chat = controller_;
     if (chat == nullptr) return;
     const QFileInfo info(path);
     if (!info.isFile()) return;

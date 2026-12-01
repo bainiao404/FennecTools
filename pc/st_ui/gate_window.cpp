@@ -704,7 +704,7 @@ void GateWindow::buildUi() {
     // 2: Messages
     {
         chatPage_ = new ChatPage(
-            controller_,
+            controller_ != nullptr ? controller_->chatController() : nullptr,
             [this](const QString& event, const QString& result) {
                 appendLog(event, result);
             },
@@ -751,7 +751,15 @@ void GateWindow::buildUi() {
 
     // 7: Logs
     {
-        logsPage_ = new LogsPage(controller_, this);
+        LogsPageDeps deps;
+        if (controller_ != nullptr) {
+            deps.config_dir = controller_->configDir();
+            deps.link_connected =
+                controller_->linkState() == st::host::LinkState::Connected;
+            deps.diagnostic_summary = [this]() { return controller_->diagnosticSummary(); };
+            deps.open_config_folder = [this]() { controller_->openConfigFolder(); };
+        }
+        logsPage_ = new LogsPage(deps, this);
         stack_->addWidget(logsPage_);
     }
 

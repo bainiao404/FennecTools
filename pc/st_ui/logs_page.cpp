@@ -15,8 +15,8 @@
 #include <QTextEdit>
 #include <QTimer>
 #include <QVBoxLayout>
+#include <utility>
 
-#include "st/host/app_controller.h"
 #include "widget_components.h"
 
 namespace st::ui {
@@ -35,8 +35,8 @@ QString logLineHtml(const QString& line) {
 
 }  // namespace
 
-LogsPage::LogsPage(st::host::AppController* controller, QWidget* parent)
-    : QWidget(parent), controller_(controller) {
+LogsPage::LogsPage(LogsPageDeps deps, QWidget* parent)
+    : QWidget(parent), deps_(std::move(deps)) {
     setObjectName(QStringLiteral("page-7"));
     auto* layout = new QVBoxLayout(this);
     layout->setContentsMargins(28, 20, 28, 24);
@@ -136,15 +136,15 @@ LogsPage::LogsPage(st::host::AppController* controller, QWidget* parent)
             [this](const QString&) { renderLogs(); });
     connect(clear_log, &QPushButton::clicked, this, [this]() { clearLogBuffer(); });
 
-    if (controller_ != nullptr) {
+    if (deps_.open_config_folder) {
         connect(open_config, &QPushButton::clicked, this,
-                [this]() { controller_->openConfigFolder(); });
+                [this]() { deps_.open_config_folder(); });
         connect(copy_diag, &QPushButton::clicked, this, [this]() {
-            QApplication::clipboard()->setText(controller_->diagnosticSummary());
+            QApplication::clipboard()->setText(deps_.diagnostic_summary());
             appendLogLine(QStringLiteral("[INFO] diagnostic summary copied"));
         });
         appendLogLine(QStringLiteral("[INFO] Qt Agent shell ready"));
-        appendLogLine(QStringLiteral("[INFO] config %1").arg(controller_->configDir()));
+        appendLogLine(QStringLiteral("[INFO] config %1").arg(deps_.config_dir));
     } else {
         connect(open_config, &QPushButton::clicked, this, [this]() {
             appendLogLine(QStringLiteral("[INFO] config folder is unavailable in gate mode"));
@@ -182,15 +182,14 @@ LogsPage::LogsPage(st::host::AppController* controller, QWidget* parent)
              QStringLiteral("0.44.0 · Qt %1").arg(QString::fromLatin1(qVersion())));
     add_info(QStringLiteral("协议"), QStringLiteral("v2.2 additive · 76 类消息"));
     add_info(QStringLiteral("连接"),
-             controller_ != nullptr
-                 ? (controller_->linkState() == st::host::LinkState::Connected
-                        ? QStringLiteral("已连接")
-                        : QStringLiteral("未连接"))
-                 : QStringLiteral("Gate 模式"));
+             deps_.config_dir.isEmpty()
+                 ? QStringLiteral("Gate 模式")
+                 : (deps_.link_connected ? QStringLiteral("已连接")
+                                         : QStringLiteral("未连接")));
     add_info(QStringLiteral("配置目录"),
-             controller_ != nullptr
-                 ? QDir::toNativeSeparators(controller_->configDir())
-                 : QStringLiteral("不可用"));
+             deps_.config_dir.isEmpty()
+                 ? QStringLiteral("不可用")
+                 : QDir::toNativeSeparators(deps_.config_dir));
     right_layout->addWidget(info_card);
 
     auto* diag_card = makeCard(columns);
@@ -201,8 +200,8 @@ LogsPage::LogsPage(st::host::AppController* controller, QWidget* parent)
         diag_card, QStringLiteral("诊断摘要"),
         makeTag(QStringLiteral("不含剪贴板内容 / 令牌"), "tagMuted")));
     auto* diag_text = new QLabel(
-        controller_ != nullptr ? controller_->diagnosticSummary()
-                               : QStringLiteral("Gate 模式：诊断摘要不可用"),
+        deps_.diagnostic_summary ? deps_.diagnostic_summary()
+                                 : QStringLiteral("Gate 模式：诊断摘要不可用"),
         diag_card);
     diag_text->setObjectName(QStringLiteral("diagSummary"));
     diag_text->setWordWrap(true);
@@ -221,9 +220,9 @@ LogsPage::LogsPage(st::host::AppController* controller, QWidget* parent)
     summary_row->addWidget(copy_summary);
     summary_row->addStretch();
     diag_layout->addLayout(summary_row);
-    if (controller_ != nullptr) {
+    if (deps_.diagnostic_summary) {
         connect(copy_summary, &QPushButton::clicked, this, [this]() {
-            QApplication::clipboard()->setText(controller_->diagnosticSummary());
+            QApplication::clipboard()->setText(deps_.diagnostic_summary());
             appendLogLine(QStringLiteral("[INFO] diagnostic summary copied"));
         });
     }

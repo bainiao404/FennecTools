@@ -6,19 +6,27 @@
 #include <QStringList>
 #include <QWidget>
 
+#include <functional>
+#include <utility>
+
 class QLineEdit;
 class QTextEdit;
 class QTimer;
 
-namespace st::host {
-class AppController;
-}
-
 namespace st::ui {
+
+// Everything LogsPage needs from the composition root. Empty callbacks mean
+// the page runs in gate mode (no controller available).
+struct LogsPageDeps {
+    QString config_dir;
+    bool link_connected = false;
+    std::function<QString()> diagnostic_summary;
+    std::function<void()> open_config_folder;
+};
 
 class LogsPage : public QWidget {
 public:
-    explicit LogsPage(st::host::AppController* controller, QWidget* parent = nullptr);
+    explicit LogsPage(LogsPageDeps deps, QWidget* parent = nullptr);
 
     void appendLogLine(const QString& line);
 
@@ -27,7 +35,7 @@ private:
     void renderLogs();
     void clearLogBuffer();
 
-    st::host::AppController* controller_ = nullptr;
+    LogsPageDeps deps_;
     QTextEdit* logText_ = nullptr;
     QLineEdit* logSearch_ = nullptr;
     QTimer* logFlushTimer_ = nullptr;
