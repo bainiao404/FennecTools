@@ -21,6 +21,8 @@ QPixmap tintedPixmap(const QString& name, const QColor& color, int size);
 QIcon tintedIcon(const QString& name, const QColor& color);
 QLabel* iconLabel(const QString& name, const QColor& color, int size = 20);
 
+QWidget* makePage(const QString& title, const QString& subtitle, int index,
+                  QWidget* owner, bool with_header = true);
 QFrame* makeCard(QWidget* parent);
 QFrame* makeDivider(QWidget* parent);
 QWidget* makeCardSection(QWidget* parent, const QString& title,

@@ -7,20 +7,9 @@
 #include <QWidget>
 
 class QLabel;
-class QLineEdit;
 class QListWidget;
-class QPlainTextEdit;
 class QPushButton;
-class QCheckBox;
-class QComboBox;
-class QSlider;
-class QSpinBox;
-class QTimer;
 class QStackedWidget;
-class QTableWidget;
-class QTabWidget;
-class QVBoxLayout;
-class QScrollArea;
 
 namespace st::host {
 class AppController;
@@ -30,6 +19,7 @@ namespace st::ui {
 
 class ChatPage;
 class ClipboardPage;
+class ConnectionPage;
 class LogsPage;
 class ScreenTimePage;
 class SettingsPage;
@@ -62,12 +52,6 @@ private:
     void wireController();
     void refreshControllerState();
     void refreshLanUi();
-    void onStartClicked();
-    void onStopClicked();
-    void onConnectClicked();
-    void onRetryScheduled(int attempt, int delayMs, int maxRetries);
-    void onRetryCleared();
-    void updateRetryCountdown();
     void toggleRail();
     void refreshWindowIcons();
     void toggleTheme();
@@ -83,6 +67,7 @@ private:
     QStackedWidget* stack_ = nullptr;
     ChatPage* chatPage_ = nullptr;
     ClipboardPage* clipboardPage_ = nullptr;
+    ConnectionPage* connectionPage_ = nullptr;
     SettingsPage* settingsPage_ = nullptr;
     LogsPage* logsPage_ = nullptr;
     ScreenTimePage* screenTimePage_ = nullptr;
@@ -94,36 +79,9 @@ private:
     QPushButton* minButton_ = nullptr;
     QPushButton* maxButton_ = nullptr;
     QPushButton* closeButton_ = nullptr;
-    QLabel* deviceLabel_ = nullptr;
-    QLabel* deviceMetaLabel_ = nullptr;
-    // 连接状态唯一出口在 deviceLabel_（未连=等待连接/连接中/重连中，已连=设备名）
-    QString connectedPeer_;
-    // 连接/断开合并为单按钮（0.41.0 连接页改版）；位置在状态卡右上角
-    QPushButton* connectButton_ = nullptr;
-    QLabel* retryLabel_ = nullptr;
-    QTimer* retryTimer_ = nullptr;
-    qint64 retryDeadlineMs_ = 0;
-    int retryAttempt_ = 0;
-    int retryMax_ = 0;
-    QLineEdit* deviceEdit_ = nullptr;
-    QLineEdit* addressEdit_ = nullptr;
-    QSpinBox* reconnectSpin_ = nullptr;
-    QLabel* gamepadLabel_ = nullptr;
-    QLabel* capLanLabel_ = nullptr;
-    QLabel* capAudioLabel_ = nullptr;
-    QLabel* clipboardLabel_ = nullptr;
-    QLabel* transportLabel_ = nullptr;
-    QWidget* targetModeSeg_ = nullptr;
-    QLabel* lanStatusLabel_ = nullptr;
-    QLabel* lanAddressLabel_ = nullptr;
-    QLabel* lanPairStatLabel_ = nullptr;
-    QLabel* lanPairedStatLabel_ = nullptr;
-    QTableWidget* logTable_ = nullptr;
     QSystemTrayIcon* tray_ = nullptr;
     bool railCollapsed_ = false;
     bool darkTheme_ = false;
-    bool connected_ = false;
-    bool linkRequested_ = false;
 };
 
 }  // namespace st::ui

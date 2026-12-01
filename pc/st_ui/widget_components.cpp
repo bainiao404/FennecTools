@@ -85,6 +85,40 @@ QWidget* makeRow(QWidget* parent, const QString& icon, const QColor& color,
     return row;
 }
 
+QWidget* makePage(const QString& title, const QString& subtitle, int index,
+                  QWidget* owner, bool with_header) {
+    auto* page = new QWidget(owner);
+    page->setObjectName(QStringLiteral("page-%1").arg(index));
+    auto* layout = new QVBoxLayout(page);
+    layout->setContentsMargins(28, with_header ? 0 : 20, 28, 24);
+    layout->setSpacing(14);
+    if (!with_header) return page;
+
+    auto* header = new QWidget(page);
+    auto* header_layout = new QHBoxLayout(header);
+    header_layout->setContentsMargins(2, 20, 2, 8);
+    header_layout->setSpacing(16);
+    auto* header_text = new QVBoxLayout();
+    header_text->setSpacing(5);
+    auto* heading = new QLabel(title, header);
+    heading->setObjectName("pageTitle");
+    heading->setAccessibleName(title);
+    header_text->addWidget(heading);
+    auto* sub = new QLabel(subtitle, header);
+    sub->setObjectName("pageSubtitle");
+    sub->setWordWrap(true);
+    header_text->addWidget(sub);
+    header_layout->addLayout(header_text, 1);
+    auto* actions = new QWidget(header);
+    actions->setObjectName(QStringLiteral("pageHeaderActions"));
+    auto* action_layout = new QHBoxLayout(actions);
+    action_layout->setContentsMargins(0, 0, 0, 2);
+    action_layout->setSpacing(8);
+    header_layout->addWidget(actions, 0, Qt::AlignBottom);
+    layout->addWidget(header);
+    return page;
+}
+
 QWidget* makeSegmentedRow(QWidget* parent, const QString& icon, const QColor& color,
                           const QString& title, const QString& subtitle,
                           QWidget* segmented) {

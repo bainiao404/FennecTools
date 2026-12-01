@@ -7,35 +7,19 @@
 
 #include <QAction>
 #include <QApplication>
-#include <QButtonGroup>
-#include <QCheckBox>
-#include <QClipboard>
-#include <QComboBox>
-#include <QDateTime>
-#include <QDebug>
-#include <QDir>
-#include <QFontMetrics>
+#include <QColor>
 #include <QFrame>
-#include <QGraphicsDropShadowEffect>
 #include <QGridLayout>
-#include <QHeaderView>
 #include <QHBoxLayout>
 #include <QIcon>
-#include <QInputDialog>
 #include <QLabel>
-#include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
-#include <QMessageBox>
 #include <QPushButton>
-#include <QScrollArea>
 #include <QSettings>
-#include <QSignalBlocker>
-#include <QSpinBox>
 #include <QStackedWidget>
 #include <QStyle>
-#include <QTableWidget>
-#include <QTimer>
+#include <QSystemTrayIcon>
 #include <QVBoxLayout>
 
 #include <cstdio>
@@ -47,6 +31,7 @@
 #include "st/host/chat/chat_controller.h"
 #include "chat_page.h"
 #include "clipboard_page.h"
+#include "connection_page.h"
 #include "logs_page.h"
 #include "screen_time_page.h"
 #include "settings_page.h"
@@ -445,45 +430,6 @@ QString themeQss(bool dark) {
 short signed_low(LPARAM v) { return static_cast<short>(LOWORD(v)); }
 short signed_high(LPARAM v) { return static_cast<short>(HIWORD(v)); }
 
-QWidget* makePage(const QString& title, const QString& subtitle, int index,
-                  GateWindow* owner, bool with_header = true) {
-    auto* page = new QWidget(owner);
-    page->setObjectName(QStringLiteral("page-%1").arg(index));
-    auto* layout = new QVBoxLayout(page);
-    layout->setContentsMargins(28, with_header ? 0 : 20, 28, 24);
-    layout->setSpacing(14);
-    if (!with_header) return page;
-
-    auto* header = new QWidget(page);
-    auto* header_layout = new QHBoxLayout(header);
-    header_layout->setContentsMargins(2, 20, 2, 8);
-    header_layout->setSpacing(16);
-    auto* header_text = new QVBoxLayout();
-    header_text->setSpacing(5);
-    auto* heading = new QLabel(title, header);
-    heading->setObjectName("pageTitle");
-    heading->setAccessibleName(title);
-    header_text->addWidget(heading);
-    auto* sub = new QLabel(subtitle, header);
-    sub->setObjectName("pageSubtitle");
-    sub->setWordWrap(true);
-    header_text->addWidget(sub);
-    header_layout->addLayout(header_text, 1);
-    auto* actions = new QWidget(header);
-    actions->setObjectName(QStringLiteral("pageHeaderActions"));
-    auto* action_layout = new QHBoxLayout(actions);
-    action_layout->setContentsMargins(0, 0, 0, 2);
-    action_layout->setSpacing(8);
-    header_layout->addWidget(actions, 0, Qt::AlignBottom);
-    layout->addWidget(header);
-    return page;
-}
-
-QWidget* pageHeaderActions(QWidget* page) {
-    return page != nullptr ? page->findChild<QWidget*>(QStringLiteral("pageHeaderActions"))
-                           : nullptr;
-}
-
 }  // namespace
 
 GateWindow::GateWindow(st::host::AppController* controller, QWidget* parent)
@@ -725,418 +671,22 @@ void GateWindow::buildUi() {
 
     // 0: Connection
     {
-        auto* page = makePage(QStringLiteral("连接"),
-                              QStringLiteral("蓝牙 RFCOMM 与局域网 TCP 双通道；自动模式优先局域网，断线自动回退。"),
-                              0, this);
-        auto* layout = qobject_cast<QVBoxLayout*>(page->layout());
-        auto* scroll = new QScrollArea(page);
-        scroll->setObjectName(QStringLiteral("connectionScroll"));
-        scroll->setWidgetResizable(true);
-        scroll->setFrameShape(QFrame::NoFrame);
-        auto* content = new QWidget(scroll);
-        auto* column_layout = new QHBoxLayout(content);
-        column_layout->setContentsMargins(0, 0, 0, 0);
-        column_layout->setSpacing(18);
-
-        auto* left = new QWidget(content);
-        auto* left_layout = new QVBoxLayout(left);
-        left_layout->setContentsMargins(0, 0, 0, 0);
-        left_layout->setSpacing(18);
-        auto* right = new QWidget(content);
-        auto* right_layout = new QVBoxLayout(right);
-        right_layout->setContentsMargins(0, 0, 0, 0);
-        right_layout->setSpacing(18);
-
-        // 状态主卡
-        auto* hero = makeCard(page);
-        hero->setObjectName(QStringLiteral("heroCard"));
-        auto* hero_layout = new QVBoxLayout(hero);
-        hero_layout->setContentsMargins(18, 18, 18, 18);
-        hero_layout->setSpacing(14);
-
-        auto* hero_top = new QHBoxLayout();
-        hero_top->setSpacing(14);
-        auto* hero_icon = iconLabel(QStringLiteral("tablet"), QColor(QStringLiteral("#3482FF")), 48);
-        hero_top->addWidget(hero_icon, 0, Qt::AlignVCenter);
-        auto* hero_text = new QVBoxLayout();
-        hero_text->setSpacing(2);
-        // 0.41.x：状态行（"● 已连接"）退役，连接状态统一由 deviceLabel_ 表达
-        // （未连=等待连接/连接中/重连中，连接成功=设备名）
-        deviceLabel_ = new QLabel(QStringLiteral("等待连接"), hero);
-        deviceLabel_->setObjectName(QStringLiteral("deviceLabel"));
-        deviceLabel_->setAccessibleName(QStringLiteral("设备: 等待连接"));
-        // 设备名可能较长：可换行并允许收缩，避免长文案把左列撑宽挤掉右列
-        deviceLabel_->setWordWrap(true);
-        deviceLabel_->setMinimumWidth(0);
-        hero_text->addWidget(deviceLabel_);
-        deviceMetaLabel_ = new QLabel(
-            controller_ != nullptr ? QStringLiteral("选择已配对设备后启动连接")
-                                   : QStringLiteral("Phase-0 Gate 模式"),
-            hero);
-        deviceMetaLabel_->setObjectName(QStringLiteral("deviceMeta"));
-        deviceMetaLabel_->setWordWrap(true);
-        hero_text->addWidget(deviceMetaLabel_);
-        hero_top->addLayout(hero_text, 1);
-        connectButton_ = new QPushButton(QStringLiteral("启动连接"), hero);
-        connectButton_->setObjectName(QStringLiteral("connectButton"));
-        connectButton_->setAccessibleName(QStringLiteral("启动连接"));
-        connectButton_->setCursor(Qt::PointingHandCursor);
-        connectButton_->setMinimumWidth(104);
-        hero_top->addWidget(connectButton_, 0, Qt::AlignVCenter | Qt::AlignRight);
-        hero_layout->addLayout(hero_top);
-
-        // 底部右侧：下一次退避重连的剩余时间（无待重试时留空）
-        auto* hero_footer = new QHBoxLayout();
-        hero_footer->setSpacing(8);
-        retryLabel_ = new QLabel(QString(), hero);
-        retryLabel_->setObjectName(QStringLiteral("retryText"));
-        retryLabel_->setVisible(false); // 空标签不再占位，保证正文在卡内垂直居中
-        retryLabel_->setAccessibleName(QStringLiteral("重试倒计时"));
-        retryLabel_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-        hero_footer->addStretch();
-        hero_footer->addWidget(retryLabel_);
-        hero_layout->addLayout(hero_footer);
-        retryTimer_ = new QTimer(this);
-        retryTimer_->setInterval(1000);
-        connect(retryTimer_, &QTimer::timeout, this, &GateWindow::updateRetryCountdown);
-        connect(connectButton_, &QPushButton::clicked, this, &GateWindow::onConnectClicked);
-        left_layout->addWidget(hero);
-
-        // 目标设备
-        auto* target = makeCard(page);
-        auto* target_layout = new QVBoxLayout(target);
-        target_layout->setContentsMargins(0, 0, 0, 10);
-        target_layout->setSpacing(0);
-        target_layout->addWidget(
-            makeCardSection(target, QStringLiteral("目标设备"),
-                            makeTag(QStringLiteral("已配对"), "tagAccent")));
-        if (controller_ != nullptr) {
-            auto* form = new QWidget(target);
-            auto* grid = new QGridLayout(form);
-            grid->setContentsMargins(18, 0, 18, 4);
-            grid->setHorizontalSpacing(16);
-            grid->setVerticalSpacing(14);
-            auto make_field = [form](const QString& label, QWidget* field,
-                                     const QString& optional = QString()) -> QWidget* {
-                auto* box = new QWidget(form);
-                auto* v = new QVBoxLayout(box);
-                v->setContentsMargins(0, 0, 0, 0);
-                v->setSpacing(6);
-                auto* head = new QHBoxLayout();
-                head->setSpacing(4);
-                auto* caption = new QLabel(label, box);
-                caption->setObjectName(QStringLiteral("rowSub"));
-                head->addWidget(caption);
-                if (!optional.isEmpty()) {
-                    auto* opt = new QLabel(optional, box);
-                    opt->setObjectName(QStringLiteral("muted"));
-                    head->addWidget(opt);
+        connectionPage_ = new ConnectionPage(
+            controller_,
+            [this](const QString& event, const QString& result) {
+                appendLog(event, result);
+            },
+            [this](const QString& title, const QString& body) {
+                if (tray_ != nullptr && tray_->isVisible()) {
+                    tray_->showMessage(title, body, QSystemTrayIcon::Information, 2000);
                 }
-                head->addStretch();
-                v->addLayout(head);
-                v->addWidget(field);
-                return box;
-            };
-
-            deviceEdit_ = new QLineEdit(controller_->settings().device_name, form);
-            deviceEdit_->setObjectName(QStringLiteral("deviceEdit"));
-            deviceEdit_->setAccessibleName(QStringLiteral("目标设备"));
-            deviceEdit_->setPlaceholderText(QStringLiteral("已配对蓝牙设备名"));
-            addressEdit_ = new QLineEdit(controller_->settings().address, form);
-            addressEdit_->setObjectName(QStringLiteral("addressEdit"));
-            addressEdit_->setAccessibleName(QStringLiteral("蓝牙地址"));
-            addressEdit_->setPlaceholderText(QStringLiteral("留空 = 按名称发现（可填 AA:BB:…）"));
-            targetModeSeg_ = makeSegmented(
-                form,
-                {{QStringLiteral("自动"), QStringLiteral("auto")},
-                 {QStringLiteral("仅蓝牙"), QStringLiteral("bt")},
-                 {QStringLiteral("仅局域网"), QStringLiteral("lan")}},
-                controller_->connectionMode(), QStringLiteral("targetModeSeg"),
-                QStringLiteral("连接方式"),
-                [this](const QString& mode) {
-                    controller_->setConnectionMode(mode);
-                    appendLog(QStringLiteral("连接方式"),
-                              QStringLiteral("%1（下次启动生效）").arg(mode));
-                    refreshLanUi();
-                });
-            reconnectSpin_ = new QSpinBox(form);
-            reconnectSpin_->setObjectName(QStringLiteral("reconnectSpin"));
-            reconnectSpin_->setAccessibleName(QStringLiteral("断线重连次数"));
-            reconnectSpin_->setRange(0, 1000);
-            reconnectSpin_->setValue(controller_->settings().reconnect_retries);
-            reconnectSpin_->setSuffix(QStringLiteral(" 次"));
-            grid->addWidget(make_field(QStringLiteral("设备名称"), deviceEdit_), 0, 0);
-            grid->addWidget(make_field(QStringLiteral("蓝牙地址"), addressEdit_,
-                                       QStringLiteral("可选")),
-                            0, 1);
-            grid->addWidget(make_field(QStringLiteral("连接方式"), targetModeSeg_), 1, 0);
-            grid->addWidget(make_field(QStringLiteral("断线重连"), reconnectSpin_), 1, 1);
-            target_layout->addWidget(form);
-
-            auto* foot = new QWidget(target);
-            auto* foot_layout = new QHBoxLayout(foot);
-            foot_layout->setContentsMargins(18, 10, 18, 4);
-            foot_layout->setSpacing(12);
-            auto* hint = new QLabel(
-                QStringLiteral("参数保存于 %LOCALAPPDATA%\\SimpleTouch\\Agent"), foot);
-            hint->setObjectName(QStringLiteral("hintText"));
-            foot_layout->addWidget(hint, 1);
-            auto* save = new QPushButton(QStringLiteral("保存参数"), foot);
-            save->setObjectName(QStringLiteral("secondary"));
-            save->setAccessibleName(QStringLiteral("保存连接参数"));
-            save->setCursor(Qt::PointingHandCursor);
-            foot_layout->addWidget(save);
-            connect(save, &QPushButton::clicked, this, [this]() {
-                controller_->saveConnectionTarget(
-                    deviceEdit_->text(), addressEdit_->text(), reconnectSpin_->value());
-                appendLog(QStringLiteral("保存参数"), QStringLiteral("OK"));
-            });
-            target_layout->addWidget(foot);
-        } else {
-            auto* form = new QWidget(target);
-            auto* form_layout = new QVBoxLayout(form);
-            form_layout->setContentsMargins(18, 0, 18, 6);
-            form_layout->setSpacing(8);
-            auto* transport = new QComboBox(form);
-            transport->setObjectName(QStringLiteral("transportCombo"));
-            transport->setAccessibleName(QStringLiteral("连接方式"));
-            transport->addItems({QStringLiteral("自动（优先局域网）"),
-                                 QStringLiteral("仅蓝牙"), QStringLiteral("仅局域网")});
-            form_layout->addWidget(transport);
-            auto* lan = new QCheckBox(QStringLiteral("启用局域网直连"), form);
-            lan->setObjectName(QStringLiteral("lanCheck"));
-            lan->setAccessibleName(QStringLiteral("启用局域网直连"));
-            lan->setChecked(true);
-            form_layout->addWidget(lan);
-            target_layout->addWidget(form);
-        }
-        left_layout->addWidget(target);
-
-        // 最近活动
-        auto* activity = makeCard(page);
-        auto* activity_layout = new QVBoxLayout(activity);
-        activity_layout->setContentsMargins(0, 0, 0, 12);
-        activity_layout->setSpacing(0);
-        auto* view_all = new QPushButton(QStringLiteral("查看全部"), activity);
-        view_all->setObjectName(QStringLiteral("linkTint"));
-        view_all->setAccessibleName(QStringLiteral("查看全部日志"));
-        view_all->setCursor(Qt::PointingHandCursor);
-        connect(view_all, &QPushButton::clicked, this, [this]() { nav_->setCurrentRow(5); });
-        activity_layout->addWidget(makeCardSection(activity, QStringLiteral("最近活动"),
-                                                    view_all));
-        logTable_ = new QTableWidget(0, 3, activity);
-        logTable_->setObjectName(QStringLiteral("logTable"));
-        logTable_->setAccessibleName(QStringLiteral("运行日志"));
-        logTable_->setHorizontalHeaderLabels({QStringLiteral("时间"), QStringLiteral("事件"),
-                                              QStringLiteral("结果")});
-        logTable_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-        logTable_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-        logTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-        logTable_->horizontalHeader()->setVisible(false);
-        logTable_->verticalHeader()->setVisible(false);
-        logTable_->verticalHeader()->setDefaultSectionSize(28);
-        logTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        logTable_->setSelectionMode(QAbstractItemView::SingleSelection);
-        logTable_->setMinimumHeight(200);
-        logTable_->setShowGrid(false);
-        // QTableWidget 的 contentsMargins 会被滚动区内部布局忽略，用容器包裹实现 18px 内边距
-        {
-            auto* log_wrap = new QWidget(activity);
-            auto* log_wrap_layout = new QVBoxLayout(log_wrap);
-            log_wrap_layout->setContentsMargins(18, 2, 18, 6);
-            log_wrap_layout->addWidget(logTable_);
-            activity_layout->addWidget(log_wrap);
-        }
-        left_layout->addWidget(activity);
-        left_layout->addStretch(1);
-
-        // 局域网
-        auto* lan_card = makeCard(page);
-        auto* lan_layout = new QVBoxLayout(lan_card);
-        lan_layout->setContentsMargins(0, 0, 0, 14);
-        lan_layout->setSpacing(0);
-        lanStatusLabel_ = new QLabel(QStringLiteral("未启动"), lan_card);
-        lanStatusLabel_->setObjectName(QStringLiteral("lanStatusLabel"));
-        lanStatusLabel_->setAccessibleName(QStringLiteral("局域网状态: 未启动"));
-        lanStatusLabel_->setWordWrap(true);
-        lan_layout->addWidget(makeCardSection(lan_card, QStringLiteral("局域网直连"),
-                                              makeTag(QStringLiteral("LAN"), "tagAccent")));
-        auto* lan_body = new QWidget(lan_card);
-        auto* lan_body_layout = new QVBoxLayout(lan_body);
-        lan_body_layout->setContentsMargins(18, 2, 18, 0);
-        lan_body_layout->setSpacing(9);
-        lan_body_layout->addWidget(lanStatusLabel_);
-        auto* lan_addr_row = new QHBoxLayout();
-        lan_addr_row->setSpacing(10);
-        lan_addr_row->addWidget(iconLabel(QStringLiteral("router"),
-                                          QColor(QStringLiteral("#3482FF")), 20));
-        auto* lan_addr_box = new QVBoxLayout();
-        lan_addr_box->setSpacing(2);
-        auto* lan_title = new QLabel(QStringLiteral("PC · TCP Server"), lan_body);
-        lan_title->setObjectName(QStringLiteral("rowTitle"));
-        lan_addr_box->addWidget(lan_title);
-        lanAddressLabel_ = new QLabel(QString(), lan_body);
-        lanAddressLabel_->setObjectName(QStringLiteral("lanAddressLabel"));
-        lanAddressLabel_->setAccessibleName(QStringLiteral("局域网地址"));
-        lanAddressLabel_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        lanAddressLabel_->setWordWrap(true);
-        lan_addr_box->addWidget(lanAddressLabel_);
-        lan_addr_row->addLayout(lan_addr_box, 1);
-        lan_body_layout->addLayout(lan_addr_row);
-        transportLabel_ = new QLabel(QStringLiteral("传输: 未连接"), lan_body);
-        transportLabel_->setObjectName(QStringLiteral("transportLabel"));
-        transportLabel_->setAccessibleName(QStringLiteral("当前传输"));
-        lan_body_layout->addWidget(transportLabel_);
-
-        auto* stats = new QFrame(lan_body);
-        stats->setObjectName(QStringLiteral("lanStats"));
-        auto* stats_layout = new QHBoxLayout(stats);
-        stats_layout->setContentsMargins(12, 10, 12, 10);
-        stats_layout->setSpacing(12);
-        auto add_stat = [stats, stats_layout](const QString& caption, QLabel** value_out,
-                                              const QString& value) {
-            auto* box = new QVBoxLayout();
-            box->setSpacing(3);
-            auto* cap = new QLabel(caption, stats);
-            cap->setObjectName(QStringLiteral("hintText"));
-            box->addWidget(cap);
-            auto* val = new QLabel(value, stats);
-            val->setObjectName(QStringLiteral("valueText"));
-            val->setTextInteractionFlags(Qt::TextSelectableByMouse);
-            box->addWidget(val);
-            *value_out = val;
-            stats_layout->addLayout(box, 1);
-        };
-        add_stat(QStringLiteral("配对码"), &lanPairStatLabel_,
-                 controller_ != nullptr ? controller_->lanPairCode() : QStringLiteral("—"));
-        auto* discovery = new QLabel(QStringLiteral("UDP 47820"), stats);
-        discovery->setObjectName(QStringLiteral("valueText"));
-        auto* discovery_box = new QVBoxLayout();
-        discovery_box->setSpacing(3);
-        auto* discovery_cap = new QLabel(QStringLiteral("发现端口"), stats);
-        discovery_cap->setObjectName(QStringLiteral("hintText"));
-        discovery_box->addWidget(discovery_cap);
-        discovery_box->addWidget(discovery);
-        stats_layout->addLayout(discovery_box, 1);
-        add_stat(QStringLiteral("已配对"), &lanPairedStatLabel_, QStringLiteral("—"));
-        lan_body_layout->addWidget(stats);
-
-        auto* lan_actions = new QHBoxLayout();
-        lan_actions->setSpacing(8);
-        auto* copy_code = new QPushButton(QStringLiteral("复制配对码"), lan_body);
-        copy_code->setObjectName(QStringLiteral("secondary"));
-        copy_code->setAccessibleName(QStringLiteral("复制配对码"));
-        copy_code->setCursor(Qt::PointingHandCursor);
-        auto* manage = new QPushButton(QStringLiteral("管理设备"), lan_body);
-        manage->setObjectName(QStringLiteral("ghost"));
-        manage->setAccessibleName(QStringLiteral("管理局域网设备"));
-        manage->setCursor(Qt::PointingHandCursor);
-        lan_actions->addWidget(copy_code);
-        lan_actions->addWidget(manage);
-        lan_actions->addStretch();
-        lan_body_layout->addLayout(lan_actions);
-        if (controller_ != nullptr) {
-            connect(copy_code, &QPushButton::clicked, this, [this]() {
-                QApplication::clipboard()->setText(controller_->lanPairCode());
-                appendLog(QStringLiteral("配对码"), QStringLiteral("已复制"));
-            });
-        }
-        connect(manage, &QPushButton::clicked, this, [this]() { nav_->setCurrentRow(1); });
-
-        auto* lan_hint = new QLabel(
-            QStringLiteral("UDP 47820 发现 · 配对码与设备簿在「设置」页管理"), lan_body);
-        lan_hint->setObjectName(QStringLiteral("hintText"));
-        lan_hint->setWordWrap(true);
-        lan_body_layout->addWidget(lan_hint);
-        lan_layout->addWidget(lan_body);
-        right_layout->addWidget(lan_card);
-
-        // 能力概览
-        auto* caps = makeCard(page);
-        auto* caps_layout = new QVBoxLayout(caps);
-        caps_layout->setContentsMargins(0, 0, 0, 8);
-        caps_layout->setSpacing(0);
-        caps_layout->addWidget(makeCardSection(caps, QStringLiteral("能力概览")));
-        auto* bt_status = new QLabel(QStringLiteral("可用"), caps);
-        bt_status->setObjectName(QStringLiteral("tagOk"));
-        caps_layout->addWidget(makeRow(caps, QStringLiteral("bt"),
-                                       QColor(QStringLiteral("#3482FF")),
-                                       QStringLiteral("蓝牙 RFCOMM"),
-                                       QStringLiteral("SPP 串行端口"), bt_status));
-        capLanLabel_ = new QLabel(QStringLiteral("未启动"), caps);
-        capLanLabel_->setObjectName(QStringLiteral("rowSub"));
-        caps_layout->addWidget(makeDivider(caps));
-        caps_layout->addWidget(makeRow(caps, QStringLiteral("wifi"),
-                                       QColor(QStringLiteral("#A66BFF")),
-                                       QStringLiteral("局域网 TCP"),
-                                       QStringLiteral("TCP 47821 · UDP 发现"), capLanLabel_));
-        if (controller_ == nullptr) {
-            auto* build_label = new QLabel(QStringLiteral("Phase-0 Gate OK"), caps);
-            build_label->setObjectName(QStringLiteral("buildLabel"));
-            build_label->setAccessibleName(QStringLiteral("Phase-0 Gate OK"));
-            caps_layout->addWidget(makeDivider(caps));
-            caps_layout->addWidget(makeRow(caps, QStringLiteral("activity"),
-                                           QColor(QStringLiteral("#8A8D96")),
-                                           QStringLiteral("构建"),
-                                           QStringLiteral("Qt Gate 模式"), build_label));
-        }
-        if (controller_ != nullptr) {
-            gamepadLabel_ = new QLabel(
-                controller_->gamepadAvailable() ? QStringLiteral("可用")
-                                                : QStringLiteral("不可用"),
-                caps);
-            gamepadLabel_->setObjectName(QStringLiteral("rowSub"));
-            gamepadLabel_->setAccessibleName(QStringLiteral("手柄: ") + gamepadLabel_->text());
-            caps_layout->addWidget(makeDivider(caps));
-            caps_layout->addWidget(makeRow(caps, QStringLiteral("gamepad"),
-                                           QColor(QStringLiteral("#FF9F0A")),
-                                           QStringLiteral("ViGEm 虚拟手柄"),
-                                           QStringLiteral("16 键 + 左摇杆轴"), gamepadLabel_));
-            capAudioLabel_ = new QLabel(QStringLiteral("检测中"), caps);
-            capAudioLabel_->setObjectName(QStringLiteral("rowSub"));
-            caps_layout->addWidget(makeDivider(caps));
-            caps_layout->addWidget(makeRow(caps, QStringLiteral("audio"),
-                                           QColor(QStringLiteral("#FF5C8A")),
-                                           QStringLiteral("AAC 音频 / 麦克风"),
-                                           QStringLiteral("MF AAC-LC"), capAudioLabel_));
-        }
-        right_layout->addWidget(caps);
-
-        // 首次配对提示
-        auto* tip = new QFrame(page);
-        tip->setObjectName(QStringLiteral("tipCard"));
-        auto* tip_shadow = new QGraphicsDropShadowEffect(tip);
-        tip_shadow->setBlurRadius(18);
-        tip_shadow->setOffset(0, 5);
-        tip_shadow->setColor(QColor(52, 130, 255, 22));
-        tip->setGraphicsEffect(tip_shadow);
-        auto* tip_layout = new QHBoxLayout(tip);
-        tip_layout->setContentsMargins(16, 14, 16, 14);
-        tip_layout->setSpacing(12);
-        tip_layout->addWidget(iconLabel(QStringLiteral("info"),
-                                        QColor(QStringLiteral("#3482FF")), 18),
-                              0, Qt::AlignTop);
-        auto* tip_text = new QVBoxLayout();
-        tip_text->setSpacing(3);
-        auto* tip_title = new QLabel(QStringLiteral("首次配对要点"), tip);
-        tip_title->setObjectName(QStringLiteral("rowTitle"));
-        tip_text->addWidget(tip_title);
-        auto* tip_body = new QLabel(
-            QStringLiteral("自定义 RFCOMM 服务需在手机端监听时配对；由手机发起配对，"
-                           "SDP 记录才会进入 Windows 缓存。"),
-            tip);
-        tip_body->setObjectName(QStringLiteral("rowSub"));
-        tip_body->setWordWrap(true);
-        tip_text->addWidget(tip_body);
-        tip_layout->addLayout(tip_text, 1);
-        right_layout->addWidget(tip);
-        right_layout->addStretch(1);
-
-        column_layout->addWidget(left, 3);
-        column_layout->addWidget(right, 2);
-        scroll->setWidget(content);
-        layout->addWidget(scroll, 1);
-        stack_->addWidget(page);
+            },
+            [this](int index) {
+                if (nav_ != nullptr) nav_->setCurrentRow(index);
+            },
+            [this]() { refreshLanUi(); },
+            this);
+        stack_->addWidget(connectionPage_);
     }
 
     // 1: Settings
@@ -1404,131 +954,11 @@ void GateWindow::buildTray() {
 }
 
 void GateWindow::startConnection() {
-    if (controller_ != nullptr) {
-        const int retries = reconnectSpin_ != nullptr ? reconnectSpin_->value() : 0;
-        const QString device =
-            deviceEdit_ != nullptr ? deviceEdit_->text() : controller_->settings().device_name;
-        const QString address =
-            addressEdit_ != nullptr ? addressEdit_->text() : controller_->settings().address;
-        if (controller_->connectionMode() != QStringLiteral("lan") &&
-            device.trimmed().isEmpty()) {
-            appendLog(QStringLiteral("启动连接"), QStringLiteral("目标设备名为空"));
-            return;
-        }
-        controller_->startLink(device, address, retries);
-        linkRequested_ = true;
-        refreshControllerState();
-        refreshLanUi();
-        return;
-    }
-    if (connected_) return;
-    connected_ = true;
-    if (deviceLabel_ != nullptr) {
-        deviceLabel_->setText(QStringLiteral("Gate Peer"));
-        deviceLabel_->setAccessibleName(QStringLiteral("设备: Gate Peer"));
-    }
-    if (connectButton_ != nullptr) {
-        connectButton_->setText(QStringLiteral("断开连接"));
-        connectButton_->setAccessibleName(QStringLiteral("断开连接"));
-        connectButton_->setProperty("mode", QStringLiteral("disconnect"));
-        connectButton_->style()->unpolish(connectButton_);
-        connectButton_->style()->polish(connectButton_);
-    }
-    appendLog(QStringLiteral("启动连接"), QStringLiteral("OK"));
-    if (tray_ != nullptr && tray_->isVisible()) {
-        tray_->showMessage(QStringLiteral("SimpleTouch Gate"), QStringLiteral("已连接（模拟）"),
-                           QSystemTrayIcon::Information, 2000);
-    }
+    if (connectionPage_ != nullptr) connectionPage_->start();
 }
 
 void GateWindow::stopConnection() {
-    if (controller_ != nullptr) {
-        controller_->stopLink();
-        linkRequested_ = false;
-        refreshControllerState();
-        refreshLanUi();
-        return;
-    }
-    if (!connected_) return;
-    connected_ = false;
-    if (deviceLabel_ != nullptr) {
-        deviceLabel_->setText(QStringLiteral("等待连接"));
-        deviceLabel_->setAccessibleName(QStringLiteral("设备: 等待连接"));
-    }
-    if (connectButton_ != nullptr) {
-        connectButton_->setText(QStringLiteral("启动连接"));
-        connectButton_->setAccessibleName(QStringLiteral("启动连接"));
-        connectButton_->setProperty("mode", QStringLiteral("connect"));
-        connectButton_->style()->unpolish(connectButton_);
-        connectButton_->style()->polish(connectButton_);
-    }
-    onRetryCleared();
-    appendLog(QStringLiteral("断开"), QStringLiteral("OK"));
-}
-
-void GateWindow::onStartClicked() { startConnection(); }
-
-void GateWindow::onStopClicked() { stopConnection(); }
-
-void GateWindow::onConnectClicked() {
-    const bool busy = controller_ != nullptr && (linkRequested_ ||
-        controller_->linkState() == st::host::LinkState::Connecting ||
-        controller_->linkState() == st::host::LinkState::Connected ||
-        controller_->linkState() == st::host::LinkState::Reconnecting);
-    const bool stop = controller_ != nullptr ? busy : connected_;
-    if (stop) {
-        stopConnection();
-    } else {
-        startConnection();
-    }
-}
-
-void GateWindow::onRetryScheduled(int attempt, int delayMs, int maxRetries) {
-    retryAttempt_ = attempt;
-    retryMax_ = maxRetries;
-    retryDeadlineMs_ = QDateTime::currentMSecsSinceEpoch() + delayMs;
-    if (retryLabel_ != nullptr) retryLabel_->setAccessibleName(
-        QStringLiteral("第 %1 次重试，%2 秒后").arg(attempt).arg(delayMs / 1000));
-    updateRetryCountdown();
-    if (retryTimer_ != nullptr) retryTimer_->start();
-}
-
-void GateWindow::onRetryCleared() {
-    if (retryTimer_ != nullptr) retryTimer_->stop();
-    retryDeadlineMs_ = 0;
-    retryAttempt_ = 0;
-    retryMax_ = 0;
-    if (retryLabel_ != nullptr) {
-        retryLabel_->clear();
-        retryLabel_->setVisible(false);
-        retryLabel_->setAccessibleName(QStringLiteral("重试倒计时"));
-    }
-}
-
-void GateWindow::updateRetryCountdown() {
-    if (retryLabel_ == nullptr) return;
-    if (retryDeadlineMs_ <= 0) {
-        retryLabel_->clear();
-        retryLabel_->setVisible(false);
-        if (retryTimer_ != nullptr) retryTimer_->stop();
-        return;
-    }
-    const qint64 left = retryDeadlineMs_ - QDateTime::currentMSecsSinceEpoch();
-    if (left <= 0) {
-        retryLabel_->setText(QStringLiteral("正在重试…%1")
-                                 .arg(retryMax_ > 0
-                                          ? QStringLiteral("（%1/%2）").arg(retryAttempt_).arg(retryMax_)
-                                          : QString()));
-        retryLabel_->setVisible(true);
-        return;
-    }
-    const int seconds = static_cast<int>((left + 999) / 1000);
-    retryLabel_->setText(
-        QStringLiteral("第 %1%2 次重试 · %3s 后")
-            .arg(retryAttempt_)
-            .arg(retryMax_ > 0 ? QStringLiteral("/%1").arg(retryMax_) : QString())
-            .arg(seconds));
-    retryLabel_->setVisible(true);
+    if (connectionPage_ != nullptr) connectionPage_->stop();
 }
 
 void GateWindow::showPage(int index) {
@@ -1599,21 +1029,6 @@ void GateWindow::wireController() {
                 tray_->showMessage(QStringLiteral("SimpleTouch · 屏幕时间"), body,
                                    QSystemTrayIcon::Information, 4000);
             });
-    connect(controller_, &st::host::AppController::connected, this,
-            [this](const QString& peer, std::uint16_t, std::uint32_t caps) {
-                connectedPeer_ = peer;
-                if (deviceMetaLabel_ != nullptr) {
-                    deviceMetaLabel_->setText(QStringLiteral("协议 v2.0 · caps=0x%1 · Android")
-                                                  .arg(caps, 8, 16, QLatin1Char('0')));
-                }
-                appendLog(QStringLiteral("已连接"), peer);
-                if (tray_ != nullptr && tray_->isVisible()) {
-                    tray_->showMessage(QStringLiteral("SimpleTouch Agent"),
-                                       QStringLiteral("已连接 %1").arg(peer),
-                                       QSystemTrayIcon::Information, 2000);
-                }
-                refreshControllerState();
-                        });
     connect(controller_, &st::host::AppController::linkEnded, this,
             [this](const QString& reason) {
                 appendLog(QStringLiteral("断开"), reason);
@@ -1622,28 +1037,12 @@ void GateWindow::wireController() {
             [this](const QString& message) {
                 appendLog(QStringLiteral("错误"), message);
             });
-    connect(controller_, &st::host::AppController::retryScheduled, this,
-            &GateWindow::onRetryScheduled);
-    connect(controller_, &st::host::AppController::retryCleared, this,
-            &GateWindow::onRetryCleared);
-    connect(controller_, &st::host::AppController::gaveUp, this,
-            [this](const QString& reason) {
-                appendLog(QStringLiteral("重连"), QStringLiteral("已放弃: ") + reason);
-                // 放弃重连后链路已停止：合并按钮回到"启动连接"
-                linkRequested_ = false;
-                onRetryCleared();
-                refreshControllerState();
-            });
     connect(controller_, &st::host::AppController::logLine, this,
             [this](const QString& line) { appendLogLine(line); });
     connect(controller_, &st::host::AppController::clipboardReady, this,
             [this](bool ok, const QString& error) {
                 const QString text = ok ? QStringLiteral("剪贴板: 就绪")
                                         : QStringLiteral("剪贴板: 不可用 (%1)").arg(error);
-                if (clipboardLabel_ != nullptr) {
-                    clipboardLabel_->setText(text);
-                    clipboardLabel_->setAccessibleName(text);
-                }
                 appendLog(QStringLiteral("剪贴板"), text);
             });
     connect(controller_, &st::host::AppController::lanStatusChanged, this,
@@ -1657,13 +1056,7 @@ void GateWindow::wireController() {
                                             : (transport == QStringLiteral("bt")
                                                    ? QStringLiteral("蓝牙 RFCOMM")
                                                    : transport);
-                if (transportLabel_ != nullptr) {
-                    const QString text = display.isEmpty()
-                                             ? QStringLiteral("传输: 未连接")
-                                             : QStringLiteral("传输: %1").arg(display);
-                    transportLabel_->setText(text);
-                    transportLabel_->setAccessibleName(text);
-                }
+                refreshLanUi();
                 appendLog(QStringLiteral("传输"), display.isEmpty() ? QStringLiteral("无")
                                                                      : display);
                 refreshControllerState();
@@ -1690,66 +1083,29 @@ void GateWindow::wireController() {
 void GateWindow::refreshControllerState() {
     if (controller_ == nullptr) return;
     const auto state = controller_->linkState();
-    const bool busy = state == st::host::LinkState::Connecting ||
-                      state == st::host::LinkState::Connected ||
-                      state == st::host::LinkState::Reconnecting;
-    const bool showStop = linkRequested_ || busy;
-    if (connectButton_ != nullptr) {
-        connectButton_->setText(showStop ? QStringLiteral("断开连接") : QStringLiteral("启动连接"));
-        connectButton_->setAccessibleName(showStop ? QStringLiteral("断开连接")
-                                                   : QStringLiteral("启动连接"));
-        connectButton_->setProperty("mode", showStop ? QStringLiteral("disconnect")
-                                                     : QStringLiteral("connect"));
-        connectButton_->setEnabled(true);
-        connectButton_->style()->unpolish(connectButton_);
-        connectButton_->style()->polish(connectButton_);
-    }
-    if (state != st::host::LinkState::Reconnecting) onRetryCleared();
-
     const bool connected = state == st::host::LinkState::Connected;
     const QString transport = controller_->activeTransport() == QStringLiteral("lan")
                                   ? QStringLiteral("局域网 TCP")
                                   : (controller_->activeTransport() == QStringLiteral("bt")
                                          ? QStringLiteral("蓝牙 RFCOMM")
                                          : QString());
-    QString stateText = QStringLiteral("未连接");
-    if (state == st::host::LinkState::Connecting) stateText = QStringLiteral("连接中");
-    if (state == st::host::LinkState::Reconnecting) stateText = QStringLiteral("重连中");
-    if (connected) stateText = QStringLiteral("已连接");
+    QString state_text = QStringLiteral("未连接");
+    if (state == st::host::LinkState::Connecting) state_text = QStringLiteral("连接中");
+    if (state == st::host::LinkState::Reconnecting) state_text = QStringLiteral("重连中");
+    if (connected) state_text = QStringLiteral("已连接");
 
     if (titleStatusLabel_ != nullptr) {
         titleStatusLabel_->setText(
             connected && !transport.isEmpty()
                 ? QStringLiteral("● 已连接 · %1").arg(transport)
-                : QStringLiteral("● %1").arg(stateText));
-        titleStatusLabel_->setAccessibleName(QStringLiteral("连接状态: ") + stateText);
+                : QStringLiteral("● %1").arg(state_text));
+        titleStatusLabel_->setAccessibleName(QStringLiteral("连接状态: ") + state_text);
         titleStatusLabel_->setObjectName(connected ? QStringLiteral("titleStatus")
                                                    : QStringLiteral("titleStatusOff"));
         titleStatusLabel_->style()->unpolish(titleStatusLabel_);
         titleStatusLabel_->style()->polish(titleStatusLabel_);
     }
-    if (deviceLabel_ != nullptr) {
-        if (connected) {
-            // 连接成功：标题位显示对端设备名（connectedPeer_ 为空时保留现状，等 connected 信号补齐）
-            if (!connectedPeer_.isEmpty()) {
-                deviceLabel_->setText(connectedPeer_);
-                deviceLabel_->setAccessibleName(QStringLiteral("设备: ") + connectedPeer_);
-            }
-        } else {
-            // 未连接：状态绑定在标题位（等待连接/连接中/重连中）
-            connectedPeer_.clear();
-            const QString waiting = state == st::host::LinkState::Connecting
-                                        ? QStringLiteral("连接中…")
-                                        : (state == st::host::LinkState::Reconnecting
-                                               ? QStringLiteral("重连中…")
-                                               : QStringLiteral("等待连接"));
-            deviceLabel_->setText(waiting);
-            deviceLabel_->setAccessibleName(QStringLiteral("设备: ") + waiting);
-        }
-    }
-    if (deviceMetaLabel_ != nullptr && !connected) {
-        deviceMetaLabel_->setText(QStringLiteral("选择已配对设备后启动连接"));
-    }
+    if (connectionPage_ != nullptr) connectionPage_->refreshState();
     if (chatPage_ != nullptr) {
         chatPage_->setLinkReady(!controller_->activeTransport().isEmpty());
     }
@@ -1758,88 +1114,7 @@ void GateWindow::refreshControllerState() {
 void GateWindow::refreshLanUi() {
     if (controller_ == nullptr) return;
     if (settingsPage_ != nullptr) settingsPage_->refreshLan();
-
-    setSegmentedCurrent(targetModeSeg_, controller_->connectionMode());
-    if (deviceEdit_ != nullptr) {
-        const bool bt_enabled = controller_->connectionMode() != QStringLiteral("lan");
-        deviceEdit_->setEnabled(bt_enabled);
-        if (addressEdit_ != nullptr) addressEdit_->setEnabled(bt_enabled);
-    }
-
-    if (lanStatusLabel_ != nullptr) {
-        QString text;
-        if (controller_->connectionMode() == QStringLiteral("bt") ||
-            !controller_->lanServerEnabled()) {
-            text = QStringLiteral("局域网: 已关闭");
-        } else if (controller_->lanListening()) {
-            text = QStringLiteral("局域网: 监听中 0.0.0.0:%1 · 发现: %2")
-                       .arg(controller_->lanPort())
-                       .arg(controller_->lanDiscoveryRunning() ? QStringLiteral("开")
-                                                               : QStringLiteral("关"));
-            if (!controller_->lanActiveDeviceName().isEmpty()) {
-                text += QStringLiteral(" · 已连接: %1")
-                            .arg(controller_->lanActiveDeviceName());
-            }
-        } else if (!controller_->lanLastError().isEmpty()) {
-            text = QStringLiteral("局域网: 启动失败（%1）").arg(controller_->lanLastError());
-        } else {
-            text = QStringLiteral("局域网: 未启动");
-        }
-        lanStatusLabel_->setText(text);
-        lanStatusLabel_->setAccessibleName(text);
-    }
-
-    if (lanAddressLabel_ != nullptr) {
-        QString text;
-        if (controller_->lanListening()) {
-            QStringList endpoints;
-            for (const auto& address : controller_->lanAddresses()) {
-                endpoints << QStringLiteral("%1:%2").arg(address).arg(controller_->lanPort());
-            }
-            text = endpoints.isEmpty()
-                       ? QStringLiteral("本机地址: 暂无局域网 IPv4")
-                       : QStringLiteral("本机地址: %1").arg(endpoints.join(QStringLiteral("  ")));
-            text += QStringLiteral(" · PC ID: %1").arg(controller_->lanPcId().left(8));
-        }
-        lanAddressLabel_->setText(text);
-        lanAddressLabel_->setAccessibleName(QStringLiteral("局域网地址"));
-    }
-
-    if (transportLabel_ != nullptr) {
-        const QString transport = controller_->activeTransport();
-        const QString text = transport.isEmpty()
-                                 ? QStringLiteral("传输: 未连接")
-                                 : QStringLiteral("传输: %1").arg(transport);
-        transportLabel_->setText(text);
-        transportLabel_->setAccessibleName(text);
-    }
-    if (lanPairStatLabel_ != nullptr) {
-        const QString code = controller_->lanPairCode();
-        lanPairStatLabel_->setText(code.isEmpty() ? QStringLiteral("—") : code);
-        lanPairStatLabel_->setAccessibleName(QStringLiteral("配对码: ") + code);
-    }
-    if (lanPairedStatLabel_ != nullptr) {
-        const QString count =
-            QStringLiteral("%1 台设备").arg(controller_->lanPairedDevices().size());
-        lanPairedStatLabel_->setText(count);
-        lanPairedStatLabel_->setAccessibleName(count);
-    }
-    if (capLanLabel_ != nullptr) {
-        const bool running = controller_->lanListening();
-        capLanLabel_->setText(running ? QStringLiteral("运行中")
-                                      : QStringLiteral("未启动"));
-        capLanLabel_->setStyleSheet(running ? QStringLiteral("color:#35C759;")
-                                            : QStringLiteral("color:#8A8D96;"));
-    }
-    if (capAudioLabel_ != nullptr) {
-        const bool audio = controller_->audioAvailable();
-        const bool mic = controller_->micAvailable();
-        capAudioLabel_->setText(audio && mic ? QStringLiteral("可用")
-                                             : (audio ? QStringLiteral("音频可用")
-                                                      : QStringLiteral("不可用")));
-        capAudioLabel_->setStyleSheet(audio ? QStringLiteral("color:#35C759;")
-                                            : QStringLiteral("color:#FF9F0A;"));
-    }
+    if (connectionPage_ != nullptr) connectionPage_->refreshLan();
 }
 
 void GateWindow::appendLogLine(const QString& line) {
@@ -1874,6 +1149,7 @@ void GateWindow::applyTheme() {
     setStyleSheet(themeQss(darkTheme_));
     refreshWindowIcons();
     if (screenTimePage_ != nullptr) screenTimePage_->setDarkTheme(darkTheme_);
+    if (connectionPage_ != nullptr) connectionPage_->setDarkTheme(darkTheme_);
     if (themeButton_ != nullptr) {
         themeButton_->setIcon(tintedIcon(darkTheme_ ? QStringLiteral("sun")
                                                    : QStringLiteral("moon"),
@@ -1904,26 +1180,7 @@ void GateWindow::toggleRail() {
 }
 
 void GateWindow::appendLog(const QString& event, const QString& result) {
-    if (logTable_ == nullptr) return;
-    const int row = 0;
-    logTable_->insertRow(row);
-    const QString time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
-    auto* time_item = new QTableWidgetItem(time);
-    time_item->setForeground(QColor(darkTheme_ ? QStringLiteral("#9A9DA6")
-                                                : QStringLiteral("#8A8D96")));
-    logTable_->setItem(row, 0, time_item);
-    auto* event_item = new QTableWidgetItem(event);
-    event_item->setForeground(QColor(darkTheme_ ? QStringLiteral("#A8ACB6")
-                                                 : QStringLiteral("#5A5D66")));
-    logTable_->setItem(row, 1, event_item);
-    auto* result_item = new QTableWidgetItem(result);
-    if (result.contains(QStringLiteral("失败")) || result.contains(QStringLiteral("错误"))) {
-        result_item->setForeground(QColor(QStringLiteral("#FF3B30")));
-    } else if (!result.isEmpty()) {
-        result_item->setForeground(QColor(QStringLiteral("#35C759")));
-    }
-    logTable_->setItem(row, 2, result_item);
-    if (logTable_->rowCount() > 100) logTable_->removeRow(100);
+    if (connectionPage_ != nullptr) connectionPage_->appendActivity(event, result);
 }
 
 }  // namespace st::ui
