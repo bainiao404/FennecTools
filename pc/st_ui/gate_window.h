@@ -22,16 +22,13 @@ class QTabWidget;
 class QVBoxLayout;
 class QScrollArea;
 
-namespace st::domain {
-struct ChatMessage;
-}
-
 namespace st::host {
 class AppController;
 }
 
 namespace st::ui {
 
+class ChatPage;
 class ClipboardPage;
 class LogsPage;
 class ScreenTimePage;
@@ -64,15 +61,6 @@ private:
     void wireController();
     void refreshControllerState();
     void refreshLanUi();
-    void refreshChatUi();
-    void refreshChatThread();
-    void selectChatPeer(const QString& peer_key, const QString& peer_name,
-                        bool mark_seen = false);
-    void sendChatInput();
-    void sendChatAttachmentFile(const QString& path);
-    void appendChatMessage(const st::domain::ChatMessage& message);
-    void onChatMessageReceived(const QString& peer_key, const QString& peer_name,
-                               const QString& preview);
     void onStartClicked();
     void onStopClicked();
     void onConnectClicked();
@@ -92,6 +80,7 @@ private:
     QWidget* rail_ = nullptr;
     QLabel* titleStatusLabel_ = nullptr;
     QStackedWidget* stack_ = nullptr;
+    ChatPage* chatPage_ = nullptr;
     ClipboardPage* clipboardPage_ = nullptr;
     LogsPage* logsPage_ = nullptr;
     ScreenTimePage* screenTimePage_ = nullptr;
@@ -138,21 +127,6 @@ private:
     QListWidget* lanPairedList_ = nullptr;
 QPushButton* lanRemoveButton_ = nullptr;
     QTableWidget* logTable_ = nullptr;
-    QListWidget* chatConversations_ = nullptr;
-    QLabel* chatPeerName_ = nullptr;
-    QLabel* chatPeerMeta_ = nullptr;
-    QTabWidget* chatTabs_ = nullptr;
-    QScrollArea* chatScroll_ = nullptr;
-    QWidget* chatMessagesHost_ = nullptr;
-    QVBoxLayout* chatMessagesLayout_ = nullptr;
-    QPlainTextEdit* chatInput_ = nullptr;
-    QPushButton* chatSendButton_ = nullptr;
-    QPushButton* chatAttachButton_ = nullptr;
-    QTableWidget* chatFilesTable_ = nullptr;
-    QLabel* chatEmptyLabel_ = nullptr;
-    QLabel* chatPlaceholderLabel_ = nullptr;
-    QString chatPeerKey_;
-    QString chatPeerNameValue_;
     QSystemTrayIcon* tray_ = nullptr;
     bool railCollapsed_ = false;
     bool darkTheme_ = false;

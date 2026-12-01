@@ -14,11 +14,6 @@
 #include <QDateTime>
 #include <QDebug>
 #include <QDir>
-#include <QDragEnterEvent>
-#include <QDragLeaveEvent>
-#include <QDropEvent>
-#include <QFileDialog>
-#include <QFileInfo>
 #include <QFontMetrics>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
@@ -32,9 +27,6 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
-#include <QMimeData>
-#include <QPixmap>
-#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
@@ -44,11 +36,7 @@
 #include <QStackedWidget>
 #include <QStyle>
 #include <QTableWidget>
-#include <QScrollBar>
-#include <QTabWidget>
 #include <QTimer>
-#include <QDesktopServices>
-#include <QUrl>
 #include <QVBoxLayout>
 
 #include <cstdio>
@@ -58,6 +46,7 @@
 
 #include "st/host/app_controller.h"
 #include "st/host/chat/chat_controller.h"
+#include "chat_page.h"
 #include "clipboard_page.h"
 #include "logs_page.h"
 #include "screen_time_page.h"
@@ -453,99 +442,8 @@ QString themeQss(bool dark) {
 }
 
 
-class FileDropButton : public QPushButton {
-public:
-    explicit FileDropButton(const QString& text, QWidget* parent = nullptr)
-        : QPushButton(text, parent) {
-        setAcceptDrops(true);
-    }
-
-    std::function<void(const QString&)> on_file_dropped;
-
-protected:
-    void dragEnterEvent(QDragEnterEvent* event) override {
-        if (localFile(event->mimeData()) != nullptr) {
-            event->acceptProposedAction();
-            setDragActive(true);
-            return;
-        }
-        QPushButton::dragEnterEvent(event);
-    }
-
-    void dragLeaveEvent(QDragLeaveEvent* event) override {
-        setDragActive(false);
-        QPushButton::dragLeaveEvent(event);
-    }
-
-    void dropEvent(QDropEvent* event) override {
-        setDragActive(false);
-        const QString* path = localFile(event->mimeData());
-        if (path != nullptr && on_file_dropped) {
-            on_file_dropped(*path);
-            event->acceptProposedAction();
-            return;
-        }
-        QPushButton::dropEvent(event);
-    }
-
-private:
-    static const QString* localFile(const QMimeData* data) {
-        static QString path;
-        if (data == nullptr || !data->hasUrls()) return nullptr;
-        for (const QUrl& url : data->urls()) {
-            if (url.isLocalFile() && QFileInfo::exists(url.toLocalFile())) {
-                path = url.toLocalFile();
-                return &path;
-            }
-        }
-        return nullptr;
-    }
-
-    void setDragActive(bool active) {
-        if (property("dragActive").toBool() == active) return;
-        setProperty("dragActive", active);
-        style()->unpolish(this);
-        style()->polish(this);
-    }
-};
-
-class ChatInput : public QPlainTextEdit {
-public:
-    explicit ChatInput(QWidget* parent = nullptr) : QPlainTextEdit(parent) {}
-
-    std::function<void(const QString&)> on_file_dropped;
-
-protected:
-    void insertFromMimeData(const QMimeData* source) override {
-        if (source != nullptr && source->hasUrls()) {
-            for (const QUrl& url : source->urls()) {
-                if (url.isLocalFile() && QFileInfo::exists(url.toLocalFile())) {
-                    if (on_file_dropped) on_file_dropped(url.toLocalFile());
-                    return;
-                }
-            }
-        }
-        QPlainTextEdit::insertFromMimeData(source);
-    }
-};
-
 short signed_low(LPARAM v) { return static_cast<short>(LOWORD(v)); }
 short signed_high(LPARAM v) { return static_cast<short>(HIWORD(v)); }
-
-QString format_size(qint64 bytes) {
-    if (bytes >= 1024LL * 1024LL * 1024LL) {
-        return QStringLiteral("%1 GB").arg(
-            static_cast<double>(bytes) / (1024.0 * 1024.0 * 1024.0), 0, 'f', 2);
-    }
-    if (bytes >= 1024LL * 1024LL) {
-        return QStringLiteral("%1 MB").arg(static_cast<double>(bytes) / (1024.0 * 1024.0),
-                                           0, 'f', 2);
-    }
-    if (bytes >= 1024) {
-        return QStringLiteral("%1 KB").arg(static_cast<double>(bytes) / 1024.0, 0, 'f', 1);
-    }
-    return QStringLiteral("%1 B").arg(bytes);
-}
 
 QWidget* makeSegmentedRow(QWidget* parent, const QString& icon, const QColor& color,
                           const QString& title, const QString& subtitle,
@@ -687,39 +585,6 @@ QWidget* makePage(const QString& title, const QString& subtitle, int index,
 QWidget* pageHeaderActions(QWidget* page) {
     return page != nullptr ? page->findChild<QWidget*>(QStringLiteral("pageHeaderActions"))
                            : nullptr;
-}
-
-void clearLayout(QLayout* layout) {
-    if (layout == nullptr) return;
-    while (QLayoutItem* item = layout->takeAt(0)) {
-        if (QWidget* widget = item->widget()) widget->deleteLater();
-        delete item;
-    }
-}
-
-QString chatTransferText(st::domain::TransferState state) {
-    using st::domain::TransferState;
-    switch (state) {
-        case TransferState::Queued: return QStringLiteral("排队中");
-        case TransferState::Sending: return QStringLiteral("发送中");
-        case TransferState::WaitAccept: return QStringLiteral("等待接收");
-        case TransferState::Receiving: return QStringLiteral("接收中");
-        case TransferState::Completed: return QStringLiteral("已完成");
-        case TransferState::Failed: return QStringLiteral("失败");
-        case TransferState::Cancelled: return QStringLiteral("已取消");
-        case TransferState::None: break;
-    }
-    return QString();
-}
-
-QString chatDeliveryText(st::domain::DeliveryState state) {
-    using st::domain::DeliveryState;
-    switch (state) {
-        case DeliveryState::Sent: return QStringLiteral("已发送");
-        case DeliveryState::Delivered: return QStringLiteral("已送达");
-        case DeliveryState::Failed: return QStringLiteral("发送失败");
-    }
-    return QString();
 }
 
 }  // namespace
@@ -1923,152 +1788,18 @@ void GateWindow::buildUi() {
 
     // 2: Messages
     {
-        auto* page = makePage(QStringLiteral("消息"), QString(), 2, this, false);
-        auto* layout = qobject_cast<QVBoxLayout*>(page->layout());
-        auto* columns = new QHBoxLayout();
-        columns->setContentsMargins(0, 0, 0, 0);
-        columns->setSpacing(14);
-
-        auto* list_card = makeCard(page);
-        auto* list_layout = new QVBoxLayout(list_card);
-        list_layout->setContentsMargins(0, 0, 0, 0);
-        list_layout->setSpacing(0);
-
-        chatConversations_ = new QListWidget(list_card);
-        chatConversations_->setObjectName(QStringLiteral("chatConversations"));
-        chatConversations_->setAccessibleName(QStringLiteral("会话列表"));
-        chatConversations_->setFrameShape(QFrame::NoFrame);
-        chatConversations_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        chatConversations_->setMinimumWidth(280);
-        chatConversations_->setMaximumWidth(340);
-        list_layout->addWidget(chatConversations_, 1);
-        columns->addWidget(list_card);
-        connect(chatConversations_, &QListWidget::currentRowChanged, this, [this](int row) {
-            if (row < 0 || chatConversations_ == nullptr) return;
-            auto* item = chatConversations_->item(row);
-            if (item == nullptr) return;
-            selectChatPeer(item->data(Qt::UserRole).toString(),
-                           item->data(Qt::UserRole + 1).toString(), true);
-        });
-
-        auto* right = makeCard(page);
-        auto* right_layout = new QVBoxLayout(right);
-        right_layout->setContentsMargins(18, 14, 18, 14);
-        right_layout->setSpacing(8);
-
-        auto* peer_row = new QHBoxLayout();
-        peer_row->setSpacing(8);
-        auto* peer_text = new QVBoxLayout();
-        peer_text->setSpacing(2);
-        chatPeerName_ = new QLabel(QStringLiteral("未选择会话"), right);
-        chatPeerName_->setObjectName(QStringLiteral("chatPeerName"));
-        chatPeerName_->setAccessibleName(QStringLiteral("当前会话: 未选择"));
-        peer_text->addWidget(chatPeerName_);
-        chatPeerMeta_ = new QLabel(QStringLiteral("连接手机后，从左侧选择会话或等待新消息"),
-                                   right);
-        chatPeerMeta_->setObjectName(QStringLiteral("chatPeerMeta"));
-        chatPeerMeta_->setAccessibleName(QStringLiteral("会话状态"));
-        peer_text->addWidget(chatPeerMeta_);
-        peer_row->addLayout(peer_text, 1);
-        right_layout->addLayout(peer_row);
-
-        chatTabs_ = new QTabWidget(right);
-        chatTabs_->setObjectName(QStringLiteral("chatTabs"));
-        chatTabs_->setAccessibleName(QStringLiteral("会话内容"));
-        chatTabs_->setDocumentMode(true);
-
-        auto* chat_tab = new QWidget(chatTabs_);
-        auto* chat_layout = new QVBoxLayout(chat_tab);
-        chat_layout->setContentsMargins(0, 4, 0, 0);
-        chat_layout->setSpacing(8);
-
-        chatScroll_ = new QScrollArea(chat_tab);
-        chatScroll_->setObjectName(QStringLiteral("chatMessagesScroll"));
-        chatScroll_->setWidgetResizable(true);
-        chatScroll_->setFrameShape(QFrame::NoFrame);
-        chatMessagesHost_ = new QWidget(chatScroll_);
-        chatMessagesHost_->setObjectName(QStringLiteral("chatMessagesHost"));
-        chatMessagesLayout_ = new QVBoxLayout(chatMessagesHost_);
-        chatMessagesLayout_->setContentsMargins(4, 4, 4, 8);
-        chatMessagesLayout_->setSpacing(6);
-        chatMessagesLayout_->addStretch(1);
-        chatScroll_->setWidget(chatMessagesHost_);
-        chat_layout->addWidget(chatScroll_, 1);
-
-        auto* composer = new QHBoxLayout();
-        composer->setSpacing(8);
-        chatInput_ = new ChatInput(chat_tab);
-        auto* chat_input = static_cast<ChatInput*>(chatInput_);
-        chatInput_->setObjectName(QStringLiteral("chatInput"));
-        chatInput_->setAccessibleName(QStringLiteral("消息输入框"));
-        chatInput_->setPlaceholderText(QStringLiteral("输入消息，或把文件拖到这里发送…"));
-        chatInput_->setFixedHeight(64);
-        chat_input->on_file_dropped = [this](const QString& path) {
-            sendChatAttachmentFile(path);
-        };
-        composer->addWidget(chatInput_, 1);
-        auto* attach_button = new FileDropButton(QStringLiteral("附件"), chat_tab);
-        chatAttachButton_ = attach_button;
-        attach_button->on_file_dropped = [this](const QString& path) {
-            sendChatAttachmentFile(path);
-        };
-        chatAttachButton_->setObjectName(QStringLiteral("chatAttach"));
-        chatAttachButton_->setAccessibleName(QStringLiteral("发送附件"));
-        chatAttachButton_->setToolTip(QStringLiteral("点击选择文件，或把文件拖放到输入框"));
-        chatAttachButton_->setCursor(Qt::PointingHandCursor);
-        connect(chatAttachButton_, &QPushButton::clicked, this, [this]() {
-            const QString path = QFileDialog::getOpenFileName(
-                this, QStringLiteral("发送附件到手机"));
-            if (!path.isEmpty()) sendChatAttachmentFile(path);
-        });
-        composer->addWidget(chatAttachButton_);
-        chatSendButton_ = new QPushButton(QStringLiteral("发送"), chat_tab);
-        chatSendButton_->setObjectName(QStringLiteral("chatSend"));
-        chatSendButton_->setAccessibleName(QStringLiteral("发送消息"));
-        chatSendButton_->setCursor(Qt::PointingHandCursor);
-        connect(chatSendButton_, &QPushButton::clicked, this, &GateWindow::sendChatInput);
-        composer->addWidget(chatSendButton_);
-        chat_layout->addLayout(composer);
-        chatTabs_->addTab(chat_tab, QStringLiteral("聊天"));
-
-        chatFilesTable_ = new QTableWidget(0, 5, chatTabs_);
-        chatFilesTable_->setObjectName(QStringLiteral("chatFilesTable"));
-        chatFilesTable_->setAccessibleName(QStringLiteral("会话文件列表"));
-        chatFilesTable_->setHorizontalHeaderLabels({QStringLiteral("时间"),
-                                                    QStringLiteral("文件"),
-                                                    QStringLiteral("大小"),
-                                                    QStringLiteral("状态"),
-                                                    QStringLiteral("方向")});
-        chatFilesTable_->horizontalHeader()->setSectionResizeMode(0,
-                                                                  QHeaderView::ResizeToContents);
-        chatFilesTable_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-        chatFilesTable_->horizontalHeader()->setSectionResizeMode(2,
-                                                                  QHeaderView::ResizeToContents);
-        chatFilesTable_->horizontalHeader()->setSectionResizeMode(3,
-                                                                  QHeaderView::ResizeToContents);
-        chatFilesTable_->horizontalHeader()->setSectionResizeMode(4,
-                                                                  QHeaderView::ResizeToContents);
-        chatFilesTable_->verticalHeader()->setVisible(false);
-        chatFilesTable_->verticalHeader()->setDefaultSectionSize(34);
-        chatFilesTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        chatFilesTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
-        chatFilesTable_->setShowGrid(false);
-        chatFilesTable_->setContentsMargins(4, 4, 4, 4);
-        connect(chatFilesTable_, &QTableWidget::cellDoubleClicked, this,
-                [this](int row, int) {
-                    if (chatFilesTable_ == nullptr) return;
-                    auto* item = chatFilesTable_->item(row, 1);
-                    if (item == nullptr) return;
-                    const QString path = item->data(Qt::UserRole).toString();
-                    if (path.isEmpty() || !QFileInfo::exists(path)) return;
-                    QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-                });
-        chatTabs_->addTab(chatFilesTable_, QStringLiteral("文件"));
-        right_layout->addWidget(chatTabs_, 1);
-        columns->addWidget(right, 1);
-        layout->addLayout(columns, 1);
-        stack_->addWidget(page);
-        selectChatPeer(QString(), QString());
+        chatPage_ = new ChatPage(
+            controller_,
+            [this](const QString& event, const QString& result) {
+                appendLog(event, result);
+            },
+            [this](const QString& title, const QString& body) {
+                if (tray_ != nullptr && tray_->isVisible()) {
+                    tray_->showMessage(title, body, QSystemTrayIcon::Information, 4000);
+                }
+            },
+            this);
+        stack_->addWidget(chatPage_);
     }
 
     // 2: Files
@@ -2243,7 +1974,7 @@ void GateWindow::buildUi() {
         if (controller_ == nullptr) return;
         // 页面顺序：0 连接 / 1 设置 / 2 消息 / 3 共享 / 4 剪贴板 /
         // 5 磁贴 / 6 时间 / 7 日志 / 8 后续
-        if (row == 2) refreshChatUi();
+        if (row == 2 && chatPage_ != nullptr) chatPage_->refresh();
         if (row == 3 && sharedPage_ != nullptr) sharedPage_->refresh();
         if (row == 4) {
             controller_->requestClipboardSnapshot();
@@ -2439,7 +2170,7 @@ void GateWindow::showPage(int index) {
     if (nav_ != nullptr && index >= 0 && index < nav_->count()) {
         nav_->setCurrentRow(index);
     }
-    if (index == 2) refreshChatUi();
+    if (index == 2 && chatPage_ != nullptr) chatPage_->refresh();
     if (index == 4) {
         if (controller_ != nullptr) controller_->requestClipboardSnapshot();
         if (clipboardPage_ != nullptr) clipboardPage_->refresh();
@@ -2517,8 +2248,7 @@ void GateWindow::wireController() {
                                        QSystemTrayIcon::Information, 2000);
                 }
                 refreshControllerState();
-                refreshChatUi();
-            });
+                        });
     connect(controller_, &st::host::AppController::linkEnded, this,
             [this](const QString& reason) {
                 appendLog(QStringLiteral("断开"), reason);
@@ -2586,19 +2316,8 @@ void GateWindow::wireController() {
             [this](const QString&, const QString&) {
                 if (clipboardPage_ != nullptr) clipboardPage_->refresh();
             });
-    if (auto* chat = controller_->chatController()) {
-        connect(chat, &st::host::ChatController::conversationsChanged, this,
-                [this]() { refreshChatUi(); });
-        connect(chat, &st::host::ChatController::messagesChanged, this,
-                [this](const QString& peer_key) {
-                    if (peer_key == chatPeerKey_) refreshChatThread();
-                });
-        connect(chat, &st::host::ChatController::messageReceived, this,
-                &GateWindow::onChatMessageReceived);
-    }
     refreshControllerState();
     refreshLanUi();
-    refreshChatUi();
     if (sharedPage_ != nullptr) sharedPage_->refresh();
     if (clipboardPage_ != nullptr) clipboardPage_->refresh();
 }
@@ -2666,11 +2385,9 @@ void GateWindow::refreshControllerState() {
     if (deviceMetaLabel_ != nullptr && !connected) {
         deviceMetaLabel_->setText(QStringLiteral("选择已配对设备后启动连接"));
     }
-    const bool chat_enabled =
-        !controller_->activeTransport().isEmpty() && !chatPeerKey_.isEmpty();
-    if (chatInput_ != nullptr) chatInput_->setEnabled(chat_enabled);
-    if (chatSendButton_ != nullptr) chatSendButton_->setEnabled(chat_enabled);
-    if (chatAttachButton_ != nullptr) chatAttachButton_->setEnabled(chat_enabled);
+    if (chatPage_ != nullptr) {
+        chatPage_->setLinkReady(!controller_->activeTransport().isEmpty());
+    }
 }
 
 void GateWindow::refreshLanUi() {
@@ -2867,363 +2584,6 @@ void GateWindow::toggleRail() {
             item->setData(Qt::AccessibleTextRole, label);
         }
     }
-}
-
-void GateWindow::refreshChatUi() {
-    if (chatConversations_ == nullptr) return;
-    auto* chat = controller_ != nullptr ? controller_->chatController() : nullptr;
-    const QString previous = chatPeerKey_;
-    const QSignalBlocker blocker(chatConversations_);
-    {
-        chatConversations_->clear();
-        if (chat == nullptr) {
-            selectChatPeer(QString(), QString(), false);
-            return;
-        }
-        const auto conversations = chat->conversations();
-        for (const auto& conversation : conversations) {
-            auto* item = new QListWidgetItem(chatConversations_);
-            item->setData(Qt::UserRole, conversation.peer_key);
-            item->setData(Qt::UserRole + 1, conversation.peer_name);
-            item->setSizeHint(QSize(0, 68));
-            item->setToolTip(conversation.peer_name);
-
-            auto* widget = new QWidget(chatConversations_);
-            auto* row = new QHBoxLayout(widget);
-            row->setContentsMargins(8, 7, 8, 7);
-            row->setSpacing(10);
-            auto* avatar = new QLabel(
-                conversation.peer_name.isEmpty() ? QStringLiteral("?")
-                                                 : conversation.peer_name.left(1),
-                widget);
-            avatar->setObjectName(QStringLiteral("convAvatar"));
-            avatar->setFixedSize(40, 40);
-            avatar->setAlignment(Qt::AlignCenter);
-            row->addWidget(avatar);
-
-            auto* text_column = new QVBoxLayout();
-            text_column->setSpacing(2);
-            auto* name_row = new QHBoxLayout();
-            name_row->setSpacing(6);
-            auto* name = new QLabel(conversation.peer_name, widget);
-            name->setObjectName(QStringLiteral("convName"));
-            name->setText(conversation.peer_name.left(16));
-            name->setMaximumWidth(124);
-            name_row->addWidget(name, 1);
-            auto* time = new QLabel(widget);
-            time->setObjectName(QStringLiteral("convTime"));
-            if (conversation.last_message_at_ms > 0) {
-                time->setText(QDateTime::fromMSecsSinceEpoch(conversation.last_message_at_ms)
-                                  .toString(QStringLiteral("MM-dd HH:mm")));
-            }
-            name_row->addWidget(time, 0, Qt::AlignRight);
-            text_column->addLayout(name_row);
-
-            auto* preview_row = new QHBoxLayout();
-            preview_row->setSpacing(6);
-            auto* preview = new QLabel(widget);
-            preview->setObjectName(QStringLiteral("convPreview"));
-            QString preview_text = QStringLiteral("尚无消息");
-            const auto newest = chat->messages(conversation.peer_key, 0, 1);
-            if (!newest.isEmpty()) {
-                const auto& message = newest.front();
-                if (message.kind == st::domain::MessageKind::Text) {
-                    preview_text = message.text.simplified();
-                } else if (message.attachment.has_value()) {
-                    preview_text = QStringLiteral("附件：") + message.attachment->name;
-                }
-            }
-            preview->setText(preview_text.left(42));
-            preview_row->addWidget(preview, 1);
-            if (conversation.unread_count > 0) {
-                auto* badge = new QLabel(
-                    conversation.unread_count > 99
-                        ? QStringLiteral("99+")
-                        : QString::number(conversation.unread_count),
-                    widget);
-                badge->setObjectName(QStringLiteral("convBadge"));
-                badge->setAlignment(Qt::AlignCenter);
-                badge->setMinimumWidth(18);
-                badge->setFixedHeight(16);
-                preview_row->addWidget(badge, 0, Qt::AlignRight);
-            }
-            text_column->addLayout(preview_row);
-            row->addLayout(text_column, 1);
-            chatConversations_->setItemWidget(item, widget);
-        }
-    }
-
-    int target = -1;
-    for (int i = 0; i < chatConversations_->count(); ++i) {
-        if (chatConversations_->item(i)->data(Qt::UserRole).toString() == previous) {
-            target = i;
-            break;
-        }
-    }
-    if (target < 0 && chatConversations_->count() > 0) target = 0;
-    if (target >= 0) {
-        chatConversations_->setCurrentRow(target);
-        auto* item = chatConversations_->item(target);
-        selectChatPeer(item->data(Qt::UserRole).toString(),
-                       item->data(Qt::UserRole + 1).toString(), false);
-    } else {
-        selectChatPeer(QString(), QString(), false);
-    }
-}
-
-void GateWindow::selectChatPeer(const QString& peer_key, const QString& peer_name,
-                                bool mark_seen) {
-    chatPeerKey_ = peer_key;
-    chatPeerNameValue_ = peer_name;
-    if (chatPeerName_ != nullptr) {
-        const QString title = peer_name.isEmpty() ? QStringLiteral("未选择会话") : peer_name;
-        chatPeerName_->setText(title);
-        chatPeerName_->setAccessibleName(QStringLiteral("当前会话: ") + title);
-    }
-    if (chatPeerMeta_ != nullptr) {
-        chatPeerMeta_->setText(peer_key.isEmpty()
-                                   ? QStringLiteral("连接手机后，从左侧选择会话或等待新消息")
-                                   : QStringLiteral("会话已保存 · 附件自动接收 · 协议 v2.0"));
-    }
-    const bool online = controller_ != nullptr &&
-                        !controller_->activeTransport().isEmpty();
-    const bool enabled = !peer_key.isEmpty() && online;
-    if (chatInput_ != nullptr) chatInput_->setEnabled(enabled);
-    if (chatSendButton_ != nullptr) chatSendButton_->setEnabled(enabled);
-    if (chatAttachButton_ != nullptr) chatAttachButton_->setEnabled(enabled);
-    refreshChatThread();
-    if (mark_seen && !peer_key.isEmpty()) {
-        auto* chat = controller_ != nullptr ? controller_->chatController() : nullptr;
-        if (chat != nullptr) {
-            QTimer::singleShot(0, this, [this, chat, peer_key]() {
-                chat->markSeen(peer_key);
-            });
-        }
-    }
-}
-
-void GateWindow::refreshChatThread() {
-    if (chatMessagesLayout_ == nullptr) return;
-    clearLayout(chatMessagesLayout_);
-    auto* chat = controller_ != nullptr ? controller_->chatController() : nullptr;
-    if (chatFilesTable_ != nullptr) chatFilesTable_->setRowCount(0);
-    if (chat == nullptr || chatPeerKey_.isEmpty()) {
-        auto* empty = new QLabel(QStringLiteral("连接手机后，这里会显示会话与消息。"),
-                                 chatMessagesHost_);
-        empty->setObjectName(QStringLiteral("chatEmpty"));
-        empty->setAlignment(Qt::AlignCenter);
-        empty->setWordWrap(true);
-        chatMessagesLayout_->addStretch(1);
-        chatMessagesLayout_->addWidget(empty);
-        chatMessagesLayout_->addStretch(1);
-        return;
-    }
-
-    const auto messages = chat->messages(chatPeerKey_, 0, 200);
-    qInfo() << "[chat-ui] thread" << chatPeerKey_ << "messages=" << messages.size();
-    if (messages.isEmpty()) {
-        auto* empty = new QLabel(QStringLiteral("还没有消息，发第一条吧。"), chatMessagesHost_);
-        empty->setObjectName(QStringLiteral("chatEmpty"));
-        empty->setAlignment(Qt::AlignCenter);
-        chatMessagesLayout_->addStretch(1);
-        chatMessagesLayout_->addWidget(empty);
-        chatMessagesLayout_->addStretch(1);
-    } else {
-        for (int i = messages.size() - 1; i >= 0; --i) {
-            appendChatMessage(messages[i]);
-        }
-        chatMessagesLayout_->addStretch(1);
-        QTimer::singleShot(0, this, [this]() {
-            if (chatScroll_ == nullptr) return;
-            auto* bar = chatScroll_->verticalScrollBar();
-            bar->setValue(bar->maximum());
-        });
-    }
-
-    if (chatFilesTable_ != nullptr) {
-        const auto files = chat->messages(chatPeerKey_, 0, 500);
-        int row = 0;
-        for (const auto& message : files) {
-            if (message.kind != st::domain::MessageKind::File ||
-                !message.attachment.has_value()) {
-                continue;
-            }
-            const auto& attachment = *message.attachment;
-            chatFilesTable_->insertRow(row);
-            chatFilesTable_->setItem(
-                row, 0,
-                new QTableWidgetItem(QDateTime::fromMSecsSinceEpoch(message.sent_at_ms)
-                                         .toString(QStringLiteral("MM-dd HH:mm"))));
-            auto* name = new QTableWidgetItem(attachment.name);
-            name->setData(Qt::UserRole, attachment.local_path);
-            chatFilesTable_->setItem(row, 1, name);
-            chatFilesTable_->setItem(row, 2, new QTableWidgetItem(format_size(attachment.size)));
-            const QString state =
-                message.transfer == st::domain::TransferState::Completed
-                    ? (message.direction == st::domain::MessageDirection::Out
-                           ? QStringLiteral("已送达")
-                           : QStringLiteral("已接收"))
-                    : chatTransferText(message.transfer);
-            chatFilesTable_->setItem(row, 3, new QTableWidgetItem(state));
-            chatFilesTable_->setItem(
-                row, 4,
-                new QTableWidgetItem(message.direction == st::domain::MessageDirection::Out
-                                         ? QStringLiteral("发送")
-                                         : QStringLiteral("接收")));
-            ++row;
-        }
-    }
-}
-
-void GateWindow::appendChatMessage(const st::domain::ChatMessage& message) {
-    if (chatMessagesLayout_ == nullptr) return;
-    const bool outgoing = message.direction == st::domain::MessageDirection::Out;
-    const bool file = message.kind == st::domain::MessageKind::File;
-
-    auto* row_widget = new QWidget(chatMessagesHost_);
-    auto* row = new QHBoxLayout(row_widget);
-    row->setContentsMargins(0, 3, 0, 3);
-    row->setSpacing(0);
-
-    auto* column_widget = new QWidget(row_widget);
-    auto* column = new QVBoxLayout(column_widget);
-    column->setContentsMargins(0, 0, 0, 0);
-    column->setSpacing(3);
-
-    auto* bubble = new QFrame(column_widget);
-    bubble->setObjectName(file ? QStringLiteral("chatBubbleFile")
-                               : (outgoing ? QStringLiteral("chatBubbleOut")
-                                           : QStringLiteral("chatBubbleIn")));
-    bubble->setFrameShape(QFrame::NoFrame);
-    bubble->setMaximumWidth(560);
-    auto* bubble_layout = new QVBoxLayout(bubble);
-    bubble_layout->setContentsMargins(13, 9, 13, 9);
-    bubble_layout->setSpacing(6);
-
-    if (file && message.attachment.has_value()) {
-        const auto& attachment = *message.attachment;
-        if (!attachment.thumbnail_path.isEmpty()) {
-            QPixmap preview(attachment.thumbnail_path);
-            if (!preview.isNull()) {
-                auto* image = new QLabel(bubble);
-                image->setPixmap(preview.scaled(320, 220, Qt::KeepAspectRatio,
-                                                Qt::SmoothTransformation));
-                image->setAlignment(Qt::AlignLeft);
-                bubble_layout->addWidget(image);
-            }
-        }
-        QString body = attachment.name + QStringLiteral("\n") + format_size(attachment.size);
-        if (message.transfer != st::domain::TransferState::Completed &&
-            message.transfer != st::domain::TransferState::None) {
-            body += QStringLiteral(" · ") + chatTransferText(message.transfer);
-        }
-        bubble->setMinimumWidth(300);
-        auto* text = new QLabel(body, bubble);
-        text->setObjectName(QStringLiteral("bubbleTextFile"));
-        text->setWordWrap(true);
-        text->setTextFormat(Qt::PlainText);
-        text->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        bubble_layout->addWidget(text);
-        if (!attachment.local_path.isEmpty() && QFileInfo::exists(attachment.local_path)) {
-            auto* open = new QPushButton(QStringLiteral("打开文件"), bubble);
-            open->setObjectName(QStringLiteral("chatOpenFile"));
-            open->setCursor(Qt::PointingHandCursor);
-            const QString path = attachment.local_path;
-            connect(open, &QPushButton::clicked, this, [path]() {
-                QDesktopServices::openUrl(QUrl::fromLocalFile(path));
-            });
-            bubble_layout->addWidget(open, 0, Qt::AlignLeft);
-        }
-    } else {
-        auto* text = new QLabel(message.text, bubble);
-        text->setObjectName(outgoing ? QStringLiteral("bubbleTextOut")
-                                     : QStringLiteral("bubbleTextIn"));
-        text->setWordWrap(true);
-        text->setTextFormat(Qt::PlainText);
-        text->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        const int ideal = text->fontMetrics().horizontalAdvance(message.text) + 34;
-        text->setMinimumWidth(std::clamp(ideal, 100, 460));
-        bubble_layout->addWidget(text);
-    }
-    column->addWidget(bubble, 0,
-                      outgoing ? Qt::AlignRight : Qt::AlignLeft);
-
-    QString meta = QDateTime::fromMSecsSinceEpoch(message.sent_at_ms)
-                       .toString(QStringLiteral("HH:mm"));
-    if (file) {
-        if (message.transfer == st::domain::TransferState::Completed) {
-            meta += outgoing ? QStringLiteral(" · 已送达") : QStringLiteral(" · 已接收");
-        } else if (message.transfer != st::domain::TransferState::None) {
-            meta += QStringLiteral(" · ") + chatTransferText(message.transfer);
-        }
-    } else {
-        meta += QStringLiteral(" · ") +
-                (outgoing ? chatDeliveryText(message.delivery) : QStringLiteral("已接收"));
-    }
-    auto* meta_label = new QLabel(meta, column_widget);
-    meta_label->setObjectName(outgoing ? QStringLiteral("chatMetaOut")
-                                       : QStringLiteral("chatMetaIn"));
-    meta_label->setAlignment(outgoing ? Qt::AlignRight : Qt::AlignLeft);
-    column->addWidget(meta_label);
-
-    if (outgoing) {
-        row->addStretch(1);
-        row->addWidget(column_widget);
-    } else {
-        row->addWidget(column_widget);
-        row->addStretch(1);
-    }
-    chatMessagesLayout_->addWidget(row_widget);
-}
-
-void GateWindow::sendChatInput() {
-    if (chatInput_ == nullptr || chatPeerKey_.isEmpty() || controller_ == nullptr) return;
-    auto* chat = controller_->chatController();
-    if (chat == nullptr) return;
-    const QString text = chatInput_->toPlainText().trimmed();
-    if (text.isEmpty()) return;
-    QString error;
-    if (!chat->sendText(chatPeerKey_, text, &error)) {
-        QMessageBox::warning(this, QStringLiteral("发送消息"), error);
-        return;
-    }
-    chatInput_->clear();
-    appendLog(QStringLiteral("消息发送"), text.left(40));
-}
-
-void GateWindow::sendChatAttachmentFile(const QString& path) {
-    if (chatPeerKey_.isEmpty() || controller_ == nullptr) {
-        QMessageBox::information(this, QStringLiteral("发送附件"),
-                                 QStringLiteral("请先在左侧选择会话。"));
-        return;
-    }
-    auto* chat = controller_->chatController();
-    if (chat == nullptr) return;
-    const QFileInfo info(path);
-    if (!info.isFile()) return;
-    QString error;
-    if (!chat->sendAttachment(chatPeerKey_, path, {}, &error)) {
-        QMessageBox::warning(this, QStringLiteral("发送附件"), error);
-        return;
-    }
-    appendLog(QStringLiteral("附件发送"), info.fileName());
-}
-
-void GateWindow::onChatMessageReceived(const QString& peer_key, const QString& peer_name,
-                                       const QString& preview) {
-    const bool viewing = isActiveWindow() && stack_ != nullptr &&
-                         stack_->currentIndex() == 2 && chatPeerKey_ == peer_key;
-    appendLog(QStringLiteral("新消息"),
-              QStringLiteral("%1: %2").arg(peer_name, preview.left(60)));
-    if (viewing) return;
-    if (tray_ != nullptr && tray_->isVisible()) {
-        const QString body = preview.startsWith(QStringLiteral("收到附件"))
-                                 ? QStringLiteral("收到一个附件")
-                                 : QStringLiteral("收到一条新消息");
-        tray_->showMessage(QStringLiteral("SimpleTouch · ") + peer_name, body,
-                           QSystemTrayIcon::Information, 4000);
-    }
-    QApplication::alert(this);
 }
 
 void GateWindow::appendLog(const QString& event, const QString& result) {
