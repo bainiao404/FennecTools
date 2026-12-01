@@ -737,7 +737,8 @@ void GateWindow::buildUi() {
 
     // 5: Tiles (0.42.0)
     {
-        tilePage_ = new TileEditorPage(controller_, this);
+        tilePage_ = new TileEditorPage(
+            controller_ != nullptr ? controller_->tileController() : nullptr, this);
         stack_->addWidget(tilePage_);
     }
 

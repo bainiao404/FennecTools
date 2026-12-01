@@ -41,7 +41,7 @@
 #include <algorithm>
 
 #include "st/domain/tiles/tile_layout.h"
-#include "st/host/app_controller.h"
+#include "st/host/tile_controller.h"
 #include "st/protocol/constants.h"
 
 namespace st::ui {
@@ -327,7 +327,7 @@ private:
     int drop_tile_id_ = 0;
 };
 
-TileEditorPage::TileEditorPage(st::host::AppController* controller, QWidget* parent)
+TileEditorPage::TileEditorPage(st::host::TileController* controller, QWidget* parent)
     : QWidget(parent), controller_(controller) {
     setObjectName(QStringLiteral("page-5"));
     buildUi();
@@ -335,7 +335,7 @@ TileEditorPage::TileEditorPage(st::host::AppController* controller, QWidget* par
         setEnabled(false);
         if (statusLabel_ != nullptr) statusLabel_->setText(QStringLiteral("Phase-0 Gate 模式（无控制器）"));
     } else {
-        connect(controller_, &st::host::AppController::tilesChanged, this, [this]() {
+        connect(controller_, &st::host::TileController::changed, this, [this]() {
             if (!dirty_) refresh();
         });
         refresh();

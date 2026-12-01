@@ -1,6 +1,6 @@
 // PC tile-board editor page (0.42.0): multi-board list + free canvas with grid snapping +
 // per-tile inspector. 无分组：磁贴拖放到任意吸附格，位置持久化。Edits an in-memory
-// draft; "保存并下发" persists tiles.json and pushes TILE_SYNC through AppController.
+// draft; "保存并下发" persists tiles.json and pushes TILE_SYNC through TileController.
 #pragma once
 
 #include <QWidget>
@@ -19,7 +19,7 @@ class QLabel;
 class QToolButton;
 
 namespace st::host {
-class AppController;
+class TileController;
 }
 
 namespace st::ui {
@@ -30,7 +30,7 @@ class TileEditorPage : public QWidget {
     Q_OBJECT
 
 public:
-    explicit TileEditorPage(st::host::AppController* controller, QWidget* parent = nullptr);
+    explicit TileEditorPage(st::host::TileController* controller, QWidget* parent = nullptr);
 
     // Called when the page becomes visible / controller tilesChanged.
     void refresh();
@@ -68,7 +68,7 @@ private:
     void chooseUrlTile();
     void chooseIcon();
 
-    st::host::AppController* controller_ = nullptr;
+    st::host::TileController* controller_ = nullptr;
     st::domain::TileLayout draft_;
     std::uint32_t base_revision_ = 0;
     bool dirty_ = false;

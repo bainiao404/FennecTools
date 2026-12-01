@@ -24,8 +24,6 @@
 #include "st/domain/folders/folder_session.h"
 #include "st/domain/ports/i_taskbar_port.h"
 #include "st/domain/screen_time/screen_time_model.h"
-#include "st/domain/tiles/tile_layout.h"
-#include "st/domain/tiles/tile_session.h"
 #include "st/host/lan_server.h"
 #include "st/host/link_runner.h"
 #include "st/transport/lan/lan_device_book.h"
@@ -58,6 +56,7 @@ class ScreenTimeController;
 class ScreenTimeService;
 class SettingsController;
 class SharedFilesController;
+class TileController;
 
 struct FileHistoryEntry {
     QString time;
@@ -65,14 +64,6 @@ struct FileHistoryEntry {
     QString name;
     qint64 bytes = 0;
     QString result;
-};
-
-// UI-facing snapshots of platform enumerations: keeps st_ui free of st/platform
-// includes so pages can be built/tested without Win32 headers.
-struct TileAppChoice {
-    QString name;
-    QString identity;
-    QString args;
 };
 
 class AppController : public QObject {
@@ -160,16 +151,10 @@ public:
         return shared_files_controller_.get();
     }
 
-    // ---- Tile board (0.42.0 / protocol v2.2) ----
-    [[nodiscard]] st::domain::TileLayout tileLayout() const;
-    [[nodiscard]] QString tilesPath() const;
-    [[nodiscard]] std::uint32_t tileRevision() const;
-    bool saveTileLayout(st::domain::TileLayout layout, QString* error = nullptr);
-    void notifyTilesChanged();
-    [[nodiscard]] bool tileIconPreviewAvailable() const;
-    void requestTileIconPreview(const QString& icon_id, const QString& source,
-                                st::domain::TileIconCallback callback);
-    [[nodiscard]] QVector<TileAppChoice> tileApps() const;
+    // ---- Tile board (0.42.0 / S2B facade) ----
+    [[nodiscard]] TileController* tileController() const {
+        return tile_controller_.get();
+    }
 
     // ---- Clipboard page (M6 / S2B facade) ----
     [[nodiscard]] ClipboardController* clipboardController() const {
@@ -200,7 +185,6 @@ signals:
     void fileProgressChanged();
     void fileHistoryChanged();
     void chatChanged(QString peer_key);
-    void tilesChanged();
     void screenTimeNotice(st::domain::ScreenTimeNotice notice);
     /// 蓝牙链路已排定退避重连（attempt/delay/maxRetries 供 UI 显示剩余秒数）
     void retryScheduled(int attempt, int delayMs, int maxRetries);
@@ -224,11 +208,7 @@ private:
     void onLanServerListening(bool listening, quint16 port, const QString& error);
     void applyLanRuntimeSettings();
     bool saveSettings();
-    st::domain::TileHost makeTileHost();
-    [[nodiscard]] st::domain::TileDocumentSnapshot tileSnapshot() const;
-    void requestTileIcon(std::string icon_id, st::domain::TileIconCallback callback);
-    std::uint8_t performTileAction(std::string board_id, std::uint16_t tile_id);
-    void rebuildTileCachesLocked();
+    void notifyTilesChanged();
     void onFileProgress(QString direction, QString name, qint64 bytes_done,
                         qint64 total_bytes, int state, QString error);
     // Coalesces 32 KiB progress events to ~10 Hz for the UI; terminal states flush
@@ -261,12 +241,7 @@ private:
     std::unique_ptr<SettingsController> settings_controller_;
     std::unique_ptr<SharedFilesController> shared_files_controller_;
     st::domain::FolderHost folder_host_;
-    std::unique_ptr<st::platform::TileIconService> tile_icons_;
-    std::unique_ptr<st::domain::TileLayoutStore> tile_layout_;
-    mutable std::mutex tile_mutex_;
-    std::vector<std::uint8_t> tile_doc_payload_;
-    std::uint32_t tile_doc_revision_ = 0;
-    QHash<QString, QString> tile_icon_sources_;
+    std::unique_ptr<TileController> tile_controller_;
     std::unique_ptr<st::platform::FolderWatcherManager> folder_watcher_;
     std::unique_ptr<SqliteMessageRepository> message_repository_;
     std::unique_ptr<ChatController> chat_controller_;
