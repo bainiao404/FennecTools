@@ -692,7 +692,7 @@ void GateWindow::buildUi() {
     // 1: Settings
     {
         settingsPage_ = new SettingsPage(
-            controller_,
+            controller_ != nullptr ? controller_->settingsController() : nullptr,
             [this](const QString& event, const QString& result) {
                 appendLog(event, result);
             },

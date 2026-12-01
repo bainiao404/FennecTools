@@ -14,7 +14,7 @@ class QPushButton;
 class QSpinBox;
 
 namespace st::host {
-class AppController;
+class SettingsController;
 }
 
 namespace st::ui {
@@ -25,7 +25,7 @@ public:
         std::function<void(const QString& event, const QString& result)>;
     using LanChangedCallback = std::function<void()>;
 
-    explicit SettingsPage(st::host::AppController* controller, LogCallback log,
+    explicit SettingsPage(st::host::SettingsController* controller, LogCallback log,
                           LanChangedCallback lan_changed, QWidget* parent = nullptr);
 
     // Refresh only the fields owned by this page (connection page handles its own).
@@ -34,7 +34,7 @@ public:
 private:
     void notifyLanChanged();
 
-    st::host::AppController* controller_ = nullptr;
+    st::host::SettingsController* controller_ = nullptr;
     LogCallback log_;
     LanChangedCallback lan_changed_;
     QWidget* mode_seg_ = nullptr;

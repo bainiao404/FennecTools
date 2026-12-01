@@ -56,6 +56,7 @@ class ChatController;
 class ClipboardController;
 class ScreenTimeController;
 class ScreenTimeService;
+class SettingsController;
 
 struct FileHistoryEntry {
     QString time;
@@ -67,14 +68,6 @@ struct FileHistoryEntry {
 
 // UI-facing snapshots of platform enumerations: keeps st_ui free of st/platform
 // includes so pages can be built/tested without Win32 headers.
-struct AudioEndpointChoice {
-    QString id;
-    QString friendly_name;
-    QString interface_name;
-    QString display_name;
-    bool suspected_virtual = false;
-};
-
 struct TileAppChoice {
     QString name;
     QString identity;
@@ -113,7 +106,6 @@ public:
     void saveConnectionTarget(const QString& device, const QString& address,
                               int reconnect_retries);
     void stopLink();
-    void setMoveScale(double scale);
 
     // ---- LAN (protocol v1.12) ----
     [[nodiscard]] bool lanListening() const;
@@ -142,32 +134,14 @@ public:
     bool removeLanPairedDevice(const QString& device_id);
     bool clearLanPairedDevices();
 
-    // ---- Audio mirror (M5) ----
+    // ---- Audio/mic availability for connection caps (settings live in SettingsController) ----
     [[nodiscard]] bool audioAvailable() const;
-    [[nodiscard]] int audioBitrateKbps() const { return settings_.audio_bitrate_kbps; }
-    [[nodiscard]] QString audioOutputMode() const { return settings_.audio_output_mode; }
-    [[nodiscard]] QString audioVirtualDevice() const { return settings_.audio_virtual_device; }
-    [[nodiscard]] QString audioActiveVirtualName() const;
-    [[nodiscard]] int audioFrameRate() const;
-    [[nodiscard]] QVector<AudioEndpointChoice> audioRenderEndpoints() const;
-    [[nodiscard]] QVector<AudioEndpointChoice> audioCaptureEndpoints() const;
-    void setAudioBitrate(int kbps);
-    bool setAudioOutputMode(const QString& mode);
-    void setAudioVirtualDevice(const QString& id_or_name);
-
-    // ---- Microphone uplink (M5-4) ----
     [[nodiscard]] bool micAvailable() const;
-    [[nodiscard]] bool micAutoTakeover() const { return settings_.mic_auto_takeover; }
-    [[nodiscard]] QString micPreferredRender() const {
-        return settings_.mic_preferred_render;
+
+    // ---- Settings page (S2B facade) ----
+    [[nodiscard]] SettingsController* settingsController() const {
+        return settings_controller_.get();
     }
-    [[nodiscard]] QString micPreferredCapture() const {
-        return settings_.mic_preferred_capture;
-    }
-    [[nodiscard]] QString micActiveRenderName() const;
-    [[nodiscard]] int micFrameRate() const;
-    void setMicAutoTakeover(bool enabled);
-    void setMicPreferredEndpoints(const QString& render, const QString& capture);
 
     // ---- Files (M6) ----
     [[nodiscard]] QString fileSaveDirectory() const;
@@ -295,6 +269,7 @@ private:
     std::unique_ptr<st::domain::ITaskbarPort> taskbar_;
     std::unique_ptr<AudioStreamService> audio_;
     std::unique_ptr<MicStreamService> mic_;
+    std::unique_ptr<SettingsController> settings_controller_;
     st::domain::FolderHost folder_host_;
     std::unique_ptr<st::platform::TileIconService> tile_icons_;
     std::unique_ptr<st::domain::TileLayoutStore> tile_layout_;

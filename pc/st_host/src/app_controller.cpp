@@ -28,6 +28,7 @@
 #include "st/host/mic_stream_service.h"
 #include "st/host/screen_time/screen_time_service.h"
 #include "st/host/screen_time_controller.h"
+#include "st/host/settings_controller.h"
 #include "st/host/lan_auth.h"
 #include "st/host/lan_discovery_responder.h"
 #include "st/host/lan_session_runner.h"
@@ -182,6 +183,44 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
         return audio->streaming() && audio->captureEndpointId() == render_id;
     });
 
+    SettingsControllerDeps settings_deps;
+    settings_deps.audio = audio_.get();
+    settings_deps.mic = mic_.get();
+    settings_deps.save_settings = [this]() { return saveSettings(); };
+    settings_deps.apply_move_scale = [this](double scale) {
+        if (runner_ != nullptr) runner_->setMoveScale(scale);
+    };
+    settings_deps.config_dir = config_dir_;
+    settings_deps.open_config = [this]() { openConfigFolder(); };
+    settings_deps.hotkey_count = [this]() { return static_cast<int>(hotkeys_.size()); };
+    settings_deps.gamepad_available = [this]() { return gamepadAvailable(); };
+    settings_deps.lan.connection_mode = [this]() { return connectionMode(); };
+    settings_deps.lan.set_connection_mode = [this](const QString& mode) {
+        return setConnectionMode(mode);
+    };
+    settings_deps.lan.listening = [this]() { return lanListening(); };
+    settings_deps.lan.server_enabled = [this]() { return lanServerEnabled(); };
+    settings_deps.lan.set_server_enabled = [this](bool enabled) {
+        return setLanServerEnabled(enabled);
+    };
+    settings_deps.lan.discovery_enabled = [this]() { return lanDiscoveryEnabled(); };
+    settings_deps.lan.set_discovery_enabled = [this](bool enabled) {
+        return setLanDiscoveryEnabled(enabled);
+    };
+    settings_deps.lan.port = [this]() { return lanConfiguredPort(); };
+    settings_deps.lan.set_port = [this](int port) { return setLanPort(port); };
+    settings_deps.lan.pair_code = [this]() { return lanPairCode(); };
+    settings_deps.lan.set_pair_code = [this](const QString& code, QString* error) {
+        return setLanPairCode(code, error);
+    };
+    settings_deps.lan.regenerate_pair_code = [this]() { return regenerateLanPairCode(); };
+    settings_deps.lan.paired_devices = [this]() { return lanPairedDevices(); };
+    settings_deps.lan.remove_paired_device = [this](const QString& id) {
+        return removeLanPairedDevice(id);
+    };
+    settings_controller_ =
+        std::make_unique<SettingsController>(settings_, std::move(settings_deps));
+
     screen_time_ = std::make_unique<ScreenTimeService>(config_dir_, settings_);
     connect(screen_time_.get(), &ScreenTimeService::notice, this,
             [this](st::domain::ScreenTimeNotice notice) {
@@ -284,6 +323,7 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
 
 AppController::~AppController() {
     shutdown();
+    settings_controller_.reset();
     screen_time_controller_.reset();
     screen_time_.reset();
     lan_runner_.reset();
@@ -391,90 +431,11 @@ void AppController::stopLink() {
     emit lanStatusChanged();
 }
 
-void AppController::setMoveScale(double scale) {
-    settings_.move_scale = std::clamp(scale, 0.1, 3.0);
-    if (runner_ != nullptr) runner_->setMoveScale(settings_.move_scale);
-    saveSettings();
-}
-
 bool AppController::audioAvailable() const {
     return audio_ != nullptr && audio_->available();
 }
 
-QString AppController::audioActiveVirtualName() const {
-    return audio_ != nullptr ? audio_->activeVirtualName() : QString();
-}
-
-int AppController::audioFrameRate() const { return audio_ != nullptr ? audio_->lastFrameRate() : 0; }
-
-QVector<AudioEndpointChoice> AppController::audioRenderEndpoints() const {
-    QVector<AudioEndpointChoice> out;
-    const auto endpoints = st::platform::listRenderEndpoints();
-    out.reserve(endpoints.size());
-    for (const auto& endpoint : endpoints) {
-        out.push_back(AudioEndpointChoice{endpoint.id, endpoint.friendly_name,
-                                          endpoint.interface_name, endpoint.displayName(),
-                                          endpoint.suspected_virtual});
-    }
-    return out;
-}
-
-QVector<AudioEndpointChoice> AppController::audioCaptureEndpoints() const {
-    QVector<AudioEndpointChoice> out;
-    const auto endpoints = st::platform::listCaptureEndpoints();
-    out.reserve(endpoints.size());
-    for (const auto& endpoint : endpoints) {
-        out.push_back(AudioEndpointChoice{endpoint.id, endpoint.friendly_name,
-                                          endpoint.interface_name, endpoint.displayName(),
-                                          endpoint.suspected_virtual});
-    }
-    return out;
-}
-
-void AppController::setAudioBitrate(int kbps) {
-    settings_.audio_bitrate_kbps = std::clamp(kbps, 96, 256);
-    if (audio_ != nullptr) audio_->setBitrate(settings_.audio_bitrate_kbps);
-    saveSettings();
-}
-
-bool AppController::setAudioOutputMode(const QString& mode) {
-    if (mode != QStringLiteral("mirror") && mode != QStringLiteral("driver")) return false;
-    settings_.audio_output_mode = mode;
-    if (audio_ != nullptr) {
-        audio_->setOutputMode(mode == QStringLiteral("driver") ? AudioOutputMode::Driver
-                                                              : AudioOutputMode::Mirror);
-    }
-    saveSettings();
-    qInfo().noquote() << "[audio] output mode =" << mode;
-    return true;
-}
-
-void AppController::setAudioVirtualDevice(const QString& id_or_name) {
-    settings_.audio_virtual_device = id_or_name;
-    if (audio_ != nullptr) audio_->setPreferredVirtualEndpoint(id_or_name);
-    saveSettings();
-}
-
 bool AppController::micAvailable() const { return mic_ != nullptr && mic_->available(); }
-
-QString AppController::micActiveRenderName() const {
-    return mic_ != nullptr ? mic_->activeRenderName() : QString();
-}
-
-int AppController::micFrameRate() const { return mic_ != nullptr ? mic_->lastFrameRate() : 0; }
-
-void AppController::setMicAutoTakeover(bool enabled) {
-    settings_.mic_auto_takeover = enabled;
-    if (mic_ != nullptr) mic_->setAutoTakeover(enabled);
-    saveSettings();
-}
-
-void AppController::setMicPreferredEndpoints(const QString& render, const QString& capture) {
-    settings_.mic_preferred_render = render;
-    settings_.mic_preferred_capture = capture;
-    if (mic_ != nullptr) mic_->setPreferredEndpoints(render, capture);
-    saveSettings();
-}
 
 QString AppController::fileSaveDirectory() const {
     if (!settings_.file_save_directory.trimmed().isEmpty()) {

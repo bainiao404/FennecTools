@@ -20,12 +20,12 @@
 
 #include <utility>
 
-#include "st/host/app_controller.h"
+#include "st/host/settings_controller.h"
 #include "widget_components.h"
 
 namespace st::ui {
 
-SettingsPage::SettingsPage(st::host::AppController* controller, LogCallback log,
+SettingsPage::SettingsPage(st::host::SettingsController* controller, LogCallback log,
                            LanChangedCallback lan_changed, QWidget* parent)
     : QWidget(parent),
       controller_(controller),
@@ -83,7 +83,7 @@ SettingsPage::SettingsPage(st::host::AppController* controller, LogCallback log,
     sensitivity_head->addLayout(sensitivity_text, 1);
     const int initial_scale =
         controller_ != nullptr
-            ? static_cast<int>(controller_->settings().move_scale * 100.0)
+            ? static_cast<int>(controller_->moveScale() * 100.0)
             : 100;
     auto* sensitivity_value = new QLabel(
         QStringLiteral("%1×").arg(static_cast<double>(initial_scale) / 100.0, 0, 'f', 1),
