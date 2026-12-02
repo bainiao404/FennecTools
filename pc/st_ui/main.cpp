@@ -11,6 +11,7 @@
 
 #include "gate_window.h"
 #include "st/host/app_controller.h"
+#include "st/host/file_transfer_controller.h"
 
 #ifndef ST_APP_VERSION
 #define ST_APP_VERSION "0.44.0"
@@ -98,7 +99,7 @@ int main(int argc, char** argv) {
         const QString path = args.at(send_index + 1);
         QTimer::singleShot(6500, controller.get(), [controller = controller.get(), path]() {
             QString error;
-            controller->sendFileToPhone(path, &error);
+            controller->fileTransferController()->sendFileToPhone(path, &error);
             std::printf("agent: send-file %s -> %s\n", path.toUtf8().constData(),
                         error.isEmpty() ? "QUEUED" : error.toUtf8().constData());
             std::fflush(stdout);

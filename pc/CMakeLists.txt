@@ -151,6 +151,7 @@ add_library(st_host STATIC
     st_host/src/frame_writer_sender.cpp
     st_host/src/app_controller.cpp
     st_host/src/connection_controller.cpp
+    st_host/src/file_transfer_controller.cpp
     st_host/src/clipboard_controller.cpp
     st_host/src/screen_time_controller.cpp
     st_host/src/settings_controller.cpp
@@ -169,6 +170,7 @@ add_library(st_host STATIC
     st_host/src/screen_time/screen_time_service.cpp
     st_host/include/st/host/chat/chat_controller.h
     st_host/include/st/host/connection_controller.h
+    st_host/include/st/host/file_transfer_controller.h
     st_host/include/st/host/clipboard_controller.h
     st_host/include/st/host/screen_time_controller.h
     st_host/include/st/host/settings_controller.h
@@ -255,6 +257,7 @@ add_executable(st_tests
     st_tests/shared_files_controller_test.cpp
     st_tests/tile_controller_test.cpp
     st_tests/connection_controller_test.cpp
+    st_tests/file_transfer_controller_test.cpp
     st_tests/platform_clipboard_test.cpp
     st_tests/core_executor_test.cpp
     st_tests/frame_writer_test.cpp

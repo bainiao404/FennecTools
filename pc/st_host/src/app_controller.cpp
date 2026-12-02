@@ -18,6 +18,7 @@
 #include "st/host/chat/chat_controller.h"
 #include "st/host/clipboard_controller.h"
 #include "st/host/connection_controller.h"
+#include "st/host/file_transfer_controller.h"
 #include "st/host/chat/sqlite_message_repository.h"
 #include "st/host/mic_stream_service.h"
 #include "st/host/screen_time/screen_time_service.h"
@@ -67,11 +68,6 @@ void message_handler(QtMsgType type, const QMessageLogContext& context,
 AppController::AppController(const QString& config_dir_arg, QObject* parent)
     : QObject(parent) {
     installLogHandler();
-
-    file_progress_timer_.setSingleShot(true);
-    file_progress_timer_.setInterval(100);
-    connect(&file_progress_timer_, &QTimer::timeout, this,
-            &AppController::flushFileProgress);
 
     QString dir_error;
     config_dir_ = st::domain::resolveConfigDir(config_dir_arg, &dir_error);
@@ -275,13 +271,11 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     connection_deps.gamepad_available = [this]() { return gamepadAvailable(); };
     connection_controller_ =
         std::make_unique<ConnectionController>(std::move(connection_deps));
+    file_transfer_controller_ = std::make_unique<FileTransferController>(
+        *connection_controller_, [this]() {
+            if (clipboard_controller_ != nullptr) clipboard_controller_->requestSnapshot();
+        });
 
-    connect(connection_controller_.get(), &ConnectionController::fileTransferProgress, this,
-            [this](QString direction, QString name, qint64 done, qint64 total, int state,
-                   QString error) {
-                onFileProgress(std::move(direction), std::move(name), done, total, state,
-                               std::move(error));
-            });
     connect(connection_controller_.get(), &ConnectionController::clipboardPushStarted,
             clipboard_controller_.get(), &ClipboardController::pushStarted);
     connect(connection_controller_.get(), &ConnectionController::clipboardPushFinished,
@@ -301,6 +295,7 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
 
 AppController::~AppController() {
     shutdown();
+    file_transfer_controller_.reset();
     connection_controller_.reset();
     shared_files_controller_.reset();
     settings_controller_.reset();
@@ -318,32 +313,6 @@ AppController::~AppController() {
 
 bool AppController::gamepadAvailable() const {
     return gamepad_ != nullptr && gamepad_->available();
-}
-
-void AppController::sendFileToPhone(const QString& path, QString* error) {
-    const bool link_active =
-        connection_controller_ != nullptr &&
-        connection_controller_->linkState() == LinkState::Connected;
-    if (!link_active) {
-        if (error != nullptr) *error = QStringLiteral("未连接");
-        return;
-    }
-    const QFileInfo info(path);
-    if (!info.isFile() || !info.isReadable()) {
-        if (error != nullptr) *error = QStringLiteral("文件不存在或不可读");
-        return;
-    }
-    if (file_current_state_ == static_cast<int>(st::domain::AttachmentState::Sending) ||
-        file_current_state_ == static_cast<int>(st::domain::AttachmentState::WaitAccept) ||
-        file_current_state_ == static_cast<int>(st::domain::AttachmentState::Receiving)) {
-        if (error != nullptr) *error = QStringLiteral("已有传输进行中");
-        return;
-    }
-    connection_controller_->sendFile(path);
-}
-
-void AppController::cancelFileTransfer() {
-    if (connection_controller_ != nullptr) connection_controller_->cancelFileTransfer();
 }
 
 bool AppController::sendChatText(const QString& peer_key, const QString& text,
@@ -464,57 +433,6 @@ void AppController::updateFolderWatchers() {
         qInfo().noquote() << "[folder-watcher] changed" << root;
         QTimer::singleShot(2000, this, [this, root]() { notifyFolderRootsChanged(root); });
     });
-}
-
-void AppController::onFileProgress(QString direction, QString name, qint64 bytes_done,
-                                   qint64 total_bytes, int state, QString error) {
-    file_current_direction_ = std::move(direction);
-    file_current_name_ = std::move(name);
-    file_current_done_ = bytes_done;
-    file_current_total_ = total_bytes;
-    file_current_state_ = state;
-    file_current_error_ = std::move(error);
-    const auto transfer_state = static_cast<st::domain::AttachmentState>(state);
-    if (transfer_state == st::domain::AttachmentState::Completed ||
-        transfer_state == st::domain::AttachmentState::Failed ||
-        transfer_state == st::domain::AttachmentState::Cancelled) {
-        FileHistoryEntry entry;
-        entry.time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
-        entry.direction = file_current_direction_;
-        entry.name = file_current_name_;
-        entry.bytes = file_current_total_;
-        if (transfer_state == st::domain::AttachmentState::Completed) {
-            entry.result = QStringLiteral("成功");
-        } else if (transfer_state == st::domain::AttachmentState::Cancelled) {
-            entry.result = QStringLiteral("已取消");
-        } else {
-            entry.result = file_current_error_.isEmpty() ? QStringLiteral("失败")
-                                                         : file_current_error_;
-        }
-        file_history_.prepend(entry);
-        if (file_history_.size() > 100) file_history_.resize(100);
-        emit fileHistoryChanged();
-        if (clipboard_controller_ != nullptr) clipboard_controller_->requestSnapshot();
-        file_progress_dirty_ = false;
-        file_progress_timer_.stop();
-        emit fileProgressChanged();
-        return;
-    }
-
-    file_progress_dirty_ = true;
-    if (!file_progress_timer_.isActive()) {
-        // First event of a throttle window goes out immediately so the UI reacts at
-        // once; subsequent 32 KiB steps are coalesced into the single-shot timer.
-        file_progress_dirty_ = false;
-        emit fileProgressChanged();
-        file_progress_timer_.start();
-    }
-}
-
-void AppController::flushFileProgress() {
-    if (!file_progress_dirty_) return;
-    file_progress_dirty_ = false;
-    emit fileProgressChanged();
 }
 
 namespace {

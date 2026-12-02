@@ -5,13 +5,9 @@
 
 #include <QObject>
 #include <QString>
-#include <QTimer>
-#include <QVector>
 
-#include <cstdint>
 #include <memory>
 
-#include "st/domain/attachments/attachment_transfer_service.h"
 #include "st/domain/config/agent_settings.h"
 #include "st/domain/config/hotkey_map.h"
 #include "st/domain/core_executor.h"
@@ -38,19 +34,12 @@ class SqliteMessageRepository;
 class ChatController;
 class ClipboardController;
 class ConnectionController;
+class FileTransferController;
 class ScreenTimeController;
 class ScreenTimeService;
 class SettingsController;
 class SharedFilesController;
 class TileController;
-
-struct FileHistoryEntry {
-    QString time;
-    QString direction;
-    QString name;
-    qint64 bytes = 0;
-    QString result;
-};
 
 class AppController : public QObject {
     Q_OBJECT
@@ -78,16 +67,10 @@ public:
         return settings_controller_.get();
     }
 
-    // ---- Files (M6) ----
-    void sendFileToPhone(const QString& path, QString* error = nullptr);
-    void cancelFileTransfer();
-    [[nodiscard]] QVector<FileHistoryEntry> fileHistory() const { return file_history_; }
-    [[nodiscard]] QString fileProgressName() const { return file_current_name_; }
-    [[nodiscard]] QString fileProgressDirection() const { return file_current_direction_; }
-    [[nodiscard]] QString fileProgressError() const { return file_current_error_; }
-    [[nodiscard]] qint64 fileProgressDone() const { return file_current_done_; }
-    [[nodiscard]] qint64 fileProgressTotal() const { return file_current_total_; }
-    [[nodiscard]] int fileProgressState() const { return file_current_state_; }
+    // ---- Files (M6 / S2B facade) ----
+    [[nodiscard]] FileTransferController* fileTransferController() const {
+        return file_transfer_controller_.get();
+    }
 
     // ---- Shared files page (S2B facade) ----
     [[nodiscard]] SharedFilesController* sharedFilesController() const {
@@ -117,8 +100,6 @@ public:
 signals:
     void logLine(QString line);
     void clipboardReady(bool ok, QString error);
-    void fileProgressChanged();
-    void fileHistoryChanged();
     void chatChanged(QString peer_key);
     void screenTimeNotice(st::domain::ScreenTimeNotice notice);
 
@@ -127,11 +108,6 @@ private:
     void removeLogHandler();
 
     void notifyTilesChanged();
-    void onFileProgress(QString direction, QString name, qint64 bytes_done,
-                        qint64 total_bytes, int state, QString error);
-    // Coalesces 32 KiB progress events to ~10 Hz for the UI; terminal states flush
-    // immediately so completion/failure is never delayed by the throttle window.
-    void flushFileProgress();
     bool sendChatText(const QString& peer_key, const QString& text, QString* error);
     bool sendChatAttachment(const QString& peer_key, const QString& path,
                             const QString& caption, QString* error);
@@ -164,16 +140,7 @@ private:
     std::unique_ptr<ScreenTimeService> screen_time_;
     std::unique_ptr<ScreenTimeController> screen_time_controller_;
     std::unique_ptr<ConnectionController> connection_controller_;
-
-    QVector<FileHistoryEntry> file_history_;
-    QString file_current_name_;
-    QString file_current_direction_;
-    QString file_current_error_;
-    qint64 file_current_done_ = 0;
-    qint64 file_current_total_ = 0;
-    int file_current_state_ = -1;
-    QTimer file_progress_timer_;
-    bool file_progress_dirty_ = false;
+    std::unique_ptr<FileTransferController> file_transfer_controller_;
 
     bool shutdown_ = false;
 };
