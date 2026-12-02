@@ -1034,7 +1034,7 @@ TEST_CASE("session: file transfer suspends and resumes audio") {
 
     const auto offers = collect_messages<st::protocol::MsgFileOffer>(harness.frames());
     REQUIRE(offers.size() == 1);
-    CHECK(offers[0].purpose == st::protocol::attachment::purpose::Chat);
+    CHECK(offers[0].purpose == st::protocol::attachment::purpose::FolderDownload);
     CHECK(harness.audio.stopCount() == 1);
     const auto stops = collect_messages<st::protocol::AudioStop>(harness.frames());
     REQUIRE(stops.size() == 1);

@@ -158,7 +158,11 @@ bool Session::sendFile(const QString& path) {
     }
     AttachmentRequest request;
     request.path = path;
-    request.purpose = st::protocol::attachment::purpose::Chat;
+    // Generic PC→phone files are not chat messages: using CHAT with messageId=0 makes
+    // stricter peers (Android 0.42+) decline the offer and would pollute the chat DB.
+    // The protocol has no standalone-file purpose, so FOLDER_DOWNLOAD is the right
+    // auto-accepted bucket; both purposes save to the system Downloads folder.
+    request.purpose = st::protocol::attachment::purpose::FolderDownload;
     return attachments_->enqueue(request);
 }
 
