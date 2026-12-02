@@ -21,6 +21,7 @@
 #include "st/domain/config/hotkey_map.h"
 #include "st/domain/audio/audio_session.h"
 #include "st/domain/clipboard/clipboard_session.h"
+#include "st/domain/frame_router.h"
 #include "st/domain/input/input_session.h"
 #include "st/domain/taskbar/taskbar_session.h"
 #include "st/domain/core_executor.h"
@@ -121,6 +122,10 @@ private:
     void sendControl(const st::protocol::Message& message, int attempt = 0);
     void sendLanInfo();
     void armHeartbeat();
+
+    // Frame routing: one handler per Message alternative, dispatched by variant index.
+    void installFrameHandlers();
+    FrameRouter frame_router_;
 
     // Clipboard sync (M2/M4) lives in ClipboardSession.
     // Taskbar mirror (M4) lives in TaskbarSession.

@@ -132,6 +132,7 @@ Session::Session(CoreExecutor& core, IMessageSender& sender,
             },
             std::move(tile_host));
     }
+    installFrameHandlers();
 }
 
 Session::~Session() = default;
@@ -369,10 +370,13 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
     if (closed_) return;
     last_inbound_ = std::chrono::steady_clock::now();
     auto& message = frame.message;
+    frame_router_.dispatch(message);
+}
 
-    if (const auto* hello = std::get_if<st::protocol::Hello>(&message)) {
-        if (hello->version != st::protocol::kProtocolVersion) {
-            qWarning().noquote() << "[session] protocol version mismatch:" << hello->version;
+void Session::installFrameHandlers() {
+    frame_router_.on<st::protocol::Hello>([this](const st::protocol::Hello& hello) {
+        if (hello.version != st::protocol::kProtocolVersion) {
+            qWarning().noquote() << "[session] protocol version mismatch:" << hello.version;
             sendControl(st::protocol::Bye{st::protocol::bye_reason::VersionMismatch});
             finish(QStringLiteral("version mismatch"));
             return;
@@ -383,60 +387,57 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
         }
         sendControl(st::protocol::Ready{});
         handshake_done_ = true;
-        peer_caps_ = hello->caps;
-        qInfo().noquote() << "[session] peer HELLO:" << QString::fromStdString(hello->name)
-                          << "ver=" << hello->version << "caps=0x"
-                          << QString::number(hello->caps, 16);
-        emit handshakeCompleted(QString::fromStdString(hello->name), hello->version,
-                                hello->caps);
-        // Text sync follows .NET 0.29+ semantics: gated by the PC-side toggle only, not by the
-// peer caps bit (old APKs simply ignore CLIPBOARD_SET; images are the caps-gated path).
+        peer_caps_ = hello.caps;
+        qInfo().noquote() << "[session] peer HELLO:" << QString::fromStdString(hello.name)
+                          << "ver=" << hello.version << "caps=0x"
+                          << QString::number(hello.caps, 16);
+        emit handshakeCompleted(QString::fromStdString(hello.name), hello.version, hello.caps);
+        // Text sync follows .NET 0.29+ semantics: gated by the PC-side toggle only, not by
+        // the peer caps bit (old APKs ignore CLIPBOARD_SET; images are caps-gated).
         if (clipboard_session_ != nullptr) {
-            clipboard_session_->setPeerCaps(hello->caps);
+            clipboard_session_->setPeerCaps(hello.caps);
             clipboard_session_->onConnected();
         }
         if (audio_session_ != nullptr) {
-            audio_session_->setPeerCaps(hello->caps);
+            audio_session_->setPeerCaps(hello.caps);
             audio_session_->setHandshakeDone(true);
         }
-        if ((hello->caps & st::protocol::caps::Lan) != 0) sendLanInfo();
+        if ((hello.caps & st::protocol::caps::Lan) != 0) sendLanInfo();
         // Taskbar is PC→phone static capability; Android 0.38 does not advertise the bit
-// yet still consumes TASKBAR_SYNC, so do not gate the push on peer caps.
+        // yet still consumes TASKBAR_SYNC, so do not gate the push on peer caps.
         if (taskbar_session_ != nullptr) {
             taskbar_session_->setHandshakeDone(true);
             taskbar_session_->setSessionActive(true);
         }
         if (folder_session_ != nullptr &&
-            (hello->caps & st::protocol::caps::Folder) != 0) {
+            (hello.caps & st::protocol::caps::Folder) != 0) {
             folder_session_->setSessionActive(true);
         }
         if (folder_sync_ != nullptr &&
-            (hello->caps & st::protocol::caps::FolderSync) != 0) {
+            (hello.caps & st::protocol::caps::FolderSync) != 0) {
             folder_sync_->setSessionActive(true);
         }
-        if (tile_session_ != nullptr && (hello->caps & st::protocol::caps::Tiles) != 0) {
+        if (tile_session_ != nullptr && (hello.caps & st::protocol::caps::Tiles) != 0) {
             tile_session_->set_session_active(true);
         }
         if (chat_ != nullptr) {
             if (peer_key_.isEmpty()) {
-                peer_key_ = QStringLiteral("peer:") +
-                            QString::fromStdString(hello->name);
+                peer_key_ = QStringLiteral("peer:") + QString::fromStdString(hello.name);
                 qWarning().noquote() << "[chat] peer identity missing; fallback key"
                                      << peer_key_;
             }
-            peer_name_ = QString::fromStdString(hello->name);
+            peer_name_ = QString::fromStdString(hello.name);
             chat_->setPeer(peer_key_, peer_name_);
         }
-        return;
-    }
-    if (std::get_if<st::protocol::LanInfoRequest>(&message) != nullptr) {
-        sendLanInfo();
-        return;
-    }
-    if (const auto* text = std::get_if<st::protocol::MsgText>(&message)) {
+    });
+
+    frame_router_.onRaw<st::protocol::LanInfoRequest>(
+        [this](const st::protocol::Message&) { sendLanInfo(); });
+
+    frame_router_.on<st::protocol::MsgText>([this](const st::protocol::MsgText& text) {
         if (chat_ == nullptr) return;
         QString error;
-        const auto incoming = chat_->onText(*text, &error);
+        const auto incoming = chat_->onText(text, &error);
         if (incoming.has_value()) {
             st::protocol::MsgDelivered ack;
             ack.ids.push_back(incoming->id);
@@ -445,172 +446,146 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
         } else if (!error.isEmpty()) {
             qWarning().noquote() << "[chat] MSG_TEXT rejected:" << error;
         }
-        return;
-    }
-    if (const auto* delivered = std::get_if<st::protocol::MsgDelivered>(&message)) {
-        if (chat_ != nullptr) {
-            chat_->onDelivered(*delivered);
+    });
+    frame_router_.on<st::protocol::MsgDelivered>(
+        [this](const st::protocol::MsgDelivered& delivered) {
+            if (chat_ == nullptr) return;
+            chat_->onDelivered(delivered);
             emit chatChanged(peer_key_);
-        }
-        return;
-    }
-    if (std::get_if<st::protocol::MsgTyping>(&message) != nullptr) return;
-    if (std::get_if<st::protocol::MsgFileOffer>(&message) != nullptr ||
-        std::get_if<st::protocol::MsgFileAccept>(&message) != nullptr ||
-        std::get_if<st::protocol::MsgFileData>(&message) != nullptr ||
-        std::get_if<st::protocol::MsgFileCancel>(&message) != nullptr ||
-        std::get_if<st::protocol::MsgFileResult>(&message) != nullptr) {
+        });
+    // MsgTyping is intentionally ignored.
+
+    const FrameRouter::Handler attachment_handler = [this](const st::protocol::Message& message) {
         if (attachments_ != nullptr) attachments_->handleFrame(message);
-        return;
-    }
-    if (std::get_if<st::protocol::FolderListRequest>(&message) != nullptr ||
-        std::get_if<st::protocol::FolderAction>(&message) != nullptr ||
-        std::get_if<st::protocol::FolderThumbRequest>(&message) != nullptr ||
-        std::get_if<st::protocol::FolderPreviewRequest>(&message) != nullptr) {
+    };
+    frame_router_.onRaw<st::protocol::MsgFileOffer>(attachment_handler);
+    frame_router_.onRaw<st::protocol::MsgFileAccept>(attachment_handler);
+    frame_router_.onRaw<st::protocol::MsgFileData>(attachment_handler);
+    frame_router_.onRaw<st::protocol::MsgFileCancel>(attachment_handler);
+    frame_router_.onRaw<st::protocol::MsgFileResult>(attachment_handler);
+
+    const FrameRouter::Handler folder_handler = [this](const st::protocol::Message& message) {
         qInfo() << "[session] FOLDER frame received, active=" << (folder_session_ != nullptr);
         if (folder_session_ != nullptr) folder_session_->handleFrame(message);
-        return;
-    }
-    if (folder_sync_ != nullptr) {
-        bool sync_frame = false;
-        std::visit(
-            [&](auto&& value) {
-                using T = std::decay_t<decltype(value)>;
-                sync_frame =
-                    std::is_same_v<T, st::protocol::SyncBegin> ||
-                    std::is_same_v<T, st::protocol::SyncHashReq> ||
-                    std::is_same_v<T, st::protocol::SyncMkdir> ||
-                    std::is_same_v<T, st::protocol::SyncDelete> ||
-                    std::is_same_v<T, st::protocol::SyncPullReq> ||
-                    std::is_same_v<T, st::protocol::SyncPushBegin> ||
-                    std::is_same_v<T, st::protocol::SyncFileData> ||
-                    std::is_same_v<T, st::protocol::SyncFileResult> ||
-                    std::is_same_v<T, st::protocol::SyncEnd> ||
-                    std::is_same_v<T, st::protocol::SyncCancel>;
-            },
-            message);
-        if (sync_frame) {
-            folder_sync_->handleFrame(message);
-            return;
-        }
-    }
-    if (const auto* req = std::get_if<st::protocol::AudioReq>(&message)) {
-        if (audio_session_ != nullptr) audio_session_->handleRequest(req->on);
-        return;
-    }
-    if (const auto* stat = std::get_if<st::protocol::AudioStat>(&message)) {
-        qInfo() << "[session] AUDIO_STAT bufferedMs=" << stat->buffered_ms
-                << "underruns=" << stat->underrun_count
-                << "dropped=" << stat->dropped_frames;
-        return;
-    }
-    if (std::get_if<st::protocol::AudioStop>(&message) != nullptr) {
-        qInfo() << "[session] AUDIO_STOP ← phone (ignored for mirror)";
-        return;
-    }
-    if (const auto* req = std::get_if<st::protocol::MicReq>(&message)) {
-        if (audio_session_ != nullptr) audio_session_->handleMicRequest(req->on);
-        return;
-    }
-    if (const auto* cfg = std::get_if<st::protocol::MicCfg>(&message)) {
-        if (audio_session_ != nullptr) audio_session_->handleMicConfig(*cfg);
-        return;
-    }
-    if (const auto* data = std::get_if<st::protocol::MicData>(&message)) {
-        if (audio_session_ != nullptr) audio_session_->handleMicData(*data);
-        return;
-    }
-    if (const auto* stat = std::get_if<st::protocol::MicStat>(&message)) {
-        qInfo() << "[session] MIC_STAT ← phone bufferedMs=" << stat->buffered_ms;
-        return;
-    }
-    if (std::get_if<st::protocol::MicStop>(&message) != nullptr) {
-        qInfo() << "[session] MIC_STOP ← phone";
-        return;
-    }
-    if (const auto* ping = std::get_if<st::protocol::Ping>(&message)) {
-        sendControl(st::protocol::Pong{ping->timestamp});
-        return;
-    }
-    if (const auto* move = std::get_if<st::protocol::MouseMove>(&message)) {
-        if (input_session_ != nullptr) input_session_->handleMouseMove(*move);
-        return;
-    }
-    if (const auto* button = std::get_if<st::protocol::MouseButton>(&message)) {
-        if (input_session_ != nullptr) input_session_->handleMouseButton(*button);
-        return;
-    }
-    if (const auto* scroll = std::get_if<st::protocol::MouseScroll>(&message)) {
-        if (input_session_ != nullptr) input_session_->handleMouseScroll(*scroll);
-        return;
-    }
-    if (const auto* key = std::get_if<st::protocol::Key>(&message)) {
-        if (input_session_ != nullptr) input_session_->handleKey(*key);
-        return;
-    }
-    if (const auto* text = std::get_if<st::protocol::Text>(&message)) {
-        if (input_session_ != nullptr) input_session_->handleText(*text);
-        return;
-    }
-    if (const auto* clipboard = std::get_if<st::protocol::ClipboardSet>(&message)) {
-        if (clipboard_session_ != nullptr) {
-            clipboard_session_->handleIncomingBytes(clipboard->data, clipboard->fin);
-        }
-        return;
-    }
-    if (const auto* ack = std::get_if<st::protocol::ClipboardImageAck>(&message)) {
-        if (clipboard_session_ != nullptr) {
-            clipboard_session_->handleImageAck(ack->id, ack->result);
-        }
-        return;
-    }
-    if (const auto* paste = std::get_if<st::protocol::ClipboardPaste>(&message)) {
-        if (clipboard_session_ != nullptr) clipboard_session_->handlePaste(*paste);
-        return;
-    }
-    if (const auto* action = std::get_if<st::protocol::TaskbarAction>(&message)) {
-        if (taskbar_session_ != nullptr) taskbar_session_->handleAction(*action);
-        return;
-    }
-    if (const auto* request = std::get_if<st::protocol::TaskbarIconRequest>(&message)) {
-        if (taskbar_session_ != nullptr) taskbar_session_->handleIconRequest(*request);
-        return;
-    }
-    if (const auto* action = std::get_if<st::protocol::TileAction>(&message)) {
-        if (tile_session_ != nullptr) tile_session_->handle_action(*action);
-        return;
-    }
-    if (const auto* request = std::get_if<st::protocol::TileIconRequest>(&message)) {
-        if (tile_session_ != nullptr) tile_session_->handle_icon_request(*request);
-        return;
-    }
-    if (const auto* hotkey = std::get_if<st::protocol::Hotkey>(&message)) {
-        if (input_session_ != nullptr) input_session_->handleHotkey(*hotkey);
-        return;
-    }
-    if (const auto* keys = std::get_if<st::protocol::HotkeyKeys>(&message)) {
-        if (input_session_ != nullptr) input_session_->handleHotkeyKeys(*keys);
-        return;
-    }
-    if (const auto* tap = std::get_if<st::protocol::GamepadTap>(&message)) {
-        if (input_session_ != nullptr) input_session_->handleGamepadTap(*tap);
-        return;
-    }
-    if (const auto* button = std::get_if<st::protocol::GamepadBtn>(&message)) {
-        if (input_session_ != nullptr) input_session_->handleGamepadButton(*button);
-        return;
-    }
-    if (const auto* axis = std::get_if<st::protocol::GamepadAxis>(&message)) {
-        if (input_session_ != nullptr) input_session_->handleGamepadAxis(*axis);
-        return;
-    }
-    if (const auto* bye = std::get_if<st::protocol::Bye>(&message)) {
-        qInfo() << "[session] BYE reason=" << bye->reason;
-        finish(QStringLiteral("peer BYE"));
-        return;
-    }
-}
+    };
+    frame_router_.onRaw<st::protocol::FolderListRequest>(folder_handler);
+    frame_router_.onRaw<st::protocol::FolderAction>(folder_handler);
+    frame_router_.onRaw<st::protocol::FolderThumbRequest>(folder_handler);
+    frame_router_.onRaw<st::protocol::FolderPreviewRequest>(folder_handler);
 
+    const FrameRouter::Handler sync_handler = [this](const st::protocol::Message& message) {
+        if (folder_sync_ != nullptr) folder_sync_->handleFrame(message);
+    };
+    frame_router_.onRaw<st::protocol::SyncBegin>(sync_handler);
+    frame_router_.onRaw<st::protocol::SyncHashReq>(sync_handler);
+    frame_router_.onRaw<st::protocol::SyncMkdir>(sync_handler);
+    frame_router_.onRaw<st::protocol::SyncDelete>(sync_handler);
+    frame_router_.onRaw<st::protocol::SyncPullReq>(sync_handler);
+    frame_router_.onRaw<st::protocol::SyncPushBegin>(sync_handler);
+    frame_router_.onRaw<st::protocol::SyncFileData>(sync_handler);
+    frame_router_.onRaw<st::protocol::SyncFileResult>(sync_handler);
+    frame_router_.onRaw<st::protocol::SyncEnd>(sync_handler);
+    frame_router_.onRaw<st::protocol::SyncCancel>(sync_handler);
+
+    frame_router_.on<st::protocol::AudioReq>([this](const st::protocol::AudioReq& req) {
+        if (audio_session_ != nullptr) audio_session_->handleRequest(req.on);
+    });
+    frame_router_.on<st::protocol::AudioStat>([this](const st::protocol::AudioStat& stat) {
+        qInfo() << "[session] AUDIO_STAT bufferedMs=" << stat.buffered_ms
+                << "underruns=" << stat.underrun_count
+                << "dropped=" << stat.dropped_frames;
+    });
+    frame_router_.on<st::protocol::AudioStop>([](const st::protocol::AudioStop&) {
+        qInfo() << "[session] AUDIO_STOP ← phone (ignored for mirror)";
+    });
+    frame_router_.on<st::protocol::MicReq>([this](const st::protocol::MicReq& req) {
+        if (audio_session_ != nullptr) audio_session_->handleMicRequest(req.on);
+    });
+    frame_router_.on<st::protocol::MicCfg>([this](const st::protocol::MicCfg& cfg) {
+        if (audio_session_ != nullptr) audio_session_->handleMicConfig(cfg);
+    });
+    frame_router_.on<st::protocol::MicData>([this](const st::protocol::MicData& data) {
+        if (audio_session_ != nullptr) audio_session_->handleMicData(data);
+    });
+    frame_router_.on<st::protocol::MicStat>([](const st::protocol::MicStat& stat) {
+        qInfo() << "[session] MIC_STAT ← phone bufferedMs=" << stat.buffered_ms;
+    });
+    frame_router_.on<st::protocol::MicStop>(
+        [](const st::protocol::MicStop&) { qInfo() << "[session] MIC_STOP ← phone"; });
+
+    frame_router_.on<st::protocol::Ping>([this](const st::protocol::Ping& ping) {
+        sendControl(st::protocol::Pong{ping.timestamp});
+    });
+
+    frame_router_.on<st::protocol::MouseMove>([this](const st::protocol::MouseMove& move) {
+        if (input_session_ != nullptr) input_session_->handleMouseMove(move);
+    });
+    frame_router_.on<st::protocol::MouseButton>([this](const st::protocol::MouseButton& button) {
+        if (input_session_ != nullptr) input_session_->handleMouseButton(button);
+    });
+    frame_router_.on<st::protocol::MouseScroll>([this](const st::protocol::MouseScroll& scroll) {
+        if (input_session_ != nullptr) input_session_->handleMouseScroll(scroll);
+    });
+    frame_router_.on<st::protocol::Key>([this](const st::protocol::Key& key) {
+        if (input_session_ != nullptr) input_session_->handleKey(key);
+    });
+    frame_router_.on<st::protocol::Text>([this](const st::protocol::Text& text) {
+        if (input_session_ != nullptr) input_session_->handleText(text);
+    });
+    frame_router_.on<st::protocol::Hotkey>([this](const st::protocol::Hotkey& hotkey) {
+        if (input_session_ != nullptr) input_session_->handleHotkey(hotkey);
+    });
+    frame_router_.on<st::protocol::HotkeyKeys>([this](const st::protocol::HotkeyKeys& keys) {
+        if (input_session_ != nullptr) input_session_->handleHotkeyKeys(keys);
+    });
+    frame_router_.on<st::protocol::GamepadTap>([this](const st::protocol::GamepadTap& tap) {
+        if (input_session_ != nullptr) input_session_->handleGamepadTap(tap);
+    });
+    frame_router_.on<st::protocol::GamepadBtn>([this](const st::protocol::GamepadBtn& button) {
+        if (input_session_ != nullptr) input_session_->handleGamepadButton(button);
+    });
+    frame_router_.on<st::protocol::GamepadAxis>([this](const st::protocol::GamepadAxis& axis) {
+        if (input_session_ != nullptr) input_session_->handleGamepadAxis(axis);
+    });
+
+    frame_router_.on<st::protocol::ClipboardSet>(
+        [this](const st::protocol::ClipboardSet& clipboard) {
+            if (clipboard_session_ != nullptr) {
+                clipboard_session_->handleIncomingBytes(clipboard.data, clipboard.fin);
+            }
+        });
+    frame_router_.on<st::protocol::ClipboardImageAck>(
+        [this](const st::protocol::ClipboardImageAck& ack) {
+            if (clipboard_session_ != nullptr) {
+                clipboard_session_->handleImageAck(ack.id, ack.result);
+            }
+        });
+    frame_router_.on<st::protocol::ClipboardPaste>(
+        [this](const st::protocol::ClipboardPaste& paste) {
+            if (clipboard_session_ != nullptr) clipboard_session_->handlePaste(paste);
+        });
+
+    frame_router_.on<st::protocol::TaskbarAction>(
+        [this](const st::protocol::TaskbarAction& action) {
+            if (taskbar_session_ != nullptr) taskbar_session_->handleAction(action);
+        });
+    frame_router_.on<st::protocol::TaskbarIconRequest>(
+        [this](const st::protocol::TaskbarIconRequest& request) {
+            if (taskbar_session_ != nullptr) taskbar_session_->handleIconRequest(request);
+        });
+    frame_router_.on<st::protocol::TileAction>([this](const st::protocol::TileAction& action) {
+        if (tile_session_ != nullptr) tile_session_->handle_action(action);
+    });
+    frame_router_.on<st::protocol::TileIconRequest>(
+        [this](const st::protocol::TileIconRequest& request) {
+            if (tile_session_ != nullptr) tile_session_->handle_icon_request(request);
+        });
+
+    frame_router_.on<st::protocol::Bye>([this](const st::protocol::Bye& bye) {
+        qInfo() << "[session] BYE reason=" << bye.reason;
+        finish(QStringLiteral("peer BYE"));
+    });
+}
 void Session::finish(const QString& reason) {
     if (closed_) return;
     closed_ = true;

@@ -84,6 +84,7 @@ add_library(st_domain STATIC
     st_domain/include/st/domain/screen_time/screen_time_limit_evaluator.h
     st_domain/include/st/domain/screen_time/screen_time_break_evaluator.h
     st_domain/include/st/domain/session.h
+    st_domain/include/st/domain/frame_router.h
     st_domain/include/st/domain/clipboard/clipboard_session.h
     st_domain/include/st/domain/audio/audio_session.h
     st_domain/include/st/domain/input/input_session.h
@@ -266,6 +267,7 @@ add_executable(st_tests
     st_tests/tile_controller_test.cpp
     st_tests/connection_controller_test.cpp
     st_tests/file_transfer_controller_test.cpp
+    st_tests/frame_router_test.cpp
     st_tests/platform_clipboard_test.cpp
     st_tests/core_executor_test.cpp
     st_tests/frame_writer_test.cpp
