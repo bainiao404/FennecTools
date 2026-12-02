@@ -78,6 +78,7 @@ add_library(st_domain STATIC
     st_domain/src/clipboard/clipboard_session.cpp
     st_domain/src/audio/audio_session.cpp
     st_domain/src/input/input_session.cpp
+    st_domain/src/taskbar/taskbar_session.cpp
     st_domain/include/st/domain/screen_time/screen_time_model.h
     st_domain/include/st/domain/screen_time/screen_time_tracker.h
     st_domain/include/st/domain/screen_time/screen_time_limit_evaluator.h
@@ -86,6 +87,7 @@ add_library(st_domain STATIC
     st_domain/include/st/domain/clipboard/clipboard_session.h
     st_domain/include/st/domain/audio/audio_session.h
     st_domain/include/st/domain/input/input_session.h
+    st_domain/include/st/domain/taskbar/taskbar_session.h
     st_domain/include/st/domain/ports/i_message_sender.h
     st_domain/include/st/domain/core_executor.h
     st_domain/include/st/domain/inject_worker.h

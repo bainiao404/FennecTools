@@ -22,6 +22,7 @@
 #include "st/domain/audio/audio_session.h"
 #include "st/domain/clipboard/clipboard_session.h"
 #include "st/domain/input/input_session.h"
+#include "st/domain/taskbar/taskbar_session.h"
 #include "st/domain/core_executor.h"
 #include "st/domain/attachments/attachment_transfer_service.h"
 #include "st/domain/folders/folder_session.h"
@@ -122,12 +123,10 @@ private:
     void armHeartbeat();
 
     // Clipboard sync (M2/M4) lives in ClipboardSession.
-    // Taskbar mirror (M4).
-    void handleTaskbarSnapshot(std::vector<TaskbarItem> items);
-    void handleTaskbarIcon(std::string icon_id, std::optional<std::string> png);
-
+    // Taskbar mirror (M4) lives in TaskbarSession.
     // Audio mirror (M5) and microphone uplink live in AudioSession.
-    // Taskbar mirror (M4).
+
+    // Completion-driven file data send; false = enqueue failed, caller retries.
     bool sendFileData(const st::protocol::Message& message,
                       std::function<void(bool)> completion);
 
@@ -135,7 +134,6 @@ private:
 
     CoreExecutor& core_;
     IMessageSender& sender_;
-    ITaskbarPort* taskbar_;         // owned by the host; outlives the session
     CoreExecutor::TimerId handshake_timer_ = 0;
     CoreExecutor::TimerId heartbeat_timer_ = 0;
     bool heartbeat_enabled_ = false;
@@ -154,6 +152,7 @@ private:
     std::optional<st::protocol::LanInfo> lan_info_;
 
     std::unique_ptr<InputSession> input_session_;
+    std::unique_ptr<TaskbarSession> taskbar_session_;
     std::unique_ptr<ClipboardSession> clipboard_session_;
     std::unique_ptr<AudioSession> audio_session_;
 

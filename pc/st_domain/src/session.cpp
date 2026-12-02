@@ -42,8 +42,7 @@ Session::Session(CoreExecutor& core, IMessageSender& sender,
                  MessageRepository* message_repository, TileHost tile_host, QObject* parent)
     : QObject(parent),
       core_(core),
-      sender_(sender),
-      taskbar_(taskbar) {
+      sender_(sender) {
     input_session_ = std::make_unique<InputSession>(injector, hotkeys, gamepad);
     clipboard_session_ = std::make_unique<ClipboardSession>(
         core_, sender_, injector, clipboard,
@@ -67,6 +66,9 @@ Session::Session(CoreExecutor& core, IMessageSender& sender,
             return (attachments_ != nullptr && attachments_->isBusy()) ||
                    (clipboard_session_ != nullptr && clipboard_session_->imageBusy());
         });
+    taskbar_session_ = std::make_unique<TaskbarSession>(
+        core_, sender_, taskbar,
+        [this](const st::protocol::Message& message) { sendControl(message); });
     if (message_repository != nullptr) {
         messages_ = std::make_unique<MessageService>(*message_repository);
         chat_ = std::make_unique<ChatSessionBridge>(*message_repository, *messages_);
@@ -130,37 +132,9 @@ Session::Session(CoreExecutor& core, IMessageSender& sender,
             },
             std::move(tile_host));
     }
-    if (taskbar_ != nullptr) {
-        taskbar_->setSnapshotCallback([this](std::vector<TaskbarItem> items) {
-            if (core_.isCoreThread()) {
-                handleTaskbarSnapshot(std::move(items));
-            } else {
-                core_.post([this, items = std::move(items)]() mutable {
-                    handleTaskbarSnapshot(std::move(items));
-                });
-            }
-        });
-        taskbar_->setIconCallback(
-            [this](std::string icon_id, std::optional<std::string> png) {
-                if (core_.isCoreThread()) {
-                    handleTaskbarIcon(std::move(icon_id), std::move(png));
-                } else {
-                    core_.post([this, icon_id = std::move(icon_id),
-                                png = std::move(png)]() mutable {
-                        handleTaskbarIcon(std::move(icon_id), std::move(png));
-                    });
-                }
-            });
-    }
 }
 
-Session::~Session() {
-    if (taskbar_ != nullptr) {
-        taskbar_->setSessionActive(false);
-        taskbar_->setSnapshotCallback({});
-        taskbar_->setIconCallback({});
-    }
-}
+Session::~Session() = default;
 
 void Session::setMoveScale(double scale) {
     if (input_session_ != nullptr) input_session_->setMoveScale(scale);
@@ -302,7 +276,7 @@ void Session::start(const QString& local_name, std::uint32_t caps) {
     if (input_session_ != nullptr) input_session_->reset();
     if (clipboard_session_ != nullptr) clipboard_session_->reset();
     peer_caps_ = 0;
-    if (taskbar_ != nullptr) taskbar_->setSessionActive(false);
+    if (taskbar_session_ != nullptr) taskbar_session_->reset();
     if (folder_session_ != nullptr) folder_session_->setSessionActive(false);
     if (folder_sync_ != nullptr) folder_sync_->setSessionActive(false);
     if (tile_session_ != nullptr) tile_session_->reset();
@@ -428,8 +402,9 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
         if ((hello->caps & st::protocol::caps::Lan) != 0) sendLanInfo();
         // Taskbar is PC→phone static capability; Android 0.38 does not advertise the bit
 // yet still consumes TASKBAR_SYNC, so do not gate the push on peer caps.
-        if (taskbar_ != nullptr) {
-            taskbar_->setSessionActive(true);
+        if (taskbar_session_ != nullptr) {
+            taskbar_session_->setHandshakeDone(true);
+            taskbar_session_->setSessionActive(true);
         }
         if (folder_session_ != nullptr &&
             (hello->caps & st::protocol::caps::Folder) != 0) {
@@ -594,18 +569,11 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
         return;
     }
     if (const auto* action = std::get_if<st::protocol::TaskbarAction>(&message)) {
-        if (taskbar_ == nullptr) return;
-        if (!st::protocol::taskbar::action::is_valid(action->action)) {
-            qWarning() << "[session] TASKBAR_ACTION invalid action=" << action->action;
-            return;
-        }
-        qInfo() << "[session] TASKBAR_ACTION id=0x" << Qt::hex << action->id
-                << "action=" << Qt::dec << action->action;
-        taskbar_->performAction(action->id, action->action);
+        if (taskbar_session_ != nullptr) taskbar_session_->handleAction(*action);
         return;
     }
     if (const auto* request = std::get_if<st::protocol::TaskbarIconRequest>(&message)) {
-        if (taskbar_ != nullptr) taskbar_->requestIcon(request->icon_id);
+        if (taskbar_session_ != nullptr) taskbar_session_->handleIconRequest(*request);
         return;
     }
     if (const auto* action = std::get_if<st::protocol::TileAction>(&message)) {
@@ -659,59 +627,13 @@ void Session::finish(const QString& reason) {
     }
     if (clipboard_session_ != nullptr) clipboard_session_->close();
     peer_caps_ = 0;
-    if (taskbar_ != nullptr) taskbar_->setSessionActive(false);
+    if (taskbar_session_ != nullptr) taskbar_session_->close();
     if (folder_session_ != nullptr) folder_session_->setSessionActive(false);
     if (folder_sync_ != nullptr) folder_sync_->setSessionActive(false);
     if (tile_session_ != nullptr) tile_session_->reset();
     if (input_session_ != nullptr) input_session_->releaseAll();
     qInfo().noquote() << "[session] closed:" << reason;
     emit closed(reason);
-}
-
-
-void Session::handleTaskbarSnapshot(std::vector<TaskbarItem> items) {
-    if (closed_ || !handshake_done_ || taskbar_ == nullptr) return;
-    st::protocol::TaskbarSync sync;
-    sync.items.reserve(items.size());
-    for (const auto& item : items) {
-        st::protocol::TaskbarItemInfo info;
-        info.id = item.id;
-        info.state = item.state;
-        info.icon_id = item.icon_id;
-        info.title = item.title;
-        sync.items.push_back(std::move(info));
-    }
-    qInfo() << "[session] TASKBAR_SYNC items=" << sync.items.size();
-    sendControl(sync);
-}
-
-void Session::handleTaskbarIcon(std::string icon_id, std::optional<std::string> png) {
-    if (closed_ || !handshake_done_ || taskbar_ == nullptr) return;
-    if (!png.has_value() || png->empty()) return;
-    const std::string& data = *png;
-    std::size_t offset = 0;
-    int frames = 0;
-    while (offset < data.size()) {
-        const std::size_t chunk =
-            std::min(data.size() - offset, st::protocol::taskbar::MaxChunkDataBytes);
-        const bool fin = offset + chunk >= data.size();
-        st::protocol::TaskbarIcon icon;
-        icon.icon_id = icon_id;
-        icon.fin = fin;
-        icon.data.assign(reinterpret_cast<const std::uint8_t*>(data.data() + offset),
-                         reinterpret_cast<const std::uint8_t*>(data.data() + offset + chunk));
-        const auto status = sender_.send(icon, st::domain::SendLane::Interactive);
-        if (status != st::domain::SendStatus::Queued) {
-            qWarning() << "[session] TASKBAR_ICON enqueue failed:"
-                       << static_cast<int>(status);
-            return;
-        }
-        offset += chunk;
-        ++frames;
-    }
-    qInfo() << "[session] TASKBAR_ICON id="
-            << QString::fromStdString(icon_id.substr(0, 8)) << "bytes=" << data.size()
-            << "frames=" << frames;
 }
 
 
