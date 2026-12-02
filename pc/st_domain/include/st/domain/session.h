@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "st/domain/config/hotkey_map.h"
+#include "st/domain/audio/audio_session.h"
 #include "st/domain/clipboard/clipboard_session.h"
 #include "st/domain/core_executor.h"
 #include "st/domain/attachments/attachment_transfer_service.h"
@@ -124,24 +125,8 @@ private:
     void handleTaskbarSnapshot(std::vector<TaskbarItem> items);
     void handleTaskbarIcon(std::string icon_id, std::optional<std::string> png);
 
-    // Audio mirror (M5): AUDIO_REQ/CFG/DATA/STOP and bulk-transfer suspension.
-    void handleAudioRequest(bool on);
-    void handleAudioConfig(AudioStreamInfo info);
-    void handleAudioFrame(std::string aac);
-    void handleAudioFailed(std::string error);
-    void updateAudioSuspend();
-    void sendAudioStop(std::uint8_t reason);
-    void sendAudioConfig(AudioStreamInfo info, int attempt = 0);
-    void resetAudioState();
-
-    // Microphone uplink (M5-4): MIC_REQ/CFG/DATA/STAT/STOP.
-    void handleMicRequest(bool on);
-    void handleMicConfig(const st::protocol::MicCfg& config);
-    void handleMicData(const st::protocol::MicData& data);
-    void handleMicStop(std::uint8_t reason, std::string error);
-    void resetMicState();
-
-    // Completion-driven file data send; false = enqueue failed, caller retries.
+    // Audio mirror (M5) and microphone uplink live in AudioSession.
+    // Taskbar mirror (M4).
     bool sendFileData(const st::protocol::Message& message,
                       std::function<void(bool)> completion);
 
@@ -153,8 +138,6 @@ private:
     const HotkeyMap* hotkeys_;      // owned by the host; outlives the session
     const IGamepad* gamepad_;       // owned by the host; outlives the session
     ITaskbarPort* taskbar_;         // owned by the host; outlives the session
-    IAudioStreamPort* audio_;       // owned by the host; outlives the session
-    IMicStreamPort* mic_;           // owned by the host; outlives the session
     std::vector<std::uint8_t> pending_text_;
     double move_scale_ = 1.0;
     CoreExecutor::TimerId handshake_timer_ = 0;
@@ -175,6 +158,7 @@ private:
     std::optional<st::protocol::LanInfo> lan_info_;
 
     std::unique_ptr<ClipboardSession> clipboard_session_;
+    std::unique_ptr<AudioSession> audio_session_;
 
     std::unique_ptr<AttachmentTransferService> attachments_;
     std::unique_ptr<MessageService> messages_;
@@ -185,15 +169,6 @@ private:
     QString peer_key_;
     QString peer_name_;
     QString file_save_dir_;
-
-    bool audio_requested_ = false;
-    bool audio_running_ = false;
-    bool audio_starting_ = false;
-    bool audio_suspended_ = false;
-    bool audio_cfg_sent_ = false;
-    std::uint64_t audio_frames_ = 0;
-    std::uint64_t audio_dropped_ = 0;
-    bool mic_requested_ = false;
 };
 
 }  // namespace st::domain

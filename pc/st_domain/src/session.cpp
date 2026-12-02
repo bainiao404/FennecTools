@@ -32,7 +32,6 @@ constexpr std::uint32_t kDefaultCaps =
 
 constexpr std::chrono::milliseconds kHandshakeTimeout{5000};
 constexpr std::chrono::milliseconds kControlRetryDelay{20};
-constexpr std::chrono::milliseconds kFastRetryDelay{10};
 constexpr int kGamepadTapHoldMs = 30;
 
 int scale_delta(std::int16_t delta, double scale) {
@@ -53,9 +52,7 @@ Session::Session(CoreExecutor& core, IMessageSender& sender,
       injector_(injector),
       hotkeys_(hotkeys),
       gamepad_(gamepad),
-      taskbar_(taskbar),
-      audio_(audio),
-      mic_(mic) {
+      taskbar_(taskbar) {
     clipboard_session_ = std::make_unique<ClipboardSession>(
         core_, sender_, injector_, clipboard,
         [this](const st::protocol::Message& message) { sendControl(message); });
@@ -68,7 +65,16 @@ Session::Session(CoreExecutor& core, IMessageSender& sender,
     clipboard_session_->on_paste_applied = [this](quint32 id, quint8 kind, quint8 result) {
         emit clipboardPasteApplied(id, kind, result);
     };
-    clipboard_session_->on_image_busy_changed = [this](bool) { updateAudioSuspend(); };
+    clipboard_session_->on_image_busy_changed = [this](bool) {
+        if (audio_session_ != nullptr) audio_session_->updateSuspend();
+    };
+    audio_session_ = std::make_unique<AudioSession>(
+        core_, sender_, audio, mic,
+        [this](const st::protocol::Message& message) { sendControl(message); },
+        [this]() {
+            return (attachments_ != nullptr && attachments_->isBusy()) ||
+                   (clipboard_session_ != nullptr && clipboard_session_->imageBusy());
+        });
     if (message_repository != nullptr) {
         messages_ = std::make_unique<MessageService>(*message_repository);
         chat_ = std::make_unique<ChatSessionBridge>(*message_repository, *messages_);
@@ -154,71 +160,6 @@ Session::Session(CoreExecutor& core, IMessageSender& sender,
                 }
             });
     }
-    if (audio_ != nullptr) {
-        auto* core_ptr = &core_;
-        const QPointer<Session> guard(this);
-        audio_->setConfigCallback([guard, core_ptr](AudioStreamInfo info) {
-            if (!guard) return;
-            if (core_ptr->isCoreThread()) {
-                guard->handleAudioConfig(std::move(info));
-            } else {
-                core_ptr->post([guard, info = std::move(info)]() mutable {
-                    if (!guard) return;
-                    guard->handleAudioConfig(std::move(info));
-                });
-            }
-        });
-        audio_->setFrameCallback([guard, core_ptr](std::string aac) {
-            if (!guard) return;
-            if (core_ptr->isCoreThread()) {
-                guard->handleAudioFrame(std::move(aac));
-            } else {
-                core_ptr->post([guard, aac = std::move(aac)]() mutable {
-                    if (!guard) return;
-                    guard->handleAudioFrame(std::move(aac));
-                });
-            }
-        });
-        audio_->setFailedCallback([guard, core_ptr](std::string error) {
-            if (!guard) return;
-            if (core_ptr->isCoreThread()) {
-                guard->handleAudioFailed(std::move(error));
-            } else {
-                core_ptr->post([guard, error = std::move(error)]() mutable {
-                    if (!guard) return;
-                    guard->handleAudioFailed(std::move(error));
-                });
-            }
-        });
-    }
-    if (mic_ != nullptr) {
-        auto* core_ptr = &core_;
-        const QPointer<Session> guard(this);
-        mic_->setStatCallback([guard, core_ptr](std::uint16_t buffered, std::uint16_t underruns,
-                                                std::uint16_t dropped) {
-            if (!guard || !guard->handshake_done_ || guard->closed_) return;
-            const st::protocol::MicStat stat{buffered, underruns, dropped};
-            if (core_ptr->isCoreThread()) {
-                guard->sender_.send(stat, st::domain::SendLane::Interactive);
-            } else {
-                core_ptr->post([guard, stat]() {
-                    if (!guard || guard->closed_ || !guard->handshake_done_) return;
-                    guard->sender_.send(stat, st::domain::SendLane::Interactive);
-                });
-            }
-        });
-        mic_->setStopCallback([guard, core_ptr](std::uint8_t reason, std::string error) {
-            if (!guard) return;
-            if (core_ptr->isCoreThread()) {
-                guard->handleMicStop(reason, std::move(error));
-            } else {
-                core_ptr->post([guard, reason, error = std::move(error)]() mutable {
-                    if (!guard) return;
-                    guard->handleMicStop(reason, std::move(error));
-                });
-            }
-        });
-    }
 }
 
 Session::~Session() {
@@ -226,17 +167,6 @@ Session::~Session() {
         taskbar_->setSessionActive(false);
         taskbar_->setSnapshotCallback({});
         taskbar_->setIconCallback({});
-    }
-    if (audio_ != nullptr) {
-        audio_->setConfigCallback({});
-        audio_->setFrameCallback({});
-        audio_->setFailedCallback({});
-        audio_->stop();
-    }
-    if (mic_ != nullptr) {
-        mic_->setStatCallback({});
-        mic_->setStopCallback({});
-        mic_->stop();
     }
 }
 
@@ -328,7 +258,9 @@ void Session::handleAttachmentEvent(const AttachmentEvent& event) {
         event.state == AttachmentState::Queued) {
         // Observe on the next core turn: enqueue emits Queued before the engine marks
         // itself busy, and terminal events are emitted before send_/receive_ are cleared.
-        core_.post([this]() { updateAudioSuspend(); });
+        core_.post([this]() {
+            if (audio_session_ != nullptr) audio_session_->updateSuspend();
+        });
     }
 }
 
@@ -377,14 +309,13 @@ void Session::start(const QString& local_name, std::uint32_t caps) {
     if (folder_sync_ != nullptr) folder_sync_->setSessionActive(false);
     if (tile_session_ != nullptr) tile_session_->reset();
     moves_ = buttons_ = keys_ = 0;
-    resetAudioState();
-    resetMicState();
+    if (audio_session_ != nullptr) audio_session_->reset();
 
     auto effective_caps = caps == 0 ? kDefaultCaps : caps;
-    if (audio_ != nullptr && audio_->available()) {
+    if (audio_session_ != nullptr && audio_session_->audioAvailable()) {
         effective_caps |= st::protocol::caps::Audio;
     }
-    if (mic_ != nullptr && mic_->available()) {
+    if (audio_session_ != nullptr && audio_session_->micAvailable()) {
         effective_caps |= st::protocol::caps::Mic;
     }
     if (gamepad_ != nullptr && gamepad_->available()) {
@@ -493,6 +424,10 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
             clipboard_session_->setPeerCaps(hello->caps);
             clipboard_session_->onConnected();
         }
+        if (audio_session_ != nullptr) {
+            audio_session_->setPeerCaps(hello->caps);
+            audio_session_->setHandshakeDone(true);
+        }
         if ((hello->caps & st::protocol::caps::Lan) != 0) sendLanInfo();
         // Taskbar is PC→phone static capability; Android 0.38 does not advertise the bit
 // yet still consumes TASKBAR_SYNC, so do not gate the push on peer caps.
@@ -588,7 +523,7 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
         }
     }
     if (const auto* req = std::get_if<st::protocol::AudioReq>(&message)) {
-        handleAudioRequest(req->on);
+        if (audio_session_ != nullptr) audio_session_->handleRequest(req->on);
         return;
     }
     if (const auto* stat = std::get_if<st::protocol::AudioStat>(&message)) {
@@ -602,15 +537,15 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
         return;
     }
     if (const auto* req = std::get_if<st::protocol::MicReq>(&message)) {
-        handleMicRequest(req->on);
+        if (audio_session_ != nullptr) audio_session_->handleMicRequest(req->on);
         return;
     }
     if (const auto* cfg = std::get_if<st::protocol::MicCfg>(&message)) {
-        handleMicConfig(*cfg);
+        if (audio_session_ != nullptr) audio_session_->handleMicConfig(*cfg);
         return;
     }
     if (const auto* data = std::get_if<st::protocol::MicData>(&message)) {
-        handleMicData(*data);
+        if (audio_session_ != nullptr) audio_session_->handleMicData(*data);
         return;
     }
     if (const auto* stat = std::get_if<st::protocol::MicStat>(&message)) {
@@ -772,8 +707,7 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
 void Session::finish(const QString& reason) {
     if (closed_) return;
     closed_ = true;
-    resetAudioState();
-    resetMicState();
+    if (audio_session_ != nullptr) audio_session_->close();
     if (attachments_ != nullptr) attachments_->abort(reason);
     if (chat_ != nullptr) chat_->reset();
     if (handshake_timer_ != 0) {
@@ -843,233 +777,6 @@ void Session::handleTaskbarIcon(std::string icon_id, std::optional<std::string> 
             << "frames=" << frames;
 }
 
-void Session::handleAudioRequest(bool on) {
-    if (closed_ || !handshake_done_) return;
-    if (!on) {
-        if (!audio_requested_ && !audio_running_ && !audio_starting_) return;
-        audio_requested_ = false;
-        audio_suspended_ = false;
-        audio_running_ = false;
-        audio_starting_ = false;
-        audio_cfg_sent_ = false;
-        if (audio_ != nullptr) audio_->stop();
-        qInfo() << "[session] AUDIO_REQ on=0 → audio stream stopped";
-        return;
-    }
-    if (audio_ == nullptr || !audio_->available()) {
-        qWarning() << "[session] AUDIO_REQ on=1 but no AAC encoder available";
-        sendAudioStop(st::protocol::audio::stop_reason::Failed);
-        return;
-    }
-    if (audio_requested_ &&
-        (audio_running_ || audio_starting_ || audio_suspended_)) {
-        return;
-    }
-    audio_requested_ = true;
-    const bool bulk_busy = (attachments_ != nullptr && attachments_->isBusy()) ||
-                           (clipboard_session_ != nullptr && clipboard_session_->imageBusy());
-    if (bulk_busy) {
-        audio_suspended_ = true;
-        qInfo() << "[session] AUDIO_REQ on=1 while bulk transfer busy; suspend";
-        sendAudioStop(st::protocol::audio::stop_reason::Suspended);
-        return;
-    }
-    audio_starting_ = true;
-    audio_cfg_sent_ = false;
-    audio_->start();
-    qInfo() << "[session] AUDIO_REQ on=1 → starting mirror stream";
-}
-
-void Session::handleAudioConfig(AudioStreamInfo info) {
-    if (closed_ || !audio_requested_ || audio_suspended_) return;
-    if (info.sample_rate <= 0 || info.channels < 1 || info.channels > 2 ||
-        info.asc.empty()) {
-        handleAudioFailed("invalid audio configuration");
-        return;
-    }
-    audio_starting_ = false;
-    audio_running_ = true;
-    audio_cfg_sent_ = false;
-    qInfo() << "[session] AUDIO_CFG" << info.sample_rate << "Hz" << info.channels << "ch"
-            << info.bitrate_kbps << "kbps asc=" << info.asc.size() << "B";
-    sendAudioConfig(std::move(info));
-}
-
-void Session::sendAudioConfig(AudioStreamInfo info, int attempt) {
-    if (closed_ || !audio_requested_ || audio_suspended_) return;
-    st::protocol::AudioCfg cfg;
-    cfg.codec = st::protocol::audio::CodecAacLc;
-    cfg.sample_rate = static_cast<std::uint32_t>(info.sample_rate);
-    cfg.channels = static_cast<std::uint8_t>(info.channels);
-    cfg.bitrate_kbps = static_cast<std::uint16_t>(info.bitrate_kbps);
-    cfg.asc.assign(info.asc.begin(), info.asc.end());
-    const auto status = sender_.send(cfg, st::domain::SendLane::Control);
-    if (status == st::domain::SendStatus::Queued) {
-        audio_cfg_sent_ = true;
-        return;
-    }
-    if ((status == st::domain::SendStatus::Busy ||
-         status == st::domain::SendStatus::Backpressured) &&
-        attempt < 5) {
-        core_.postAfter(kFastRetryDelay, [this, info = std::move(info), attempt]() mutable {
-            sendAudioConfig(std::move(info), attempt + 1);
-        });
-        return;
-    }
-    qWarning() << "[session] AUDIO_CFG enqueue failed:" << static_cast<int>(status);
-    handleAudioFailed("AUDIO_CFG enqueue failed");
-}
-
-void Session::handleAudioFrame(std::string aac) {
-    if (closed_ || !audio_requested_ || !audio_running_ || audio_suspended_ ||
-        !audio_cfg_sent_) {
-        return;
-    }
-    if (aac.empty()) return;
-    if (aac.size() > st::protocol::audio::MaxDataBytes) {
-        ++audio_dropped_;
-        return;
-    }
-    st::protocol::AudioData message;
-    message.data.assign(reinterpret_cast<const std::uint8_t*>(aac.data()),
-                        reinterpret_cast<const std::uint8_t*>(aac.data() + aac.size()));
-    const auto status = sender_.send(message, st::domain::SendLane::Interactive);
-    if (status == st::domain::SendStatus::Queued) {
-        ++audio_frames_;
-        if (audio_frames_ == 1 || audio_frames_ % 500 == 0) {
-            qInfo() << "[session] AUDIO_DATA frames=" << audio_frames_
-                    << "dropped=" << audio_dropped_ << "bytes=" << aac.size();
-        }
-        return;
-    }
-    ++audio_dropped_;
-    if (audio_dropped_ == 1 || audio_dropped_ % 100 == 0) {
-        qWarning() << "[session] AUDIO_DATA dropped:" << audio_dropped_
-                   << "status=" << static_cast<int>(status);
-    }
-}
-
-void Session::handleAudioFailed(std::string error) {
-    if (!audio_requested_ && !audio_starting_) return;
-    qWarning().noquote() << "[session] audio stream failed:"
-                         << QString::fromStdString(error);
-    sendAudioStop(st::protocol::audio::stop_reason::Failed);
-    audio_requested_ = false;
-    audio_suspended_ = false;
-    audio_running_ = false;
-    audio_starting_ = false;
-    audio_cfg_sent_ = false;
-    if (audio_ != nullptr) audio_->stop();
-}
-
-void Session::sendAudioStop(std::uint8_t reason) {
-    if (closed_ || !handshake_done_) return;
-    sendControl(st::protocol::AudioStop{reason});
-    qInfo() << "[session] AUDIO_STOP reason=" << reason;
-}
-
-void Session::updateAudioSuspend() {
-    if (closed_ || audio_ == nullptr) return;
-    const bool bulk_busy = (attachments_ != nullptr && attachments_->isBusy()) ||
-                           (clipboard_session_ != nullptr && clipboard_session_->imageBusy());
-    if (bulk_busy) {
-        if (!audio_requested_ || audio_suspended_ ||
-            (!audio_running_ && !audio_starting_)) {
-            return;
-        }
-        audio_cfg_sent_ = false;
-        audio_suspended_ = true;
-        audio_->stop(false);
-        qInfo() << "[session] bulk transfer started → audio suspended";
-        sendAudioStop(st::protocol::audio::stop_reason::Suspended);
-        return;
-    }
-    if (audio_suspended_ && audio_requested_) {
-        audio_suspended_ = false;
-        audio_running_ = false;
-        audio_starting_ = true;
-        audio_cfg_sent_ = false;
-        audio_->start();
-        qInfo() << "[session] bulk transfer ended → resuming audio";
-    }
-}
-
-void Session::resetAudioState() {
-    if (audio_frames_ > 0 || audio_dropped_ > 0) {
-        qInfo() << "[session] audio totals: frames=" << audio_frames_
-                << "dropped=" << audio_dropped_;
-    }
-    const bool active = audio_requested_ || audio_running_ || audio_starting_ ||
-                        audio_suspended_;
-    if (audio_ != nullptr && active) audio_->stop();
-    audio_requested_ = false;
-    audio_running_ = false;
-    audio_starting_ = false;
-    audio_suspended_ = false;
-    audio_cfg_sent_ = false;
-    audio_frames_ = 0;
-    audio_dropped_ = 0;
-}
-
-void Session::handleMicRequest(bool on) {
-    if (closed_ || !handshake_done_) return;
-    if (!on) {
-        mic_requested_ = false;
-        if (mic_ != nullptr) mic_->stop();
-        qInfo() << "[session] MIC_REQ on=0 → microphone stopped";
-        return;
-    }
-    if (mic_ == nullptr || !mic_->available()) {
-        qWarning() << "[session] MIC_REQ on=1 but mic pipeline is unavailable";
-        sendControl(st::protocol::MicStop{st::protocol::mic::stop_reason::Failed});
-        return;
-    }
-    if ((peer_caps_ & st::protocol::caps::Mic) == 0) {
-        qWarning() << "[session] MIC_REQ on=1 but peer lacks caps.Mic";
-        sendControl(st::protocol::MicStop{st::protocol::mic::stop_reason::Failed});
-        return;
-    }
-    if (mic_requested_) return;
-    mic_requested_ = true;
-    mic_->request(true);
-    if (mic_requested_) qInfo() << "[session] MIC_REQ on=1 → microphone ready";
-}
-
-void Session::handleMicConfig(const st::protocol::MicCfg& config) {
-    if (closed_ || !mic_requested_ || mic_ == nullptr) return;
-    st::domain::MicStreamConfig cfg;
-    cfg.codec = config.codec;
-    cfg.sample_rate = config.sample_rate;
-    cfg.channels = config.channels;
-    cfg.bitrate_kbps = config.bitrate_kbps;
-    cfg.asc = config.asc;
-    mic_->configure(cfg);
-    qInfo() << "[session] MIC_CFG ← phone" << config.sample_rate << "Hz" << config.channels
-            << "ch asc=" << config.asc.size();
-}
-
-void Session::handleMicData(const st::protocol::MicData& data) {
-    if (closed_ || !mic_requested_ || mic_ == nullptr) return;
-    mic_->data(data.data);
-}
-
-void Session::handleMicStop(std::uint8_t reason, std::string error) {
-    if (!mic_requested_) return;
-    mic_requested_ = false;
-    if (!error.empty()) {
-        qWarning().noquote() << "[session] microphone stopped:"
-                             << QString::fromStdString(error);
-    }
-    if (!closed_ && handshake_done_) {
-        sendControl(st::protocol::MicStop{reason});
-    }
-    qInfo() << "[session] MIC_STOP reason=" << reason;
-}
-
-void Session::resetMicState() {
-    if (mic_requested_ && mic_ != nullptr) mic_->stop();
-    mic_requested_ = false;
-}
 
 bool Session::sendFileData(const st::protocol::Message& message,
                            std::function<void(bool)> completion) {
