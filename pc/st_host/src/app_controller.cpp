@@ -1,20 +1,13 @@
 #include "st/host/app_controller.h"
 
 #include <QDateTime>
-#include <QCryptographicHash>
 #include <QDebug>
 #include <QDir>
 #include <QFileInfo>
 #include <QMetaObject>
-#include <QPointer>
-#include <QRandomGenerator>
-#include <QStandardPaths>
-#include <QSysInfo>
 #include <QTime>
 #include <QTimer>
 
-#include <algorithm>
-#include <span>
 #include <utility>
 
 #include "st/domain/config/app_paths.h"
@@ -24,6 +17,7 @@
 #include "st/host/audio_stream_service.h"
 #include "st/host/chat/chat_controller.h"
 #include "st/host/clipboard_controller.h"
+#include "st/host/connection_controller.h"
 #include "st/host/chat/sqlite_message_repository.h"
 #include "st/host/mic_stream_service.h"
 #include "st/host/screen_time/screen_time_service.h"
@@ -31,22 +25,13 @@
 #include "st/host/settings_controller.h"
 #include "st/host/shared_files_controller.h"
 #include "st/host/tile_controller.h"
-#include "st/host/lan_auth.h"
-#include "st/host/lan_discovery_responder.h"
 #include "st/host/lan_session_runner.h"
-#include "st/platform/audio_endpoints.h"
 #include "st/platform/folder_watcher.h"
-#include "st/platform/lan_crypto.h"
 #include "st/platform/vigem_gamepad.h"
 #include "st/platform/folder_shell.h"
 #include "st/platform/windows_clipboard_port.h"
 #include "st/platform/windows_input_injector.h"
 #include "st/platform/windows_taskbar_service.h"
-#include "st/protocol/constants.h"
-#include "st/transport/lan/lan_addresses.h"
-#include "st/transport/lan/lan_discovery_codec.h"
-#include "st/transport/lan/lan_pairing_code.h"
-#include "st/transport/lan/tcp_transport.h"
 
 namespace st::host {
 namespace {
@@ -98,8 +83,6 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     settings_ = st::domain::AgentSettings::loadOrCreate(
         QDir(config_dir_).filePath(QStringLiteral("settings.json")), &settings_error);
     if (!settings_error.isEmpty()) qWarning().noquote() << "[settings]" << settings_error;
-    ensureLanIdentity();
-    loadLanBook();
 
     shared_files_controller_ = std::make_unique<SharedFilesController>(
         settings_, [this]() { return saveSettings(); },
@@ -108,8 +91,9 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
             updateFolderWatchers();
         },
         [this](const QString& dir) {
-            if (runner_ != nullptr) runner_->setFileSaveDirectory(dir);
-            if (lan_runner_ != nullptr) lan_runner_->setFileSaveDirectory(dir);
+            if (connection_controller_ != nullptr) {
+                connection_controller_->setFileSaveDirectory(dir);
+            }
         },
         [](const QString& path) { st::platform::openFolderPath(path, false); });
 
@@ -149,11 +133,7 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
         [this]() { return saveSettings(); },
         [this]() { applyClipboardSettingsToRunners(); });
     clipboard_controller_->setPushNowHandler([this]() {
-        if (lan_runner_ != nullptr && lan_runner_->isActive()) {
-            lan_runner_->pushClipboardNow();
-        } else if (runner_ != nullptr) {
-            runner_->pushClipboardNow();
-        }
+        if (connection_controller_ != nullptr) connection_controller_->pushClipboardNow();
     });
     connect(clipboard_controller_.get(), &ClipboardController::readyChanged, this,
             [this](bool ok, const QString& error) { emit clipboardReady(ok, error); });
@@ -187,35 +167,45 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     settings_deps.mic = mic_.get();
     settings_deps.save_settings = [this]() { return saveSettings(); };
     settings_deps.apply_move_scale = [this](double scale) {
-        if (runner_ != nullptr) runner_->setMoveScale(scale);
+        if (connection_controller_ != nullptr) connection_controller_->setMoveScale(scale);
     };
     settings_deps.config_dir = config_dir_;
     settings_deps.open_config = [this]() { openConfigFolder(); };
     settings_deps.hotkey_count = [this]() { return static_cast<int>(hotkeys_.size()); };
     settings_deps.gamepad_available = [this]() { return gamepadAvailable(); };
-    settings_deps.lan.connection_mode = [this]() { return connectionMode(); };
+    settings_deps.lan.connection_mode = [this]() { return connection_controller_->connectionMode(); };
     settings_deps.lan.set_connection_mode = [this](const QString& mode) {
-        return setConnectionMode(mode);
+        return connection_controller_->setConnectionMode(mode);
     };
-    settings_deps.lan.listening = [this]() { return lanListening(); };
-    settings_deps.lan.server_enabled = [this]() { return lanServerEnabled(); };
+    settings_deps.lan.listening = [this]() { return connection_controller_->lanListening(); };
+    settings_deps.lan.server_enabled = [this]() {
+        return connection_controller_->lanServerEnabled();
+    };
     settings_deps.lan.set_server_enabled = [this](bool enabled) {
-        return setLanServerEnabled(enabled);
+        return connection_controller_->setLanServerEnabled(enabled);
     };
-    settings_deps.lan.discovery_enabled = [this]() { return lanDiscoveryEnabled(); };
+    settings_deps.lan.discovery_enabled = [this]() {
+        return connection_controller_->lanDiscoveryEnabled();
+    };
     settings_deps.lan.set_discovery_enabled = [this](bool enabled) {
-        return setLanDiscoveryEnabled(enabled);
+        return connection_controller_->setLanDiscoveryEnabled(enabled);
     };
-    settings_deps.lan.port = [this]() { return lanConfiguredPort(); };
-    settings_deps.lan.set_port = [this](int port) { return setLanPort(port); };
-    settings_deps.lan.pair_code = [this]() { return lanPairCode(); };
+    settings_deps.lan.port = [this]() { return connection_controller_->lanConfiguredPort(); };
+    settings_deps.lan.set_port = [this](int port) {
+        return connection_controller_->setLanPort(port);
+    };
+    settings_deps.lan.pair_code = [this]() { return connection_controller_->lanPairCode(); };
     settings_deps.lan.set_pair_code = [this](const QString& code, QString* error) {
-        return setLanPairCode(code, error);
+        return connection_controller_->setLanPairCode(code, error);
     };
-    settings_deps.lan.regenerate_pair_code = [this]() { return regenerateLanPairCode(); };
-    settings_deps.lan.paired_devices = [this]() { return lanPairedDevices(); };
+    settings_deps.lan.regenerate_pair_code = [this]() {
+        return connection_controller_->regenerateLanPairCode();
+    };
+    settings_deps.lan.paired_devices = [this]() {
+        return connection_controller_->lanPairedDevices();
+    };
     settings_deps.lan.remove_paired_device = [this](const QString& id) {
-        return removeLanPairedDevice(id);
+        return connection_controller_->removeLanPairedDevice(id);
     };
     settings_controller_ =
         std::make_unique<SettingsController>(settings_, std::move(settings_deps));
@@ -263,73 +253,59 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
         return st::platform::folderPreviewJpeg(path, max_dim, quality);
     };
 
-    runner_ = std::make_unique<LinkRunner>(*core_, *injection_, hotkeys_, clipboard_.get(),
-                                           gamepad_.get(), taskbar_.get(), audio_.get(),
-                                           mic_.get(), folder_host_,
-                                           message_repository_.get(), tile_controller_->makeHost());
-    runner_->setClipboardSettings(settings_.clipboard_text_enabled,
-                                  settings_.clipboard_push_on_connect,
-                                  settings_.clipboard_image_enabled,
-                                  settings_.clipboard_image_max_kb);
-    runner_->setFileSaveDirectory(settings_.file_save_directory);
-    connect(runner_.get(), &LinkRunner::fileTransferProgress, this,
+    ConnectionControllerDeps connection_deps{settings_};
+    connection_deps.save_settings = [this]() { return saveSettings(); };
+    connection_deps.make_link_runner = [this]() {
+        return std::make_unique<LinkRunner>(*core_, *injection_, hotkeys_, clipboard_.get(),
+                                            gamepad_.get(), taskbar_.get(), audio_.get(),
+                                            mic_.get(), folder_host_, message_repository_.get(),
+                                            tile_controller_->makeHost());
+    };
+    connection_deps.make_lan_runner =
+        [this](std::function<void(st::transport::TcpTransport*)> dispose_transport) {
+            return std::make_unique<LanSessionRunner>(
+                *core_, *injection_, hotkeys_, clipboard_.get(), gamepad_.get(), taskbar_.get(),
+                audio_.get(), mic_.get(), folder_host_, std::move(dispose_transport),
+                message_repository_.get(), tile_controller_->makeHost());
+        };
+    connection_deps.audio_available = [this]() {
+        return audio_ != nullptr && audio_->available();
+    };
+    connection_deps.mic_available = [this]() { return mic_ != nullptr && mic_->available(); };
+    connection_deps.gamepad_available = [this]() { return gamepadAvailable(); };
+    connection_controller_ =
+        std::make_unique<ConnectionController>(std::move(connection_deps));
+
+    connect(connection_controller_.get(), &ConnectionController::fileTransferProgress, this,
             [this](QString direction, QString name, qint64 done, qint64 total, int state,
                    QString error) {
                 onFileProgress(std::move(direction), std::move(name), done, total, state,
                                std::move(error));
             });
-    connect(runner_.get(), &LinkRunner::clipboardPushStarted,
+    connect(connection_controller_.get(), &ConnectionController::clipboardPushStarted,
             clipboard_controller_.get(), &ClipboardController::pushStarted);
-    connect(runner_.get(), &LinkRunner::clipboardPushFinished,
+    connect(connection_controller_.get(), &ConnectionController::clipboardPushFinished,
             clipboard_controller_.get(), &ClipboardController::pushFinished);
-    connect(runner_.get(), &LinkRunner::clipboardPasteApplied,
+    connect(connection_controller_.get(), &ConnectionController::clipboardPasteApplied,
             clipboard_controller_.get(), &ClipboardController::pasteApplied);
-    connect(runner_.get(), &LinkRunner::chatChanged, this, &AppController::chatChanged,
-            Qt::QueuedConnection);
-    connect(runner_.get(), &LinkRunner::chatChanged, chat_controller_.get(),
-            &ChatController::onPeerActivity, Qt::QueuedConnection);
-    connect(runner_.get(), &LinkRunner::stateChanged, this, [this](const QString& status) {
-        state_text_ = status;
-        emit stateChanged(status);
-    });
-    connect(runner_.get(), &LinkRunner::connected, this,
-            [this](const QString& peer, std::uint16_t version, std::uint32_t caps) {
-                emit connected(peer, version, caps);
-            });
-    connect(runner_.get(), &LinkRunner::linkEnded, this, [this](const QString& reason) {
-        emit linkEnded(reason);
-    });
-    connect(runner_.get(), &LinkRunner::errorOccurred, this, [this](const QString& message) {
-        emit errorOccurred(message);
-    });
-    connect(runner_.get(), &LinkRunner::retryScheduled, this,
-            [this](int attempt, int delayMs, int maxRetries) {
-                emit retryScheduled(attempt, delayMs, maxRetries);
-            });
-    connect(runner_.get(), &LinkRunner::retryCleared, this, [this]() { emit retryCleared(); });
-    connect(runner_.get(), &LinkRunner::gaveUp, this, [this](const QString& reason) {
-        emit gaveUp(reason);
-    });
-
-    initializeLanServices();
+    connect(connection_controller_.get(), &ConnectionController::chatChanged, this,
+            &AppController::chatChanged, Qt::QueuedConnection);
+    connect(connection_controller_.get(), &ConnectionController::chatChanged,
+            chat_controller_.get(), &ChatController::onPeerActivity, Qt::QueuedConnection);
 
     qInfo().noquote() << "[host] config dir:" << config_dir_ << "hotkeys:" << hotkeys_.size()
                       << "gamepad:" << (gamepad_->available() ? "ready" : "unavailable")
                       << "lan:" << settings_.lan_pc_id << "mode:"
                       << settings_.connection_mode;
-    initialized_ = true;
 }
 
 AppController::~AppController() {
     shutdown();
+    connection_controller_.reset();
     shared_files_controller_.reset();
     settings_controller_.reset();
     screen_time_controller_.reset();
     screen_time_.reset();
-    lan_runner_.reset();
-    lan_discovery_.reset();
-    lan_server_.reset();
-    runner_.reset();
     tile_controller_.reset();
     clipboard_controller_.reset();
     clipboard_.reset();
@@ -340,108 +316,15 @@ AppController::~AppController() {
     injector_.reset();
 }
 
-LinkState AppController::linkState() const {
-    // 蓝牙 runner 活动态优先（含 Connecting/Reconnecting）；蓝牙空闲/停止时看局域网会话，
-    // 否则 LAN 已连接时 UI（linkState 消费方）会把链路误判为未连接。
-    if (runner_ != nullptr) {
-        const auto bt = runner_->state();
-        if (bt == LinkState::Connecting || bt == LinkState::Connected ||
-            bt == LinkState::Reconnecting) {
-            return bt;
-        }
-    }
-    if (lan_runner_ != nullptr && lan_runner_->isActive()) return LinkState::Connected;
-    return LinkState::Idle;
-}
-
 bool AppController::gamepadAvailable() const {
     return gamepad_ != nullptr && gamepad_->available();
 }
 
-LinkStats AppController::linkStats() const {
-    return runner_ != nullptr ? runner_->stats() : LinkStats{};
-}
-
-st::domain::InjectWorker::Stats AppController::injectStats() const {
-    return injection_ != nullptr ? injection_->stats() : st::domain::InjectWorker::Stats{};
-}
-
-void AppController::saveConnectionTarget(const QString& device, const QString& address,
-                                            int reconnect_retries) {
-    if (!initialized_ || shutdown_) return;
-    if (!device.trimmed().isEmpty()) settings_.device_name = device.trimmed();
-    settings_.address = address.trimmed();
-    settings_.reconnect_retries = std::clamp(reconnect_retries, 0, 1000);
-    saveSettings();
-}
-
-void AppController::startLink(const QString& device, const QString& address,
-                              int reconnect_retries) {
-    if (!initialized_ || shutdown_ || runner_ == nullptr) return;
-    const bool lan_only = settings_.connection_mode == QStringLiteral("lan");
-    if (!lan_only && device.trimmed().isEmpty()) {
-        emit errorOccurred(QStringLiteral("目标设备名为空"));
-        return;
-    }
-    if (!device.trimmed().isEmpty()) settings_.device_name = device.trimmed();
-    settings_.address = address.trimmed();
-    settings_.reconnect_retries = std::clamp(reconnect_retries, 0, 1000);
-    saveSettings();
-
-    link_desired_ = true;
-    bt_paused_for_lan_ = false;
-
-    if (settings_.connection_mode != QStringLiteral("bt")) {
-        startLanServices();
-    } else {
-        stopLanServices();
-    }
-    refreshLanInfo();
-
-    if (lan_only) {
-        state_text_ = lan_server_ != nullptr && lan_server_->isListening()
-                          ? QStringLiteral("仅局域网模式，监听中…")
-                          : QStringLiteral("仅局域网模式，等待局域网服务…");
-        emit stateChanged(state_text_);
-        emit lanStatusChanged();
-        qInfo().noquote() << "[host] start LAN-only mode";
-        return;
-    }
-
-    LinkConfig config;
-    config.device_name = settings_.device_name;
-    config.address = settings_.address;
-    config.max_retries = settings_.reconnect_retries;
-    config.move_scale = settings_.move_scale;
-    runner_->setConfig(config);
-    qInfo().noquote() << "[host] start link:" << settings_.device_name
-                      << "reconnect=" << settings_.reconnect_retries
-                      << "mode=" << settings_.connection_mode;
-    runner_->start();
-}
-
-void AppController::stopLink() {
-    link_desired_ = false;
-    if (lan_runner_ != nullptr) lan_runner_->stop();
-    stopLanServices();
-    if (runner_ != nullptr) runner_->stop();
-    active_transport_.clear();
-    emit transportChanged(QString());
-    state_text_ = QStringLiteral("已停止");
-    emit stateChanged(state_text_);
-    emit lanStatusChanged();
-}
-
-bool AppController::audioAvailable() const {
-    return audio_ != nullptr && audio_->available();
-}
-
-bool AppController::micAvailable() const { return mic_ != nullptr && mic_->available(); }
-
 void AppController::sendFileToPhone(const QString& path, QString* error) {
-    const bool lan_active = lan_runner_ != nullptr && lan_runner_->isActive();
-    const bool bt_active = runner_ != nullptr && runner_->state() == LinkState::Connected;
-    if (!lan_active && !bt_active) {
+    const bool link_active =
+        connection_controller_ != nullptr &&
+        connection_controller_->linkState() == LinkState::Connected;
+    if (!link_active) {
         if (error != nullptr) *error = QStringLiteral("未连接");
         return;
     }
@@ -456,64 +339,33 @@ void AppController::sendFileToPhone(const QString& path, QString* error) {
         if (error != nullptr) *error = QStringLiteral("已有传输进行中");
         return;
     }
-    if (lan_active) {
-        lan_runner_->sendFile(path);
-    } else {
-        runner_->sendFile(path);
-    }
+    connection_controller_->sendFile(path);
 }
 
 void AppController::cancelFileTransfer() {
-    if (lan_runner_ != nullptr && lan_runner_->isActive()) {
-        lan_runner_->cancelFileTransfer();
-    } else if (runner_ != nullptr) {
-        runner_->cancelFileTransfer();
-    }
+    if (connection_controller_ != nullptr) connection_controller_->cancelFileTransfer();
 }
 
 bool AppController::sendChatText(const QString& peer_key, const QString& text,
                                  QString* error) {
-    if (error != nullptr) error->clear();
-    if (lan_runner_ != nullptr && lan_runner_->isActive() &&
-        lan_runner_->peerKey() == peer_key) {
-        return lan_runner_->sendChatText(text, error);
+    if (connection_controller_ == nullptr) {
+        if (error != nullptr) *error = QStringLiteral("该会话当前未连接");
+        return false;
     }
-    if (runner_ != nullptr && runner_->state() == LinkState::Connected &&
-        runner_->peerKey() == peer_key) {
-        return runner_->sendChatText(text, error);
-    }
-    if (error != nullptr) *error = QStringLiteral("该会话当前未连接");
-    return false;
+    return connection_controller_->sendChatText(peer_key, text, error);
 }
 
 bool AppController::sendChatAttachment(const QString& peer_key, const QString& path,
                                        const QString& caption, QString* error) {
-    if (error != nullptr) error->clear();
-    if (lan_runner_ != nullptr && lan_runner_->isActive() &&
-        lan_runner_->peerKey() == peer_key) {
-        return lan_runner_->sendChatAttachment(path, caption, error);
+    if (connection_controller_ == nullptr) {
+        if (error != nullptr) *error = QStringLiteral("该会话当前未连接");
+        return false;
     }
-    if (runner_ != nullptr && runner_->state() == LinkState::Connected &&
-        runner_->peerKey() == peer_key) {
-        return runner_->sendChatAttachment(path, caption, error);
-    }
-    if (error != nullptr) *error = QStringLiteral("该会话当前未连接");
-    return false;
+    return connection_controller_->sendChatAttachment(peer_key, path, caption, error);
 }
 
 void AppController::applyClipboardSettingsToRunners() {
-    if (runner_ != nullptr) {
-        runner_->setClipboardSettings(settings_.clipboard_text_enabled,
-                                      settings_.clipboard_push_on_connect,
-                                      settings_.clipboard_image_enabled,
-                                      settings_.clipboard_image_max_kb);
-    }
-    if (lan_runner_ != nullptr) {
-        lan_runner_->setClipboardSettings(settings_.clipboard_text_enabled,
-                                          settings_.clipboard_push_on_connect,
-                                          settings_.clipboard_image_enabled,
-                                          settings_.clipboard_image_max_kb);
-    }
+    if (connection_controller_ != nullptr) connection_controller_->applyClipboardSettings();
 }
 
 void AppController::openConfigFolder() {
@@ -521,24 +373,37 @@ void AppController::openConfigFolder() {
 }
 
 QString AppController::diagnosticSummary() const {
-    const auto stats = linkStats();
+    const auto stats = connection_controller_ != nullptr ? connection_controller_->linkStats()
+                                                         : LinkStats{};
+    const QString state_text = connection_controller_ != nullptr
+                                   ? connection_controller_->stateText()
+                                   : QStringLiteral("未连接");
+    const QString active_transport = connection_controller_ != nullptr
+                                         ? connection_controller_->activeTransport()
+                                         : QString();
     QString text;
     text += QStringLiteral("SimpleTouch Qt Agent\n");
     text += QStringLiteral("config: %1\n").arg(QDir::toNativeSeparators(config_dir_));
-    text += QStringLiteral("link: %1 (%2)\n").arg(state_text_, active_transport_.isEmpty()
+    text += QStringLiteral("link: %1 (%2)\n").arg(state_text, active_transport.isEmpty()
                                                               ? QStringLiteral("none")
-                                                              : active_transport_);
+                                                              : active_transport);
     text += QStringLiteral("attempts=%1 reconnects=%2 lastDelay=%3ms\n")
                 .arg(stats.attempts)
                 .arg(stats.reconnects)
                 .arg(stats.last_delay_ms);
     text += QStringLiteral("mode=%1 lanListen=%2 port=%3 discovery=%4\n")
                 .arg(settings_.connection_mode)
-                .arg(lanListening() ? QStringLiteral("yes") : QStringLiteral("no"))
-                .arg(lanPort())
-                .arg(lanDiscoveryRunning() ? QStringLiteral("on") : QStringLiteral("off"));
-    if (!lanLastError().isEmpty()) {
-        text += QStringLiteral("lanError: %1\n").arg(lanLastError());
+                .arg(connection_controller_ != nullptr && connection_controller_->lanListening()
+                         ? QStringLiteral("yes")
+                         : QStringLiteral("no"))
+                .arg(connection_controller_ != nullptr ? connection_controller_->lanPort() : 0)
+                .arg(connection_controller_ != nullptr &&
+                             connection_controller_->lanDiscoveryRunning()
+                         ? QStringLiteral("on")
+                         : QStringLiteral("off"));
+    if (connection_controller_ != nullptr &&
+        !connection_controller_->lanLastError().isEmpty()) {
+        text += QStringLiteral("lanError: %1\n").arg(connection_controller_->lanLastError());
     }
     text += QStringLiteral("pairedLAN=%1 sharedFolders=%2 hotkeys=%3\n")
                 .arg(settings_.lan_paired_devices.size())
@@ -546,8 +411,14 @@ QString AppController::diagnosticSummary() const {
                 .arg(hotkeys_.size());
     text += QStringLiteral("gamepad=%1 audioEncoder=%2 micPipeline=%3\n")
                 .arg(gamepadAvailable() ? QStringLiteral("yes") : QStringLiteral("no"))
-                .arg(audioAvailable() ? QStringLiteral("yes") : QStringLiteral("no"))
-                .arg(micAvailable() ? QStringLiteral("yes") : QStringLiteral("no"));
+                .arg(connection_controller_ != nullptr &&
+                             connection_controller_->audioAvailable()
+                         ? QStringLiteral("yes")
+                         : QStringLiteral("no"))
+                .arg(connection_controller_ != nullptr &&
+                             connection_controller_->micAvailable()
+                         ? QStringLiteral("yes")
+                         : QStringLiteral("no"));
     text += QStringLiteral("audioMode=%1 driverRoute=%2 micRoute=%3\n")
                 .arg(settings_.audio_output_mode)
                 .arg(audio_ != nullptr && audio_->routeApplied() ? QStringLiteral("applied")
@@ -572,13 +443,13 @@ void AppController::notifyFolderRootsChanged() {
 }
 
 void AppController::notifyFolderRootsChanged(const QString& changed_path) {
-    if (runner_ != nullptr) runner_->notifyFolderRootsChanged(changed_path);
-    if (lan_runner_ != nullptr) lan_runner_->notifyFolderRootsChanged(changed_path);
+    if (connection_controller_ != nullptr) {
+        connection_controller_->notifyFolderRootsChanged(changed_path);
+    }
 }
 
 void AppController::notifyTilesChanged() {
-    if (runner_ != nullptr) runner_->notifyTilesChanged();
-    if (lan_runner_ != nullptr) lan_runner_->notifyTilesChanged();
+    if (connection_controller_ != nullptr) connection_controller_->notifyTilesChanged();
 }
 
 void AppController::updateFolderWatchers() {
@@ -667,501 +538,12 @@ bool AppController::saveSettings() {
     return ok;
 }
 
-void AppController::ensureLanIdentity() {
-    bool changed = false;
-    if (settings_.lan_pc_id.isEmpty()) {
-        std::array<std::uint8_t, 16> bytes{};
-        if (!st::platform::secure_random(std::span<std::uint8_t>(bytes))) {
-            for (auto& byte : bytes) {
-                byte = static_cast<std::uint8_t>(QRandomGenerator::system()->generate() & 0xFF);
-            }
-        }
-        settings_.lan_pc_id =
-            QString::fromStdString(to_hex_lower(bytes.data(), bytes.size()));
-        changed = true;
-        qInfo().noquote() << "[lan] generated pcId" << settings_.lan_pc_id;
-    }
-    if (!parse_hex16(settings_.lan_pc_id.toStdString(), &lan_pc_id_)) {
-        qWarning() << "[lan] invalid lanPcId; regenerating";
-        std::array<std::uint8_t, 16> bytes{};
-        if (!st::platform::secure_random(std::span<std::uint8_t>(bytes))) {
-            for (auto& byte : bytes) {
-                byte = static_cast<std::uint8_t>(QRandomGenerator::system()->generate() & 0xFF);
-            }
-        }
-        settings_.lan_pc_id =
-            QString::fromStdString(to_hex_lower(bytes.data(), bytes.size()));
-        parse_hex16(settings_.lan_pc_id.toStdString(), &lan_pc_id_);
-        changed = true;
-    }
-    if (settings_.lan_pair_code.isEmpty() ||
-        !st::transport::LanPairingCode::is_valid(
-            settings_.lan_pair_code.toStdString())) {
-        settings_.lan_pair_code = QString::fromStdString(
-            st::transport::LanPairingCode::generate());
-        changed = true;
-        qInfo() << "[lan] generated pairing code";
-    }
-    {
-        std::lock_guard lock(lan_mutex_);
-        lan_pair_code_ = settings_.lan_pair_code.toStdString();
-    }
-    if (changed) saveSettings();
-}
-
-void AppController::loadLanBook() {
-    for (const auto& device : settings_.lan_paired_devices) {
-        if (device.device_id.isEmpty() || device.token.size() != 32) continue;
-        std::array<std::uint8_t, 32> token{};
-        std::copy(device.token.begin(), device.token.end(), token.begin());
-        lan_book_.add_or_update(device.device_id.toStdString(), device.name.toStdString(),
-                                token, device.last_seen_at);
-    }
-    qInfo() << "[lan] paired devices loaded:" << lan_book_.count();
-}
-
-void AppController::persistLanBook() {
-    QVector<st::domain::AgentPairedLanDevice> devices;
-    for (const auto& entry : lan_book_.snapshot()) {
-        st::domain::AgentPairedLanDevice device;
-        device.device_id = QString::fromStdString(entry.device_id);
-        device.name = QString::fromStdString(entry.name);
-        device.token = QByteArray(reinterpret_cast<const char*>(entry.token.data()),
-                                  static_cast<qsizetype>(entry.token.size()));
-        device.paired_at = entry.paired_at;
-        device.last_seen_at = entry.last_seen_at;
-        devices.push_back(device);
-    }
-    settings_.lan_paired_devices = devices;
-    saveSettings();
-    emit lanDevicesChanged();
-}
-
-void AppController::initializeLanServices() {
-    lan_server_ = std::make_unique<LanServer>();
-    lan_discovery_ = std::make_unique<LanDiscoveryResponder>();
-    lan_runner_ = nullptr;
-
-    connect(lan_server_.get(), &LanServer::listeningChanged, this,
-            [this](bool listening, quint16 port, const QString& error) {
-                onLanServerListening(listening, port, error);
-            });
-    connect(lan_server_.get(), &LanServer::authenticated, this,
-            [this](st::transport::TcpTransport* transport, QString device_id,
-                   QString device_name, bool pairing, QByteArray token) {
-                onLanAuthenticated(transport, std::move(device_id), std::move(device_name),
-                                   pairing, std::move(token));
-            });
-    connect(lan_server_.get(), &LanServer::authRejected, this,
-            [this](const QString& remote, int code, const QString& reason) {
-                qWarning().noquote() << "[lan] auth rejected from" << remote
-                                     << "code=" << code << reason;
-                emit errorOccurred(
-                    QStringLiteral("局域网认证失败（%1，code=%2）").arg(remote).arg(code));
-            });
-    connect(lan_server_.get(), &LanServer::transportClosed, this,
-            [this](st::transport::TcpTransport* transport) {
-                qInfo() << "[lan] transport closed:" << (transport != nullptr);
-            });
-    connect(lan_server_.get(), &LanServer::devicesChanged, this,
-            [this]() { persistLanBook(); });
-}
-
-void AppController::startLanServices() {
-    if (lan_server_ == nullptr) return;
-    if (settings_.connection_mode == QStringLiteral("bt") ||
-        !settings_.lan_server_enabled || shutdown_) {
-        stopLanServices();
-        return;
-    }
-    if (lan_services_started_) {
-        refreshLanInfo();
-        return;
-    }
-
-    LanServerConfig config;
-    config.port = static_cast<std::uint16_t>(settings_.lan_port);
-    config.pc_id = lan_pc_id_;
-    config.pc_name = advertisedPcName();
-    config.pairing_code = [this]() { return serverPairCode(); };
-    config.devices = &lan_book_;
-    config.active_device_id = [this]() { return serverActiveLanDevice(); };
-    lan_server_->configure(config);
-    lan_services_started_ = true;
-    lan_server_->startServer();
-    qInfo().noquote() << "[lan] server starting on port" << settings_.lan_port;
-}
-
-void AppController::stopLanServices() {
-    if (lan_discovery_ != nullptr) lan_discovery_->stop();
-    const bool had_lan_session = lan_runner_ != nullptr;
-    if (lan_runner_ != nullptr) {
-        auto old = std::move(lan_runner_);
-        old->stop();
-        old->deleteLater();
-    }
-    {
-        std::lock_guard lock(lan_mutex_);
-        lan_active_device_.clear();
-    }
-    lan_active_name_.clear();
-    if (had_lan_session) {
-        active_transport_.clear();
-        emit transportChanged(QString());
-        emit linkEnded(QStringLiteral("local stop"));
-    }
-    if (lan_server_ != nullptr) lan_server_->stopServer();
-    lan_services_started_ = false;
-}
-
-void AppController::refreshLanInfo() {
-    if (runner_ == nullptr) return;
-    const bool listening = lan_server_ != nullptr && lan_server_->isListening();
-    st::protocol::LanInfo info;
-    if (listening) info.flags |= st::protocol::lan::FlagListening;
-    if (!settings_.lan_pair_code.isEmpty()) {
-        info.flags |= st::protocol::lan::FlagPairingEnabled;
-    }
-    info.port = listening ? lan_server_->port() : 0;
-    info.pc_id = settings_.lan_pc_id.toStdString();
-    if (listening) {
-        lan_addresses_ = st::transport::lan_ipv4_addresses();
-        for (const auto& address : lan_addresses_) {
-            info.addresses.push_back(address.toStdString());
-        }
-    } else {
-        lan_addresses_.clear();
-    }
-    const auto name_bytes = st::transport::clamp_lan_name(advertisedPcName().toStdString());
-    info.name.assign(reinterpret_cast<const char*>(name_bytes.data()), name_bytes.size());
-    runner_->updateLanInfo(info);
-}
-
-void AppController::onLanServerListening(bool listening, quint16 port,
-                                        const QString& error) {
-    lan_last_error_ = error;
-    if (listening) {
-        qInfo().noquote() << "[lan] listening on 0.0.0.0:" << port;
-        if (settings_.lan_discovery_enabled &&
-            settings_.connection_mode != QStringLiteral("bt")) {
-            LanDiscoveryConfig config;
-            config.bind_port = 47820;
-            config.pc_name = advertisedPcName();
-            config.pc_id_hex = [this]() { return settings_.lan_pc_id.toStdString(); };
-            config.tcp_port = [this]() {
-                return static_cast<std::uint16_t>(lan_server_ ? lan_server_->port() : 0);
-            };
-            config.listening = [this]() {
-                return lan_server_ != nullptr && lan_server_->isListening();
-            };
-            config.pairing_enabled = [this]() { return !serverPairCode().empty(); };
-            config.client_known = [this](const std::string& device_id) {
-                return lan_book_.find(device_id).has_value();
-            };
-            QString discovery_error;
-            if (!lan_discovery_->isRunning() &&
-                !lan_discovery_->start(config, &discovery_error)) {
-                qWarning().noquote() << "[lan] discovery bind failed:" << discovery_error;
-            }
-        }
-    } else {
-        if (!error.isEmpty()) qWarning().noquote() << "[lan] listen failed:" << error;
-        if (lan_discovery_ != nullptr) lan_discovery_->stop();
-    }
-    refreshLanInfo();
-    emit lanStatusChanged();
-}
-
-void AppController::onLanAuthenticated(st::transport::TcpTransport* transport,
-                                       QString device_id, QString device_name,
-                                       bool pairing, QByteArray issued_token) {
-    if (shutdown_ || transport == nullptr) return;
-    qInfo().noquote() << "[lan] authenticated device:" << device_name << device_id
-                      << (pairing ? "(pairing)" : "(token)")
-                      << (issued_token.isEmpty() ? "" : "(token issued)");
-
-    auto previous = std::move(lan_runner_);
-    if (previous != nullptr) {
-        previous->stop();
-        previous->deleteLater();
-    }
-    {
-        std::lock_guard lock(lan_mutex_);
-        lan_active_device_ = device_id.toStdString();
-    }
-    lan_active_name_ = device_name;
-
-    if (settings_.connection_mode == QStringLiteral("auto") && link_desired_ &&
-        runner_ != nullptr && runner_->state() != LinkState::Stopped &&
-        runner_->state() != LinkState::Idle) {
-        bt_paused_for_lan_ = true;
-        runner_->stopForTransportSwitch();
-        qInfo() << "[host] LAN preempted Bluetooth; BT paused";
-    }
-
-    auto runner = std::make_unique<LanSessionRunner>(
-        *core_, *injection_, hotkeys_, clipboard_.get(), gamepad_.get(), taskbar_.get(),
-        audio_.get(), mic_.get(), folder_host_,
-        [this](st::transport::TcpTransport* transport) {
-            if (lan_server_ != nullptr) lan_server_->disposeTransport(transport);
-},
-        message_repository_.get(), tile_controller_->makeHost());
-    runner->setClipboardSettings(settings_.clipboard_text_enabled,
-                                 settings_.clipboard_push_on_connect,
-                                 settings_.clipboard_image_enabled,
-                                 settings_.clipboard_image_max_kb);
-    runner->setFileSaveDirectory(settings_.file_save_directory);
-    LanSessionRunner* raw = runner.get();
-    connect(raw, &LanSessionRunner::fileTransferProgress, this,
-            [this](QString direction, QString name, qint64 done, qint64 total, int state,
-                   QString error) {
-                onFileProgress(std::move(direction), std::move(name), done, total, state,
-                               std::move(error));
-            });
-    connect(raw, &LanSessionRunner::clipboardPushStarted,
-            clipboard_controller_.get(), &ClipboardController::pushStarted);
-    connect(raw, &LanSessionRunner::clipboardPushFinished,
-            clipboard_controller_.get(), &ClipboardController::pushFinished);
-    connect(raw, &LanSessionRunner::clipboardPasteApplied,
-            clipboard_controller_.get(), &ClipboardController::pasteApplied);
-    connect(raw, &LanSessionRunner::chatChanged, this, &AppController::chatChanged,
-            Qt::QueuedConnection);
-    connect(raw, &LanSessionRunner::chatChanged, chat_controller_.get(),
-            &ChatController::onPeerActivity, Qt::QueuedConnection);
-    connect(raw, &LanSessionRunner::connected, this,
-            [this, raw](const QString& peer, std::uint16_t version, std::uint32_t caps) {
-                if (lan_runner_.get() != raw) return;
-                active_transport_ = QStringLiteral("lan");
-                state_text_ = QStringLiteral("已连接 %1（局域网）").arg(peer);
-                emit stateChanged(state_text_);
-                emit connected(peer, version, caps);
-                emit transportChanged(active_transport_);
-                emit lanStatusChanged();
-            });
-    connect(raw, &LanSessionRunner::closed, this, [this, raw](const QString& reason) {
-        onLanSessionClosed(raw, reason);
-    });
-    lan_runner_ = std::move(runner);
-
-    state_text_ = QStringLiteral("局域网已连接：%1（握手中…）").arg(device_name);
-    emit stateChanged(state_text_);
-    emit transportChanged(QStringLiteral("lan"));
-    emit lanStatusChanged();
-
-    if (!lan_runner_->start(transport, device_id, device_name, settings_.move_scale)) {
-        qWarning() << "[lan] session runner failed to start (auth-only or link closed)";
-        if (lan_runner_ != nullptr) {
-            auto failed = std::move(lan_runner_);
-            failed->deleteLater();
-        }
-        {
-            std::lock_guard lock(lan_mutex_);
-            lan_active_device_.clear();
-        }
-        active_transport_.clear();
-        emit transportChanged(QString());
-        // Android's pairing flow authenticates and immediately closes the socket
-        // without a session; that is success, not an error.
-        if (!issued_token.isEmpty()) {
-            state_text_ = QStringLiteral("已配对 %1，等待手机连接…").arg(device_name);
-            emit stateChanged(state_text_);
-        } else {
-            state_text_ = QStringLiteral("局域网连接失败");
-            emit stateChanged(state_text_);
-            emit errorOccurred(state_text_);
-        }
-        if (bt_paused_for_lan_) {
-            bt_paused_for_lan_ = false;
-            if (link_desired_ && runner_ != nullptr) runner_->start();
-        }
-        emit lanStatusChanged();
-    }
-}
-
-void AppController::onLanSessionClosed(LanSessionRunner* runner, const QString& reason) {
-    if (lan_runner_.get() != runner) return;
-    auto finished = lan_runner_.release();
-    finished->deleteLater();
-    {
-        std::lock_guard lock(lan_mutex_);
-        lan_active_device_.clear();
-    }
-    lan_active_name_.clear();
-    active_transport_.clear();
-    emit transportChanged(QString());
-    emit linkEnded(reason);
-
-    if (!shutdown_ && bt_paused_for_lan_ &&
-        settings_.connection_mode == QStringLiteral("auto") && link_desired_) {
-        bt_paused_for_lan_ = false;
-        state_text_ = QStringLiteral("局域网断开，正在恢复蓝牙…");
-        emit stateChanged(state_text_);
-        if (runner_ != nullptr) runner_->start();
-    } else if (settings_.connection_mode == QStringLiteral("lan") && link_desired_) {
-        state_text_ = QStringLiteral("仅局域网模式，监听中…");
-        emit stateChanged(state_text_);
-    } else {
-        state_text_ = QStringLiteral("已断开");
-        emit stateChanged(state_text_);
-    }
-    emit lanStatusChanged();
-}
-
-bool AppController::lanListening() const {
-    return lan_server_ != nullptr && lan_server_->isListening();
-}
-
-quint16 AppController::lanPort() const {
-    return lan_server_ != nullptr ? static_cast<quint16>(lan_server_->port()) : 0;
-}
-
-bool AppController::lanDiscoveryRunning() const {
-    return lan_discovery_ != nullptr && lan_discovery_->isRunning();
-}
-
-QString AppController::lanLastError() const { return lan_last_error_; }
-
-QString AppController::lanPcId() const { return settings_.lan_pc_id; }
-
-QString AppController::lanPairCode() const { return settings_.lan_pair_code; }
-
-QStringList AppController::lanAddresses() const {
-    return st::transport::lan_ipv4_addresses();
-}
-
-bool AppController::setLanServerEnabled(bool enabled) {
-    if (settings_.lan_server_enabled == enabled) return true;
-    settings_.lan_server_enabled = enabled;
-    saveSettings();
-    applyLanRuntimeSettings();
-    return true;
-}
-
-bool AppController::setLanDiscoveryEnabled(bool enabled) {
-    if (settings_.lan_discovery_enabled == enabled) return true;
-    settings_.lan_discovery_enabled = enabled;
-    saveSettings();
-    if (!enabled && lan_discovery_ != nullptr) lan_discovery_->stop();
-    if (enabled && lanListening() && lan_discovery_ != nullptr &&
-        !lan_discovery_->isRunning()) {
-        onLanServerListening(true, lanPort(), QString());
-    }
-    emit lanStatusChanged();
-    return true;
-}
-
-bool AppController::setLanPort(int port) {
-    if (port < 1 || port > 65535) return false;
-    if (settings_.lan_port == port) return true;
-    settings_.lan_port = port;
-    saveSettings();
-    applyLanRuntimeSettings();
-    return true;
-}
-
-bool AppController::setConnectionMode(const QString& mode) {
-    if (mode != QStringLiteral("auto") && mode != QStringLiteral("bt") &&
-        mode != QStringLiteral("lan")) {
-        return false;
-    }
-    if (settings_.connection_mode == mode) return true;
-    settings_.connection_mode = mode;
-    saveSettings();
-    emit lanStatusChanged();
-    return true;
-}
-
-bool AppController::setLanPairCode(const QString& code, QString* error) {
-    const QString trimmed = code.trimmed();
-    if (!trimmed.isEmpty() &&
-        !st::transport::LanPairingCode::is_valid(trimmed.toStdString())) {
-        if (error != nullptr) {
-            *error = QStringLiteral("配对码需为 6–32 位字母或数字");
-        }
-        return false;
-    }
-    settings_.lan_pair_code = trimmed;
-    {
-        std::lock_guard lock(lan_mutex_);
-        lan_pair_code_ = trimmed.toStdString();
-    }
-    saveSettings();
-    refreshLanInfo();
-    emit lanStatusChanged();
-    return true;
-}
-
-QString AppController::regenerateLanPairCode() {
-    const QString code = QString::fromStdString(st::transport::LanPairingCode::generate());
-    setLanPairCode(code);
-    return code;
-}
-
-bool AppController::removeLanPairedDevice(const QString& device_id) {
-    if (!lan_book_.remove(device_id.toStdString())) return false;
-    const std::string active = serverActiveLanDevice();
-    if (active == device_id.toStdString() && lan_runner_ != nullptr) {
-        lan_runner_->stop();
-    }
-    persistLanBook();
-    return true;
-}
-
-bool AppController::clearLanPairedDevices() {
-    if (lan_book_.count() == 0) return true;
-    lan_book_.clear();
-    if (lan_runner_ != nullptr) lan_runner_->stop();
-    persistLanBook();
-    return true;
-}
-
-void AppController::applyLanRuntimeSettings() {
-    if (!lan_services_started_) {
-        if (link_desired_ && settings_.connection_mode != QStringLiteral("bt")) {
-            startLanServices();
-        }
-        refreshLanInfo();
-        emit lanStatusChanged();
-        return;
-    }
-    stopLanServices();
-    if (bt_paused_for_lan_ && settings_.connection_mode == QStringLiteral("auto") &&
-        link_desired_ && runner_ != nullptr) {
-        bt_paused_for_lan_ = false;
-        runner_->start();
-    }
-    if (link_desired_ && settings_.connection_mode != QStringLiteral("bt") &&
-        settings_.lan_server_enabled) {
-        startLanServices();
-    }
-    refreshLanInfo();
-    emit lanStatusChanged();
-}
-
-std::string AppController::serverPairCode() const {
-    std::lock_guard lock(lan_mutex_);
-    return lan_pair_code_;
-}
-
-std::string AppController::serverActiveLanDevice() const {
-    std::lock_guard lock(lan_mutex_);
-    return lan_active_device_;
-}
-
-QString AppController::advertisedPcName() const {
-    QString name = QSysInfo::machineHostName();
-    if (name.trimmed().isEmpty()) name = QStringLiteral("SimpleTouch.PC");
-    return name.trimmed();
-}
 
 void AppController::shutdown() {
     if (shutdown_) return;
     shutdown_ = true;
-    link_desired_ = false;
     if (screen_time_ != nullptr) screen_time_->stop();
-    if (lan_runner_ != nullptr) lan_runner_->stop();
-    stopLanServices();
-    if (runner_ != nullptr) runner_->stop();
+    if (connection_controller_ != nullptr) connection_controller_->shutdown();
     if (mic_ != nullptr) mic_->stop();
     if (audio_ != nullptr) audio_->stop();
     if (taskbar_ != nullptr) taskbar_->stop();

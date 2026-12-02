@@ -24,12 +24,12 @@
 
 #include <utility>
 
-#include "st/host/app_controller.h"
+#include "st/host/connection_controller.h"
 #include "widget_components.h"
 
 namespace st::ui {
 
-ConnectionPage::ConnectionPage(st::host::AppController* controller, LogCallback log,
+ConnectionPage::ConnectionPage(st::host::ConnectionController* controller, LogCallback log,
                                NotifyCallback notify, NavigateCallback navigate,
                                LanChangedCallback lan_changed, QWidget* parent)
     : QWidget(parent),
@@ -175,11 +175,11 @@ ConnectionPage::ConnectionPage(st::host::AppController* controller, LogCallback 
             return box;
         };
 
-        device_edit_ = new QLineEdit(controller_->settings().device_name, form);
+        device_edit_ = new QLineEdit(controller_->target().device_name, form);
         device_edit_->setObjectName(QStringLiteral("deviceEdit"));
         device_edit_->setAccessibleName(QStringLiteral("目标设备"));
         device_edit_->setPlaceholderText(QStringLiteral("已配对蓝牙设备名"));
-        address_edit_ = new QLineEdit(controller_->settings().address, form);
+        address_edit_ = new QLineEdit(controller_->target().address, form);
         address_edit_->setObjectName(QStringLiteral("addressEdit"));
         address_edit_->setAccessibleName(QStringLiteral("蓝牙地址"));
         address_edit_->setPlaceholderText(
@@ -207,7 +207,7 @@ ConnectionPage::ConnectionPage(st::host::AppController* controller, LogCallback 
         reconnect_spin_->setObjectName(QStringLiteral("reconnectSpin"));
         reconnect_spin_->setAccessibleName(QStringLiteral("断线重连次数"));
         reconnect_spin_->setRange(0, 1000);
-        reconnect_spin_->setValue(controller_->settings().reconnect_retries);
+        reconnect_spin_->setValue(controller_->target().reconnect_retries);
         reconnect_spin_->setSuffix(QStringLiteral(" 次"));
         grid->addWidget(make_field(QStringLiteral("设备名称"), device_edit_), 0, 0);
         grid->addWidget(
@@ -485,17 +485,17 @@ ConnectionPage::ConnectionPage(st::host::AppController* controller, LogCallback 
     layout->addWidget(scroll, 1);
 
     if (controller_ != nullptr) {
-        connect(controller_, &st::host::AppController::connected, this,
+        connect(controller_, &st::host::ConnectionController::connected, this,
                 [this](const QString& peer, std::uint16_t, std::uint32_t caps) {
                     onConnected(peer, caps);
                 });
-        connect(controller_, &st::host::AppController::retryScheduled, this,
+        connect(controller_, &st::host::ConnectionController::retryScheduled, this,
                 [this](int attempt, int delayMs, int maxRetries) {
                     onRetryScheduled(attempt, delayMs, maxRetries);
                 });
-        connect(controller_, &st::host::AppController::retryCleared, this,
+        connect(controller_, &st::host::ConnectionController::retryCleared, this,
                 [this]() { onRetryCleared(); });
-        connect(controller_, &st::host::AppController::gaveUp, this,
+        connect(controller_, &st::host::ConnectionController::gaveUp, this,
                 [this](const QString& reason) { onGaveUp(reason); });
     }
     refreshLan();
@@ -507,10 +507,10 @@ void ConnectionPage::start() {
         const int retries = reconnect_spin_ != nullptr ? reconnect_spin_->value() : 0;
         const QString device = device_edit_ != nullptr
                                    ? device_edit_->text()
-                                   : controller_->settings().device_name;
+                                   : controller_->target().device_name;
         const QString address = address_edit_ != nullptr
                                     ? address_edit_->text()
-                                    : controller_->settings().address;
+                                    : controller_->target().address;
         if (controller_->connectionMode() != QStringLiteral("lan") &&
             device.trimmed().isEmpty()) {
             if (log_) {

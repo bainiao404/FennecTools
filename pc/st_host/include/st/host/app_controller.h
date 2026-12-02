@@ -1,20 +1,15 @@
-// Host composition root for the Qt agent: owns settings, hotkeys, core executor,
-// injection worker, clipboard port, ViGEm gamepad and the reconnect LinkRunner.
+// Host composition root for the Qt agent: owns long-lived settings, hotkeys,
+// core executor, injection worker, clipboard port, ViGEm gamepad and the
+// feature facades (connection/LAN, clipboard, settings, files, tiles, chat).
 #pragma once
 
-#include <QDate>
 #include <QObject>
-#include <QHash>
 #include <QString>
-#include <QStringList>
 #include <QTimer>
 #include <QVector>
 
-#include <array>
 #include <cstdint>
 #include <memory>
-#include <mutex>
-#include <string>
 
 #include "st/domain/attachments/attachment_transfer_service.h"
 #include "st/domain/config/agent_settings.h"
@@ -24,9 +19,6 @@
 #include "st/domain/folders/folder_session.h"
 #include "st/domain/ports/i_taskbar_port.h"
 #include "st/domain/screen_time/screen_time_model.h"
-#include "st/host/lan_server.h"
-#include "st/host/link_runner.h"
-#include "st/transport/lan/lan_device_book.h"
 
 namespace st::domain {
 class IClipboardPort;
@@ -34,24 +26,18 @@ class IGamepad;
 class IInputInjector;
 }  // namespace st::domain
 
-namespace st::transport {
-class TcpTransport;
-}
-
 namespace st::platform {
 class FolderWatcherManager;
-class TileIconService;
 }  // namespace st::platform
 
 namespace st::host {
 
-class LanDiscoveryResponder;
-class LanSessionRunner;
 class AudioStreamService;
 class MicStreamService;
 class SqliteMessageRepository;
 class ChatController;
 class ClipboardController;
+class ConnectionController;
 class ScreenTimeController;
 class ScreenTimeService;
 class SettingsController;
@@ -76,59 +62,16 @@ public:
     AppController(const AppController&) = delete;
     AppController& operator=(const AppController&) = delete;
 
-    [[nodiscard]] const st::domain::AgentSettings& settings() const { return settings_; }
     [[nodiscard]] QString configDir() const { return config_dir_; }
-    [[nodiscard]] SqliteMessageRepository* chatRepository() const {
-        return message_repository_.get();
-    }
     [[nodiscard]] ChatController* chatController() const {
         return chat_controller_.get();
     }
-    [[nodiscard]] std::size_t hotkeyCount() const { return hotkeys_.size(); }
     [[nodiscard]] bool gamepadAvailable() const;
-    [[nodiscard]] QString stateText() const { return state_text_; }
-    [[nodiscard]] LinkState linkState() const;
-    [[nodiscard]] LinkStats linkStats() const;
-    [[nodiscard]] st::domain::InjectWorker::Stats injectStats() const;
 
-    // Applies the settings snapshot (device/address/retries/moveScale) and saves it.
-    // Starts LAN services first when the mode allows, then Bluetooth unless mode=lan.
-    void startLink(const QString& device, const QString& address, int reconnect_retries);
-    // Persists target device/address/retry count without starting a link.
-    void saveConnectionTarget(const QString& device, const QString& address,
-                              int reconnect_retries);
-    void stopLink();
-
-    // ---- LAN (protocol v1.12) ----
-    [[nodiscard]] bool lanListening() const;
-    [[nodiscard]] quint16 lanPort() const;
-    [[nodiscard]] bool lanDiscoveryRunning() const;
-    [[nodiscard]] QString lanLastError() const;
-    [[nodiscard]] QString lanPcId() const;
-    [[nodiscard]] QString lanPairCode() const;
-    [[nodiscard]] QStringList lanAddresses() const;
-    [[nodiscard]] QString connectionMode() const { return settings_.connection_mode; }
-    [[nodiscard]] bool lanServerEnabled() const { return settings_.lan_server_enabled; }
-    [[nodiscard]] bool lanDiscoveryEnabled() const { return settings_.lan_discovery_enabled; }
-    [[nodiscard]] int lanConfiguredPort() const { return settings_.lan_port; }
-    [[nodiscard]] QVector<st::domain::AgentPairedLanDevice> lanPairedDevices() const {
-        return settings_.lan_paired_devices;
+    // ---- Connection/LAN state machine (S2B facade) ----
+    [[nodiscard]] ConnectionController* connectionController() const {
+        return connection_controller_.get();
     }
-    [[nodiscard]] QString lanActiveDeviceName() const { return lan_active_name_; }
-    [[nodiscard]] QString activeTransport() const { return active_transport_; }
-
-    bool setLanServerEnabled(bool enabled);
-    bool setLanDiscoveryEnabled(bool enabled);
-    bool setLanPort(int port);
-    bool setConnectionMode(const QString& mode);
-    bool setLanPairCode(const QString& code, QString* error = nullptr);
-    QString regenerateLanPairCode();
-    bool removeLanPairedDevice(const QString& device_id);
-    bool clearLanPairedDevices();
-
-    // ---- Audio/mic availability for connection caps (settings live in SettingsController) ----
-    [[nodiscard]] bool audioAvailable() const;
-    [[nodiscard]] bool micAvailable() const;
 
     // ---- Settings page (S2B facade) ----
     [[nodiscard]] SettingsController* settingsController() const {
@@ -172,42 +115,17 @@ public:
     void shutdown();
 
 signals:
-    void stateChanged(QString status);
-    void connected(QString peer, std::uint16_t version, std::uint32_t caps);
-    void linkEnded(QString reason);
-    void errorOccurred(QString message);
-    void gaveUp(QString reason);
     void logLine(QString line);
     void clipboardReady(bool ok, QString error);
-    void lanStatusChanged();
-    void lanDevicesChanged();
-    void transportChanged(QString transport);
     void fileProgressChanged();
     void fileHistoryChanged();
     void chatChanged(QString peer_key);
     void screenTimeNotice(st::domain::ScreenTimeNotice notice);
-    /// 蓝牙链路已排定退避重连（attempt/delay/maxRetries 供 UI 显示剩余秒数）
-    void retryScheduled(int attempt, int delayMs, int maxRetries);
-    void retryCleared();
 
 private:
     void installLogHandler();
     void removeLogHandler();
 
-    // LAN runtime (all host-thread except the server-thread callbacks they install).
-    void ensureLanIdentity();
-    void loadLanBook();
-    void persistLanBook();
-    void initializeLanServices();
-    void startLanServices();
-    void stopLanServices();
-    void refreshLanInfo();
-    void onLanAuthenticated(st::transport::TcpTransport* transport, QString device_id,
-                            QString device_name, bool pairing, QByteArray issued_token);
-    void onLanSessionClosed(LanSessionRunner* runner, const QString& reason);
-    void onLanServerListening(bool listening, quint16 port, const QString& error);
-    void applyLanRuntimeSettings();
-    bool saveSettings();
     void notifyTilesChanged();
     void onFileProgress(QString direction, QString name, qint64 bytes_done,
                         qint64 total_bytes, int state, QString error);
@@ -221,9 +139,7 @@ private:
     void notifyFolderRootsChanged(const QString& changed_path);
     void updateFolderWatchers();
     void applyClipboardSettingsToRunners();
-    [[nodiscard]] std::string serverPairCode() const;
-    [[nodiscard]] std::string serverActiveLanDevice() const;
-    [[nodiscard]] QString advertisedPcName() const;
+    bool saveSettings();
 
     QString config_dir_;
     st::domain::AgentSettings settings_;
@@ -247,24 +163,7 @@ private:
     std::unique_ptr<ChatController> chat_controller_;
     std::unique_ptr<ScreenTimeService> screen_time_;
     std::unique_ptr<ScreenTimeController> screen_time_controller_;
-    std::unique_ptr<LinkRunner> runner_;
-
-    std::unique_ptr<LanServer> lan_server_;
-    std::unique_ptr<LanDiscoveryResponder> lan_discovery_;
-    std::unique_ptr<LanSessionRunner> lan_runner_;
-    st::transport::LanDeviceBook lan_book_;
-    std::array<std::uint8_t, 16> lan_pc_id_{};
-
-    mutable std::mutex lan_mutex_;  // server-thread reads of pair code / active device
-    std::string lan_pair_code_;
-    std::string lan_active_device_;
-    QString lan_active_name_;
-    QString lan_last_error_;
-    QStringList lan_addresses_;
-    QString active_transport_;
-    bool lan_services_started_ = false;
-    bool bt_paused_for_lan_ = false;
-    bool link_desired_ = false;
+    std::unique_ptr<ConnectionController> connection_controller_;
 
     QVector<FileHistoryEntry> file_history_;
     QString file_current_name_;
@@ -276,8 +175,6 @@ private:
     QTimer file_progress_timer_;
     bool file_progress_dirty_ = false;
 
-    QString state_text_ = QStringLiteral("未连接");
-    bool initialized_ = false;
     bool shutdown_ = false;
 };
 

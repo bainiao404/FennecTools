@@ -29,6 +29,7 @@
 
 #include "st/host/app_controller.h"
 #include "st/host/chat/chat_controller.h"
+#include "st/host/connection_controller.h"
 #include "chat_page.h"
 #include "clipboard_page.h"
 #include "connection_page.h"
@@ -672,7 +673,7 @@ void GateWindow::buildUi() {
     // 0: Connection
     {
         connectionPage_ = new ConnectionPage(
-            controller_,
+            controller_ != nullptr ? controller_->connectionController() : nullptr,
             [this](const QString& event, const QString& result) {
                 appendLog(event, result);
             },
@@ -753,9 +754,10 @@ void GateWindow::buildUi() {
     {
         LogsPageDeps deps;
         if (controller_ != nullptr) {
+            auto* connection = controller_->connectionController();
             deps.config_dir = controller_->configDir();
             deps.link_connected =
-                controller_->linkState() == st::host::LinkState::Connected;
+                connection->linkState() == st::host::LinkState::Connected;
             deps.diagnostic_summary = [this]() { return controller_->diagnosticSummary(); };
             deps.open_config_folder = [this]() { controller_->openConfigFolder(); };
         }
@@ -991,7 +993,8 @@ void GateWindow::setDarkTheme(bool dark) {
 }
 
 void GateWindow::wireController() {
-    connect(controller_, &st::host::AppController::stateChanged, this,
+    auto* connection = controller_->connectionController();
+    connect(connection, &st::host::ConnectionController::stateChanged, this,
             [this](const QString& status) {
                 appendLog(QStringLiteral("状态"), status);
                 refreshControllerState();
@@ -1040,11 +1043,11 @@ void GateWindow::wireController() {
                 tray_->showMessage(QStringLiteral("SimpleTouch · 屏幕时间"), body,
                                    QSystemTrayIcon::Information, 4000);
             });
-    connect(controller_, &st::host::AppController::linkEnded, this,
+    connect(connection, &st::host::ConnectionController::linkEnded, this,
             [this](const QString& reason) {
                 appendLog(QStringLiteral("断开"), reason);
             });
-    connect(controller_, &st::host::AppController::errorOccurred, this,
+    connect(connection, &st::host::ConnectionController::errorOccurred, this,
             [this](const QString& message) {
                 appendLog(QStringLiteral("错误"), message);
             });
@@ -1056,11 +1059,11 @@ void GateWindow::wireController() {
                                         : QStringLiteral("剪贴板: 不可用 (%1)").arg(error);
                 appendLog(QStringLiteral("剪贴板"), text);
             });
-    connect(controller_, &st::host::AppController::lanStatusChanged, this,
+    connect(connection, &st::host::ConnectionController::lanStatusChanged, this,
             [this]() { refreshLanUi(); });
-    connect(controller_, &st::host::AppController::lanDevicesChanged, this,
+    connect(connection, &st::host::ConnectionController::lanDevicesChanged, this,
             [this]() { refreshLanUi(); });
-    connect(controller_, &st::host::AppController::transportChanged, this,
+    connect(connection, &st::host::ConnectionController::transportChanged, this,
             [this](const QString& transport) {
                 const QString display = transport == QStringLiteral("lan")
                                             ? QStringLiteral("局域网 TCP")
@@ -1081,11 +1084,12 @@ void GateWindow::wireController() {
 
 void GateWindow::refreshControllerState() {
     if (controller_ == nullptr) return;
-    const auto state = controller_->linkState();
+    auto* connection = controller_->connectionController();
+    const auto state = connection->linkState();
     const bool connected = state == st::host::LinkState::Connected;
-    const QString transport = controller_->activeTransport() == QStringLiteral("lan")
+    const QString transport = connection->activeTransport() == QStringLiteral("lan")
                                   ? QStringLiteral("局域网 TCP")
-                                  : (controller_->activeTransport() == QStringLiteral("bt")
+                                  : (connection->activeTransport() == QStringLiteral("bt")
                                          ? QStringLiteral("蓝牙 RFCOMM")
                                          : QString());
     QString state_text = QStringLiteral("未连接");
@@ -1106,7 +1110,7 @@ void GateWindow::refreshControllerState() {
     }
     if (connectionPage_ != nullptr) connectionPage_->refreshState();
     if (chatPage_ != nullptr) {
-        chatPage_->setLinkReady(!controller_->activeTransport().isEmpty());
+        chatPage_->setLinkReady(!connection->activeTransport().isEmpty());
     }
 }
 

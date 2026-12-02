@@ -123,7 +123,7 @@ st_protocol/    Qt-free 协议：constants/messages/codec/frame_reader/text_spli
 st_transport/   RFCOMM、TCP、FrameWriter（Control/Realtime/Interactive/Bulk）
 st_domain/      CoreExecutor、Session、InjectWorker、HotkeyMap、AgentSettings、领域服务
 st_platform/    Windows SendInput/剪贴板/任务栏/音频捕获解码/文件夹/COM 路由探针
-st_host/        AppController、LinkRunner、LAN server/auth、音频/麦克风服务
+st_host/        AppController 装配根 + Connection/Clipboard/Settings/Files/Tile/ScreenTime/Chat 门面
 st_ui/          Qt Widgets 壳层 + UIA 脚本
 st_cli/         CLI 与硬件探针
 st_tests/       doctest 单测、fuzz、可选浸泡
@@ -139,6 +139,9 @@ LICENSES/       LGPL-3.0、ViGEmClient MIT
   麦克风只投递消息。
 - **有界 QoS**：四条发送车道，Control 优先，Realtime 软队列，Interactive/Bulk 有界 +
   完成回调节流；从不依赖 `bytesToWrite()`。
+- **Host 门面**：AppController 只负责服务装配与长期对象；连接/LAN 状态机在
+  ConnectionController，剪贴板/设置/共享文件/磁贴/屏幕时间/聊天各自独立门面，
+  UI 页面依赖窄接口而非装配根。
 - **协议**：70 消息/85 向量；未知类型丢弃；caps 动态（Gamepad/Audio/Mic 依能力出现）。
 - **消息中心（0.40.0 P1）**：SQLite `messages.db`（独立 DB 线程，schema v1）、
   MessageService（文本分片/UTF-8/送达）、AttachmentTransferService（队列 8+单传输+purpose）、

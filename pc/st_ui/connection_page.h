@@ -15,7 +15,7 @@ class QTableWidget;
 class QTimer;
 
 namespace st::host {
-class AppController;
+class ConnectionController;
 }
 
 namespace st::ui {
@@ -29,7 +29,7 @@ public:
     using NavigateCallback = std::function<void(int page_index)>;
     using LanChangedCallback = std::function<void()>;
 
-    explicit ConnectionPage(st::host::AppController* controller, LogCallback log,
+    explicit ConnectionPage(st::host::ConnectionController* controller, LogCallback log,
                             NotifyCallback notify, NavigateCallback navigate,
                             LanChangedCallback lan_changed, QWidget* parent = nullptr);
 
@@ -52,7 +52,7 @@ private:
     void onConnected(const QString& peer, std::uint32_t caps);
     void onGaveUp(const QString& reason);
 
-    st::host::AppController* controller_ = nullptr;
+    st::host::ConnectionController* controller_ = nullptr;
     LogCallback log_;
     NotifyCallback notify_;
     NavigateCallback navigate_;
