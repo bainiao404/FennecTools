@@ -21,6 +21,7 @@
 #include "st/domain/config/hotkey_map.h"
 #include "st/domain/audio/audio_session.h"
 #include "st/domain/clipboard/clipboard_session.h"
+#include "st/domain/input/input_session.h"
 #include "st/domain/core_executor.h"
 #include "st/domain/attachments/attachment_transfer_service.h"
 #include "st/domain/folders/folder_session.h"
@@ -54,7 +55,7 @@ public:
     ~Session() override;
 
     void setMoveScale(double scale);
-    [[nodiscard]] double moveScale() const noexcept { return move_scale_; }
+    [[nodiscard]] double moveScale() const noexcept;
 
     // Core thread: stable conversation identity (BT address / LAN pcId) and fallback name.
     // Must be set before start(); the HELLO name refines the display name.
@@ -134,12 +135,7 @@ private:
 
     CoreExecutor& core_;
     IMessageSender& sender_;
-    InjectWorker& injector_;
-    const HotkeyMap* hotkeys_;      // owned by the host; outlives the session
-    const IGamepad* gamepad_;       // owned by the host; outlives the session
     ITaskbarPort* taskbar_;         // owned by the host; outlives the session
-    std::vector<std::uint8_t> pending_text_;
-    double move_scale_ = 1.0;
     CoreExecutor::TimerId handshake_timer_ = 0;
     CoreExecutor::TimerId heartbeat_timer_ = 0;
     bool heartbeat_enabled_ = false;
@@ -157,6 +153,7 @@ private:
     std::uint32_t peer_caps_ = 0;
     std::optional<st::protocol::LanInfo> lan_info_;
 
+    std::unique_ptr<InputSession> input_session_;
     std::unique_ptr<ClipboardSession> clipboard_session_;
     std::unique_ptr<AudioSession> audio_session_;
 

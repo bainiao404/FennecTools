@@ -32,12 +32,6 @@ constexpr std::uint32_t kDefaultCaps =
 
 constexpr std::chrono::milliseconds kHandshakeTimeout{5000};
 constexpr std::chrono::milliseconds kControlRetryDelay{20};
-constexpr int kGamepadTapHoldMs = 30;
-
-int scale_delta(std::int16_t delta, double scale) {
-    const auto scaled = static_cast<int>(std::lround(static_cast<double>(delta) * scale));
-    return std::clamp(scaled, -32768, 32767);
-}
 
 }  // namespace
 
@@ -49,12 +43,10 @@ Session::Session(CoreExecutor& core, IMessageSender& sender,
     : QObject(parent),
       core_(core),
       sender_(sender),
-      injector_(injector),
-      hotkeys_(hotkeys),
-      gamepad_(gamepad),
       taskbar_(taskbar) {
+    input_session_ = std::make_unique<InputSession>(injector, hotkeys, gamepad);
     clipboard_session_ = std::make_unique<ClipboardSession>(
-        core_, sender_, injector_, clipboard,
+        core_, sender_, injector, clipboard,
         [this](const st::protocol::Message& message) { sendControl(message); });
     clipboard_session_->on_push_started = [this](QString kind, int bytes) {
         emit clipboardPushStarted(std::move(kind), bytes);
@@ -170,7 +162,13 @@ Session::~Session() {
     }
 }
 
-void Session::setMoveScale(double scale) { move_scale_ = std::clamp(scale, 0.1, 3.0); }
+void Session::setMoveScale(double scale) {
+    if (input_session_ != nullptr) input_session_->setMoveScale(scale);
+}
+
+double Session::moveScale() const noexcept {
+    return input_session_ != nullptr ? input_session_->moveScale() : 1.0;
+}
 
 void Session::setPeerIdentity(const QString& peer_key, const QString& peer_name) {
     peer_key_ = peer_key.trimmed();
@@ -301,14 +299,13 @@ void Session::start(const QString& local_name, std::uint32_t caps) {
     closed_ = false;
     started_ = true;
     handshake_done_ = false;
-    pending_text_.clear();
+    if (input_session_ != nullptr) input_session_->reset();
     if (clipboard_session_ != nullptr) clipboard_session_->reset();
     peer_caps_ = 0;
     if (taskbar_ != nullptr) taskbar_->setSessionActive(false);
     if (folder_session_ != nullptr) folder_session_->setSessionActive(false);
     if (folder_sync_ != nullptr) folder_sync_->setSessionActive(false);
     if (tile_session_ != nullptr) tile_session_->reset();
-    moves_ = buttons_ = keys_ = 0;
     if (audio_session_ != nullptr) audio_session_->reset();
 
     auto effective_caps = caps == 0 ? kDefaultCaps : caps;
@@ -318,7 +315,7 @@ void Session::start(const QString& local_name, std::uint32_t caps) {
     if (audio_session_ != nullptr && audio_session_->micAvailable()) {
         effective_caps |= st::protocol::caps::Mic;
     }
-    if (gamepad_ != nullptr && gamepad_->available()) {
+    if (input_session_ != nullptr && input_session_->gamepadAvailable()) {
         effective_caps |= st::protocol::caps::Gamepad | st::protocol::caps::GamepadBtn |
                           st::protocol::caps::GamepadAxis;
     }
@@ -561,50 +558,23 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
         return;
     }
     if (const auto* move = std::get_if<st::protocol::MouseMove>(&message)) {
-        injector_.mouseMove(scale_delta(move->dx, move_scale_),
-                            scale_delta(move->dy, move_scale_));
-        ++moves_;
-        if (moves_ == 1 || moves_ % 100 == 0) {
-            qInfo() << "[session] MOUSE_MOVE count=" << moves_ << "last=" << move->dx
-                    << move->dy;
-        }
+        if (input_session_ != nullptr) input_session_->handleMouseMove(*move);
         return;
     }
     if (const auto* button = std::get_if<st::protocol::MouseButton>(&message)) {
-        injector_.mouseButton(button->button,
-                              button->action == st::protocol::press_action::Down);
-        ++buttons_;
-        qInfo() << "[session] MOUSE_BUTTON" << button->button << "action=" << button->action;
+        if (input_session_ != nullptr) input_session_->handleMouseButton(*button);
         return;
     }
     if (const auto* scroll = std::get_if<st::protocol::MouseScroll>(&message)) {
-        injector_.mouseScroll(scroll->dx, scroll->dy);
+        if (input_session_ != nullptr) input_session_->handleMouseScroll(*scroll);
         return;
     }
     if (const auto* key = std::get_if<st::protocol::Key>(&message)) {
-        injector_.keyPress(key->code, key->action == st::protocol::press_action::Down,
-                           key->mods);
-        ++keys_;
-        if (keys_ <= 10) qInfo() << "[session] KEY code=0x" << Qt::hex << key->code;
+        if (input_session_ != nullptr) input_session_->handleKey(*key);
         return;
     }
     if (const auto* text = std::get_if<st::protocol::Text>(&message)) {
-        pending_text_.insert(pending_text_.end(), text->data.begin(), text->data.end());
-        if (pending_text_.size() > 1024 * 1024) {
-            qWarning() << "[session] TEXT accumulation exceeded 1MiB; dropping";
-            pending_text_.clear();
-            return;
-        }
-        if (text->fin) {
-            const auto qtext = QString::fromUtf8(
-                reinterpret_cast<const char*>(pending_text_.data()),
-                static_cast<qsizetype>(pending_text_.size()));
-            pending_text_.clear();
-            std::u16string units(reinterpret_cast<const char16_t*>(qtext.utf16()),
-                                 static_cast<std::size_t>(qtext.size()));
-            injector_.text(std::move(units));
-            qInfo().noquote() << "[session] TEXT injected:" << qtext.size() << "chars";
-        }
+        if (input_session_ != nullptr) input_session_->handleText(*text);
         return;
     }
     if (const auto* clipboard = std::get_if<st::protocol::ClipboardSet>(&message)) {
@@ -647,54 +617,23 @@ void Session::handleFrame(st::protocol::ParsedFrame frame) {
         return;
     }
     if (const auto* hotkey = std::get_if<st::protocol::Hotkey>(&message)) {
-        const HotkeyPreset* preset =
-            hotkeys_ == nullptr ? nullptr : hotkeys_->find(hotkey->preset_id);
-        if (preset == nullptr) {
-            qWarning() << "[session] HOTKEY unknown presetId=" << hotkey->preset_id
-                       << "(compat: ignored)";
-            return;
-        }
-        qInfo().noquote() << "[session] HOTKEY presetId=" << hotkey->preset_id
-                          << "→" << QString::fromStdString(preset->name) << "vk=0x"
-                          << QString::number(preset->vk, 16) << "mods=0x"
-                          << QString::number(preset->mods, 16);
-        injector_.tapKey(preset->vk, preset->mods, preset->hold_ms);
+        if (input_session_ != nullptr) input_session_->handleHotkey(*hotkey);
         return;
     }
     if (const auto* keys = std::get_if<st::protocol::HotkeyKeys>(&message)) {
-        std::vector<InjectWorker::HotkeyStep> steps;
-        steps.reserve(keys->steps.size());
-        QStringList description;
-        for (const auto& step : keys->steps) {
-            steps.push_back(InjectWorker::HotkeyStep{step.mods, step.vk});
-            description << QStringLiteral("mods=0x%1 vk=0x%2")
-                               .arg(step.mods, 2, 16, QLatin1Char('0'))
-                               .arg(step.vk, 4, 16, QLatin1Char('0'));
-        }
-        qInfo().noquote() << "[session] HOTKEY_KEYS count=" << steps.size() << "["
-                          << description.join(QStringLiteral(" → ")) << "]";
-        injector_.hotkeySequence(std::move(steps), kHotkeyKeysHoldMs,
-                                 kHotkeyKeysStepGapMs);
+        if (input_session_ != nullptr) input_session_->handleHotkeyKeys(*keys);
         return;
     }
     if (const auto* tap = std::get_if<st::protocol::GamepadTap>(&message)) {
-        qInfo() << "[session] GAMEPAD_TAP button=0x" << Qt::hex << tap->button;
-        injector_.gamepadTap(tap->button, kGamepadTapHoldMs);
+        if (input_session_ != nullptr) input_session_->handleGamepadTap(*tap);
         return;
     }
     if (const auto* button = std::get_if<st::protocol::GamepadBtn>(&message)) {
-        qInfo() << "[session] GAMEPAD_BTN button=0x" << Qt::hex << button->button
-                << (button->down ? "down" : "up");
-        injector_.gamepadButton(button->button, button->down);
+        if (input_session_ != nullptr) input_session_->handleGamepadButton(*button);
         return;
     }
     if (const auto* axis = std::get_if<st::protocol::GamepadAxis>(&message)) {
-        injector_.gamepadAxis(axis->x, axis->y);
-        ++gamepad_axes_;
-        if (gamepad_axes_ == 1 || gamepad_axes_ % 100 == 0) {
-            qInfo() << "[session] GAMEPAD_AXIS count=" << gamepad_axes_ << "x=" << axis->x
-                    << "y=" << axis->y;
-        }
+        if (input_session_ != nullptr) input_session_->handleGamepadAxis(*axis);
         return;
     }
     if (const auto* bye = std::get_if<st::protocol::Bye>(&message)) {
@@ -724,9 +663,7 @@ void Session::finish(const QString& reason) {
     if (folder_session_ != nullptr) folder_session_->setSessionActive(false);
     if (folder_sync_ != nullptr) folder_sync_->setSessionActive(false);
     if (tile_session_ != nullptr) tile_session_->reset();
-    const bool released = injector_.releaseAllAsync();
-    qInfo() << "[session] totals: moves=" << moves_ << "buttons=" << buttons_
-            << "keys=" << keys_ << "releaseAll=" << (released ? "queued" : "rejected");
+    if (input_session_ != nullptr) input_session_->releaseAll();
     qInfo().noquote() << "[session] closed:" << reason;
     emit closed(reason);
 }
