@@ -12,7 +12,6 @@
 
 #include <chrono>
 #include <cstdint>
-#include <deque>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -20,6 +19,7 @@
 #include <vector>
 
 #include "st/domain/config/hotkey_map.h"
+#include "st/domain/clipboard/clipboard_session.h"
 #include "st/domain/core_executor.h"
 #include "st/domain/attachments/attachment_transfer_service.h"
 #include "st/domain/folders/folder_session.h"
@@ -119,29 +119,7 @@ private:
     void sendLanInfo();
     void armHeartbeat();
 
-    // Clipboard sync (M2 text only). All on the core thread.
-    void onPhoneClipboardBytes(const std::vector<std::uint8_t>& data, bool fin);
-    void handleLocalClipboardText(std::string utf8);
-    void startClipboardPush();
-    void sendClipboardFrame(std::uint64_t generation);
-
-    // Clipboard images (M4): PC→phone CLIPBOARD_IMAGE + ACK, latest-wins.
-    void handleLocalClipboardImage(std::string png);
-    void startClipboardImagePush();
-    void sendClipboardImageFrame(std::uint64_t generation);
-    void onClipboardImageAck(std::uint32_t id, std::uint8_t result);
-
-    // Quick paste (M4): CLIPBOARD_PASTE → write clipboard → Ctrl+V → ACK.
-    struct PasteJob {
-        std::uint32_t id = 0;
-        std::uint8_t kind = 0;
-        std::string data;
-    };
-    void onPhoneClipboardPaste(const st::protocol::ClipboardPaste& message);
-    void startNextPaste();
-    void applyPaste(PasteJob job);
-    void ackPaste(std::uint32_t id, std::uint8_t result);
-
+    // Clipboard sync (M2/M4) lives in ClipboardSession.
     // Taskbar mirror (M4).
     void handleTaskbarSnapshot(std::vector<TaskbarItem> items);
     void handleTaskbarIcon(std::string icon_id, std::optional<std::string> png);
@@ -152,7 +130,6 @@ private:
     void handleAudioFrame(std::string aac);
     void handleAudioFailed(std::string error);
     void updateAudioSuspend();
-    void setClipboardImageBusy(bool busy);
     void sendAudioStop(std::uint8_t reason);
     void sendAudioConfig(AudioStreamInfo info, int attempt = 0);
     void resetAudioState();
@@ -174,7 +151,6 @@ private:
     IMessageSender& sender_;
     InjectWorker& injector_;
     const HotkeyMap* hotkeys_;      // owned by the host; outlives the session
-    IClipboardPort* clipboard_;     // owned by the host; outlives the session
     const IGamepad* gamepad_;       // owned by the host; outlives the session
     ITaskbarPort* taskbar_;         // owned by the host; outlives the session
     IAudioStreamPort* audio_;       // owned by the host; outlives the session
@@ -197,38 +173,8 @@ private:
 
     std::uint32_t peer_caps_ = 0;
     std::optional<st::protocol::LanInfo> lan_info_;
-    std::vector<std::uint8_t> pending_clipboard_;
-    std::string last_from_phone_text_;
-    std::string last_sent_text_;
-    bool clipboard_text_enabled_ = true;
-    bool clipboard_push_on_connect_ = true;
-    std::optional<std::string> pending_push_;
-    std::vector<std::vector<std::uint8_t>> push_frames_;
-    std::size_t push_index_ = 0;
-    std::uint64_t push_generation_ = 0;
-    bool pushing_ = false;
-    bool push_on_connect_done_ = false;
 
-    std::optional<std::string> pending_image_;
-    std::string image_png_;
-    std::size_t image_offset_ = 0;
-    std::uint32_t image_id_ = 0;
-    std::uint32_t inflight_image_id_ = 0;
-    std::uint64_t image_generation_ = 0;
-    bool image_pushing_ = false;
-    bool clipboard_image_busy_ = false;
-    bool clipboard_image_enabled_ = true;
-    std::size_t clipboard_image_max_bytes_ = 2u * 1024u * 1024u;
-    std::string last_sent_image_fingerprint_;
-    std::string last_from_phone_image_fingerprint_;
-
-    std::uint32_t paste_id_ = 0;
-    std::uint8_t paste_kind_ = 0;
-    std::uint32_t paste_total_ = 0;
-    std::uint32_t paste_rejected_id_ = 0;
-    std::vector<std::uint8_t> paste_buffer_;
-    std::deque<PasteJob> paste_queue_;
-    bool paste_busy_ = false;
+    std::unique_ptr<ClipboardSession> clipboard_session_;
 
     std::unique_ptr<AttachmentTransferService> attachments_;
     std::unique_ptr<MessageService> messages_;
