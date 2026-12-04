@@ -13,6 +13,7 @@ publish/
 # ===== Android / Gradle =====
 .gradle/
 build/
+.kotlin/
 local.properties
 .idea/
 *.iml
@@ -32,22 +33,10 @@ android/keystore/
 # ===== ZCode 会话本地产物（E2E 日志/截图，不入库）=====
 .zcode/
 
-# ===== UI 参考样板（Vue）=====
-design/*/node_modules/
-design/*/dist/
+# ===== 开发期归档（文档/样板/调试产物，仅本地 _dev 保留，不入库）=====
+_dev/
 
-# ===== tools/ 本地调试产物（截图 / UI dump / 临时进程文件）=====
-tools/*.png
-tools/*.xml
-tools/*.out
-tools/*.pid
-tools/*.txt
-tools/*.json
-tools/*.tar
-tools/*.bin
-tools/backup_*/
-tools/canvas_p55_backup/
-tools/com_probe*/
-tools/e2e_*/
-tools/p3_e2e/
-tools/settings_backup_*/
+# ===== 构建产物（单独排除，不迁入 _dev）=====
+node_modules/
+dist/
+.vite/

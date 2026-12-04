@@ -13,11 +13,9 @@ PC 端 Qt/C++ 实现（`st_*` 静态库 + `st_agent` CLI + `st_agent_ui` **九�
   音频镜像/驱动、麦克风、九页 UI。
 - **M7 硬化完成，GA 未闭合**：确定性 fuzz、120s 浸泡、50/50 重连、安全审计、便携 ZIP
   已完成；仍被 QtBluetooth 重连句柄增长、8h/24h 长跑、无签名证书、Win11 干净机未验阻断。
-  详见 [docs/m7-report.md](docs/m7-report.md)。
-- **UI 重构（2026-11-27）**：基础六页按 [../design/pc-ui-mockup](../design/pc-ui-mockup/)
-  MIUI 风格落地（224/76px 侧栏、SVG 图标、卡片/开关/滑杆、双列布局、浅/深色主题、
-  文件拖放发送）；0.40 新增消息页并保留「共享」页；UIA 与单测全绿。
-  详见 [docs/ui-restyle-report.md](docs/ui-restyle-report.md)。
+- **UI 重构（2026-11-27）**：基础六页按 MIUI 风格参考稿落地（224/76px 侧栏、SVG 图标、
+  卡片/开关/滑杆、双列布局、浅/深色主题、文件拖放发送）；0.40 新增消息页并保留「共享」页；
+  UIA 与单测全绿。
 
 - **双向文件夹同步（0.41.0）**：`st_domain/folders`（manifest 快照/扫描/写入沙箱/pull/push 原语）
   + `st_platform/folder_watcher`（每可写根一线程 `ReadDirectoryChangesW`）+ 共享页逐根
@@ -39,9 +37,7 @@ PC 端 Qt/C++ 实现（`st_*` 静态库 + `st_agent` CLI + `st_agent_ui` **九�
   `st_platform/input_stats_monitor`（键鼠聚合计数、逐键/128×72 网格热点、默认排除注入）、
   `st_host/screen_time`（`ScreenTimeService` + `screen_time.db` SQLite schema v4，60 s
   绝对快照）+ 自绘目标环/7 天/24 小时图/应用排行/输入统计/键盘与鼠标热图/限额/
-  连续使用提醒（默认关闭，按应用阈值）/详情弹层。V1 提醒不阻断；Android/协议零改动。设计
-  [../docs/screen-time-plan.md](../docs/screen-time-plan.md)、
-  验收 [../docs/screen-time-acceptance.md](../docs/screen-time-acceptance.md)。
+  连续使用提醒（默认关闭，按应用阈值）/详情弹层。V1 提醒不阻断；Android/协议零改动。
 
 测试：**233 cases / 9722 assertions**（`build.bat release --test`）。
 
@@ -128,8 +124,7 @@ st_ui/          Qt Widgets 壳层 + UIA 脚本
 st_cli/         CLI 与硬件探针
 st_tests/       doctest 单测、fuzz、可选浸泡
 third_party/    doctest (MIT)、ViGEmClient.dll (MIT)
-tools/          Phase-0 Qt POC（rfcomm/ui）与文本探针
-docs/           Phase-0/M1–M7 验收报告、发布说明
+docs/           版本发布说明
 LICENSES/       LGPL-3.0、ViGEmClient MIT
 ```
 
@@ -152,19 +147,11 @@ LICENSES/       LGPL-3.0、ViGEmClient MIT
 
 ## 文档
 
-- [../docs/README.md](../docs/README.md) —— 文档总索引（当前/历史归档）
-- [../design/pc-ui-mockup/](../design/pc-ui-mockup/) —— PC 端 MIUI 风格 Vue 3 视觉参考稿
-- [../docs/qt-rewrite-plan-v2.md](../docs/qt-rewrite-plan-v2.md) —— 架构、并发、QoS、验收计划
-- [docs/phase0-report.md](docs/phase0-report.md) —— Phase-0 门禁证据
-- [docs/m1-report.md](docs/m1-report.md) … [docs/m6-report.md](docs/m6-report.md) —— 里程碑报告
-- [docs/m7-report.md](docs/m7-report.md) —— 硬化/安全/打包与 GA 阻断项
-- [docs/ui-restyle-report.md](docs/ui-restyle-report.md) —— Qt 六页 MIUI 风格 UI 重构与 UIA 结果
+- [../docs/protocol.md](../docs/protocol.md) —— 协议规范
 - [docs/release-notes-0.40.0.md](docs/release-notes-0.40.0.md) —— 0.40.0 消息中心发布说明
 - [docs/release-notes-0.41.0.md](docs/release-notes-0.41.0.md) —— 0.41.0 双向文件夹同步发布说明
 - [docs/release-notes-0.42.0.md](docs/release-notes-0.42.0.md) —— 0.42.0 画布磁贴板发布说明
 - [docs/release-notes-0.44.0.md](docs/release-notes-0.44.0.md) —— 0.44.0 PC 屏幕时间发布说明
-
-- [../docs/protocol.md](../docs/protocol.md) —— 协议规范
 
 ## 已知限制
 

@@ -8,7 +8,7 @@ PC 声卡/麦克风、文件互传、任务栏镜像、共享文件夹、磁贴�
 | 端 | 技术栈 | 状态 |
 |----|--------|------|
 | Android | Kotlin / Compose / Gradle 多模块 | **0.42.0**：画布磁贴板（PC 编辑自由画布磁贴，手机只展示/点按），协议 v2.2 |
-| PC | C++20 / Qt 6.8.3 / CMake / MSVC | **0.42.0**：磁贴编辑器 + 协议 v2.2；M1–M7 完成；GA 仍被 8h/24h 长跑、签名、Win11 与 QtBluetooth 重连句柄问题阻断（详见 [pc/docs/m7-report.md](pc/docs/m7-report.md)） |
+| PC | C++20 / Qt 6.8.3 / CMake / MSVC | **0.42.0**：磁贴编辑器 + 协议 v2.2；M1–M7 完成；GA 仍被 8h/24h 长跑、签名、Win11 与 QtBluetooth 重连句柄问题阻断 |
 
 > 旧 .NET PC Agent 已冻结在 `net` 分支（最后一个 .NET 提交 `c98d00e`）。`main` 的 `pc/`
 > 是 Qt/C++ 新实现；两端线协议一致（v2.0），Android 无需改动。
@@ -98,32 +98,19 @@ package.bat
 
 ## 文档
 
-- [任务继承.md](任务继承.md) —— 新会话交接、当前状态、经验与任务清单（先读）
-- [docs/protocol.md](docs/protocol.md) —— 协议 v2.0 唯一权威来源（帧/消息/caps/分帧）
+- [docs/protocol.md](docs/protocol.md) —— 线协议 v2.2 唯一权威来源（帧/消息/caps/分帧；测试向量见 `docs/protocol/`）
 - [docs/pairing-guide.md](docs/pairing-guide.md) —— 配对与首连指南
-- **PC / Qt**
-  - [pc/README.md](pc/README.md) —— PC 构建、运行、测试、打包与目录
-  - [docs/qt-rewrite-plan-v2.md](docs/qt-rewrite-plan-v2.md) —— PC 重构架构/并发/QoS/验收计划
-  - [pc/docs/m7-report.md](pc/docs/m7-report.md) —— 硬化、fuzz/浸泡/重连/安全/打包与 GA 阻断项
-  - [pc/docs/release-notes-0.40.0.md](pc/docs/release-notes-0.40.0.md) —— 发布说明与已知限制
-  - [design/pc-ui-mockup](design/pc-ui-mockup/) —— PC 端 MIUI 风格 Vue 3 视觉参考稿（六页基础稿 + 设计规范；0.40 消息页、0.42 磁贴页以 Qt 实现为准）
-  - `pc/docs/m1-report.md … m6-report.md`、`phase0-report.md` —— 各里程碑验收证据
-- **方案（已确认）**
-  - [docs/message-channel-plan.md](docs/message-channel-plan.md) —— 双端「消息」页 + 文件传输并入设计 v0.3（协议 v2.0，决策已确认）
-- **Android**
-  - `docs/*-acceptance.md` —— 各版本验收（含 E2E/已知限制）
-  - `docs/*-plan.md` —— 画布/音频/局域网/麦克风等设计稿
-- [docs/README.md](docs/README.md) —— 文档索引、历史文档归档说明
+- [pc/README.md](pc/README.md) —— PC 构建、运行、测试、打包与目录
+- PC 发布说明：[0.44.0](pc/docs/release-notes-0.44.0.md)、[0.42.0](pc/docs/release-notes-0.42.0.md)、
+  [0.41.0](pc/docs/release-notes-0.41.0.md)、[0.40.0](pc/docs/release-notes-0.40.0.md)、
+  [0.39.0](pc/docs/release-notes-0.39.0.md)
 
 ## 仓库结构
 
 ```
 android/        Android 客户端（Kotlin/Compose）
 pc/             PC 客户端（Qt/C++；旧 .NET 见 net 分支）
-docs/           协议、配对、验收与方案
-design/         画布/UI 参考稿
-tools/          调试产物（部分未跟踪）
-任务继承.md      跨会话交接
+docs/           协议规范、配对指南与协议测试向量
 ```
 
 ## 当前已知限制
