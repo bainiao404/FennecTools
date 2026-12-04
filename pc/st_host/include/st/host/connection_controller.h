@@ -134,6 +134,8 @@ signals:
     void clipboardPushFinished(bool ok, QString detail);
     void clipboardPasteApplied(quint32 id, quint8 kind, quint8 result);
     void chatChanged(QString peer_key);
+    void chatAttachmentProgress(QString peer_key, quint64 message_id, qint64 bytes_done,
+                                qint64 total_bytes);
     /// 蓝牙链路已排定退避重连（attempt/delay/maxRetries 供 UI 显示剩余秒数）
     void retryScheduled(int attempt, int delayMs, int maxRetries);
     void retryCleared();

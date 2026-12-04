@@ -14,6 +14,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicInteger
+
+/** 非移动事件队列上限：正常输入远低于此值；满即说明链路/消费者严重阻塞。 */
+internal const val INPUT_QUEUE_CAPACITY = 256
 
 /**
  * InputChannel 的统一链路实现（0.37.0 P1 自 RfcommChannel 平移）：
@@ -24,7 +28,9 @@ import kotlinx.coroutines.launch
  * - PointerMove 只做增量累积（锁保护），由 16ms 定时循环合并发送（§4 数据流设计）；
  * - GamepadAxis 同走 16ms 循环的**最新值槽位**（0.23.0：状态帧合并限频 ≤62.5 帧/s，
  *   仅保留最新值、与上次已发值相同则跳过——丢旧保新，多摇杆组件并发安全）；
- * - 其余事件进内部队列，由单消费者协程按序发送（保证 down→up 等顺序）。
+ * - 其余事件进**有界**内部队列（[INPUT_QUEUE_CAPACITY]），由单消费者协程按序发送
+ *   （保证 down→up 等顺序）；链路阻塞导致队列满时丢弃新事件并计数，防止
+ *   历史 256MB/ANR 的无界堆积（M4 复盘）。
  */
 class LinkInputChannel(
     private val link: LinkConnection,
@@ -32,7 +38,8 @@ class LinkInputChannel(
 ) : InputChannel {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val queue = Channel<InputEvent>(Channel.UNLIMITED)
+    private val queue = Channel<InputEvent>(INPUT_QUEUE_CAPACITY)
+    private val dropped = AtomicInteger(0)
     private val lock = Any()
     private var accX = 0f
     private var accY = 0f
@@ -95,8 +102,7 @@ class LinkInputChannel(
     }
 
     override fun send(event: InputEvent) {
-        // 通道已死（发送失败/已关闭）时丢弃事件：消费者不在了，UNLIMITED 队列只会
-        // 无限堆积（M4 复盘：手势层一个死循环曾借此把堆撑到 256MB 触发 ANR）
+        // 通道已死（发送失败/已关闭）时丢弃事件，避免消费者不在时继续堆积。
         if (!running) return
         when (event) {
             is InputEvent.PointerMove -> synchronized(lock) {
@@ -108,9 +114,18 @@ class LinkInputChannel(
                 pendingAxisY = event.y
                 pendingAxis = true
             }
-            else -> queue.trySend(event)
+            else -> {
+                val result = queue.trySend(event)
+                if (result.isFailure) {
+                    if (result.isClosed) running = false
+                    else dropped.incrementAndGet()
+                }
+            }
         }
     }
+
+    /** 队列满丢弃的事件数（诊断用；正常情况下恒 0）。 */
+    val droppedEventCount: Int get() = dropped.get()
 
     private suspend fun dispatch(event: InputEvent) {
         when (event) {

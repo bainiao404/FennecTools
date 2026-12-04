@@ -4,6 +4,10 @@ import android.app.Application
 import android.widget.Toast
 import com.simpletouch.designsystem.MiThemeMode
 import com.simpletouch.designsystem.MiThemeModeProvider
+import com.simpletouch.feature.workspace.FolderThumbStore
+import com.simpletouch.feature.workspace.TaskbarIconStore
+import com.simpletouch.feature.workspace.TileBoardController
+import com.simpletouch.feature.workspace.TileIconStore
 import com.simpletouch.protocol.InputEvent
 import com.simpletouch.protocol.ProtocolConsts
 

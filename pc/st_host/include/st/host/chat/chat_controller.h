@@ -45,6 +45,10 @@ public:
     bool sendAttachment(const QString& peer_key, const QString& path,
                         const QString& caption = {}, QString* error = nullptr);
 
+    // 0.46.0: transient attachment progress (not persisted). Emits attachmentProgress.
+    void onAttachmentProgress(const QString& peer_key, std::uint64_t message_id,
+                              qint64 bytes_done, qint64 total_bytes);
+
     // Called on the UI thread when a live session reports chat activity. Emits list/thread
     // refreshes and at most one notification per unseen inbound message id.
     void onPeerActivity(const QString& peer_key);
@@ -54,6 +58,7 @@ signals:
     void messagesChanged(QString peer_key);
     void messageReceived(QString peer_key, QString peer_name, QString preview);
     void errorOccurred(QString message);
+    void attachmentProgress(QString peer_key, quint64 message_id, int percent);
 
 private:
     st::domain::MessageRepository& repository_;

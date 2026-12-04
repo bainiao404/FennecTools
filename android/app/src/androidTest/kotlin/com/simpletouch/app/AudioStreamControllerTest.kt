@@ -7,6 +7,7 @@ import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.simpletouch.feature.audio.AudioPhase
+import com.simpletouch.feature.audio.AudioStreamController
 import com.simpletouch.feature.audio.AudioUiState
 import com.simpletouch.protocol.ProtocolConsts
 import com.simpletouch.protocol.StMessage

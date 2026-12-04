@@ -286,6 +286,9 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
             &AppController::chatChanged, Qt::QueuedConnection);
     connect(connection_controller_.get(), &ConnectionController::chatChanged,
             chat_controller_.get(), &ChatController::onPeerActivity, Qt::QueuedConnection);
+    connect(connection_controller_.get(), &ConnectionController::chatAttachmentProgress,
+            chat_controller_.get(), &ChatController::onAttachmentProgress,
+            Qt::QueuedConnection);
 
     qInfo().noquote() << "[host] config dir:" << config_dir_ << "hotkeys:" << hotkeys_.size()
                       << "gamepad:" << (gamepad_->available() ? "ready" : "unavailable")

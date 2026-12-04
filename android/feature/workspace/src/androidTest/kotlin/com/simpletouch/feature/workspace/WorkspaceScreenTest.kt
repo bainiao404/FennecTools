@@ -223,6 +223,7 @@ class WorkspaceScreenTest {
         editing: Boolean = false,
         drafts: CopyOnWriteArrayList<LayoutScheme>? = null,
         scheme: LayoutScheme = scheme(),
+        customHotkeys: List<CustomHotkey> = customs,
         sounds: List<ResourceItem> = emptyList(),
         globalSoundVolume: Float = 1f,
         // 触发反馈（0.18.0）：单回调记录列表（音效+震动两通道一并透传）
@@ -286,7 +287,7 @@ class WorkspaceScreenTest {
                         caps = caps,
                         scheme = currentScheme,
                         editing = editing,
-                        customHotkeys = customs,
+                        customHotkeys = customHotkeys,
                         touchpad = { mod ->
                             if (realTouchpad) {
                                 TouchpadGestureArea(
@@ -539,6 +540,31 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(customTag(CUSTOM_ID)).performClick()
         val event = channel.events[0] as InputEvent.HotkeyKeys
         assertEquals(listOf(HotkeyStep(0, 0x41)), event.steps)
+    }
+
+    @Test
+    fun runMode_自定义鼠标键点按按步骤顺序发送鼠标事件() {
+        val channel = RecordingChannel()
+        val mouseCustoms = listOf(
+            CustomHotkey(
+                CUSTOM_ID, "左键+滚轮上",
+                listOf(
+                    HotkeyStep(0, CustomMouseKeys.LEFT),
+                    HotkeyStep(0, CustomMouseKeys.WHEEL_UP),
+                ),
+            ),
+        )
+        setContent(channel, CAPS_FULL, customHotkeys = mouseCustoms)
+        composeRule.onNodeWithTag(customTag(CUSTOM_ID)).performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            listOf(
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.LEFT, down = true),
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.LEFT, down = false),
+                InputEvent.PointerScroll(0, 1),
+            ),
+            channel.events.toList(),
+        )
     }
 
     @Test

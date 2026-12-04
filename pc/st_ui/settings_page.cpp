@@ -13,6 +13,7 @@
 #include <QListWidgetItem>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
@@ -511,6 +512,43 @@ SettingsPage::SettingsPage(st::host::SettingsController* controller, LogCallback
     }
     right_layout->addWidget(lan_card);
     right_layout->addSpacing(10);
+
+    // Window / background mode: UI preference only, kept next to the theme setting
+    // in QSettings("SimpleTouch", "AgentUi"). Gate mode has no AppController.
+    if (controller_ != nullptr) {
+        right_layout->addWidget(makeGroupHeader(content, QStringLiteral("窗口与后台")));
+        auto* window_card = makeCard(content);
+        auto* window_layout = new QVBoxLayout(window_card);
+        window_layout->setContentsMargins(18, 10, 18, 12);
+        window_layout->setSpacing(6);
+        auto* background_check = new QCheckBox(
+            QStringLiteral("关闭窗口时进入后台（释放界面内存）"), window_card);
+        background_check->setObjectName(QStringLiteral("backgroundOnCloseCheck"));
+        background_check->setAccessibleName(
+            QStringLiteral("关闭窗口时进入后台，释放界面内存"));
+        QSettings ui_settings(QSettings::IniFormat, QSettings::UserScope,
+                              QStringLiteral("SimpleTouch"), QStringLiteral("AgentUi"));
+        {
+            const QSignalBlocker block(background_check);
+            background_check->setChecked(
+                ui_settings.value(QStringLiteral("backgroundOnClose"), true).toBool());
+        }
+        connect(background_check, &QCheckBox::toggled, this, [](bool checked) {
+            QSettings settings(QSettings::IniFormat, QSettings::UserScope,
+                               QStringLiteral("SimpleTouch"), QStringLiteral("AgentUi"));
+            settings.setValue(QStringLiteral("backgroundOnClose"), checked);
+        });
+        window_layout->addWidget(background_check);
+        auto* background_hint = new QLabel(
+            QStringLiteral("关闭后 X 将直接退出程序；进入后台时服务继续运行，"
+                           "可从托盘重新打开主窗口。"),
+            window_card);
+        background_hint->setObjectName(QStringLiteral("rowSub"));
+        background_hint->setWordWrap(true);
+        window_layout->addWidget(background_hint);
+        right_layout->addWidget(window_card);
+        right_layout->addSpacing(10);
+    }
 
     // Config file
     right_layout->addWidget(makeGroupHeader(content, QStringLiteral("配置文件")));

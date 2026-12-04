@@ -2,6 +2,7 @@
 
 #include <QFileInfo>
 
+#include <algorithm>
 #include <utility>
 
 namespace st::host {
@@ -41,6 +42,15 @@ QVector<st::domain::ChatMessage> ChatController::messages(const QString& peer_ke
         }
     }
     return messages;
+}
+
+void ChatController::onAttachmentProgress(const QString& peer_key,
+                                           std::uint64_t message_id, qint64 bytes_done,
+                                           qint64 total_bytes) {
+    if (message_id == 0 || total_bytes <= 0) return;
+    const int percent = static_cast<int>(
+        std::clamp<qint64>(bytes_done, 0, total_bytes) * 100 / total_bytes);
+    emit attachmentProgress(peer_key, message_id, percent);
 }
 
 void ChatController::markSeen(const QString& peer_key) {

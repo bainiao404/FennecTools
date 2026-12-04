@@ -214,6 +214,10 @@ void Session::handleAttachmentEvent(const AttachmentEvent& event) {
         qInfo().noquote() << "[chat] attachment" << event.file_name << event.bytes_done
                           << "/" << event.total_bytes << "state="
                           << static_cast<int>(event.state) << event.error;
+        if (event.total_bytes > 0) {
+            emit chatAttachmentProgress(peer_key_, event.message_id, event.bytes_done,
+                                        event.total_bytes);
+        }
         if (update.changed || update.ack.has_value()) emit chatChanged(peer_key_);
     } else {
         emit fileTransferProgress(

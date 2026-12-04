@@ -57,6 +57,12 @@ object MiIcons {
     // 0.40.0 消息中心
     @DrawableRes val Chat: Int = R.drawable.ic_mi_chat
     @DrawableRes val ArrowLeft: Int = R.drawable.ic_mi_arrow_left
+    // 0.46.0 消息页：搜索/更多/失败/重试/双勾
+    @DrawableRes val Search: Int = R.drawable.ic_mi_search
+    @DrawableRes val More: Int = R.drawable.ic_mi_more
+    @DrawableRes val Alert: Int = R.drawable.ic_mi_alert
+    @DrawableRes val Refresh: Int = R.drawable.ic_mi_refresh
+    @DrawableRes val Checks: Int = R.drawable.ic_mi_checks
 }
 
 /**

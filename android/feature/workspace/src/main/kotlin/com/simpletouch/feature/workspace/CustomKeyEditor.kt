@@ -28,6 +28,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -37,9 +38,21 @@ import com.simpletouch.protocol.HotkeyStep
 import com.simpletouch.protocol.ProtocolConsts
 
 /**
+ * 自定义键编辑器 testTag（androidTest 定位）：名称输入/保存按钮/各步骤「选择键位」按钮。
+ */
+const val CUSTOM_KEY_NAME_TAG = "custom_key_name"
+const val CUSTOM_KEY_SAVE_TAG = "custom_key_save"
+const val CUSTOM_KEY_PICK_BTN_PREFIX = "custom_key_pick_btn_"
+
+/** 键位 chip testTag 前缀（完整 tag=前缀 + VK；androidTest 精确点选，避开分组标题模糊匹配）。 */
+const val CUSTOM_KEY_VK_CHIP_PREFIX = "custom_key_vk_"
+
+/**
  * 自定义快捷键编辑弹窗（0.7.0；0.18.0 自 feature/hotkeys 迁入 workspace——画布「新建/
  * 编辑自定义按键」与其唯一消费方同模块，feature/hotkeys 随之退役）：
  * 标签 + 多步键序（每步=修饰键 FilterChip + 分组键位选择）。
+ * 0.45.0：键位目录追加「鼠标按键 / 滚轮」两组（[CustomMouseKeys]）——鼠标步骤使用
+ * 本地保留 VK，触发时转换为 MOUSE_BUTTON/MOUSE_SCROLL，不使用修饰键（选中即清除并隐藏）。
  * [initial]=null 为新建；[onDelete] 仅编辑态提供。保存回调交上层持久化（SettingsStore.upsert）。
  */
 @OptIn(ExperimentalLayoutApi::class)
@@ -91,7 +104,7 @@ fun HotkeyEditorDialog(
                     label = { Text("按钮名称") },
                     placeholder = { Text("如：打开运行") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag(CUSTOM_KEY_NAME_TAG),
                 )
 
                 if (previewSteps.isNotEmpty()) {
@@ -110,12 +123,21 @@ fun HotkeyEditorDialog(
                         total = steps.size,
                         onModsToggle = { bit ->
                             steps = steps.mapIndexed { i, s ->
-                                if (i == index) s.copy(mods = s.mods xor bit) else s
+                                if (i == index && !CustomMouseKeys.isMouseVk(s.vk ?: 0)) {
+                                    s.copy(mods = s.mods xor bit)
+                                } else {
+                                    s
+                                }
                             }
                         },
                         onVkSelect = { vk ->
                             steps = steps.mapIndexed { i, s ->
-                                if (i == index) s.copy(vk = vk) else s
+                                if (i == index) {
+                                    // 鼠标动作不使用修饰键（0.45.0）：选中即清除
+                                    s.copy(vk = vk, mods = if (CustomMouseKeys.isMouseVk(vk)) 0 else s.mods)
+                                } else {
+                                    s
+                                }
                             }
                             expandedStep = -1
                         },
@@ -172,8 +194,21 @@ fun HotkeyEditorDialog(
                     Spacer(modifier = Modifier.weight(1f))
                     TextButton(onClick = onDismiss) { Text("取消") }
                     Button(
-                        onClick = { onSave(label.trim(), steps.map { HotkeyStep(it.mods, it.vk!!) }) },
+                        onClick = {
+                            onSave(
+                                label.trim(),
+                                steps.map {
+                                    val vk = it.vk!!
+                                    // 兜底：鼠标步骤不落修饰键（0.45.0）
+                                    HotkeyStep(
+                                        if (CustomMouseKeys.isMouseVk(vk)) 0 else it.mods,
+                                        vk,
+                                    )
+                                },
+                            )
+                        },
                         enabled = complete,
+                        modifier = Modifier.testTag(CUSTOM_KEY_SAVE_TAG),
                     ) {
                         Text("保存")
                     }
@@ -201,6 +236,7 @@ private fun StepCard(
     onMoveDown: () -> Unit,
 ) {
     Card(modifier = Modifier.fillMaxWidth()) {
+        val mouseKey = draft.vk?.let(CustomMouseKeys::isMouseVk) == true
         Column(
             modifier = Modifier.padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -217,24 +253,32 @@ private fun StepCard(
                 TextButton(onClick = onRemove, enabled = total > 1) { Text("删除") }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(
-                    "Ctrl" to ProtocolConsts.KeyMods.CTRL,
-                    "Shift" to ProtocolConsts.KeyMods.SHIFT,
-                    "Alt" to ProtocolConsts.KeyMods.ALT,
-                    "Win" to ProtocolConsts.KeyMods.META,
-                ).forEach { (name, bit) ->
-                    FilterChip(
-                        selected = draft.mods and bit != 0,
-                        onClick = { onModsToggle(bit) },
-                        label = { Text(name) },
-                    )
+            if (mouseKey) {
+                Text(
+                    "鼠标动作：单击 / 一格滚动，不使用修饰键",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "Ctrl" to ProtocolConsts.KeyMods.CTRL,
+                        "Shift" to ProtocolConsts.KeyMods.SHIFT,
+                        "Alt" to ProtocolConsts.KeyMods.ALT,
+                        "Win" to ProtocolConsts.KeyMods.META,
+                    ).forEach { (name, bit) ->
+                        FilterChip(
+                            selected = draft.mods and bit != 0,
+                            onClick = { onModsToggle(bit) },
+                            label = { Text(name) },
+                        )
+                    }
                 }
             }
 
             OutlinedButton(
                 onClick = onToggleExpand,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().testTag(CUSTOM_KEY_PICK_BTN_PREFIX + index),
             ) {
                 Text(draft.vk?.let { "主键：${HotkeyKeyCatalog.vkToLabel(it)}" } ?: "选择键位")
             }
@@ -252,6 +296,7 @@ private fun StepCard(
                                 selected = draft.vk == key.vk,
                                 onClick = { onVkSelect(key.vk) },
                                 label = { Text(key.label) },
+                                modifier = Modifier.testTag(CUSTOM_KEY_VK_CHIP_PREFIX + key.vk),
                             )
                         }
                     }
@@ -264,6 +309,8 @@ private fun StepCard(
 /**
  * 键位词表（Windows VK 码，与 HOTKEY_KEYS 线上编码一致）：编辑器分组选择 + 组合键标签生成。
  * 媒体键直接用 VK_* 码（VK 与 hotkeys.json 同语义，PC 零转换注入）。
+ * 0.45.0：末尾追加 [CustomMouseKeys] 的「鼠标按键 / 滚轮」组——这些保留 VK 只用于
+ * 手机端自定义键数据，发送时转换为 MOUSE_* 事件，不会进入 HOTKEY_KEYS。
  */
 object HotkeyKeyCatalog {
 
@@ -291,21 +338,26 @@ object HotkeyKeyCatalog {
                 KeyDef(0xB3, "播放/暂停"), KeyDef(0xB1, "上一曲"), KeyDef(0xB2, "下一曲"),
             ),
         ),
-    )
+    ) + CustomMouseKeys.GROUPED.map { (title, defs) ->
+        Group(title, defs.map { KeyDef(it.vk, it.label) })
+    }
 
     private val VK_TO_LABEL: Map<Int, String> =
         GROUPS.flatMap { it.keys }.associate { it.vk to it.label }
 
     fun vkToLabel(vk: Int): String = VK_TO_LABEL[vk] ?: "VK 0x%02X".format(vk)
 
-    /** 单步标签："Ctrl+Shift+S"；修饰键顺序固定 Ctrl→Shift→Alt→Win（与 PC 注入按下顺序一致）。 */
-    fun stepLabel(step: HotkeyStep): String = buildList {
-        if (step.mods and ProtocolConsts.KeyMods.CTRL != 0) add("Ctrl")
-        if (step.mods and ProtocolConsts.KeyMods.SHIFT != 0) add("Shift")
-        if (step.mods and ProtocolConsts.KeyMods.ALT != 0) add("Alt")
-        if (step.mods and ProtocolConsts.KeyMods.META != 0) add("Win")
-        add(vkToLabel(step.vk))
-    }.joinToString("+")
+    /** 单步标签："Ctrl+Shift+S"；鼠标动作忽略修饰键直接显示「左键/滚轮上」（0.45.0）。 */
+    fun stepLabel(step: HotkeyStep): String {
+        CustomMouseKeys.label(step.vk)?.let { return it }
+        return buildList {
+            if (step.mods and ProtocolConsts.KeyMods.CTRL != 0) add("Ctrl")
+            if (step.mods and ProtocolConsts.KeyMods.SHIFT != 0) add("Shift")
+            if (step.mods and ProtocolConsts.KeyMods.ALT != 0) add("Alt")
+            if (step.mods and ProtocolConsts.KeyMods.META != 0) add("Win")
+            add(vkToLabel(step.vk))
+        }.joinToString("+")
+    }
 
     /** 键序标签："Ctrl+S → Ctrl+P"。 */
     fun comboLabel(steps: List<HotkeyStep>): String = steps.joinToString(" → ") { stepLabel(it) }

@@ -8,7 +8,14 @@ import android.os.Looper
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import com.simpletouch.bluetooth.RfcommServer
+import com.simpletouch.feature.audio.AudioStreamController
+import com.simpletouch.feature.audio.MicStreamController
+import com.simpletouch.feature.clipboard.ClipboardController
+import com.simpletouch.feature.files.FileTransferController
 import com.simpletouch.feature.keyboard.KeyboardChannelHolder
+import com.simpletouch.feature.messages.ChatController
+import com.simpletouch.feature.workspace.FolderController
+import com.simpletouch.feature.workspace.TileBoardController
 import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.ProtocolConsts
 import com.simpletouch.protocol.StMessage
@@ -25,7 +32,7 @@ import java.util.Locale
  * M4：serverSocket 常驻——会话断开后自动继续监听等 PC 退避重连，仅用户点「停止监听」才关闭。
  * 状态用 Compose State 托管，回调统一经主线程 Handler 切换。
  */
-class SessionController(context: Context) {
+class SessionController(context: Context) : SessionPipelinePort {
 
     val status = mutableStateOf("未启动")
     val listening = mutableStateOf(false)
@@ -114,18 +121,8 @@ class SessionController(context: Context) {
 
             val old = activeLink
             if (old != null && old !== link) {
-                // 切换会话：旧链路的业务状态立即收尾（音频/麦克风/文件/文件夹/剪贴板）
-                taskbarIconBuffers.clear()
-                tileIconBuffers.clear()
-                tile.onDisconnected()
-                onTileSessionReset?.invoke()
-                folderThumbBuffers.clear()
-                folder.onDisconnected()
-                clipboard.onDisconnected()
-                fileTransfers.abort("切换连接通道")
-                chat.onDisconnected()
-                audio.onDisconnected()
-                mic.onDisconnected()
+                // 切换会话：旧链路的业务状态统一收尾（participants 一处注册）
+                pipeline.onSessionDown(SessionCloseReason.TRANSPORT_SWITCH)
                 if (old.kind == LinkKind.BLUETOOTH) {
                     log("局域网链路接入，切换蓝牙 → 局域网")
                     // PC 会发 BYE(5)；2s 未关闭则本地兜底关闭（旧 link 关闭不清新会话）
@@ -170,125 +167,8 @@ class SessionController(context: Context) {
                 }
                 return
             }
-            when (message) {
-                is StMessage.Hello -> {
-                    log("HELLO: ${message.name} ver=${message.version} caps=0x${Integer.toHexString(message.caps)}")
-                    chat.setPeer(peerKeyOf(link), message.name)
-                    val caps = Capabilities.fromMask(message.caps)
-                    mainHandler.post {
-                        peerCaps.value = caps
-                        KeyboardChannelHolder.caps = caps
-                    }
-                    if (caps.folderSync) sync.onConnected(link.kind)
-                    if (caps.tiles) tile.onConnected() else tile.onDisconnected()
-                }
-                is StMessage.Ready -> log("PC READY（注入器就绪）")
-                is StMessage.Ping -> {
-                    // 协议 §5：PING 自动回显 PONG（PC 端以此测 RTT/局域网心跳）
-                    try {
-                        link.send(StMessage.Pong(message.timestamp))
-                    } catch (e: Exception) {
-                        log("回 PONG 失败: ${e.message}")
-                    }
-                }
-                is StMessage.ClipboardSet, is StMessage.ClipboardImage -> clipboard.handleFrame(message)
-                is StMessage.MsgText, is StMessage.MsgDelivered, is StMessage.MsgTyping ->
-                    chat.handleFrame(message)
-                is StMessage.MsgFileOffer, is StMessage.MsgFileAccept, is StMessage.MsgFileData,
-                is StMessage.MsgFileCancel, is StMessage.MsgFileResult,
-                -> chat.attachments.handleFrame(message)
-                is StMessage.AudioCfg, is StMessage.AudioData, is StMessage.AudioStop ->
-                    audio.handleFrame(message)
-                is StMessage.AudioReq, is StMessage.AudioStat -> Unit // 仅手机→PC 方向
-                is StMessage.MicStat, is StMessage.MicStop -> mic.handleFrame(message)
-                is StMessage.MicReq, is StMessage.MicCfg, is StMessage.MicData -> Unit // 仅手机→PC 方向
-                is StMessage.TaskbarSync -> {
-                    mainHandler.post {
-                        taskbarItems.value = message.items
-                        log("TASKBAR_SYNC count=${message.items.size}")
-                    }
-                }
-                is StMessage.TaskbarIcon -> {
-                    val buffer = taskbarIconBuffers.getOrPut(message.iconId) { java.io.ByteArrayOutputStream() }
-                    buffer.write(message.data)
-                    if (message.fin) {
-                        taskbarIconBuffers.remove(message.iconId)
-                        val png = buffer.toByteArray()
-                        mainHandler.post {
-                            log("TASKBAR_ICON id=${message.iconId.take(8)}… bytes=${png.size}")
-                            onTaskbarIcon?.invoke(message.iconId, png)
-                        }
-                    }
-                }
-                is StMessage.TaskbarAction, is StMessage.TaskbarIconRequest -> Unit // 仅手机→PC 方向
-                is StMessage.TileSync -> tile.handleSync(message)
-                is StMessage.TileResult -> tile.handleResult(message)
-                is StMessage.TileIcon -> {
-                    if (message.error) {
-                        tileIconBuffers.remove(message.iconId)
-                        mainHandler.post {
-                            log("TILE_ICON ERROR id=${message.iconId.take(8)}…")
-                            onTileIconError?.invoke(message.iconId)
-                        }
-                    } else {
-                        val buffer = tileIconBuffers.getOrPut(message.iconId) {
-                            java.io.ByteArrayOutputStream()
-                        }
-                        if (message.total > ProtocolConsts.Tile.MAX_ICON_BYTES ||
-                            buffer.size() + message.data.size > message.total
-                        ) {
-                            tileIconBuffers.remove(message.iconId)
-                            log("TILE_ICON 超限丢弃 id=${message.iconId.take(8)}…")
-                        } else {
-                            buffer.write(message.data)
-                            if (message.fin && buffer.size() == message.total) {
-                                tileIconBuffers.remove(message.iconId)
-                                val png = buffer.toByteArray()
-                                mainHandler.post {
-                                    log("TILE_ICON id=${message.iconId.take(8)}… bytes=${png.size}")
-                                    onTileIcon?.invoke(message.iconId, png)
-                                }
-                            }
-                        }
-                    }
-                }
-                is StMessage.TileAction, is StMessage.TileIconRequest -> Unit // 仅手机→PC 方向
-                is StMessage.FolderSync, is StMessage.FolderList, is StMessage.FolderResult,
-                is StMessage.FolderPreview -> folder.handleFrame(message)
-                is StMessage.SyncBeginAck, is StMessage.SyncManifest, is StMessage.SyncHash,
-                is StMessage.SyncOpResult, is StMessage.SyncPullBegin, is StMessage.SyncFileAccept,
-                is StMessage.SyncFileData, is StMessage.SyncFileResult, is StMessage.SyncEnd,
-                is StMessage.SyncCancel, is StMessage.SyncChanged -> sync.handleFrame(message)
-                is StMessage.SyncBegin, is StMessage.SyncHashRequest, is StMessage.SyncMkdir,
-                is StMessage.SyncDelete, is StMessage.SyncPullRequest, is StMessage.SyncPushBegin -> Unit
-                is StMessage.FolderThumb -> {
-                    val buffer = folderThumbBuffers.getOrPut(message.thumbId) { java.io.ByteArrayOutputStream() }
-                    if (buffer.size() + message.data.size > ProtocolConsts.Folder.THUMB_MAX_BYTES) {
-                        folderThumbBuffers.remove(message.thumbId)
-                        log("FOLDER_THUMB 超限丢弃 id=${message.thumbId.take(8)}…")
-                    } else {
-                        buffer.write(message.data)
-                        if (message.fin) {
-                            folderThumbBuffers.remove(message.thumbId)
-                            val png = buffer.toByteArray()
-                            mainHandler.post {
-                                log("FOLDER_THUMB id=${message.thumbId.take(8)}… bytes=${png.size}")
-                                onFolderThumb?.invoke(message.thumbId, png)
-                            }
-                        }
-                    }
-                }
-                is StMessage.FolderListRequest, is StMessage.FolderAction,
-                is StMessage.FolderThumbRequest, is StMessage.FolderPreviewRequest -> Unit // 仅手机→PC 方向
-                is StMessage.ClipboardImageAck -> Unit // 仅手机→PC 方向（本侧发送）
-                is StMessage.ClipboardPaste -> Unit // 仅手机→PC 方向（本侧发送）
-                is StMessage.ClipboardPasteAck -> clipboard.handleFrame(message)
-                is StMessage.LanInfo -> onLanInfo?.invoke(message)
-                is StMessage.LanInfoRequest -> Unit // 仅手机→PC 方向（本侧发送）
-                is StMessage.Bye -> log("PC 优雅断开 (reason=${message.reason})")
-                is StMessage.Unknown -> Unit
-                else -> Unit
-            }
+            // S1：类型分发走注册表；未注册类型（含仅手机→PC 方向/Unknown）显式忽略。
+            pipeline.dispatch(link, message)
         }
 
         override fun onLinkClosed(link: LinkConnection, error: Exception?) {
@@ -297,23 +177,12 @@ class SessionController(context: Context) {
                 return
             }
             log("连接断开: ${error?.message ?: "对端正常关闭"}")
-            // 半包残留清理，防止跨会话污染
-            taskbarIconBuffers.clear()
-                tileIconBuffers.clear()
-                tile.onDisconnected()
-                onTileSessionReset?.invoke()
-            folderThumbBuffers.clear()
-            folder.onDisconnected()
-            sync.onDisconnected()
-            clipboard.onDisconnected()
-            fileTransfers.abort("连接断开")
-            chat.onDisconnected()
-            audio.onDisconnected()
-            mic.onDisconnected()
+            // 业务域统一收尾（participants 一处注册，含分帧缓冲清理）
+            pipeline.onSessionDown(SessionCloseReason.LINK_LOST)
             val kind = link.kind
             mainHandler.post {
                 if (activeLink === link) {
-                    channel.value?.close()
+                    closeInputChannel()
                     channel.value = null
                     activeLink = null
                     connectedAtMs.value = null
@@ -343,10 +212,13 @@ class SessionController(context: Context) {
         }
     }
 
+    /** S1：全会话唯一发送出口（直写/保序队列策略集中于此）。 */
+    private val sender = SessionFrameSender({ activeLink }, { message -> log(message) })
+
     /** 0.40.0 消息中心（Repository + 文本服务 + 共享附件引擎）。 */
     val chat = ChatController(
         context.applicationContext,
-        send = { message -> fileSend(message) },
+        send = { message -> sender.send(message) },
         log = { message -> log(message) },
         mainHandler = mainHandler,
     )
@@ -363,7 +235,7 @@ class SessionController(context: Context) {
         context.applicationContext,
         mainHandler,
         log = { msg -> log(msg) },
-        send = { msg -> audioSend(msg) },
+        send = { msg -> sender.send(msg) },
     )
 
     /** 0.33.0 手机麦克风输入控制器（采集/编码/阻塞发送自托管单线程；MIC_STAT/STOP 在 BT 读线程翻转）。 */
@@ -371,7 +243,7 @@ class SessionController(context: Context) {
         context.applicationContext,
         mainHandler,
         log = { msg -> log(msg) },
-        send = { msg -> micSend(msg) },
+        send = { msg -> sender.send(msg) },
     )
 
     /** 0.30.0 剪贴板同步控制器（文本+图片；ACK 直走 RfcommServer 阻塞写）。
@@ -380,7 +252,7 @@ class SessionController(context: Context) {
         context.applicationContext,
         mainHandler,
         log = { msg -> log(msg) },
-        send = { msg -> clipboardSend(msg) },
+        send = { msg -> sender.send(msg) },
         canPaste = { channel.value != null && peerCaps.value.clipboardPaste },
     )
 
@@ -388,7 +260,7 @@ class SessionController(context: Context) {
     val folder = FolderController(
         mainHandler = mainHandler,
         log = { msg -> log(msg) },
-        send = { msg -> folderSend(msg) },
+        send = { msg -> sender.send(msg, SessionFrameSender.Queue.FOLDER) },
     )
 
     /** 0.42.0 PC 磁贴板控制器（TILE_SYNC/ACTION/RESULT/ICON；内容只读）。 */
@@ -399,25 +271,72 @@ class SessionController(context: Context) {
         context.applicationContext,
         mainHandler,
         log = { msg -> log(msg) },
-        send = { msg -> syncSend(msg) },
+        send = { msg -> sender.send(msg, SessionFrameSender.Queue.SYNC) },
         linkKind = { transport.value },
     )
 
     /** 监听重试计数（连接成功归零；驱动 2s×n 封顶 15s 的重听退避）。 */
     private var listenRetryAttempt = 0
 
-    /** TASKBAR_ICON 分帧累积缓冲（0.24.0：按 iconId 分组防多图标交错；仅读循环线程访问）。 */
-    private val taskbarIconBuffers = HashMap<String, java.io.ByteArrayOutputStream>()
+    // S3：帧路由/参与者/会话信号迁至 SessionPipeline（本类只保留链路生命周期与端口实现）
+    private val pipeline by lazy {
+        SessionPipeline(
+            chat, fileTransfers, audio, mic, clipboard, folder, sync, tile, mainHandler, this,
+        )
+    }
 
-    /** TILE_ICON 分帧累积缓冲（0.42.0：按 iconId 分组 + total/总量校验；仅读循环线程访问）。 */
-    private val tileIconBuffers = HashMap<String, java.io.ByteArrayOutputStream>()
-
-    /** FOLDER_THUMB 分帧累积缓冲（0.36.0：按 thumbId 分组；仅读循环线程访问）。 */
-    private val folderThumbBuffers = HashMap<String, java.io.ByteArrayOutputStream>()
+    /** 关闭输入通道；队列满丢过事件时留一条诊断日志（链路严重阻塞）。 */
+    private fun closeInputChannel() {
+        channel.value?.let { ch ->
+            if (ch.droppedEventCount > 0) {
+                log("输入队列阻塞，丢弃 ${ch.droppedEventCount} 个事件")
+            }
+            ch.close()
+        }
+    }
 
     private fun log(message: String) = mainHandler.post {
         logs.add("${timeFormat.format(Date())}  $message")
         while (logs.size > 200) logs.removeAt(0)
+    }
+
+    // ---------------- SessionPipelinePort：宿主状态/资源回调 ----------------
+
+    override fun writeLog(message: String) {
+        log(message)
+    }
+
+    override fun applyPeerCaps(caps: Capabilities) {
+        peerCaps.value = caps
+        KeyboardChannelHolder.caps = caps
+    }
+
+    override fun applyTaskbarItems(items: List<StMessage.TaskbarApp>) {
+        taskbarItems.value = items
+    }
+
+    override fun dispatchLanInfo(message: StMessage.LanInfo) {
+        onLanInfo?.invoke(message)
+    }
+
+    override fun dispatchTaskbarIcon(iconId: String, png: ByteArray) {
+        onTaskbarIcon?.invoke(iconId, png)
+    }
+
+    override fun dispatchTileIcon(iconId: String, png: ByteArray) {
+        onTileIcon?.invoke(iconId, png)
+    }
+
+    override fun dispatchTileIconError(iconId: String) {
+        onTileIconError?.invoke(iconId)
+    }
+
+    override fun dispatchFolderThumb(thumbId: String, png: ByteArray) {
+        onFolderThumb?.invoke(thumbId, png)
+    }
+
+    override fun notifyTileSessionReset() {
+        onTileSessionReset?.invoke()
     }
 
     /** 统一状态出口：更新 UI 状态 + 通知前台服务刷新文案。 */
@@ -426,122 +345,12 @@ class SessionController(context: Context) {
         onStatusChanged?.invoke(text)
     }
 
-    /** 会话稳定标识：传输类型 + 对端展示名（PC 侧用自己的 bt:/lan: 键，双方各自本地唯一）。 */
-    private fun peerKeyOf(link: LinkConnection): String =
-        "${link.kind.name.lowercase()}:${link.peerLabel}"
-
-    /** 文件互传发送出口（链路为空或写入异常都返回 false，调用方按链路断开处理）。 */
-    private fun fileSend(message: StMessage): Boolean {
-        val link = activeLink ?: return false
-        return try {
-            link.send(message)
-            true
-        } catch (e: Exception) {
-            log("MSG_FILE 消息发送失败: ${e.message}")
-            false
-        }
-    }
-
-    /** 音频镜像发送出口（AUDIO_REQ/STAT；同 fileSend 直调阻塞写语义）。 */
-    private fun audioSend(message: StMessage): Boolean {
-        val link = activeLink ?: return false
-        return try {
-            link.send(message)
-            true
-        } catch (e: Exception) {
-            log("AUDIO 消息发送失败: ${e.message}")
-            false
-        }
-    }
-
-    /** 麦克风发送出口（MIC_REQ/CFG/DATA；阻塞写在采集线程=天然背压）。 */
-    private fun micSend(message: StMessage): Boolean {
-        val link = activeLink ?: return false
-        return try {
-            link.send(message)
-            true
-        } catch (e: Exception) {
-            log("MIC 消息发送失败: ${e.message}")
-            false
-        }
-    }
-
-    /** 剪贴板发送出口（0.30.0：CLIPBOARD_IMAGE_ACK；同 fileSend 直调阻塞写语义）。 */
-    private fun clipboardSend(message: StMessage): Boolean {
-        val link = activeLink ?: return false
-        return try {
-            link.send(message)
-            true
-        } catch (e: Exception) {
-            log("CLIPBOARD 消息发送失败: ${e.message}")
-            false
-        }
-    }
-
-    /**
-     * 文件夹请求出口（0.36.0：LIST_REQ/ACTION/THUMB_REQ/PREVIEW_REQ）。
-     *
-     * FolderController 由 Compose 点击/组合驱动，调用线程是主线程；局域网 Socket 写会触发
-     * NetworkOnMainThreadException。这里统一投递到单线程发送器（保序），真实写失败由
-     * FolderController 的 8s 超时兜底。
-     */
-    private val folderSender = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "simpletouch-folder-send").apply { isDaemon = true }
-    }
-
-    /** 同步发送出口（SYNC_*；单线程保序，SAF/Room 在 worker，不占主线程）。 */
-    private val syncSender = java.util.concurrent.Executors.newSingleThreadExecutor { runnable ->
-        Thread(runnable, "simpletouch-sync-send").apply { isDaemon = true }
-    }
-
-    private fun syncSend(message: StMessage): Boolean {
-        val link = activeLink ?: return false
-        return try {
-            syncSender.execute {
-                try {
-                    link.send(message)
-                } catch (e: Exception) {
-                    log("SYNC 消息发送失败: ${e.javaClass.simpleName}: ${e.message}")
-                }
-            }
-            true
-        } catch (e: java.util.concurrent.RejectedExecutionException) {
-            false
-        }
-    }
-
-    private fun folderSend(message: StMessage): Boolean {
-        val link = activeLink ?: return false
-        return try {
-            folderSender.execute {
-                try {
-                    link.send(message)
-                } catch (e: Exception) {
-                    log("FOLDER 消息发送失败: ${e.javaClass.simpleName}: ${e.message}")
-                    android.util.Log.e("SimpleTouch", "FOLDER send failed", e)
-                }
-            }
-            true
-        } catch (e: java.util.concurrent.RejectedExecutionException) {
-            false
-        }
-    }
-
     fun onPermissionDenied() {
         setStatus("蓝牙权限被拒绝，无法监听")
     }
 
     /** 0.37.0：向当前链路发送控制消息（LAN_INFO_REQ 等；非输入事件通道）。 */
-    fun sendControl(message: StMessage): Boolean {
-        val link = activeLink ?: return false
-        return try {
-            link.send(message)
-            true
-        } catch (e: Exception) {
-            log("控制消息发送失败: ${e.message}")
-            false
-        }
-    }
+    fun sendControl(message: StMessage): Boolean = sender.send(message)
 
     /** 0.37.0：供 LanController 追加运行日志。 */
     fun addLog(message: String) = log(message)
@@ -617,16 +426,11 @@ class SessionController(context: Context) {
         listening.value = false
         lanDeferUntil = 0L
         setStatus("已停止")
-        fileTransfers.abort("已停止")
-        chat.onDisconnected()
-        folder.onDisconnected()
-        sync.onDisconnected()
-        folderThumbBuffers.clear()
-        taskbarIconBuffers.clear()
-                tileIconBuffers.clear()
-                tile.onDisconnected()
-                onTileSessionReset?.invoke()
-        channel.value?.close()
+        // P0-1：stop() 与断线/切换共用同一收尾广播（此前漏 clipboard/audio/mic，
+        // 且 activeLink 置空后 onLinkClosed 早退，导致音频焦点/AudioTrack/粘贴状态残留）。
+        pipeline.onSessionDown(SessionCloseReason.USER_STOP)
+        taskbarItems.value = emptyList()
+        closeInputChannel()
         channel.value = null
         connectedAtMs.value = null
         transport.value = null

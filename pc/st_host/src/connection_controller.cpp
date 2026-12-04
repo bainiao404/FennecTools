@@ -57,6 +57,8 @@ ConnectionController::ConnectionController(ConnectionControllerDeps deps, QObjec
                     emit fileTransferProgress(std::move(direction), std::move(name), done,
                                               total, state, std::move(error));
                 });
+        connect(runner_.get(), &LinkRunner::chatAttachmentProgress, this,
+                &ConnectionController::chatAttachmentProgress, Qt::QueuedConnection);
         connect(runner_.get(), &LinkRunner::clipboardPushStarted, this,
                 &ConnectionController::clipboardPushStarted);
         connect(runner_.get(), &LinkRunner::clipboardPushFinished, this,
@@ -525,6 +527,8 @@ void ConnectionController::onLanAuthenticated(st::transport::TcpTransport* trans
                 emit fileTransferProgress(std::move(direction), std::move(name), done,
                                           total, state, std::move(error));
             });
+    connect(raw, &LanSessionRunner::chatAttachmentProgress, this,
+            &ConnectionController::chatAttachmentProgress, Qt::QueuedConnection);
     connect(raw, &LanSessionRunner::clipboardPushStarted, this,
             &ConnectionController::clipboardPushStarted);
     connect(raw, &LanSessionRunner::clipboardPushFinished, this,

@@ -88,6 +88,75 @@ class TriggerSenderTest {
         assertEquals(InputEvent.HotkeyKeys(keys[0].steps), channel.sent[0])
     }
 
+    // ---------- 自定义键鼠标步骤（0.45.0） ----------
+
+    private val mouseKeys = listOf(
+        CustomHotkey(8L, "鼠标宏", listOf(HotkeyStep(0, CustomMouseKeys.LEFT))),
+    )
+
+    @Test
+    fun `自定义鼠标键发送 down-up 对`() {
+        val channel = FakeChannel()
+        TriggerSender.sendBinding(channel, HotkeyBinding.Custom(8L), 1, mouseKeys, null, {})
+        assertEquals(
+            listOf(
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.LEFT, down = true),
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.LEFT, down = false),
+            ),
+            channel.sent,
+        )
+    }
+
+    @Test
+    fun `自定义鼠标键多格按 down-up 组重复且反馈一次`() {
+        val channel = FakeChannel()
+        val feedbacks = mutableListOf<TriggerFeedback>()
+        TriggerSender.sendBinding(
+            channel, HotkeyBinding.Custom(8L), 3, mouseKeys,
+            TriggerFeedback(sound = ResourceRef.Builtin("ding")), feedbacks::add,
+        )
+        assertEquals(6, channel.sent.size)
+        assertEquals(
+            listOf(true, false, true, false, true, false),
+            channel.sent.map { (it as InputEvent.PointerButton).down },
+        )
+        assertEquals(1, feedbacks.size)
+    }
+
+    @Test
+    fun `自定义滚轮键多格逐格发送`() {
+        val channel = FakeChannel()
+        val wheelKeys = listOf(
+            CustomHotkey(9L, "滚轮", listOf(HotkeyStep(0, CustomMouseKeys.WHEEL_UP))),
+        )
+        TriggerSender.sendBinding(channel, HotkeyBinding.Custom(9L), 3, wheelKeys, null, {})
+        assertEquals(
+            List(3) { InputEvent.PointerScroll(0, 1) },
+            channel.sent,
+        )
+    }
+
+    @Test
+    fun `自定义键混排 times 为整组重复`() {
+        val channel = FakeChannel()
+        val mixedKeys = listOf(
+            CustomHotkey(
+                10L, "混排",
+                listOf(
+                    HotkeyStep(0, 0x41),
+                    HotkeyStep(0, CustomMouseKeys.LEFT),
+                ),
+            ),
+        )
+        TriggerSender.sendBinding(channel, HotkeyBinding.Custom(10L), 2, mixedKeys, null, {})
+        val group = listOf(
+            InputEvent.HotkeyKeys(listOf(HotkeyStep(0, 0x41))),
+            InputEvent.PointerButton(ProtocolConsts.MouseButton.LEFT, true),
+            InputEvent.PointerButton(ProtocolConsts.MouseButton.LEFT, false),
+        )
+        assertEquals(group + group, channel.sent)
+    }
+
     @Test
     fun `手柄键解析为 GAMEPAD_TAP 直传且反馈同路径`() {
         val channel = FakeChannel()

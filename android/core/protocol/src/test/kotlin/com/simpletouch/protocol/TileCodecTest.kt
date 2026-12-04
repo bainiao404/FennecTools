@@ -168,7 +168,7 @@ class TileCodecTest {
     }
 
     @Test
-    fun 文档解析拒绝重叠与重复ID() {
+    fun 文档编码拒绝重叠与重复ID() {
         val overlap = TileDocument(
             null,
             listOf(
@@ -180,7 +180,8 @@ class TileCodecTest {
                 )
             ),
         )
-        assertFailsWith<ProtocolException> { TileDocumentCodec.parse(TileDocumentCodec.encode(overlap)) }
+        // 编码侧快速失败（KDoc：越界数据抛 IllegalArgumentException）
+        assertFailsWith<IllegalArgumentException> { TileDocumentCodec.encode(overlap) }
         val dup = overlap.copy(
             boards = listOf(
                 overlap.boards[0].copy(
@@ -190,6 +191,46 @@ class TileCodecTest {
         )
         assertFailsWith<IllegalArgumentException> { TileDocumentCodec.encode(dup) }
     }
+
+    @Test
+    fun 文档解析拒绝重叠() {
+        // 直接构造原始字节（绕过 encode 的防御），验证接收端 parse 同样拒绝重叠；
+        // 否则对端发来的畸形文档只会在 encode 层被保护，解析层无回归。
+        assertFailsWith<ProtocolException> { TileDocumentCodec.parse(rawOverlapDoc()) }
+    }
+
+    private fun rawOverlapDoc(): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        out.write(2) // version
+        out.write(ByteArray(16)) // defaultBoardId=null
+        out.write(1) // boardCount
+        out.write(hexBytes(boardId))
+        out.write(0) // nameLen
+        out.write(4) // columns
+        out.write(2); out.write(0) // tileCount (LE)
+        writeRawTile(out, id = 1, col = 0, spanW = 2)
+        writeRawTile(out, id = 2, col = 1) // 与 tile 1 重叠（col 0..2 vs 1..2）
+        return out.toByteArray()
+    }
+
+    private fun writeRawTile(
+        out: java.io.ByteArrayOutputStream,
+        id: Int,
+        col: Int,
+        spanW: Int = 1,
+    ) {
+        out.write(id and 0xFF); out.write((id ushr 8) and 0xFF)
+        out.write(0) // row
+        out.write(col)
+        out.write(spanW); out.write(1) // spanW/spanH
+        out.write(ByteArray(4)) // colorArgb
+        out.write(ByteArray(16)) // iconId=null
+        out.write(0) // labelLen
+        out.write(ByteArray(4)) // liveKind/Style/Flags/Aux
+    }
+
+    private fun hexBytes(hex: String): ByteArray =
+        ByteArray(hex.length / 2) { hex.substring(it * 2, it * 2 + 2).toInt(16).toByte() }
 
     @Test
     fun 文档解析拒绝越界跨格() {

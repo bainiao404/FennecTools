@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import com.simpletouch.sync.SyncInventoryEntry
+import com.simpletouch.sync.SyncScanResult
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest
@@ -16,7 +17,7 @@ import java.security.MessageDigest
 class SyncTreeStore(
     private val context: Context,
     private val treeUri: Uri,
-) {
+) : SyncTreePort {
     companion object {
         private const val TEMP_DIR = ".simpletouch-sync"
         private const val CONFLICT_DIR = ".simpletouch-conflicts"
@@ -27,18 +28,14 @@ class SyncTreeStore(
 
     private val root: DocumentFile? by lazy { DocumentFile.fromTreeUri(context, treeUri) }
 
-    data class ScanResult(
-        val entries: List<SyncInventoryEntry>,
-        val docUris: Map<String, String>,
-        val truncated: Boolean,
-    )
+    private class TempHandle(val document: DocumentFile) : SyncTempHandle
 
-    fun isAvailable(): Boolean = root?.exists() == true && root?.canWrite() == true
+    override fun isAvailable(): Boolean = root?.exists() == true && root?.canWrite() == true
 
     fun displayName(): String = root?.name ?: treeUri.lastPathSegment ?: "SAF"
 
     /** 递归扫描目标目录；跳过保留目录，文件计算 SHA-256 hex。 */
-    fun scan(): ScanResult {
+    override fun scan(): SyncScanResult {
         val entries = mutableListOf<SyncInventoryEntry>()
         val docUris = mutableMapOf<String, String>()
         var truncated = false
@@ -53,7 +50,7 @@ class SyncTreeStore(
                 if (rel.split('/').size > MAX_DEPTH) continue
                 if (entries.size >= MAX_ENTRIES) {
                     truncated = true
-                    return ScanResult(entries, docUris, truncated)
+                    return SyncScanResult(entries, docUris, truncated)
                 }
                 if (child.isDirectory) {
                     entries.add(SyncInventoryEntry(rel, true, 0, child.lastModified(), null))
@@ -84,7 +81,7 @@ class SyncTreeStore(
                 }
             }
         }
-        return ScanResult(entries, docUris, truncated)
+        return SyncScanResult(entries, docUris, truncated)
     }
 
     fun document(relative: String): DocumentFile? {
@@ -107,19 +104,19 @@ class SyncTreeStore(
         return current
     }
 
-    fun mkdir(relative: String): Boolean {
+    override fun mkdir(relative: String): Boolean {
         val parent = ensureDirs(relative) ?: return false
         val name = relative.substringAfterLast('/')
         return parent.findFile(name)?.isDirectory == true ||
             parent.createDirectory(name)?.exists() == true
     }
 
-    fun delete(relative: String): Boolean {
+    override fun delete(relative: String): Boolean {
         val target = document(relative) ?: return true
         return target.delete()
     }
 
-    fun openInput(relative: String): InputStream? =
+    override fun openInput(relative: String): InputStream? =
         document(relative)?.let { context.contentResolver.openInputStream(it.uri) }
 
     fun lastModified(relative: String): Long = document(relative)?.lastModified() ?: 0L
@@ -127,18 +124,20 @@ class SyncTreeStore(
     fun size(relative: String): Long = document(relative)?.length() ?: 0L
 
     /** 在目标树保留目录创建一个可写临时 document（下载暂存）。 */
-    fun createTempDocument(profileId: String, relative: String): DocumentFile? {
+    override fun createTemp(profileId: String, relative: String): SyncTempHandle? {
         val parent = root ?: return null
         var tempRoot = parent.findFile(TEMP_DIR) ?: parent.createDirectory(TEMP_DIR) ?: return null
         val profileDirName = profileId.take(12)
         tempRoot = tempRoot.findFile(profileDirName) ?: tempRoot.createDirectory(profileDirName) ?: return null
         val safe = relative.replace('/', '_').take(120)
         val name = "$safe.${System.currentTimeMillis()}.part"
-        return tempRoot.createFile("application/octet-stream", name)
+        return tempRoot.createFile("application/octet-stream", name)?.let(::TempHandle)
     }
 
-    fun openOutput(document: DocumentFile): OutputStream? =
-        context.contentResolver.openOutputStream(document.uri, "w")
+    override fun openOutput(temp: SyncTempHandle): OutputStream? {
+        val document = (temp as? TempHandle)?.document ?: return null
+        return context.contentResolver.openOutputStream(document.uri, "w")
+    }
 
     /** 下载完成：校验 size/sha 后备份替换目标文件。失败时恢复备份并保留旧文件。 */
     /**
@@ -149,12 +148,13 @@ class SyncTreeStore(
      * 回退为复制）。0.41.0 真机 E2E 曾因 renameTo 导致下载"成功"但文件留在临时目录，
      * 下一轮把手机判为删除方而误删 PC 文件。
      */
-    fun replaceFromTemp(
-        temp: DocumentFile,
+    override fun replaceFromTemp(
+        temp: SyncTempHandle,
         relative: String,
         expectedSize: Long,
         expectedShaHex: String,
     ): Boolean {
+        val tempDoc = (temp as? TempHandle)?.document ?: return false
         val parent = ensureDirs(relative) ?: return false
         val name = relative.substringAfterLast('/')
         val existing = parent.findFile(name)
@@ -167,7 +167,7 @@ class SyncTreeStore(
                 return false
             }
         }
-        if (!placeInto(temp, parent, name)) {
+        if (!placeInto(tempDoc, parent, name)) {
             backup?.renameTo(name)
             return false
         }
@@ -240,7 +240,7 @@ class SyncTreeStore(
         return parent.findFile(name) != null
     }
 
-    fun cleanupTemp(profileId: String) {
+    override fun cleanupTemp(profileId: String) {
         val tempRoot = root?.findFile(TEMP_DIR)?.findFile(profileId.take(12)) ?: return
         val cutoff = System.currentTimeMillis() - 24L * 60 * 60 * 1000
         for (file in tempRoot.listFiles()) {
@@ -250,7 +250,7 @@ class SyncTreeStore(
 
     /** D14 冲突副本：把现有文件复制到排除同步的保留目录。 */
     /** 冲突副本：把 [relative] 当前内容复制到保留目录，文件名前缀用 [source]（败方标识）。 */
-    fun copyToConflict(relative: String, source: String, at: Long): String? {
+    override fun copyToConflict(relative: String, source: String, at: Long): String? {
         val doc = document(relative) ?: return null
         if (doc.isDirectory) return null
         val conflictRoot = root?.findFile(CONFLICT_DIR) ?: root?.createDirectory(CONFLICT_DIR) ?: return null

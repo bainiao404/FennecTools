@@ -58,19 +58,32 @@ rem Dependency manifest (DLL list without full file hashes; release checklist ar
 )
 
 rem Clean-PATH smoke: no Qt installation on PATH, local DLLs/plugins must be enough.
+rem The app is a GUI-subsystem exe, so cmd does not wait for it; Start-Process -Wait
+rem both waits and captures stdout reliably (start /wait loses GUI redirection).
 set "PATH=C:\Windows\System32;C:\Windows"
-"%STAGE%\SimpleTouchAgent.exe" --version > "%STAGE%\VERSION-CHECK.txt" 2>&1
+set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
+"%PS%" -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$p = Start-Process -FilePath '%STAGE%\SimpleTouchAgent.exe' -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput '%STAGE%\VERSION-CHECK.txt' -RedirectStandardError '%STAGE%\VERSION-CHECK-ERR.txt'; exit $p.ExitCode"
 if errorlevel 1 (
   echo clean-PATH --version failed
   type "%STAGE%\VERSION-CHECK.txt"
+  type "%STAGE%\VERSION-CHECK-ERR.txt"
   exit /b 1
 )
 type "%STAGE%\VERSION-CHECK.txt"
-"%STAGE%\SimpleTouchAgent.exe" --smoke 2 > nul 2>&1
+findstr /C:"SimpleTouch Agent" "%STAGE%\VERSION-CHECK.txt" >nul
+if errorlevel 1 (
+  echo clean-PATH --version produced no output
+  exit /b 1
+)
+del /q "%STAGE%\VERSION-CHECK-ERR.txt" >nul 2>&1
+"%PS%" -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$p = Start-Process -FilePath '%STAGE%\SimpleTouchAgent.exe' -ArgumentList '--smoke','2' -Wait -PassThru -RedirectStandardOutput '%TEMP%\st-smoke-out.txt' -RedirectStandardError '%TEMP%\st-smoke-err.txt'; exit $p.ExitCode"
 if errorlevel 1 (
   echo clean-PATH smoke failed
   exit /b 1
 )
+del /q "%TEMP%\st-smoke-out.txt" "%TEMP%\st-smoke-err.txt" >nul 2>&1
 rem windeployqt/PowerShell are not on the clean PATH; restore it before packaging.
 set "PATH=%ORIG_PATH%"
 

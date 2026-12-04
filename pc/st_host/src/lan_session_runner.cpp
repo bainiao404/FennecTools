@@ -141,6 +141,8 @@ bool LanSessionRunner::start(st::transport::TcpTransport* transport, QString dev
             &LanSessionRunner::clipboardPasteApplied, Qt::QueuedConnection);
     connect(session_.get(), &st::domain::Session::chatChanged, this,
             &LanSessionRunner::chatChanged, Qt::QueuedConnection);
+    connect(session_.get(), &st::domain::Session::chatAttachmentProgress, this,
+            &LanSessionRunner::chatAttachmentProgress, Qt::QueuedConnection);
 
     QMetaObject::invokeMethod(transport_, [transport]() { transport->start(); },
                               Qt::QueuedConnection);

@@ -20,6 +20,9 @@ dependencyResolutionManagement {
     }
 }
 
+// S0：convention plugins（build-logic）作为组合构建引入
+includeBuild("build-logic")
+
 rootProject.name = "SimpleTouch"
 
 // M3 加入 feature-keyboard（IME + 文本直注）；0.8.0 加入 feature-files（文件互传 UI）；

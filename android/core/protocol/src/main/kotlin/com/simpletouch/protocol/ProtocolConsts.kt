@@ -598,6 +598,12 @@ object ProtocolConsts {
         /** 单帧图标数据上限（payload 4096 − iconId 16B − flags 1B）。 */
         const val MAX_CHUNK_DATA_BYTES = MAX_PAYLOAD - ICON_ID_BYTES - 1
 
+        /**
+         * 单个图标分帧累积上限（防御异常对端无界累积；正常 PNG 远小于此值）。
+         * 超限丢弃该 iconId 缓冲，等待下一次 REQ 重拉。
+         */
+        const val MAX_ICON_BYTES = 512 * 1024
+
         object ItemState {
             const val NORMAL = 0
             const val MINIMIZED = 1

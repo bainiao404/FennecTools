@@ -1,0 +1,282 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:AttachmentTransferService.kt$AttachmentTransferService$receivePreparing || recvState != null || sendThread?.isAlive == true || queue.isEmpty()</ID>
+    <ID>ComplexCondition:AudioStreamController.kt$AudioStreamController$pendingWrite == null &amp;&amp; deque.isNotEmpty() &amp;&amp; (!prerollDone || pendingFrames() &lt;= AudioStreamMath.LEVEL_TARGET_FRAMES * AudioStreamMath.SAMPLES_PER_FRAME)</ID>
+    <ID>ComplexCondition:FolderWidget.kt$!editing &amp;&amp; mode == FolderConfig.MODE_CARD &amp;&amp; supported &amp;&amp; configuredRoot != null</ID>
+    <ID>ComplexCondition:LanController.kt$LanController$isSessionActive() || connecting.value || btFallback.value || !autoEnabled()</ID>
+    <ID>ComplexCondition:SettingsStore.kt$SettingsStore$id != 0L &amp;&amp; label.isNotEmpty() &amp;&amp; steps.isNotEmpty() &amp;&amp; steps.size &lt;= MAX_HOTKEY_STEPS</ID>
+    <ID>ComplexCondition:SyncPlanner.kt$SyncPlanner$pChanged &amp;&amp; pcMetaChanged &amp;&amp; pcChangedKnown == null &amp;&amp; pcSha == null</ID>
+    <ID>ComplexCondition:SyncPlanner.kt$SyncPlanner$pcChanged(pcEntry, base) &amp;&amp; pcEntry.sha256 == null &amp;&amp; base.pcSha256 != null &amp;&amp; pcSha == null</ID>
+    <ID>CyclomaticComplexMethod:AddWidgetPicker.kt$@Composable internal fun AddWidgetPicker( scheme: LayoutScheme, /** 当前编辑页下标（0.27.0 多页：已放置判断/落位/构造恒作用该页）。 */ pageIndex: Int, caps: Capabilities, customHotkeys: List&lt;CustomHotkey&gt;, onAdd: (CanvasWidget) -&gt; Unit, onAddKnob: () -&gt; Unit, onAddWheel: () -&gt; Unit, onAddJoystick: () -&gt; Unit, onAddTaskbar: () -&gt; Unit, onAddClipboard: () -&gt; Unit, onAddFolder: () -&gt; Unit, onAddTileBoard: () -&gt; Unit, onCreateCustom: () -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:AppShell.kt$@Composable fun AppShell( graph: AppGraph, host: AppHost, lifecycle: Lifecycle, startTouchpad: Boolean, autoSend: String?, autoAudio: String?, autoMic: String?, autoMicTone: Boolean, micPermissionGranted: State&lt;Boolean&gt;, micPermissionBlocked: State&lt;Boolean&gt;, )</ID>
+    <ID>CyclomaticComplexMethod:AttachmentTransferService.kt$AttachmentTransferService$private fun runSend(request: AttachmentRequest)</ID>
+    <ID>CyclomaticComplexMethod:AudioStreamController.kt$AudioStreamController$private fun playbackLoop(cfgSampleRate: Int, cfgChannels: Int)</ID>
+    <ID>CyclomaticComplexMethod:ChatController.kt$ChatController$private fun onAttachmentEvent(event: AttachmentEvent)</ID>
+    <ID>CyclomaticComplexMethod:ClipboardController.kt$ClipboardController$fun pasteToPc(item: ClipboardItem)</ID>
+    <ID>CyclomaticComplexMethod:ClipboardScreen.kt$@Composable fun ClipboardScreen( ui: ClipboardUiState, onCopyText: (ClipboardItem) -&gt; Unit, onSaveImage: (ClipboardItem) -&gt; Unit, onDelete: (ClipboardItem) -&gt; Unit, onClearAll: () -&gt; Unit, onPasteToPc: (ClipboardItem) -&gt; Unit = {}, onCancelPaste: () -&gt; Unit = {}, )</ID>
+    <ID>CyclomaticComplexMethod:DiscoverySheet.kt$@Composable internal fun DiscoverySheet(lan: LanController, session: SessionController, onDismiss: () -&gt; Unit)</ID>
+    <ID>CyclomaticComplexMethod:FolderBrowserSheet.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable internal fun FolderBrowserSheet( roots: List&lt;FolderRoot&gt;, initialRootId: String?, tapAction: String, port: FolderPort, onDismiss: () -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:FolderWidget.kt$@Composable private fun FolderInline( widget: Folder, roots: List&lt;FolderRoot&gt;, port: FolderPort, boundRoot: FolderRoot?, )</ID>
+    <ID>CyclomaticComplexMethod:FolderWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun FolderWidget( widget: Folder, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, supported: Boolean, roots: List&lt;FolderRoot&gt;, port: FolderPort, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onOpenSheet: (rootId: String) -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:FrameCodec.kt$FrameCodec$fun typeOf(message: StMessage): Int</ID>
+    <ID>CyclomaticComplexMethod:FrameCodec.kt$FrameCodec$private fun decodePayload(type: Int, p: ByteArray): StMessage</ID>
+    <ID>CyclomaticComplexMethod:FrameCodec.kt$FrameCodec$private fun encodePayload(m: StMessage): ByteArray</ID>
+    <ID>CyclomaticComplexMethod:InputEvents.kt$Capabilities$fun toMask(): Int</ID>
+    <ID>CyclomaticComplexMethod:JoystickWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun JoystickWidget( widget: Joystick, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onHeldKeys: (Set&lt;HeldBinding&gt;) -&gt; Unit, onGamepadAxis: (Int, Int) -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:LanAuth.kt$LanAuth$fun clientHandshake( input: InputStream, output: OutputStream, credentials: LanCredentials, deviceId: ByteArray, deviceName: String, expectedPcId: String? = null, ): LanClientAuthResult</ID>
+    <ID>CyclomaticComplexMethod:LanDiscoveryClient.kt$LanDiscoveryClient$@Suppress("DEPRECATION") // allNetworks：API 31 起标记 deprecated，但仍用于枚举 WiFi/以太网 fun discover( deviceIdHex: String, deviceName: String, timeoutMs: Int = 1200, ): List&lt;LanDiscoveredPc&gt;</ID>
+    <ID>CyclomaticComplexMethod:LinkInputChannel.kt$LinkInputChannel$private suspend fun dispatch(event: InputEvent)</ID>
+    <ID>CyclomaticComplexMethod:MessageService.kt$MessageService$@Synchronized fun acceptTextFrame( peerKey: String, peerName: String, frame: StMessage.MsgText, nowMs: Long = now(), ): TextIngest</ID>
+    <ID>CyclomaticComplexMethod:MessagesPage.kt$@Composable fun MessagesPage( chat: ChatController, model: ChatUiModel, lifecycle: Lifecycle, connected: Boolean, onOpenAttachment: (String) -&gt; Unit, onCancelNotification: (String) -&gt; Unit, onToast: (Boolean, String) -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:MiButton.kt$@Composable fun MiButton( text: String, onClick: () -&gt; Unit, modifier: Modifier = Modifier, kind: MiButtonKind = MiButtonKind.Primary, @DrawableRes iconRes: Int? = null, enabled: Boolean = true, /** 紧凑规格（0.32.0 P5.6 画布顶栏「编辑布局」）：padding 16×8 / 13sp / 15dp 图标。 */ compact: Boolean = false, )</ID>
+    <ID>CyclomaticComplexMethod:MicStreamController.kt$MicStreamController$@SuppressLint("MissingPermission") // 已在本方法内 checkSelfPermission(RECORD_AUDIO) 校验 private fun streamLoop(myGen: Int)</ID>
+    <ID>CyclomaticComplexMethod:SettingsStore.kt$SettingsStore$private fun parseLanPairs(array: JSONArray?): List&lt;LanPair&gt;</ID>
+    <ID>CyclomaticComplexMethod:SyncPlanner.kt$SyncPlanner$fun plan( pc: List&lt;SyncInventoryEntry&gt;, phone: List&lt;SyncInventoryEntry&gt;, baseline: List&lt;SyncBaselineEntry&gt; = emptyList(), pcShas: Map&lt;String, String&gt; = emptyMap(), options: SyncPlanOptions = SyncPlanOptions(), ): SyncPlan</ID>
+    <ID>CyclomaticComplexMethod:TileDocument.kt$TileDocumentCodec$fun parse(bytes: ByteArray): TileDocument</ID>
+    <ID>CyclomaticComplexMethod:TouchpadGestureArea.kt$private suspend fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.gestureLoop( channel: InputChannel, config: TouchpadConfig, longPressMs: Long, )</ID>
+    <ID>CyclomaticComplexMethod:WheelWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun WheelWidget( widget: Wheel, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onWheel: (triggers: Int) -&gt; Unit, )</ID>
+    <ID>CyclomaticComplexMethod:WidgetJson.kt$WorkspaceJson$fun writeWidget(widget: CanvasWidget): JSONObject</ID>
+    <ID>CyclomaticComplexMethod:WidgetPropertySheet.kt$@Composable internal fun WidgetPropertySheet( widget: CanvasWidget, scheme: LayoutScheme, pageIndex: Int, caps: Capabilities, customHotkeys: List&lt;CustomHotkey&gt;, sound: SoundPort, icon: IconPort, vibe: VibePort, /** PC 共享文件夹快照（0.36.0 文件夹绑定选择；断线/不支持时为空）。 */ folderRoots: List&lt;FolderRoot&gt; = emptyList(), /** PC 磁贴板快照摘要（0.42.0 板绑定选择；断线/未同步时为空）。 */ tileBoards: List&lt;TileBoardSummary&gt; = emptyList(), onDraftChange: (LayoutScheme) -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
+    <ID>LongMethod:AddWidgetPicker.kt$@Composable internal fun AddWidgetPicker( scheme: LayoutScheme, /** 当前编辑页下标（0.27.0 多页：已放置判断/落位/构造恒作用该页）。 */ pageIndex: Int, caps: Capabilities, customHotkeys: List&lt;CustomHotkey&gt;, onAdd: (CanvasWidget) -&gt; Unit, onAddKnob: () -&gt; Unit, onAddWheel: () -&gt; Unit, onAddJoystick: () -&gt; Unit, onAddTaskbar: () -&gt; Unit, onAddClipboard: () -&gt; Unit, onAddFolder: () -&gt; Unit, onAddTileBoard: () -&gt; Unit, onCreateCustom: () -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
+    <ID>LongMethod:AppShell.kt$@Composable fun AppShell( graph: AppGraph, host: AppHost, lifecycle: Lifecycle, startTouchpad: Boolean, autoSend: String?, autoAudio: String?, autoMic: String?, autoMicTone: Boolean, micPermissionGranted: State&lt;Boolean&gt;, micPermissionBlocked: State&lt;Boolean&gt;, )</ID>
+    <ID>LongMethod:AttachmentTransferService.kt$AttachmentTransferService$private fun onOffer(msg: StMessage.MsgFileOffer)</ID>
+    <ID>LongMethod:AttachmentTransferService.kt$AttachmentTransferService$private fun runSend(request: AttachmentRequest)</ID>
+    <ID>LongMethod:AudioStreamController.kt$AudioStreamController$private fun playbackLoop(cfgSampleRate: Int, cfgChannels: Int)</ID>
+    <ID>LongMethod:AudioStreamScreen.kt$@Composable private fun MicInputSection( caps: Capabilities, connected: Boolean, ui: MicUiState, hasPermission: Boolean, permissionBlocked: Boolean, onToggle: (Boolean) -&gt; Unit, onRequestPermission: () -&gt; Unit, onOpenSettings: () -&gt; Unit, )</ID>
+    <ID>LongMethod:ClipboardController.kt$ClipboardController$fun pasteToPc(item: ClipboardItem)</ID>
+    <ID>LongMethod:ClipboardController.kt$ClipboardController$private fun handleImage(message: StMessage.ClipboardImage)</ID>
+    <ID>LongMethod:ClipboardScreen.kt$@Composable fun ClipboardScreen( ui: ClipboardUiState, onCopyText: (ClipboardItem) -&gt; Unit, onSaveImage: (ClipboardItem) -&gt; Unit, onDelete: (ClipboardItem) -&gt; Unit, onClearAll: () -&gt; Unit, onPasteToPc: (ClipboardItem) -&gt; Unit = {}, onCancelPaste: () -&gt; Unit = {}, )</ID>
+    <ID>LongMethod:ClipboardScreen.kt$@OptIn(ExperimentalFoundationApi::class) @Composable private fun ClipboardItemRow( item: ClipboardItem, latest: Boolean, onPaste: () -&gt; Unit, onCopyText: () -&gt; Unit, onSaveImage: () -&gt; Unit, onDelete: () -&gt; Unit, )</ID>
+    <ID>LongMethod:ClipboardWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable private fun ClipboardEntryRow( entry: ClipboardEntry, latest: Boolean, compact: Boolean, thumbnail: (ClipboardEntry) -&gt; ImageBitmap?, onPaste: () -&gt; Unit, onCopyText: () -&gt; Unit, onSaveImage: () -&gt; Unit, onDelete: () -&gt; Unit, )</ID>
+    <ID>LongMethod:ConnectionScreen.kt$@Composable internal fun ConnectionScreen( session: SessionController, settings: SettingsStore, lan: LanController, onStart: () -&gt; Unit, onStop: () -&gt; Unit, touchpadEnabled: Boolean, textEnabled: Boolean, messagesEnabled: Boolean, onOpenTouchpad: () -&gt; Unit, onOpenText: () -&gt; Unit, onOpenMessages: () -&gt; Unit, )</ID>
+    <ID>LongMethod:CustomKeyEditor.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun HotkeyEditorDialog( initial: CustomHotkey?, onDismiss: () -&gt; Unit, onSave: (label: String, steps: List&lt;HotkeyStep&gt;) -&gt; Unit, onDelete: (() -&gt; Unit)? = null, )</ID>
+    <ID>LongMethod:DiscoverySheet.kt$@Composable internal fun DiscoverySheet(lan: LanController, session: SessionController, onDismiss: () -&gt; Unit)</ID>
+    <ID>LongMethod:FolderBrowserSheet.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable internal fun FolderBrowserSheet( roots: List&lt;FolderRoot&gt;, initialRootId: String?, tapAction: String, port: FolderPort, onDismiss: () -&gt; Unit, )</ID>
+    <ID>LongMethod:FolderPreviewPanel.kt$@Composable internal fun FolderPreviewPanel( preview: FolderPreviewInfo, onBack: () -&gt; Unit, onOpenOnPc: () -&gt; Unit, onDownload: () -&gt; Unit, onRetry: (() -&gt; Unit)? = null, modifier: Modifier = Modifier, )</ID>
+    <ID>LongMethod:FolderWidget.kt$@Composable private fun FolderInline( widget: Folder, roots: List&lt;FolderRoot&gt;, port: FolderPort, boundRoot: FolderRoot?, )</ID>
+    <ID>LongMethod:FrameCodec.kt$FrameCodec$private fun decodePayload(type: Int, p: ByteArray): StMessage</ID>
+    <ID>LongMethod:FrameCodec.kt$FrameCodec$private fun encodePayload(m: StMessage): ByteArray</ID>
+    <ID>LongMethod:IconPickPane.kt$@Composable internal fun IconPickPane( initial: String?, icons: List&lt;ResourceItem&gt;, resolveCustom: ((String) -&gt; ImageBitmap?)?, onDelete: (String) -&gt; Unit, onImport: ((Uri) -&gt; String?)?, onApply: (String?) -&gt; Unit, onBack: () -&gt; Unit, )</ID>
+    <ID>LongMethod:JoystickWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun JoystickWidget( widget: Joystick, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onHeldKeys: (Set&lt;HeldBinding&gt;) -&gt; Unit, onGamepadAxis: (Int, Int) -&gt; Unit, )</ID>
+    <ID>LongMethod:KnobWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun KnobWidget( widget: Knob, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onRotate: (triggers: Int) -&gt; Unit, )</ID>
+    <ID>LongMethod:LanAuth.kt$LanAuth$fun clientHandshake( input: InputStream, output: OutputStream, credentials: LanCredentials, deviceId: ByteArray, deviceName: String, expectedPcId: String? = null, ): LanClientAuthResult</ID>
+    <ID>LongMethod:LanCard.kt$@Composable internal fun LanCard(state: LanCardUiState, actions: LanCardActions)</ID>
+    <ID>LongMethod:LanController.kt$LanController$fun pair(address: String, port: Int, pairingCode: String, onResult: (Boolean, String) -&gt; Unit)</ID>
+    <ID>LongMethod:MessagesPage.kt$@Composable fun MessagesPage( chat: ChatController, model: ChatUiModel, lifecycle: Lifecycle, connected: Boolean, onOpenAttachment: (String) -&gt; Unit, onCancelNotification: (String) -&gt; Unit, onToast: (Boolean, String) -&gt; Unit, )</ID>
+    <ID>LongMethod:MicStreamController.kt$MicStreamController$@SuppressLint("MissingPermission") // 已在本方法内 checkSelfPermission(RECORD_AUDIO) 校验 private fun streamLoop(myGen: Int)</ID>
+    <ID>LongMethod:PairLanPcDialog.kt$@Composable internal fun PairLanPcDialog( lan: LanController, initialAddress: String? = null, initialPort: Int? = null, onDismiss: () -&gt; Unit, )</ID>
+    <ID>LongMethod:SchemeManagementSheet.kt$@Composable fun SchemeManagementSheet( schemes: List&lt;LayoutScheme&gt;, activeId: Long, editing: Boolean, onSelect: (Long) -&gt; Unit, onRename: (Long, String) -&gt; Unit, onDelete: (Long) -&gt; Unit, onAdd: (name: String, orientation: SchemeOrientation, copyCurrent: Boolean) -&gt; Boolean, onDismiss: () -&gt; Unit, )</ID>
+    <ID>LongMethod:SettingsScreen.kt$@Composable fun SettingsScreen(store: SettingsStore)</ID>
+    <ID>LongMethod:SettingsStoreTest.kt$SettingsStoreTest$@Test fun v4_malformedFields_areClampedOrDropped()</ID>
+    <ID>LongMethod:SoundPickPane.kt$@Composable internal fun SoundPickPane( initial: String?, initialVolume: Float?, sounds: List&lt;ResourceItem&gt;, globalVolume: Float, onPreview: (String, Float?) -&gt; Unit, onDelete: (String) -&gt; Unit, onImport: ((Uri) -&gt; String?)?, onApply: (String?, Float?) -&gt; Unit, onBack: () -&gt; Unit, )</ID>
+    <ID>LongMethod:SyncPlanner.kt$SyncPlanner$fun plan( pc: List&lt;SyncInventoryEntry&gt;, phone: List&lt;SyncInventoryEntry&gt;, baseline: List&lt;SyncBaselineEntry&gt; = emptyList(), pcShas: Map&lt;String, String&gt; = emptyMap(), options: SyncPlanOptions = SyncPlanOptions(), ): SyncPlan</ID>
+    <ID>LongMethod:SyncScreen.kt$@Composable fun SyncScreen( state: SyncUiState, onSyncNow: (String) -&gt; Unit, onCancel: () -&gt; Unit, onUpdateProfile: (SyncProfileItem) -&gt; Unit, onRemoveProfile: (String) -&gt; Unit, onAddProfile: (rootId: String, rootName: String, treeUri: Uri, lanAuto: Boolean, btSync: Boolean, deleteGuard: Boolean, deleteThreshold: Int, keepConflictCopy: Boolean) -&gt; Unit, onConfirmDeletes: () -&gt; Unit, onSkipDeletes: () -&gt; Unit, onShowConflicts: (String) -&gt; Unit, )</ID>
+    <ID>LongMethod:SyncScreen.kt$@Composable private fun AddCard( state: SyncUiState, pendingRoot: SyncRootOption?, treeUri: Uri?, onSelectRoot: (SyncRootOption) -&gt; Unit, onPickTree: () -&gt; Unit, onAdd: (Quintuple&lt;Boolean, Boolean, Boolean, Int, Boolean&gt;) -&gt; Unit, onCancel: () -&gt; Unit, )</ID>
+    <ID>LongMethod:TaskbarWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun TaskbarWidget( widget: Taskbar, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, items: List&lt;TaskbarItem&gt;, supported: Boolean, resolveIcon: (String) -&gt; ImageBitmap?, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onAction: (id: Long, action: Int) -&gt; Unit, )</ID>
+    <ID>LongMethod:TaskbarWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable private fun TaskbarGroupCell( group: TaskbarGroup, index: Int, cell: Dp, resolveIcon: (String) -&gt; ImageBitmap?, onAction: (Long, Int) -&gt; Unit, onCloseRequest: (TaskbarItem) -&gt; Unit, onStackRequest: (TaskbarGroup, Boolean) -&gt; Unit, )</ID>
+    <ID>LongMethod:TextInjectScreen.kt$@Composable fun TextInjectScreen( channel: InputChannel, caps: Capabilities, pcClipboard: String?, onCopyPcToPhone: (String) -&gt; Unit, )</ID>
+    <ID>LongMethod:TileDocument.kt$TileDocumentCodec$fun parse(bytes: ByteArray): TileDocument</ID>
+    <ID>LongMethod:VibePickPane.kt$@Composable internal fun VibePickPane( initial: String?, initialIntensity: Float?, patterns: List&lt;ResourceItem&gt;, globalIntensity: Float, supportsAmplitudeControl: Boolean, onPreview: (String, Float?) -&gt; Unit, onPreviewDraft: (List&lt;VibeSegment&gt;, Float) -&gt; Unit, onDelete: (String) -&gt; Unit, onSaveCustom: (String, List&lt;VibeSegment&gt;) -&gt; String?, onApply: (String?, Float?) -&gt; Unit, onBack: () -&gt; Unit, )</ID>
+    <ID>LongMethod:VibePickPane.kt$@Composable private fun EditorView( draft: VibeDraft, intensity: Float, supportsAmplitudeControl: Boolean, error: String?, onNameChange: (String) -&gt; Unit, onSegmentsChange: (List&lt;VibeSegment&gt;) -&gt; Unit, onPreview: () -&gt; Unit, onSave: () -&gt; Unit, onBack: () -&gt; Unit, )</ID>
+    <ID>LongMethod:WheelWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun WheelWidget( widget: Wheel, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onWheel: (triggers: Int) -&gt; Unit, )</ID>
+    <ID>LongMethod:WheelWidget.kt$internal fun DrawScope.drawWheelFace( orientation: String, stepDp: Int, displaySteps: Float, bodyBrush: Brush, tickColor: Color, centerColor: Color, borderColor: Color, edgeTopColor: Color, edgeBottomColor: Color, )</ID>
+    <ID>LongMethod:WidgetPropertySheet.kt$@Composable internal fun WidgetPropertySheet( widget: CanvasWidget, scheme: LayoutScheme, pageIndex: Int, caps: Capabilities, customHotkeys: List&lt;CustomHotkey&gt;, sound: SoundPort, icon: IconPort, vibe: VibePort, /** PC 共享文件夹快照（0.36.0 文件夹绑定选择；断线/不支持时为空）。 */ folderRoots: List&lt;FolderRoot&gt; = emptyList(), /** PC 磁贴板快照摘要（0.42.0 板绑定选择；断线/未同步时为空）。 */ tileBoards: List&lt;TileBoardSummary&gt; = emptyList(), onDraftChange: (LayoutScheme) -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
+    <ID>LongMethod:WidgetPropertySheet.kt$@OptIn(ExperimentalFoundationApi::class) @Composable private fun JoystickSection( joystick: Joystick, caps: Capabilities, onConfigChange: (JoystickConfig) -&gt; Unit, onEditSlot: (JoystickSlot) -&gt; Unit, )</ID>
+    <ID>LongMethod:WidgetPropertySheet.kt$@OptIn(ExperimentalLayoutApi::class) @Composable private fun FolderSection( folder: Folder, roots: List&lt;FolderRoot&gt;, scheme: LayoutScheme, pageIndex: Int, onDraftChange: (LayoutScheme) -&gt; Unit, )</ID>
+    <ID>LongMethod:WorkspacePage.kt$@Composable fun WorkspacePage( graph: AppGraph, channel: LinkInputChannel, scheme: LayoutScheme, editing: Boolean, schemeSheetVisible: Boolean, onDismissSchemeSheet: () -&gt; Unit, onCopyText: (ClipboardController, ClipboardItem) -&gt; Unit, onSaveImage: (ClipboardController, ClipboardItem) -&gt; Unit, onToast: (Boolean, String) -&gt; Unit, )</ID>
+    <ID>LongMethod:WorkspaceScreen.kt$@Composable private fun CanvasPageContent( page: CanvasPage, pageIndex: Int, canvasW: Float, canvasH: Float, editing: Boolean, selectedId: Long?, caps: Capabilities, customHotkeys: List&lt;CustomHotkey&gt;, channel: InputChannel, holdTracker: JoystickHoldTracker, icon: IconPort, taskbar: TaskbarPort, clipboard: ClipboardPort, folder: FolderPort, tile: TileBoardPort, onOpenFolderSheet: (String, String) -&gt; Unit, onTriggerFeedback: (TriggerFeedback) -&gt; Unit, onEditText: () -&gt; Unit, onEditCustom: (CustomHotkey) -&gt; Unit, touchpad: @Composable (Modifier) -&gt; Unit, onSelect: (Long) -&gt; Unit, onDraft: ((LayoutScheme) -&gt; LayoutScheme) -&gt; Unit, )</ID>
+    <ID>LongMethod:WorkspaceScreen.kt$@Composable private fun CanvasWidgetNode( widget: CanvasWidget, canvasW: Float, canvasH: Float, editing: Boolean, selectedId: Long?, caps: Capabilities, customHotkeys: List&lt;CustomHotkey&gt;, resolveCustomIcon: ((String) -&gt; ImageBitmap?)?, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, channel: InputChannel, holdTracker: JoystickHoldTracker, onTriggerFeedback: (TriggerFeedback) -&gt; Unit, onEditText: () -&gt; Unit, onEditCustom: (CustomHotkey) -&gt; Unit, taskbar: TaskbarPort, clipboard: ClipboardPort, folder: FolderPort, tile: TileBoardPort, onOpenFolderSheet: (String, String) -&gt; Unit, )</ID>
+    <ID>LongMethod:WorkspaceScreen.kt$@OptIn(ExperimentalFoundationApi::class) @Composable fun WorkspaceScreen( channel: InputChannel, caps: Capabilities, scheme: LayoutScheme, editing: Boolean, customHotkeys: List&lt;CustomHotkey&gt;, touchpad: @Composable (Modifier) -&gt; Unit, // 装配端口（0.18.0）：workspace 定义、app 实现（见 [WorkspacePorts]）——草稿编辑/ // 自定义键/音效/图标/震动/任务栏/剪贴板七域收拢，替代旧 18 个散装 lambda（30 参→13 参） editor: SchemeEditorPort, customKeys: CustomKeyPort, sound: SoundPort, icon: IconPort, vibe: VibePort, taskbar: TaskbarPort, clipboard: ClipboardPort, folder: FolderPort, tile: TileBoardPort, // 触发反馈（0.18.0 统一）：触发发送成功后回调组件反馈（音效+震动两通道一并； // 总开关判断由 app 装配点在此回调内完成） onTriggerFeedback: (TriggerFeedback) -&gt; Unit = { _ -&gt; }, )</ID>
+    <ID>MaxLineLength:FolderModelTest.kt$FolderModelTest$assertFalse(WidgetCapabilities.isEnabled(folder, Capabilities(textInject = true, clipboard = true, macros = true, consumer = true), emptyList&lt;CustomHotkey&gt;()))</ID>
+    <ID>MaxLineLength:MicStreamController.kt$MicStreamController$log("MIC_CFG codec=AAC-LC sr=$SAMPLE_RATE ch=$CHANNELS kbps=$BITRATE_KBPS asc=${ascBytes.size}B")</ID>
+    <ID>MaxLineLength:SchemeOpsTest.kt$SchemeOpsTest$assertEquals("workspace_btn_custom_7", widgetTag(Action(id = 5L, rect = LayoutRect(0f, 0f, 0.1f, 0.1f), trigger = HotkeyBinding.Custom(7L))))</ID>
+    <ID>MaxLineLength:SyncDao.kt$SyncDao$@Query("UPDATE sync_runs SET ended_at=:endedAt, result=:result, added=:added, updated=:updated, deleted=:deleted, conflicts=:conflicts, failed=:failed, detail=:detail WHERE id=:id")</ID>
+    <ID>MaxLineLength:SyncScreen.kt$onAddProfile: (rootId: String, rootName: String, treeUri: Uri, lanAuto: Boolean, btSync: Boolean, deleteGuard: Boolean, deleteThreshold: Int, keepConflictCopy: Boolean) -&gt; Unit</ID>
+    <ID>MaxLineLength:TriggerSenderTest.kt$TriggerSenderTest$TriggerSender.sendBinding(channel, HotkeyBinding.Custom(999L), 1, keys, TriggerFeedback(sound = ResourceRef.Builtin("ding")), feedbacks::add)</ID>
+    <ID>MaxLineLength:TriggerSenderTest.kt$TriggerSenderTest$TriggerSender.sendBinding(channel, HotkeyBinding.Preset(0xFFFF), 1, keys, TriggerFeedback(sound = ResourceRef.Builtin("ding")), feedbacks::add)</ID>
+    <ID>MaxLineLength:WidgetCapabilitiesTest.kt$WidgetCapabilitiesTest$assertEquals("音量+", WidgetCapabilities.label(Action(id = 1, rect = rect, trigger = HotkeyBinding.Preset(ProtocolConstsPreset.VOLUME_UP)), keys))</ID>
+    <ID>MaxLineLength:WidgetCapabilitiesTest.kt$WidgetCapabilitiesTest$assertEquals(HotkeyBinding.LABEL_INVALID, WidgetCapabilities.label(Action(id = 1, rect = rect, trigger = HotkeyBinding.Custom(999L)), keys))</ID>
+    <ID>MaxLineLength:WidgetCapabilitiesTest.kt$WidgetCapabilitiesTest$val noneBound = Joystick(id = 2, rect = rect, config = JoystickConfig(up = null, down = null, left = null, right = null, center = null))</ID>
+    <ID>MaxLineLength:WorkspaceScreenTest.kt$WorkspaceScreenTest$val widget = Joystick(id = 9L, rect = LayoutRect(0.1f, 0.1f, 0.2f, 0.2f), config = JoystickConfig(output = JoystickOutput.GAMEPAD_AXIS))</ID>
+    <ID>NestedBlockDepth:AttachmentTransferService.kt$AttachmentTransferService$private fun queryDisplayName(uri: Uri): String</ID>
+    <ID>NestedBlockDepth:AttachmentTransferService.kt$AttachmentTransferService$private fun runSend(request: AttachmentRequest)</ID>
+    <ID>NestedBlockDepth:AudioStreamController.kt$AudioStreamController$private fun playbackLoop(cfgSampleRate: Int, cfgChannels: Int)</ID>
+    <ID>NestedBlockDepth:AudioStreamControllerTest.kt$AudioStreamControllerTest$private fun encodeSineToAac( sampleRate: Int, channels: Int, bitrateKbps: Int, seconds: Int = 1, ): Pair&lt;List&lt;ByteArray&gt;, ByteArray&gt;</ID>
+    <ID>NestedBlockDepth:ChatController.kt$ChatController$private fun queryNameAndSize(uri: Uri): Pair&lt;String, Long&gt;</ID>
+    <ID>NestedBlockDepth:CustomResourceStore.kt$CustomResourceStore$fun importFromUri( uri: Uri, accept: (File) -&gt; Boolean = { true }, ): File?</ID>
+    <ID>NestedBlockDepth:LanDiscoveryClient.kt$LanDiscoveryClient$@Suppress("DEPRECATION") // allNetworks：API 31 起标记 deprecated，但仍用于枚举 WiFi/以太网 fun discover( deviceIdHex: String, deviceName: String, timeoutMs: Int = 1200, ): List&lt;LanDiscoveredPc&gt;</ID>
+    <ID>NestedBlockDepth:MicStreamController.kt$MicStreamController$@SuppressLint("MissingPermission") // 已在本方法内 checkSelfPermission(RECORD_AUDIO) 校验 private fun streamLoop(myGen: Int)</ID>
+    <ID>NestedBlockDepth:RfcommServer.kt$RfcommServer$private fun acceptLoop()</ID>
+    <ID>NestedBlockDepth:SyncPlanner.kt$SyncPlanner$fun plan( pc: List&lt;SyncInventoryEntry&gt;, phone: List&lt;SyncInventoryEntry&gt;, baseline: List&lt;SyncBaselineEntry&gt; = emptyList(), pcShas: Map&lt;String, String&gt; = emptyMap(), options: SyncPlanOptions = SyncPlanOptions(), ): SyncPlan</ID>
+    <ID>NestedBlockDepth:TileDocument.kt$TileDocumentCodec$fun encode(document: TileDocument): ByteArray</ID>
+    <ID>NestedBlockDepth:WidgetJson.kt$WorkspaceJson$fun writeScheme(scheme: LayoutScheme): JSONObject</ID>
+    <ID>NewLineAtEndOfFile:AppDestination.kt$com.simpletouch.app.AppDestination.kt</ID>
+    <ID>NewLineAtEndOfFile:AppDrawer.kt$com.simpletouch.app.AppDrawer.kt</ID>
+    <ID>NewLineAtEndOfFile:AppGraph.kt$com.simpletouch.app.AppGraph.kt</ID>
+    <ID>NewLineAtEndOfFile:AppHost.kt$com.simpletouch.app.AppHost.kt</ID>
+    <ID>NewLineAtEndOfFile:AppShell.kt$com.simpletouch.app.AppShell.kt</ID>
+    <ID>NewLineAtEndOfFile:AttachmentModels.kt$com.simpletouch.attachments.AttachmentModels.kt</ID>
+    <ID>NewLineAtEndOfFile:AttachmentTransferService.kt$com.simpletouch.attachments.AttachmentTransferService.kt</ID>
+    <ID>NewLineAtEndOfFile:AttachmentTransferServiceTest.kt$com.simpletouch.attachments.AttachmentTransferServiceTest.kt</ID>
+    <ID>NewLineAtEndOfFile:AudioPage.kt$com.simpletouch.app.AudioPage.kt</ID>
+    <ID>NewLineAtEndOfFile:AudioStreamScreen.kt$com.simpletouch.feature.audio.AudioStreamScreen.kt</ID>
+    <ID>NewLineAtEndOfFile:CanvasSelection.kt$com.simpletouch.feature.workspace.CanvasSelection.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatController.kt$com.simpletouch.feature.messages.ChatController.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatControllerTest.kt$com.simpletouch.app.ChatControllerTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatDao.kt$com.simpletouch.storage.ChatDao.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatDatabase.kt$com.simpletouch.storage.ChatDatabase.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatModels.kt$com.simpletouch.message.ChatModels.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatNotifier.kt$com.simpletouch.app.ChatNotifier.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardController.kt$com.simpletouch.feature.clipboard.ClipboardController.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardHistoryOps.kt$com.simpletouch.feature.clipboard.ClipboardHistoryOps.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardHistoryOpsTest.kt$com.simpletouch.feature.clipboard.ClipboardHistoryOpsTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardModels.kt$com.simpletouch.feature.clipboard.ClipboardModels.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardPage.kt$com.simpletouch.app.ClipboardPage.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardPasteFrames.kt$com.simpletouch.feature.clipboard.ClipboardPasteFrames.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardPasteFramesTest.kt$com.simpletouch.feature.clipboard.ClipboardPasteFramesTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardScreen.kt$com.simpletouch.feature.clipboard.ClipboardScreen.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardScreenTest.kt$com.simpletouch.feature.clipboard.ClipboardScreenTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ConnectionScreen.kt$com.simpletouch.app.ConnectionScreen.kt</ID>
+    <ID>NewLineAtEndOfFile:ConnectionService.kt$com.simpletouch.app.ConnectionService.kt</ID>
+    <ID>NewLineAtEndOfFile:EditToolbar.kt$com.simpletouch.feature.workspace.EditToolbar.kt</ID>
+    <ID>NewLineAtEndOfFile:Entities.kt$com.simpletouch.storage.Entities.kt</ID>
+    <ID>NewLineAtEndOfFile:FileTransferController.kt$com.simpletouch.feature.files.FileTransferController.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderBrowserSheet.kt$com.simpletouch.feature.workspace.FolderBrowserSheet.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderController.kt$com.simpletouch.feature.workspace.FolderController.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderFormat.kt$com.simpletouch.feature.workspace.FolderFormat.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderFormatTest.kt$com.simpletouch.feature.workspace.FolderFormatTest.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderModelTest.kt$com.simpletouch.feature.workspace.FolderModelTest.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderPreviewPanel.kt$com.simpletouch.feature.workspace.FolderPreviewPanel.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderThumbStore.kt$com.simpletouch.feature.workspace.FolderThumbStore.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderThumbStoreTest.kt$com.simpletouch.app.FolderThumbStoreTest.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderWidget.kt$com.simpletouch.feature.workspace.FolderWidget.kt</ID>
+    <ID>NewLineAtEndOfFile:LanAuth.kt$com.simpletouch.net.LanAuth.kt</ID>
+    <ID>NewLineAtEndOfFile:LanAuthTest.kt$com.simpletouch.net.LanAuthTest.kt</ID>
+    <ID>NewLineAtEndOfFile:LanCard.kt$com.simpletouch.app.LanCard.kt</ID>
+    <ID>NewLineAtEndOfFile:LanClient.kt$com.simpletouch.net.LanClient.kt</ID>
+    <ID>NewLineAtEndOfFile:LanController.kt$com.simpletouch.app.LanController.kt</ID>
+    <ID>NewLineAtEndOfFile:LanCrossEndTest.kt$com.simpletouch.net.LanCrossEndTest.kt</ID>
+    <ID>NewLineAtEndOfFile:LanDiscovery.kt$com.simpletouch.net.LanDiscovery.kt</ID>
+    <ID>NewLineAtEndOfFile:LanDiscoveryClient.kt$com.simpletouch.net.LanDiscoveryClient.kt</ID>
+    <ID>NewLineAtEndOfFile:LanDiscoveryTest.kt$com.simpletouch.net.LanDiscoveryTest.kt</ID>
+    <ID>NewLineAtEndOfFile:LanPair.kt$com.simpletouch.app.LanPair.kt</ID>
+    <ID>NewLineAtEndOfFile:LanRetryPolicy.kt$com.simpletouch.net.LanRetryPolicy.kt</ID>
+    <ID>NewLineAtEndOfFile:LanRetryPolicyTest.kt$com.simpletouch.net.LanRetryPolicyTest.kt</ID>
+    <ID>NewLineAtEndOfFile:LinkConnection.kt$com.simpletouch.transport.LinkConnection.kt</ID>
+    <ID>NewLineAtEndOfFile:LinkInputChannel.kt$com.simpletouch.transport.LinkInputChannel.kt</ID>
+    <ID>NewLineAtEndOfFile:LinkInputChannelTest.kt$com.simpletouch.transport.LinkInputChannelTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MemoryMessageRepository.kt$com.simpletouch.message.MemoryMessageRepository.kt</ID>
+    <ID>NewLineAtEndOfFile:MessageRepository.kt$com.simpletouch.message.MessageRepository.kt</ID>
+    <ID>NewLineAtEndOfFile:MessageService.kt$com.simpletouch.message.MessageService.kt</ID>
+    <ID>NewLineAtEndOfFile:MessageServiceTest.kt$com.simpletouch.message.MessageServiceTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MessagesModels.kt$com.simpletouch.feature.messages.MessagesModels.kt</ID>
+    <ID>NewLineAtEndOfFile:MessagesPage.kt$com.simpletouch.app.MessagesPage.kt</ID>
+    <ID>NewLineAtEndOfFile:MessagesScreen.kt$com.simpletouch.feature.messages.MessagesScreen.kt</ID>
+    <ID>NewLineAtEndOfFile:MiBadge.kt$com.simpletouch.designsystem.components.MiBadge.kt</ID>
+    <ID>NewLineAtEndOfFile:MiButton.kt$com.simpletouch.designsystem.components.MiButton.kt</ID>
+    <ID>NewLineAtEndOfFile:MiCanvasPaletteTest.kt$com.simpletouch.designsystem.MiCanvasPaletteTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MiCanvasTheme.kt$com.simpletouch.designsystem.MiCanvasTheme.kt</ID>
+    <ID>NewLineAtEndOfFile:MiCard.kt$com.simpletouch.designsystem.components.MiCard.kt</ID>
+    <ID>NewLineAtEndOfFile:MiChip.kt$com.simpletouch.designsystem.components.MiChip.kt</ID>
+    <ID>NewLineAtEndOfFile:MiDivider.kt$com.simpletouch.designsystem.components.MiDivider.kt</ID>
+    <ID>NewLineAtEndOfFile:MiGroupHeader.kt$com.simpletouch.designsystem.components.MiGroupHeader.kt</ID>
+    <ID>NewLineAtEndOfFile:MiIcon.kt$com.simpletouch.designsystem.MiIcon.kt</ID>
+    <ID>NewLineAtEndOfFile:MiRadioDot.kt$com.simpletouch.designsystem.components.MiRadioDot.kt</ID>
+    <ID>NewLineAtEndOfFile:MiRow.kt$com.simpletouch.designsystem.components.MiRow.kt</ID>
+    <ID>NewLineAtEndOfFile:MiSegmented.kt$com.simpletouch.designsystem.components.MiSegmented.kt</ID>
+    <ID>NewLineAtEndOfFile:MiSlider.kt$com.simpletouch.designsystem.components.MiSlider.kt</ID>
+    <ID>NewLineAtEndOfFile:MiTheme.kt$com.simpletouch.designsystem.MiTheme.kt</ID>
+    <ID>NewLineAtEndOfFile:MiThemeMode.kt$com.simpletouch.designsystem.MiThemeMode.kt</ID>
+    <ID>NewLineAtEndOfFile:MiThemeModeTest.kt$com.simpletouch.designsystem.MiThemeModeTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MiTokens.kt$com.simpletouch.designsystem.MiTokens.kt</ID>
+    <ID>NewLineAtEndOfFile:MiTopBar.kt$com.simpletouch.designsystem.components.MiTopBar.kt</ID>
+    <ID>NewLineAtEndOfFile:MicSectionUiTest.kt$com.simpletouch.feature.audio.MicSectionUiTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MicStreamController.kt$com.simpletouch.feature.audio.MicStreamController.kt</ID>
+    <ID>NewLineAtEndOfFile:MicStreamMathTest.kt$com.simpletouch.feature.audio.MicStreamMathTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MicStreamUi.kt$com.simpletouch.feature.audio.MicStreamUi.kt</ID>
+    <ID>NewLineAtEndOfFile:MicTonePlayer.kt$com.simpletouch.app.MicTonePlayer.kt</ID>
+    <ID>NewLineAtEndOfFile:MultipartAssembler.kt$com.simpletouch.app.MultipartAssembler.kt</ID>
+    <ID>NewLineAtEndOfFile:MultipartAssemblerTest.kt$com.simpletouch.app.MultipartAssemblerTest.kt</ID>
+    <ID>NewLineAtEndOfFile:PageIndicator.kt$com.simpletouch.feature.workspace.PageIndicator.kt</ID>
+    <ID>NewLineAtEndOfFile:PermissionCoordinator.kt$com.simpletouch.app.PermissionCoordinator.kt</ID>
+    <ID>NewLineAtEndOfFile:RfcommServer.kt$com.simpletouch.bluetooth.RfcommServer.kt</ID>
+    <ID>NewLineAtEndOfFile:RoomMessageRepository.kt$com.simpletouch.storage.RoomMessageRepository.kt</ID>
+    <ID>NewLineAtEndOfFile:RoomMessageRepositoryTest.kt$com.simpletouch.storage.RoomMessageRepositoryTest.kt</ID>
+    <ID>NewLineAtEndOfFile:RoomSyncRepository.kt$com.simpletouch.app.RoomSyncRepository.kt</ID>
+    <ID>NewLineAtEndOfFile:RoomSyncRepositoryTest.kt$com.simpletouch.app.RoomSyncRepositoryTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SafPickProxyActivity.kt$com.simpletouch.app.SafPickProxyActivity.kt</ID>
+    <ID>NewLineAtEndOfFile:SessionFrameRouter.kt$com.simpletouch.app.SessionFrameRouter.kt</ID>
+    <ID>NewLineAtEndOfFile:SessionFrameRouterTest.kt$com.simpletouch.app.SessionFrameRouterTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SessionFrameSender.kt$com.simpletouch.app.SessionFrameSender.kt</ID>
+    <ID>NewLineAtEndOfFile:SessionFrameSenderTest.kt$com.simpletouch.app.SessionFrameSenderTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SessionPipeline.kt$com.simpletouch.app.SessionPipeline.kt</ID>
+    <ID>NewLineAtEndOfFile:SettingsScreen.kt$com.simpletouch.app.SettingsScreen.kt</ID>
+    <ID>NewLineAtEndOfFile:SettingsStoreTest.kt$com.simpletouch.app.SettingsStoreTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncBaselineMerger.kt$com.simpletouch.sync.SyncBaselineMerger.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncBaselineMergerTest.kt$com.simpletouch.sync.SyncBaselineMergerTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncCodecTest.kt$com.simpletouch.protocol.SyncCodecTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncControllerFakePortsTest.kt$com.simpletouch.app.SyncControllerFakePortsTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncEngine.kt$com.simpletouch.sync.SyncEngine.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncEngineTest.kt$com.simpletouch.sync.SyncEngineTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncHashBatcher.kt$com.simpletouch.sync.SyncHashBatcher.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncHashBatcherTest.kt$com.simpletouch.sync.SyncHashBatcherTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncPage.kt$com.simpletouch.app.SyncPage.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncPhase.kt$com.simpletouch.sync.SyncPhase.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncPhaseTest.kt$com.simpletouch.sync.SyncPhaseTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncRepository.kt$com.simpletouch.sync.SyncRepository.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncScanResult.kt$com.simpletouch.sync.SyncScanResult.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncTransferQueue.kt$com.simpletouch.sync.SyncTransferQueue.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncTransferQueueTest.kt$com.simpletouch.sync.SyncTransferQueueTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncTransferTracker.kt$com.simpletouch.sync.SyncTransferTracker.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncTransferTrackerTest.kt$com.simpletouch.sync.SyncTransferTrackerTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncTreePort.kt$com.simpletouch.app.SyncTreePort.kt</ID>
+    <ID>NewLineAtEndOfFile:TextInjectScreen.kt$com.simpletouch.feature.keyboard.TextInjectScreen.kt</ID>
+    <ID>NewLineAtEndOfFile:TileBoardController.kt$com.simpletouch.feature.workspace.TileBoardController.kt</ID>
+    <ID>NewLineAtEndOfFile:TileBoardControllerTest.kt$com.simpletouch.app.TileBoardControllerTest.kt</ID>
+    <ID>NewLineAtEndOfFile:TileBoardModelTest.kt$com.simpletouch.feature.workspace.TileBoardModelTest.kt</ID>
+    <ID>NewLineAtEndOfFile:TileBoardWidget.kt$com.simpletouch.feature.workspace.TileBoardWidget.kt</ID>
+    <ID>NewLineAtEndOfFile:TileCodecTest.kt$com.simpletouch.protocol.TileCodecTest.kt</ID>
+    <ID>NewLineAtEndOfFile:TileDocument.kt$com.simpletouch.protocol.TileDocument.kt</ID>
+    <ID>NewLineAtEndOfFile:TileIconStore.kt$com.simpletouch.feature.workspace.TileIconStore.kt</ID>
+    <ID>NewLineAtEndOfFile:TileIconStoreTest.kt$com.simpletouch.app.TileIconStoreTest.kt</ID>
+    <ID>NewLineAtEndOfFile:WorkspacePage.kt$com.simpletouch.app.WorkspacePage.kt</ID>
+    <ID>SwallowedException:LanAuth.kt$LanAuth$e: GeneralSecurityException</ID>
+    <ID>SwallowedException:LanDiscoveryClient.kt$LanDiscoveryClient$e: Exception</ID>
+    <ID>SwallowedException:MessageService.kt$MessageService$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:AttachmentTransferService.kt$AttachmentTransferService$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:AudioStreamController.kt$AudioStreamController$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ChatController.kt$ChatController$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ClipboardController.kt$ClipboardController$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:ConnectionService.kt$ConnectionService$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:LanClient.kt$LanClient$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:LanClient.kt$LanLink$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:LanController.kt$LanController$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:LanDiscoveryClient.kt$LanDiscoveryClient$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MainActivity.kt$MainActivity$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MessageService.kt$MessageService$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:MicStreamController.kt$MicStreamController$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:RfcommServer.kt$RfcommServer$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:SessionController.kt$SessionController$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:SessionFrameSender.kt$SessionFrameSender$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:SessionPipeline.kt$SessionPipeline$e: Exception</ID>
+    <ID>TooManyFunctions:AttachmentTransferService.kt$AttachmentTransferService</ID>
+    <ID>TooManyFunctions:ClipboardController.kt$ClipboardController</ID>
+    <ID>TooManyFunctions:FolderController.kt$FolderController</ID>
+    <ID>TooManyFunctions:FrameCodec.kt$FrameCodec</ID>
+    <ID>TooManyFunctions:FrameCodecTest.kt$FrameCodecTest</ID>
+    <ID>TooManyFunctions:LanController.kt$LanController</ID>
+    <ID>TooManyFunctions:MainActivity.kt$MainActivity : ComponentActivityAppHostPermissionHost</ID>
+    <ID>TooManyFunctions:SchemeOps.kt$com.simpletouch.feature.workspace.SchemeOps.kt</ID>
+    <ID>TooManyFunctions:SchemeOpsTest.kt$SchemeOpsTest</ID>
+    <ID>TooManyFunctions:SessionController.kt$SessionController : SessionPipelinePort</ID>
+    <ID>TooManyFunctions:SettingsStore.kt$SettingsStore</ID>
+    <ID>TooManyFunctions:SyncController.kt$SyncController</ID>
+    <ID>TooManyFunctions:SyncDao.kt$SyncDao</ID>
+    <ID>TooManyFunctions:TileCodecTest.kt$TileCodecTest</ID>
+    <ID>TooManyFunctions:WidgetJson.kt$WorkspaceJson</ID>
+    <ID>TooManyFunctions:WorkspaceGeometryTest.kt$WorkspaceGeometryTest</ID>
+    <ID>TooManyFunctions:WorkspaceScreenTest.kt$WorkspaceScreenTest</ID>
+  </CurrentIssues>
+</SmellBaseline>

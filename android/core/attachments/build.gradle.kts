@@ -1,28 +1,19 @@
 plugins {
-    id("com.android.library")
-    kotlin("android")
+    id("st.android.library")
 }
 
 // 0.40.0 消息中心：通用附件引擎（MSG_FILE_*；聊天附件 + 共享文件夹下载共用）。
 android {
     namespace = "com.simpletouch.attachments"
-    compileSdk = 35
-
-    defaultConfig {
-        minSdk = 28
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 }
 
 dependencies {
     implementation(project(":core:protocol"))
     implementation(project(":core:message"))
-    implementation("androidx.annotation:annotation:1.9.1")
+    implementation(libs.androidx.annotation)
+
+    // P0-7 回归：断线后再发送 / 取消接收清理（真机 MediaStore 行为）
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
 }

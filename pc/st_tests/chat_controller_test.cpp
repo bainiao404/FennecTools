@@ -161,3 +161,35 @@ TEST_CASE("chat controller: messages() adds thumbnails for image attachments") {
     CHECK(!messages[0].attachment->thumbnail_path.isEmpty());
     CHECK(QFileInfo::exists(messages[0].attachment->thumbnail_path));
 }
+TEST_CASE("chat controller: transient attachment progress emits clamped percent") {
+    QTemporaryDir dir;
+    REQUIRE(dir.isValid());
+    SqliteMessageRepository repository(QDir(dir.path()).filePath(QStringLiteral("messages.db")));
+    REQUIRE(repository.ensureReady());
+    ChatController chat(repository, QDir(dir.path()).filePath(QStringLiteral("thumbs")));
+
+    QString peer;
+    quint64 message_id = 0;
+    int percent = -1;
+    int emissions = 0;
+    QObject::connect(&chat, &ChatController::attachmentProgress,
+                     [&](const QString& p, quint64 id, int value) {
+                         peer = p;
+                         message_id = id;
+                         percent = value;
+                         ++emissions;
+                     });
+
+    chat.onAttachmentProgress(QStringLiteral("bt:AA"), 42, 62, 100);
+    CHECK(emissions == 1);
+    CHECK(peer == QStringLiteral("bt:AA"));
+    CHECK(message_id == 42);
+    CHECK(percent == 62);
+
+    chat.onAttachmentProgress(QStringLiteral("bt:AA"), 43, 200, 100);
+    CHECK(emissions == 2);
+    CHECK(percent == 100);
+
+    chat.onAttachmentProgress(QStringLiteral("bt:AA"), 44, 10, 0);
+    CHECK(emissions == 2);  // 未知总大小不上报
+}

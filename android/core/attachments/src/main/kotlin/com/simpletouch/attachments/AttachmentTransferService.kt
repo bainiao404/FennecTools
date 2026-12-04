@@ -116,6 +116,14 @@ class AttachmentTransferService(
                     log("残留待定条目清理失败: ${e.message}")
                 }
             }
+        } else {
+            // API 28-：接收用 app 外置下载目录的 .stpart 临时文件，进程被杀后同样会残留。
+            ioExecutor.execute {
+                val dir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
+                    ?: File(context.filesDir, "Download")
+                dir.listFiles { f -> f.isFile && f.name.endsWith(".stpart") }
+                    ?.forEach { if (it.delete()) log("清理残留半成品: ${it.name}") }
+            }
         }
     }
 
@@ -161,8 +169,13 @@ class AttachmentTransferService(
     fun cancelActive() {
         val st = recvState
         if (st != null) {
+            // P0-7：取消接收必须关闭流并删除半成品（MediaStore IS_PENDING/.stpart），
+            // 只改状态会让条目永久 pending、临时文件永久残留。
+            try { st.out.close() } catch (_: Exception) {}
+            discardReceive(st)
             send(StMessage.MsgFileCancel(st.tid, ProtocolConsts.Attachment.CancelReason.USER_CANCEL))
             finishReceive(st, AttachmentState.CANCELLED, "本端取消")
+            log("MSG_FILE 接收被本端取消: ${st.displayName}")
             return
         }
         val tid = activeTid
@@ -181,6 +194,9 @@ class AttachmentTransferService(
         acceptLatch?.countDown()
         resultLatch?.countDown()
         recvState?.let { st ->
+            // P0-7：断线同样要关闭/删除接收半成品，不能只发 FAILED 事件。
+            try { st.out.close() } catch (_: Exception) {}
+            discardReceive(st)
             finishReceive(st, AttachmentState.FAILED, reason)
         }
         val dropped = synchronized(lock) {
@@ -253,6 +269,15 @@ class AttachmentTransferService(
         var size = 0L
         var done = 0L
         var sha = ByteArray(0)
+        // P0-7：每次发送开始复位上一次会话留下的取消/断线标志。service 是进程单例，
+        // SessionController 每次断线都会 abort()；不复位会让之后所有发送在 ACCEPT 前直接失败。
+        synchronized(lock) {
+            cancelledLocally = false
+            cancelledByPeer = false
+            abortReason = null
+            acceptResult = -1
+            resultCode = -1
+        }
         try {
             val resolver = context.contentResolver
             val digest = MessageDigest.getInstance("SHA-256")
@@ -615,24 +640,30 @@ class AttachmentTransferService(
     private fun completeReceive(st: RecvState) {
         try { st.out.flush() } catch (_: Exception) {}
         try { st.out.close() } catch (_: Exception) {}
-        val ok = st.digest.digest().contentEquals(st.sha)
+        val hashOk = st.digest.digest().contentEquals(st.sha)
         recvState = null
-        send(
-            StMessage.MsgFileResult(
-                st.tid,
-                if (ok) ProtocolConsts.Attachment.ResultCode.OK else
-                    ProtocolConsts.Attachment.ResultCode.HASH_MISMATCH,
-            ),
-        )
-        if (ok) {
-            finalizeReceive(st)
-            finishReceive(st, AttachmentState.COMPLETED, "")
-            log("MSG_FILE 接收完成: ${st.displayName} ✓（${st.done} 字节）")
-        } else {
+        if (!hashOk) {
+            send(
+                StMessage.MsgFileResult(
+                    st.tid, ProtocolConsts.Attachment.ResultCode.HASH_MISMATCH,
+                ),
+            )
             discardReceive(st)
             finishReceive(st, AttachmentState.FAILED, "哈希不一致，文件已丢弃")
             log("MSG_FILE 接收校验失败: ${st.displayName}（哈希不一致）")
+            return
         }
+        // 先确认落盘成功再回 OK：改名/IS_PENDING 清除失败时不能向 PC 报完成。
+        if (!finalizeReceive(st)) {
+            send(StMessage.MsgFileResult(st.tid, ProtocolConsts.Attachment.ResultCode.IO_ERROR))
+            discardReceive(st)
+            finishReceive(st, AttachmentState.FAILED, "落盘失败，文件已丢弃")
+            log("MSG_FILE 接收落盘失败: ${st.displayName}")
+            return
+        }
+        send(StMessage.MsgFileResult(st.tid, ProtocolConsts.Attachment.ResultCode.OK))
+        finishReceive(st, AttachmentState.COMPLETED, "")
+        log("MSG_FILE 接收完成: ${st.displayName} ✓（${st.done} 字节）")
     }
 
     private fun failReceive(st: RecvState, error: String, sendCancel: Boolean) {
@@ -730,14 +761,25 @@ class AttachmentTransferService(
     private fun localPathOf(st: RecvState): String =
         st.mediaUri?.toString() ?: st.finalFile?.absolutePath.orEmpty()
 
-    private fun finalizeReceive(st: RecvState) {
+    /** 落盘收尾：返回 false 表示文件未真正落地（调用方必须回 IO_ERROR 并丢弃）。 */
+    private fun finalizeReceive(st: RecvState): Boolean {
         if (st.mediaUri != null && Build.VERSION.SDK_INT >= 29) {
             val values = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
-            context.contentResolver.update(st.mediaUri, values, null, null)
-        } else {
-            val ok = st.tempFile?.renameTo(st.finalFile) ?: false
-            if (!ok) log("半成品改名失败: ${st.tempFile?.name}")
+            val updated = try {
+                context.contentResolver.update(st.mediaUri, values, null, null)
+            } catch (e: Exception) {
+                log("IS_PENDING 清除失败: ${e.message}")
+                0
+            }
+            if (updated <= 0) {
+                log("IS_PENDING 清除失败: update=$updated")
+                return false
+            }
+            return true
         }
+        val ok = st.tempFile?.renameTo(st.finalFile) ?: false
+        if (!ok) log("半成品改名失败: ${st.tempFile?.name}")
+        return ok
     }
 
     private fun discardReceive(st: RecvState) {

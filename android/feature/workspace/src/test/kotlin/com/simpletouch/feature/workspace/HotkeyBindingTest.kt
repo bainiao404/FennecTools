@@ -25,42 +25,130 @@ class HotkeyBindingTest {
         CustomHotkey(7L, "静音组合", listOf(HotkeyStep(ProtocolConsts.KeyMods.CTRL, 0x41))),
     )
 
-    // ---------- resolveEvent ----------
+    // ---------- resolveEvents ----------
 
     @Test
     fun `Preset 解析为 HOTKEY 事件`() {
-        val event = HotkeyBinding.Preset(ProtocolConsts.HotkeyPreset.VOLUME_UP).resolveEvent(emptyList())
-        assertEquals(InputEvent.HotkeyTrigger(ProtocolConsts.HotkeyPreset.VOLUME_UP), event)
+        assertEquals(
+            listOf(InputEvent.HotkeyTrigger(ProtocolConsts.HotkeyPreset.VOLUME_UP)),
+            HotkeyBinding.Preset(ProtocolConsts.HotkeyPreset.VOLUME_UP).resolveEvents(emptyList()),
+        )
     }
 
     @Test
-    fun `Custom 解析为 HOTKEY_KEYS 事件`() {
-        val event = HotkeyBinding.Custom(7L).resolveEvent(keys)
-        assertEquals(InputEvent.HotkeyKeys(keys[0].steps), event)
+    fun `Custom 纯键盘解析为单个 HOTKEY_KEYS 事件`() {
+        assertEquals(
+            listOf(InputEvent.HotkeyKeys(keys[0].steps)),
+            HotkeyBinding.Custom(7L).resolveEvents(keys),
+        )
     }
 
     @Test
-    fun `无效预置 id 解析为 null`() {
-        assertNull(HotkeyBinding.Preset(0xFFFF).resolveEvent(emptyList()))
+    fun `无效预置 id 解析为空列表`() {
+        assertTrue(HotkeyBinding.Preset(0xFFFF).resolveEvents(emptyList()).isEmpty())
     }
 
     @Test
     fun `Gamepad 解析为 GAMEPAD_TAP 事件`() {
-        val event = HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.A).resolveEvent(emptyList())
-        assertEquals(InputEvent.GamepadTap(ProtocolConsts.GamepadButton.A), event)
-        val dpad = HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.DPAD_RIGHT).resolveEvent(emptyList())
-        assertEquals(InputEvent.GamepadTap(ProtocolConsts.GamepadButton.DPAD_RIGHT), dpad)
+        assertEquals(
+            listOf(InputEvent.GamepadTap(ProtocolConsts.GamepadButton.A)),
+            HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.A).resolveEvents(emptyList()),
+        )
+        assertEquals(
+            listOf(InputEvent.GamepadTap(ProtocolConsts.GamepadButton.DPAD_RIGHT)),
+            HotkeyBinding.Gamepad(ProtocolConsts.GamepadButton.DPAD_RIGHT).resolveEvents(emptyList()),
+        )
     }
 
     @Test
-    fun `越界手柄键解析为 null`() {
-        assertNull(HotkeyBinding.Gamepad(0).resolveEvent(emptyList()))
-        assertNull(HotkeyBinding.Gamepad(0x11).resolveEvent(emptyList()))
+    fun `越界手柄键解析为空列表`() {
+        assertTrue(HotkeyBinding.Gamepad(0).resolveEvents(emptyList()).isEmpty())
+        assertTrue(HotkeyBinding.Gamepad(0x11).resolveEvents(emptyList()).isEmpty())
     }
 
     @Test
-    fun `已删除的自定义键解析为 null`() {
-        assertNull(HotkeyBinding.Custom(999L).resolveEvent(keys))
+    fun `已删除的自定义键解析为空列表`() {
+        assertTrue(HotkeyBinding.Custom(999L).resolveEvents(keys).isEmpty())
+    }
+
+    // ---------- 自定义键鼠标步骤（0.45.0） ----------
+
+    private fun mouseKey(vararg vks: Int): List<CustomHotkey> = listOf(
+        CustomHotkey(8L, "鼠标宏", vks.map { HotkeyStep(0, it) }),
+    )
+
+    @Test
+    fun `自定义键左键解析为 down-up 事件对`() {
+        assertEquals(
+            listOf(
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.LEFT, down = true),
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.LEFT, down = false),
+            ),
+            HotkeyBinding.Custom(8L).resolveEvents(mouseKey(CustomMouseKeys.LEFT)),
+        )
+    }
+
+    @Test
+    fun `自定义键右中键与滚轮映射`() {
+        assertEquals(
+            listOf(
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.RIGHT, true),
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.RIGHT, false),
+            ),
+            HotkeyBinding.Custom(8L).resolveEvents(mouseKey(CustomMouseKeys.RIGHT)),
+        )
+        assertEquals(
+            listOf(
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.MIDDLE, true),
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.MIDDLE, false),
+            ),
+            HotkeyBinding.Custom(8L).resolveEvents(mouseKey(CustomMouseKeys.MIDDLE)),
+        )
+        assertEquals(
+            listOf(InputEvent.PointerScroll(0, 1)),
+            HotkeyBinding.Custom(8L).resolveEvents(mouseKey(CustomMouseKeys.WHEEL_UP)),
+        )
+        assertEquals(
+            listOf(InputEvent.PointerScroll(0, -1)),
+            HotkeyBinding.Custom(8L).resolveEvents(mouseKey(CustomMouseKeys.WHEEL_DOWN)),
+        )
+    }
+
+    @Test
+    fun `自定义键键盘与鼠标混排按步骤顺序拆分`() {
+        val custom = listOf(
+            CustomHotkey(
+                9L, "混排",
+                listOf(
+                    HotkeyStep(ProtocolConsts.KeyMods.CTRL, 0x41),
+                    HotkeyStep(0, CustomMouseKeys.LEFT),
+                    HotkeyStep(0, 0x42),
+                ),
+            ),
+        )
+        assertEquals(
+            listOf(
+                InputEvent.HotkeyKeys(listOf(HotkeyStep(ProtocolConsts.KeyMods.CTRL, 0x41))),
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.LEFT, true),
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.LEFT, false),
+                InputEvent.HotkeyKeys(listOf(HotkeyStep(0, 0x42))),
+            ),
+            HotkeyBinding.Custom(9L).resolveEvents(custom),
+        )
+    }
+
+    @Test
+    fun `自定义键鼠标步骤的修饰键被忽略`() {
+        val custom = listOf(
+            CustomHotkey(10L, "带修饰", listOf(HotkeyStep(ProtocolConsts.KeyMods.CTRL, CustomMouseKeys.LEFT))),
+        )
+        assertEquals(
+            listOf(
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.LEFT, true),
+                InputEvent.PointerButton(ProtocolConsts.MouseButton.LEFT, false),
+            ),
+            HotkeyBinding.Custom(10L).resolveEvents(custom),
+        )
     }
 
     // ---------- isSupported ----------

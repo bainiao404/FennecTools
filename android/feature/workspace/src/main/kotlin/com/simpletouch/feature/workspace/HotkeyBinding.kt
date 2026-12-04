@@ -2,12 +2,14 @@ package com.simpletouch.feature.workspace
 
 import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.CustomHotkey
+import com.simpletouch.protocol.HotkeyStep
 import com.simpletouch.protocol.InputEvent
 import com.simpletouch.protocol.ProtocolConsts
 
 /**
  * 快捷键触发绑定（重构 0.18.0）：预置键（HOTKEY 0x22 presetId）、自定义键序
- * （HOTKEY_KEYS 0x23 直传 VK）与手柄按键（GAMEPAD_TAP 0x24，0.21.0 起）的统一抽象——
+ * （HOTKEY_KEYS 0x23 直传 VK；0.45.0 起可含鼠标/滚轮步骤，触发时拆分为
+ * MOUSE_BUTTON/MOUSE_SCROLL 语义事件）与手柄按键（GAMEPAD_TAP 0x24，0.21.0 起）的统一抽象——
  * 画布按钮点按与旋钮/滚轮方向绑定共用，解析/门控/标签/去重键一处实现，替代旧
  * KnobBinding(kind, refId) 与散落在 WorkspaceScreen（sendClick/sendKnobTriggers/
  * bindingEnabled/buttonLabel）、BindingRow（bindingLabel）的同构 when 分支。
@@ -28,16 +30,19 @@ sealed interface HotkeyBinding {
     data class Gamepad(val buttonId: Int) : HotkeyBinding
 
     /**
-     * 解析为发送事件：预置查 [WorkspacePresets] 枚举表、自定义查键表、手柄按键校验值域；
-     * 预置 id 无效/自定义键已删除/手柄键越界返回 null（灰显与触发静默兜底同一来源）。
+     * 解析为发送事件序列：预置查 [WorkspacePresets] 枚举表、自定义查键表并按键序拆分为
+     * 键盘段（HOTKEY_KEYS）与鼠标段（MOUSE_BUTTON/SCROLL，0.45.0）、手柄按键校验值域；
+     * 引用无效返回空列表（灰显与触发静默兜底同一来源）。
      */
-    fun resolveEvent(customKeys: List<CustomHotkey>): InputEvent? = when (this) {
-        is Preset -> WorkspacePresets.byId(presetId.toLong())?.let { InputEvent.HotkeyTrigger(it.id) }
-        is Custom -> customKeys.firstOrNull { it.id == hotkeyId }?.let { InputEvent.HotkeyKeys(it.steps) }
+    fun resolveEvents(customKeys: List<CustomHotkey>): List<InputEvent> = when (this) {
+        is Preset -> WorkspacePresets.byId(presetId.toLong())
+            ?.let { listOf(InputEvent.HotkeyTrigger(it.id)) } ?: emptyList()
+        is Custom -> customKeys.firstOrNull { it.id == hotkeyId }
+            ?.let { splitCustomSteps(it.steps) } ?: emptyList()
         is Gamepad -> if (ProtocolConsts.GamepadButton.isValid(buttonId)) {
-            InputEvent.GamepadTap(buttonId)
+            listOf(InputEvent.GamepadTap(buttonId))
         } else {
-            null
+            emptyList()
         }
     }
 
@@ -81,4 +86,33 @@ sealed interface HotkeyBinding {
             else -> null
         }
     }
+}
+
+/**
+ * 自定义键步骤 → 事件序列（0.45.0）：连续键盘步骤合并为一个 HOTKEY_KEYS；
+ * 鼠标保留 VK（[CustomMouseKeys]）转为 MOUSE_BUTTON/SCROLL 的 Pointer* 事件。
+ * 纯键盘自定义键仍只产生一个 HotkeyKeys（线上帧与 0.44 及之前逐字节一致）。
+ */
+private fun splitCustomSteps(steps: List<HotkeyStep>): List<InputEvent> {
+    val events = mutableListOf<InputEvent>()
+    val keyRun = mutableListOf<HotkeyStep>()
+
+    fun flushKeyRun() {
+        if (keyRun.isNotEmpty()) {
+            events += InputEvent.HotkeyKeys(keyRun.toList())
+            keyRun.clear()
+        }
+    }
+
+    steps.forEach { step ->
+        val mouse = CustomMouseKeys.events(step.vk)
+        if (mouse != null) {
+            flushKeyRun()
+            events += mouse
+        } else {
+            keyRun += step
+        }
+    }
+    flushKeyRun()
+    return events
 }

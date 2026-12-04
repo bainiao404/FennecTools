@@ -6,9 +6,16 @@
 #include <QStringList>
 #include <QTimer>
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+
 #include <cstdio>
+#include <cstring>
 #include <memory>
 
+#include "app_shell.h"
 #include "gate_window.h"
 #include "st/host/app_controller.h"
 #include "st/host/file_transfer_controller.h"
@@ -17,8 +24,55 @@
 #define ST_APP_VERSION "0.44.0"
 #endif
 
+namespace {
+
+#if defined(NDEBUG)
+bool wantsParentConsole(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        const char* arg = argv[i];
+        if (std::strcmp(arg, "--version") == 0 ||
+            std::strcmp(arg, "--grab") == 0 ||
+            std::strcmp(arg, "--smoke") == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void reopenIfMissing(DWORD std_handle, FILE* stream) {
+    const HANDLE handle = GetStdHandle(std_handle);
+    if (handle != nullptr && handle != INVALID_HANDLE_VALUE &&
+        GetFileType(handle) != FILE_TYPE_UNKNOWN) {
+        return;  // Keep redirected pipes/files.
+    }
+    FILE* reopened = nullptr;
+    freopen_s(&reopened, "CONOUT$", "w", stream);
+}
+#endif
+
+// Release builds are Windows GUI subsystem, so no console window is ever created.
+// For command-style runs (--version/--grab/--smoke) attach to the launching terminal
+// so logs are visible; normal tray/background startup stays fully windowless.
+void prepareReleaseConsole(int argc, char** argv) {
+#if defined(NDEBUG)
+    if (!wantsParentConsole(argc, argv)) return;
+    if (!AttachConsole(ATTACH_PARENT_PROCESS)) return;
+    reopenIfMissing(STD_OUTPUT_HANDLE, stdout);
+    reopenIfMissing(STD_ERROR_HANDLE, stderr);
+#else
+    static_cast<void>(argc);
+    static_cast<void>(argv);
+#endif
+}
+
+}  // namespace
+
 int main(int argc, char** argv) {
+    prepareReleaseConsole(argc, argv);
     QApplication app(argc, argv);
+    // The window can be destroyed by background mode while the process keeps running.
+    // Every exit path quits explicitly (close policy, tray menu, --smoke/--grab).
+    app.setQuitOnLastWindowClosed(false);
     const QStringList args = app.arguments();
     if (args.contains(QStringLiteral("--version"))) {
         std::printf("SimpleTouch Agent %s (Qt %s, protocol v2.2)\n", ST_APP_VERSION,
@@ -63,35 +117,42 @@ int main(int argc, char** argv) {
                          &st::host::AppController::shutdown);
     }
 
-    st::ui::GateWindow window(controller.get());
-    QObject::connect(&server, &QLocalServer::newConnection, &window, [&]() {
+    st::ui::AppShell shell(controller.get());
+    QObject::connect(&server, &QLocalServer::newConnection, &shell, [&]() {
         while (auto* connection = server.nextPendingConnection()) {
             connection->readAll();
             connection->deleteLater();
-            window.showNormal();
-            window.raise();
-            window.activateWindow();
+            shell.showWindow();
         }
     });
 
+    int initial_page = 0;
     const int page_index = args.indexOf(QStringLiteral("--page"));
     if (page_index >= 0 && page_index + 1 < args.size()) {
-        window.showPage(args.at(page_index + 1).toInt());
+        initial_page = args.at(page_index + 1).toInt();
     }
+    QString initial_theme;
     const int theme_index = args.indexOf(QStringLiteral("--theme"));
     if (theme_index >= 0 && theme_index + 1 < args.size()) {
-        window.setDarkTheme(args.at(theme_index + 1) == QStringLiteral("dark"));
+        initial_theme = args.at(theme_index + 1);
     }
+    // --background is an agent-only mode; the Phase-0 gate always opens its window.
+    const bool background =
+        !gate_mode && args.contains(QStringLiteral("--background"));
 
-    window.show();
-    std::printf("%s: window ready title='%s' trayAvailable=%d singleInstance=%d\n",
-                mode.toUtf8().constData(), window.windowTitle().toUtf8().constData(),
-                window.trayAvailable() ? 1 : 0, listening ? 1 : 0);
+shell.start(background, initial_page, initial_theme);
+    const auto* window = shell.window();
+    const QByteArray title =
+        window != nullptr ? window->windowTitle().toUtf8() : QByteArrayLiteral("(background)");
+    std::printf("%s: %s title='%s' trayAvailable=%d singleInstance=%d\n",
+                mode.toUtf8().constData(),
+                window != nullptr ? "window ready" : "background ready",
+                title.constData(), shell.trayAvailable() ? 1 : 0, listening ? 1 : 0);
     std::fflush(stdout);
 
     const bool autostart = args.contains(QStringLiteral("--autostart"));
     if (autostart && controller != nullptr) {
-        QTimer::singleShot(900, &window, [&window]() { window.startConnection(); });
+        QTimer::singleShot(900, &shell, [&shell]() { shell.startConnection(); });
     }
 
     const int send_index = args.indexOf(QStringLiteral("--send-file"));
@@ -109,12 +170,15 @@ int main(int argc, char** argv) {
     const int grab_index = args.indexOf(QStringLiteral("--grab"));
     if (grab_index >= 0 && grab_index + 1 < args.size()) {
         const QString path = args.at(grab_index + 1);
-        QTimer::singleShot(1200, &window, [&window, path]() {
+        shell.showWindow();
+        QTimer::singleShot(1200, &shell, [&shell, path]() {
             QDir().mkpath(QFileInfo(path).absolutePath());
-            const bool ok = window.grab().save(path);
+            auto* grab_window = shell.window();
+            const bool ok = grab_window != nullptr && grab_window->grab().save(path);
             std::printf("%s: grab %s -> %s\n",
-                        window.hasController() ? "agent" : "gate", ok ? "PASS" : "FAIL",
-                        path.toUtf8().constData());
+                        grab_window != nullptr && grab_window->hasController() ? "agent"
+                                                                               : "gate",
+                        ok ? "PASS" : "FAIL", path.toUtf8().constData());
             std::fflush(stdout);
             QCoreApplication::quit();
         });

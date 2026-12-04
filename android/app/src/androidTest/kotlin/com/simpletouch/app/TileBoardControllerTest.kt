@@ -2,6 +2,7 @@ package com.simpletouch.app
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.simpletouch.feature.workspace.TileBoardController
 import com.simpletouch.protocol.StMessage
 import com.simpletouch.protocol.Tile
 import com.simpletouch.protocol.TileBoard

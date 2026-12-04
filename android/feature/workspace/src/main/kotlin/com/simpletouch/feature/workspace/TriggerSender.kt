@@ -13,9 +13,10 @@ import com.simpletouch.protocol.InputEvent
 object TriggerSender {
 
     /**
-     * 触发发送：[binding] 解析为 HOTKEY/HOTKEY_KEYS 事件连发 [times] 次（点按=1、
-     * 旋钮/滚轮=带符号格数的绝对值，单事件多格一次算清），发送成功后回调
-     * [onFeedback] 一次（单事件一次粒度——多格连发只播一声防刷屏，0.15.2 语义）。
+     * 触发发送：[binding] 解析为事件序列（自定义键可拆成键盘段 HOTKEY_KEYS + 鼠标段
+     * MOUSE_BUTTON/SCROLL，0.45.0），整组连发 [times] 次（点按=1、旋钮/滚轮=带符号格数，
+     * 多格按组重复）；发送成功后回调 [onFeedback] 一次（单事件一次粒度——多格连发只播
+     * 一声防刷屏，0.15.2 语义）。
      * 绑定 null（手势组件未绑定的方向）/解析失败（预置无效/自定义键已删）=静默零发送
      * 且不回调反馈；调用侧灰显守卫（enabled=false）天然挡住不可用组件。
      */
@@ -28,8 +29,9 @@ object TriggerSender {
         onFeedback: (TriggerFeedback) -> Unit,
     ) {
         if (times <= 0) return
-        val event = binding?.resolveEvent(customKeys) ?: return
-        repeat(times) { channel.send(event) }
+        val events = binding?.resolveEvents(customKeys).orEmpty()
+        if (events.isEmpty()) return
+        repeat(times) { events.forEach(channel::send) }
         if (feedback != null && !feedback.isEmpty) onFeedback(feedback)
     }
 

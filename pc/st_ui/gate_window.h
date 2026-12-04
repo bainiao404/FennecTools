@@ -3,10 +3,11 @@
 // M2 agent window; with nullptr it keeps the Phase-0 gate behaviour for UIA regression.
 #pragma once
 
-#include <QSystemTrayIcon>
 #include <QWidget>
 
+class QCloseEvent;
 class QLabel;
+class QResizeEvent;
 class QListWidget;
 class QPushButton;
 class QStackedWidget;
@@ -33,27 +34,35 @@ public:
     explicit GateWindow(st::host::AppController* controller = nullptr,
                         QWidget* parent = nullptr);
 
-    [[nodiscard]] bool trayAvailable() const;
     [[nodiscard]] bool hasController() const noexcept { return controller_ != nullptr; }
+    [[nodiscard]] int currentPage() const;
 
     // Used by --autostart / tests; same path as the start button.
     void startConnection();
     void stopConnection();
     // Used by --page for visual verification.
     void showPage(int index);
+    void focusChat(const QString& peer_key);
     void setDarkTheme(bool dark);
+
+signals:
+    // The shell decides whether this becomes background mode or an explicit quit.
+    void closeRequested();
+    void notificationRequested(const QString& title, const QString& body);
 
 protected:
     bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
+    void closeEvent(QCloseEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
 
 private:
     void buildUi();
-    void buildTray();
     void wireController();
     void refreshControllerState();
     void refreshLanUi();
     void toggleRail();
     void refreshWindowIcons();
+    void updateNavMessageBadge();
     void toggleTheme();
     void applyTheme();
     void appendLog(const QString& event, const QString& result);
@@ -64,6 +73,7 @@ private:
     QListWidget* nav_ = nullptr;
     QWidget* rail_ = nullptr;
     QLabel* titleStatusLabel_ = nullptr;
+    QLabel* navMessageBadge_ = nullptr;
     QStackedWidget* stack_ = nullptr;
     ChatPage* chatPage_ = nullptr;
     ClipboardPage* clipboardPage_ = nullptr;
@@ -79,7 +89,6 @@ private:
     QPushButton* minButton_ = nullptr;
     QPushButton* maxButton_ = nullptr;
     QPushButton* closeButton_ = nullptr;
-    QSystemTrayIcon* tray_ = nullptr;
     bool railCollapsed_ = false;
     bool darkTheme_ = false;
 };

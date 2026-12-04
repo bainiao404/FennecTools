@@ -41,6 +41,17 @@ class WidgetCapabilitiesTest {
     }
 
     @Test
+    fun `自定义鼠标键同样按 customKeys 位门控与标签`() {
+        val mouseKeys = listOf(
+            CustomHotkey(8L, "左键", listOf(HotkeyStep(0, CustomMouseKeys.LEFT))),
+        )
+        val action = Action(id = 1, rect = rect, trigger = HotkeyBinding.Custom(8L))
+        assertTrue(WidgetCapabilities.isEnabled(action, caps, mouseKeys))
+        assertFalse(WidgetCapabilities.isEnabled(action, caps.copy(customKeys = false), mouseKeys))
+        assertEquals("左键", WidgetCapabilities.label(action, mouseKeys))
+    }
+
+    @Test
     fun `文本组件查 textInject 位`() {
         val text = Action(id = 1, rect = rect, trigger = null)
         assertTrue(WidgetCapabilities.isEnabled(text, caps, emptyList()))

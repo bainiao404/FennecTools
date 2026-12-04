@@ -11,6 +11,7 @@ import com.simpletouch.message.MessageDirection
 import com.simpletouch.message.MessageKind
 import com.simpletouch.message.TransferState
 import com.simpletouch.attachments.AttachmentState
+import com.simpletouch.feature.messages.ChatController
 import com.simpletouch.protocol.ProtocolConsts
 import com.simpletouch.protocol.StMessage
 import com.simpletouch.storage.ChatDatabase

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- 0.26.0 音频镜像 UI：无新组件/权限；播放管线（MediaCodec+AudioTrack+音频焦点）在 :app 层 -->
+    <!-- 0.33.0 麦克风采集：运行时权限由 app 层申请并在 streamLoop 内 checkSelfPermission 校验；
+         库 manifest 声明以满足 lint（合并后与 app 声明去重）。 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 </manifest>

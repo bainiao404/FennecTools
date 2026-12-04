@@ -70,7 +70,12 @@ sealed class InputEvent {
     data class TileIconRequest(val iconIdHex: String) : InputEvent()
 }
 
-/** HOTKEY_KEYS 单步：修饰键位掩码（KeyMods）+ Windows 虚拟键码。 */
+/**
+ * 快捷键单步：修饰键位掩码（KeyMods）+ 键码。
+ * HOTKEY_KEYS 线上帧使用 Windows 虚拟键码（u8）；0.45.0 起自定义键本地模型另用保留
+ * VK `0xE0–0xE4` 表示鼠标/滚轮步骤——发送前由上层拆分为 MOUSE_BUTTON/MOUSE_SCROLL，
+ * 保留值不会进入 HOTKEY_KEYS 线上帧。
+ */
 data class HotkeyStep(val mods: Int, val vk: Int)
 
 /** 能力位集合（HELLO.caps 的结构化表达），UI 按能力渲染禁用/隐藏，避免散落 if(mode==…) 分支。 */

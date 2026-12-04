@@ -1,5 +1,6 @@
 package com.simpletouch.bluetooth
 
+import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothServerSocket
 import android.bluetooth.BluetoothSocket
@@ -22,8 +23,9 @@ import java.util.concurrent.atomic.AtomicInteger
  * - M4 多会话循环：accept → 会话（阻塞至断开）→ 继续 accept；serverSocket 全程保持打开，
  *   SDP 记录持续注册，PC 断线重连时可直接重新发现服务（M0 单会话限制的正式解）
  * - 每个 accept 创建独立 [RfcommLink]（自带 txSeq/写锁/close），上层通过 [LinkConnection] 发送
- * - API 31+ 需已授予 BLUETOOTH_CONNECT（由 App 层负责）
+ * - API 31+ 需已授予 BLUETOOTH_CONNECT（由 App 层负责；本模块不持 Context 无法自行检查）
  */
+@SuppressLint("MissingPermission")
 class RfcommServer(
     private val adapter: BluetoothAdapter,
     private val listener: LinkListener,

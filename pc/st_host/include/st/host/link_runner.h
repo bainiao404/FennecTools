@@ -123,6 +123,8 @@ signals:
     void clipboardPushFinished(bool ok, QString detail);
     void clipboardPasteApplied(quint32 id, quint8 kind, quint8 result);
     void chatChanged(QString peer_key);
+    void chatAttachmentProgress(QString peer_key, quint64 message_id, qint64 bytes_done,
+                                qint64 total_bytes);
     /// 已排定下一次退避重连：attempt=第几次重连，delay_ms=等待时长，max_retries=上限（<=0 表示不限）
     void retryScheduled(int attempt, int delay_ms, int max_retries);
     /// 倒计时结束（尝试已发起/停止/放弃）：UI 收起重试倒计时

@@ -98,6 +98,8 @@ signals:
     void clipboardPushFinished(bool ok, QString detail);
     void clipboardPasteApplied(quint32 id, quint8 kind, quint8 result);
     void chatChanged(QString peer_key);
+    void chatAttachmentProgress(QString peer_key, quint64 message_id, qint64 bytes_done,
+                                qint64 total_bytes);
 
 private:
     void onFrame(st::protocol::ParsedFrame frame);

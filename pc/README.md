@@ -75,6 +75,7 @@ package.bat
   ```bat
   powershell -File st_ui\tools\uia_agent_probe.ps1
   powershell -File st_ui\tools\uia_gate_probe.ps1
+  powershell -File st_ui\tools\uia_tray_probe.ps1
   powershell -File st_ui\tools\uia_m6_probe.ps1
   ```
 
@@ -83,14 +84,24 @@ package.bat
 ```bat
 set PATH=D:\Qt\6.8.3\msvc2022_64\bin;%PATH%
 out\build\release\bin\st_agent_ui.exe --autostart --smoke 60 --config-dir out\e2e
+out\build\release\bin\st_agent_ui.exe --background --autostart --config-dir out\e2e
 out\build\release\bin\st_agent_ui.exe --page 1 --theme dark --grab out\ui.png
 out\build\release\bin\st_agent.exe --version
 out\build\release\bin\st_agent.exe --selftest
 out\build\release\bin\st_agent.exe --ping "Xiaomi Pad 5 Pro" --count 10
 ```
 
+Release 构建为 Windows GUI 子系统，不会创建控制台窗口。以 `--version`/`--grab`/`--smoke`
+从终端启动时会附加父控制台以显示输出，重定向到文件/管道仍然有效；普通托盘/后台启动完全
+无窗口。Debug 构建保留控制台子系统用于日志与调试。批处理脚本若需同步等待退出码，
+请使用 `start "" /wait` 或 PowerShell `Start-Process -Wait`。
+
 UI 九页：连接 / 设置 / 消息 / 共享 / 剪贴板 / 磁贴 / 时间 / 日志 / 后续功能。配置、热键、LAN 令牌与音频路由
 状态在 `%LOCALAPPDATA%\SimpleTouch\Agent`（可用 `--config-dir` 覆盖）。
+
+托盘/后台模式：标题栏 X / Alt+F4 默认销毁全部页面并驻留托盘（服务与活动会话不中断），
+托盘可重建窗口、启停连接或退出；设置页可关闭该行为。`--background` 启动时不创建窗口，
+配合 `--autostart` 可实现开机静默连接。
 
 常用诊断命令：
 

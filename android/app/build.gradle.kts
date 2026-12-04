@@ -1,27 +1,33 @@
 import java.util.Properties
 
 plugins {
-    id("com.android.application")
-    kotlin("android")
-    kotlin("plugin.compose")
+    id("st.android.application")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
-// M4 发布签名：keystore/keystore.properties 本地生成（不入库，见 .gitignore）；
-// 缺失时回退 debug 签名，保证无 keystore 环境仍可构建 release 包（仅限开发验证）
+// M4 发布签名：keystore/keystore.properties 本地生成（不入库，见 .gitignore）。
+// S0：release 只允许用正式签名，缺失时在请求 release 任务阶段直接失败（不再静默回退 debug）。
 val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore/keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
+gradle.taskGraph.whenReady {
+    val releaseRequested = allTasks.any {
+        it.name == "assembleRelease" || it.name == "bundleRelease"
+    }
+    if (releaseRequested && keystoreProps.isEmpty()) {
+        throw GradleException(
+            "缺少 android/keystore/keystore.properties，拒绝产出 debug 签名的 release 包",
+        )
+    }
+}
 
 android {
     namespace = "com.simpletouch.app"
-    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.simpletouch.app"
-        minSdk = 28
         targetSdk = 35
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 51
         versionName = "0.42.0" // 画布磁贴板：PC 编辑 Win10 式分组磁贴、TILE_* v2.2 全量同步/图标拉取/动作回执
     }
@@ -52,25 +58,19 @@ android {
         }
     }
 
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
     buildFeatures {
         compose = true
+        // P0-6：自动化入口 auto_* 只在 debug 包生效（BuildConfig.DEBUG 门控）
+        buildConfig = true
     }
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.documentfile:documentfile:1.0.1")
-    implementation("androidx.room:room-runtime:2.6.1")
-    implementation("androidx.room:room-ktx:2.6.1")
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.documentfile)
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
 
     implementation(project(":core:protocol"))
     implementation(project(":core:transport"))
@@ -98,9 +98,15 @@ dependencies {
     //   0.26.0 AudioStreamControllerTest 同理需要 feature:audio 的 AudioUiState/AudioStreamMath）
     androidTestImplementation(project(":feature:workspace"))
     androidTestImplementation(project(":feature:audio"))
-    androidTestImplementation("junit:junit:4.13.2")
-    androidTestImplementation("androidx.test:runner:1.6.2")
-    androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    // S1：MultipartAssembler 纯逻辑 JVM 测试（app 首个 test 源集）
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
     // 0.40.0 ChatController 测试：内存 Room（room-testing 传递 room-runtime）
-    androidTestImplementation("androidx.room:room-testing:2.6.1")
+    androidTestImplementation(libs.androidx.room.testing)
+    // S4：连接页区块 Compose 状态矩阵（Hero/QuickEntries/RunLog）
+    androidTestImplementation(platform(libs.androidx.compose.bom))
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

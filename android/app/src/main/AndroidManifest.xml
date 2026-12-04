@@ -30,8 +30,10 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <!-- P0-6/S7：禁止云备份/设备迁移，避免 settings.json（LAN 令牌）与聊天/同步 DB 被带出设备 -->
     <application
         android:name=".SimpleTouchApp"
+        android:allowBackup="false"
         android:label="SimpleTouch"
         android:icon="@drawable/ic_launcher"
         android:theme="@style/Theme.SimpleTouch">
@@ -39,6 +41,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode">
             <!-- 0.10.0：方案绑定朝向、切换方案自动旋转——拦截朝向重建，
                  否则旋转会重建 Activity 并把页面/编辑草稿状态打回初始态（组合内状态存活由 Compose 承担）

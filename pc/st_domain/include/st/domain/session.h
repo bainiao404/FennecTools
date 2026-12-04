@@ -113,6 +113,8 @@ signals:
     void fileTransferProgress(QString direction, QString name, qint64 bytes_done,
                               qint64 total_bytes, int state, QString error);
     void chatChanged(QString peer_key);
+    void chatAttachmentProgress(QString peer_key, quint64 message_id, qint64 bytes_done,
+                                qint64 total_bytes);
     void clipboardPushStarted(QString kind, int bytes);
     void clipboardPushFinished(bool ok, QString detail);
     void clipboardPasteApplied(quint32 id, quint8 kind, quint8 result);

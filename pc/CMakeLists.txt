@@ -220,6 +220,10 @@ endif()
 
 add_executable(st_agent_ui
     st_ui/main.cpp
+    st_ui/app_shell.cpp
+    st_ui/app_shell.h
+    st_ui/tray_host.cpp
+    st_ui/tray_host.h
     st_ui/gate_window.cpp
     st_ui/gate_window.h
     st_ui/widget_components.cpp
@@ -246,11 +250,16 @@ add_executable(st_agent_ui
     st_ui/agent.rc
     st_ui/SimpleTouchAgent.manifest
 )
-target_link_libraries(st_agent_ui PRIVATE st_host st_platform st_domain st_transport Qt6::Widgets Qt6::Gui Qt6::Core Qt6::Network Qt6::Svg user32)
+target_link_libraries(st_agent_ui PRIVATE st_host st_platform st_domain st_transport Qt6::Widgets Qt6::Gui Qt6::Core Qt6::Network Qt6::Svg user32 psapi)
 target_compile_features(st_agent_ui PRIVATE cxx_std_20)
 target_compile_definitions(st_agent_ui PRIVATE ST_APP_VERSION="${PROJECT_VERSION}")
 if(MSVC)
     target_compile_options(st_agent_ui PRIVATE /W4 /WX)
+    # Release builds are GUI subsystem: no console window is ever created. Debug keeps
+    # the console subsystem for logs. mainCRTStartup preserves the normal main() entry.
+    target_link_options(st_agent_ui PRIVATE
+        "$<$<NOT:$<CONFIG:Debug>>:/SUBSYSTEM:WINDOWS>"
+        "$<$<NOT:$<CONFIG:Debug>>:/ENTRY:mainCRTStartup>")
 endif()
 
 add_executable(st_tests

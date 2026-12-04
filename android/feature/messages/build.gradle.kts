@@ -1,34 +1,30 @@
 plugins {
-    id("com.android.library")
-    kotlin("android")
-    kotlin("plugin.compose")
+    id("st.android.compose")
 }
 
 // 0.40.0 消息中心 UI：会话列表 + 聊天/文件 tab + 输入/附件选择。
 android {
     namespace = "com.simpletouch.feature.messages"
-    compileSdk = 35
-
-    defaultConfig {
-        minSdk = 28
-    }
-
-    compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-    buildFeatures {
-        compose = true
-    }
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.9.3")
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.activity.compose)
     implementation(project(":core:designsystem"))
+    implementation(project(":core:protocol"))
     implementation(project(":core:message"))
+    // S3：ChatController 归位（Room 仓库 + 附件引擎）
+    implementation(project(":core:storage"))
+    implementation(project(":core:attachments"))
+    implementation(libs.androidx.annotation)
+
+    // 0.46.0 时间线纯函数单测（日期/分组/未读分隔，无 Android 依赖）
+    testImplementation(libs.junit)
+
+    // 0.46.0 消息页 Compose UI 回归（会话/未读分隔/文件 Tab/空态）
+    androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
 }

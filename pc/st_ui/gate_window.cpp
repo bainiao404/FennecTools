@@ -5,8 +5,7 @@
 #endif
 #include <windows.h>
 
-#include <QAction>
-#include <QApplication>
+#include <QCloseEvent>
 #include <QColor>
 #include <QFrame>
 #include <QGridLayout>
@@ -14,21 +13,21 @@
 #include <QIcon>
 #include <QLabel>
 #include <QListWidget>
-#include <QMenu>
 #include <QPushButton>
 #include <QSettings>
+#include <QTimer>
 #include <QStackedWidget>
 #include <QStyle>
-#include <QSystemTrayIcon>
 #include <QVBoxLayout>
 
-#include <cstdio>
 #include <algorithm>
+#include <cstdio>
 #include <functional>
 #include <utility>
 
 #include "st/host/app_controller.h"
 #include "st/host/chat/chat_controller.h"
+#include "st/host/file_transfer_controller.h"
 #include "st/host/connection_controller.h"
 #include "chat_page.h"
 #include "clipboard_page.h"
@@ -71,6 +70,8 @@ QListWidget#navList::item { height: 44px; padding-left: 12px; margin-bottom: 2px
                             border: none; }
 QListWidget#navList::item:selected { background: #EAF2FF; color: #3482FF; font-weight: 600; }
 QListWidget#navList::item:hover:!selected { background: #F1F3F7; color: #17181C; }
+QLabel#navMessageBadge { background: #FF3B30; color: #FFFFFF; border-radius: 8px;
+                         padding: 0 5px; font-size: 10px; font-weight: 700; }
 
 #railGroup { color: #8A8D96; font-size: 11px; font-weight: 600;
              letter-spacing: 0.5px; padding: 18px 22px 7px; }
@@ -335,6 +336,106 @@ QPushButton#chatAttach { background: #F4F5F8; color: #5A5D66;
                        padding: 8px 14px; font-weight: 600; }
 QPushButton#chatAttach:hover { background: #EAF2FF; color: #3482FF; }
 QPushButton#chatAttach[pressed="true"] { background: #DCEAFF; }
+
+/* ---- 0.46.0 messages workspace ---- */
+QFrame#msgWorkspace { border-radius: 20px; }
+QWidget#msgLeft, QWidget#msgRight { background: #F6F7FA; }
+QWidget#msgLeft { border-top-left-radius: 20px; border-bottom-left-radius: 20px;
+                  border-right: 1px solid #ECEDF2; }
+QWidget#msgRight { border-left: 1px solid #ECEDF2; }
+#msgTitle { font-size: 19px; font-weight: 700; color: #17181C; }
+#msgUnreadPill { background: #EAF2FF; color: #3482FF; border-radius: 9px;
+                 padding: 2px 8px; font-size: 10px; font-weight: 600; }
+QLineEdit#msgSearch { background: #F6F7FA; border: 1px solid #ECEDF2; border-radius: 10px;
+                      padding: 7px 10px; color: #17181C; font-size: 12px; }
+QLineEdit#msgSearch:focus { border-color: #3482FF; }
+QPushButton#msgFilter { background: #F1F3F7; color: #5A5D66; border: none;
+                        border-radius: 11px; padding: 5px 11px; font-size: 11px; }
+QPushButton#msgFilter:hover { color: #17181C; }
+QPushButton#msgFilter:checked { background: #EAF2FF; color: #3482FF; font-weight: 600; }
+QListWidget#chatConversations { padding: 2px; }
+#convOnlineTag { background: #EAF2FF; color: #35C759; border-radius: 7px;
+                 padding: 1px 5px; font-size: 9px; font-weight: 600; }
+QLabel#convPreview[unread="true"] { color: #17181C; font-weight: 600; }
+#msgLeftNote { font-size: 10px; color: #8A8D96; }
+#msgConvEmpty { background: transparent; }
+#msgEmptyIcon { background: #EAF2FF; border-radius: 14px; }
+#msgEmptyTitle { font-size: 14px; font-weight: 600; color: #17181C; }
+#msgEmptySub { font-size: 11px; color: #8A8D96; line-height: 1.5; }
+#msgBigEmptyIcon { background: #EAF2FF; border-radius: 22px; }
+#msgChatHead { background: transparent; border-bottom: 1px solid #ECEDF2; }
+#msgPeerAvatar { background: #EAF2FF; border-radius: 19px; }
+QPushButton#msgHeadButton, QPushButton#chatSearchButton, QPushButton#chatFilesToggle,
+QPushButton#chatMoreButton, QPushButton#chatDetailCollapse {
+    background: transparent; border: none; border-radius: 9px; padding: 0; }
+QPushButton#msgHeadButton:hover, QPushButton#chatSearchButton:hover,
+QPushButton#chatFilesToggle:hover, QPushButton#chatMoreButton:hover,
+QPushButton#chatDetailCollapse:hover { background: #F1F3F7; }
+QPushButton#chatFilesToggle:checked { background: #EAF2FF; }
+QPushButton#msgHeadButton:disabled, QPushButton#chatSearchButton:disabled,
+QPushButton#chatMoreButton:disabled { background: transparent; }
+#msgHeadBadge { background: #3482FF; color: #FFFFFF; border-radius: 7px;
+                padding: 1px 5px; font-size: 9px; font-weight: 700; }
+QPushButton#chatFilesTab, QPushButton#chatInfoTab { background: transparent; color: #5A5D66;
+    border: none; border-bottom: 2px solid transparent; padding: 12px 7px 11px; font-size: 12px; }
+QPushButton#chatFilesTab:checked, QPushButton#chatInfoTab:checked { color: #17181C;
+    font-weight: 600; border-bottom: 2px solid #3482FF; }
+QWidget#msgDetailHead { background: #F6F7FA; border-bottom: 1px solid #ECEDF2; }
+QListWidget#chatFilesList { background: transparent; border: none; outline: 0; }
+QListWidget#chatFilesList::item { border: none; border-radius: 9px; margin: 1px 0;
+                                  background: transparent; }
+QListWidget#chatFilesList::item:hover { background: #F6F7FA; }
+QPushButton#msgFileChip { background: #F1F3F7; color: #5A5D66; border: none;
+                          border-radius: 9px; padding: 4px 9px; font-size: 10px; }
+QPushButton#msgFileChip:checked { background: #EAF2FF; color: #3482FF; font-weight: 600; }
+#chatFileThumb { background: #EAF2FF; border-radius: 10px; }
+#chatFileName { font-size: 11px; font-weight: 600; color: #17181C; }
+#chatFileSub2 { font-size: 9px; color: #8A8D96; }
+#chatFileOkMark { color: #35C759; font-size: 12px; font-weight: 700; }
+#chatFileFailMark { color: #FF3B30; font-size: 12px; font-weight: 700; }
+#msgDetailFoot, #msgDetailNote { font-size: 9px; color: #8A8D96; }
+QWidget#chatInfoRow { border-bottom: 1px solid #ECEDF2; }
+#chatInfoKey { font-size: 10px; color: #8A8D96; }
+#chatInfoValue { font-size: 10px; color: #17181C; }
+#chatDayDivider { background: #F1F3F7; color: #8A8D96; border-radius: 10px;
+                  padding: 3px 10px; font-size: 10px; }
+#chatUnreadText { color: #3482FF; font-size: 10px; font-weight: 600; }
+#chatUnreadLine { background: #EAF2FF; }
+#chatScrollPill { background: #F6F7FA; border: 1px solid #ECEDF2; border-radius: 16px; }
+#chatScrollPill:hover { background: #EAF2FF; border-color: #3482FF; }
+#chatBubbleFile { background: #FFFFFF; border: 1px solid #ECEDF2; border-radius: 14px; }
+#chatFileImage { border-radius: 8px; }
+#chatFileIcon { background: #EAF2FF; border-radius: 11px; }
+#bubbleFileName { font-size: 12px; font-weight: 600; color: #17181C; }
+#chatFileCaption { font-size: 11px; color: #5A5D66; }
+#chatFileSub, #chatFileState { font-size: 10px; color: #8A8D96; }
+#chatFileFailed { font-size: 10px; color: #FF3B30; }
+QProgressBar#chatProgress { background: #F1F3F7; border: none; border-radius: 2px; }
+QProgressBar#chatProgress::chunk { background: #3482FF; border-radius: 2px; }
+QPushButton#chatActionLink { color: #3482FF; font-size: 11px; font-weight: 600; padding: 0; }
+QPushButton#chatActionDanger { color: #FF3B30; font-size: 11px; font-weight: 600; padding: 0; }
+QPushButton#chatRetryText { color: #FF3B30; font-size: 10px; font-weight: 600; padding: 0; }
+QWidget#chatToolbar { background: #F6F7FA; border: 1px solid #ECEDF2; border-radius: 7px; }
+QPushButton#chatToolButton { background: transparent; border: none; border-radius: 5px; padding: 0; }
+QPushButton#chatToolButton:hover { background: #EAF2FF; }
+#msgComposer { background: transparent; border-top: 1px solid #ECEDF2; }
+#chatAttachStrip { background: #F4F5F8; border-radius: 10px; }
+#chatAttachName { font-size: 11px; font-weight: 600; color: #17181C; }
+#chatAttachSize { font-size: 9px; color: #8A8D96; }
+QPushButton#chatAttachRemove { background: transparent; border: none; border-radius: 6px; }
+QPushButton#chatAttachRemove:hover { background: #F6F7FA; }
+#chatComposerBox { background: #F4F5F8; border: 1px solid #ECEDF2; border-radius: 14px; }
+#chatComposerBox QPlainTextEdit#chatInput { background: transparent; border: none;
+                                            padding: 0; font-size: 13px; color: #17181C; }
+QPushButton#chatClipboard { color: #8A8D96; font-size: 11px; padding: 4px 7px; }
+#chatComposerHint { font-size: 9px; color: #8A8D96; }
+#chatOfflineBanner { background: rgba(255, 159, 10, 0.16); border-radius: 10px; }
+#chatOfflineText { font-size: 11px; color: #FF9F0A; }
+QPushButton#chatReconnect { color: #3482FF; font-size: 11px; font-weight: 600; padding: 0; }
+#chatDropOverlay { background: rgba(52, 130, 255, 0.10); border: 2px dashed #3482FF;
+                   border-radius: 16px; }
+#chatDropTitle { font-size: 14px; font-weight: 600; color: #17181C; }
+#chatDropSub { font-size: 11px; color: #5A5D66; }
 )";
 
 const char kQssScreenTime[] = R"(
@@ -446,8 +547,10 @@ GateWindow::GateWindow(st::host::AppController* controller, QWidget* parent)
     darkTheme_ = ui_settings.value(QStringLiteral("dark"), false).toBool();
     setStyleSheet(themeQss(darkTheme_));
     buildUi();
+    // 布局完成后才拿到 nav viewport 宽度；否则角标会贴到行首
+    QTimer::singleShot(0, this, [this]() { updateNavMessageBadge(); });
+    QTimer::singleShot(120, this, [this]() { updateNavMessageBadge(); });
     if (screenTimePage_ != nullptr) screenTimePage_->setDarkTheme(darkTheme_);
-    buildTray();
     if (controller_ != nullptr) {
         wireController();
         appendLog(QStringLiteral("Agent 启动"), QStringLiteral("OK"));
@@ -456,8 +559,16 @@ GateWindow::GateWindow(st::host::AppController* controller, QWidget* parent)
     }
 }
 
-bool GateWindow::trayAvailable() const {
-    return QSystemTrayIcon::isSystemTrayAvailable();
+int GateWindow::currentPage() const {
+    return nav_ != nullptr ? nav_->currentRow() : 0;
+}
+
+void GateWindow::closeEvent(QCloseEvent* event) {
+    // Let the shell apply its policy (background vs quit). Accept the event so Qt can
+    // still tear the window down during application shutdown; background mode hides
+    // the window immediately and destroys it on the next event-loop turn.
+    emit closeRequested();
+    QWidget::closeEvent(event);
 }
 
 bool GateWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
@@ -611,7 +722,7 @@ void GateWindow::buildUi() {
                 setWindowState(windowState() ^ Qt::WindowMaximized);
             });
         }
-        if (i == 2) connect(button, &QPushButton::clicked, qApp, &QCoreApplication::quit);
+        if (i == 2) connect(button, &QPushButton::clicked, this, &QWidget::close);
         title_layout->addWidget(button);
     }
     refreshWindowIcons();
@@ -663,6 +774,13 @@ void GateWindow::buildUi() {
         item->setToolTip(labels[i]);
     }
     nav_->setCurrentRow(0);
+    navMessageBadge_ = new QLabel(nav_->viewport());
+    navMessageBadge_->setObjectName(QStringLiteral("navMessageBadge"));
+    navMessageBadge_->setAlignment(Qt::AlignCenter);
+    navMessageBadge_->setFixedHeight(16);
+    navMessageBadge_->setMinimumWidth(18);
+    navMessageBadge_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    navMessageBadge_->hide();
     rail_layout->addWidget(nav_, 1);
 
     body->addWidget(rail_);
@@ -678,9 +796,7 @@ void GateWindow::buildUi() {
                 appendLog(event, result);
             },
             [this](const QString& title, const QString& body) {
-                if (tray_ != nullptr && tray_->isVisible()) {
-                    tray_->showMessage(title, body, QSystemTrayIcon::Information, 2000);
-                }
+                emit notificationRequested(title, body);
             },
             [this](int index) {
                 if (nav_ != nullptr) nav_->setCurrentRow(index);
@@ -710,8 +826,14 @@ void GateWindow::buildUi() {
                 appendLog(event, result);
             },
             [this](const QString& title, const QString& body) {
-                if (tray_ != nullptr && tray_->isVisible()) {
-                    tray_->showMessage(title, body, QSystemTrayIcon::Information, 4000);
+                emit notificationRequested(title, body);
+            },
+            [this]() {
+                if (nav_ != nullptr) nav_->setCurrentRow(0);
+            },
+            [this]() {
+                if (controller_ != nullptr) {
+                    controller_->fileTransferController()->cancelFileTransfer();
                 }
             },
             this);
@@ -771,7 +893,7 @@ void GateWindow::buildUi() {
         auto* layout = qobject_cast<QVBoxLayout*>(page->layout());
         auto* label = new QLabel(
             QStringLiteral("0.40.0 已交付消息中心（协议 v2.0）；以下为后续候选，"
-                           "优先级以 任务继承.md §8 为准。"),
+                           "优先级以项目计划为准。"),
             page);
         label->setObjectName(QStringLiteral("roadmapLabel"));
         label->setAccessibleName(QStringLiteral("后续功能说明"));
@@ -797,7 +919,7 @@ void GateWindow::buildUi() {
             {"gamepad", "#FF9F0A", "HID 降级模式", "可选", "tagWarn",
              "无 Agent 的 PC 上提供基础键鼠，演示/借用机器场景。",
              "BluetoothHidDevice 复合描述符|复用触摸板手势层|与 RFCOMM 会话互斥",
-             "任务继承 §8.2"},
+             "计划 §8.2"},
             {"file-plus", "#3482FF", "诊断包导出", "候选", "tagAccent",
              "把配置、版本与最近日志打成 ZIP，方便远程排障。",
              "日志落盘（滚动上限）|配置快照脱敏|一键生成诊断 ZIP",
@@ -882,7 +1004,7 @@ void GateWindow::buildUi() {
         scope_note_text->addWidget(scope_note_title);
         auto* scope_note_body = new QLabel(
             QStringLiteral("本页展示后续候选在 MIUI 视觉体系下的卡片化表达；"
-                           "实际实现与优先级以 任务继承.md §8 与 pc/docs/m7-report.md 为准。"),
+                           "实际实现与优先级以项目计划为准。"),
             scope_note);
         scope_note_body->setObjectName(QStringLiteral("rowSub"));
         scope_note_body->setWordWrap(true);
@@ -928,50 +1050,24 @@ void GateWindow::buildUi() {
     std::fflush(stdout);
 }
 
-void GateWindow::buildTray() {
-    if (!QSystemTrayIcon::isSystemTrayAvailable()) return;
-    tray_ = new QSystemTrayIcon(this);
-    tray_->setIcon(style()->standardIcon(QStyle::SP_ComputerIcon));
-    tray_->setToolTip(controller_ != nullptr ? QStringLiteral("SimpleTouch Agent")
-                                             : QStringLiteral("SimpleTouch Agent (Qt Gate)"));
-    auto* menu = new QMenu();
-    auto* open = new QAction(QStringLiteral("打开主窗口"), menu);
-    connect(open, &QAction::triggered, this, [this]() {
-        showNormal();
-        raise();
-        activateWindow();
-    });
-    auto* quit = new QAction(QStringLiteral("退出"), menu);
-    connect(quit, &QAction::triggered, qApp, &QCoreApplication::quit);
-    menu->addAction(open);
-    if (controller_ != nullptr) {
-        menu->addSeparator();
-        auto* start = new QAction(QStringLiteral("启动连接"), menu);
-        connect(start, &QAction::triggered, this, &GateWindow::startConnection);
-        auto* stop = new QAction(QStringLiteral("断开连接"), menu);
-        connect(stop, &QAction::triggered, this, &GateWindow::stopConnection);
-        menu->addAction(start);
-        menu->addAction(stop);
-    }
-    menu->addSeparator();
-    menu->addAction(quit);
-    tray_->setContextMenu(menu);
-    connect(tray_, &QSystemTrayIcon::activated, this, [this](QSystemTrayIcon::ActivationReason reason) {
-        if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
-            showNormal();
-            raise();
-            activateWindow();
-        }
-    });
-    tray_->show();
-}
-
 void GateWindow::startConnection() {
-    if (connectionPage_ != nullptr) connectionPage_->start();
+    if (connectionPage_ != nullptr) {
+        connectionPage_->start();
+        return;
+    }
+    if (controller_ == nullptr) return;
+    auto* connection = controller_->connectionController();
+    const auto target = connection->target();
+    connection->startLink(target.device_name, target.address, target.reconnect_retries);
 }
 
 void GateWindow::stopConnection() {
-    if (connectionPage_ != nullptr) connectionPage_->stop();
+    if (connectionPage_ != nullptr) {
+        connectionPage_->stop();
+        return;
+    }
+    if (controller_ == nullptr) return;
+    controller_->connectionController()->stopLink();
 }
 
 void GateWindow::showPage(int index) {
@@ -985,6 +1081,55 @@ void GateWindow::showPage(int index) {
     }
     if (index == 5 && tilePage_ != nullptr) tilePage_->refresh();
     if (index == 6 && screenTimePage_ != nullptr) screenTimePage_->refresh();
+    updateNavMessageBadge();
+    QTimer::singleShot(0, this, [this]() { updateNavMessageBadge(); });
+}
+
+void GateWindow::focusChat(const QString& peer_key) {
+    if (nav_ != nullptr) nav_->setCurrentRow(2);
+    if (chatPage_ != nullptr) {
+        chatPage_->refresh();
+        chatPage_->focusConversation(peer_key);
+    }
+}
+
+void GateWindow::resizeEvent(QResizeEvent* event) {
+    QWidget::resizeEvent(event);
+    updateNavMessageBadge();
+}
+
+void GateWindow::updateNavMessageBadge() {
+    if (nav_ == nullptr || navMessageBadge_ == nullptr || controller_ == nullptr) return;
+    auto* chat = controller_->chatController();
+    if (chat == nullptr) {
+        navMessageBadge_->hide();
+        return;
+    }
+    int total = 0;
+    for (const auto& conversation : chat->conversations()) total += conversation.unread_count;
+    if (total <= 0) {
+        navMessageBadge_->hide();
+        return;
+    }
+    navMessageBadge_->setText(total > 99 ? QStringLiteral("99+") : QString::number(total));
+    navMessageBadge_->adjustSize();
+    navMessageBadge_->setFixedHeight(16);
+    auto* item = nav_->item(2);
+    if (item == nullptr) {
+        navMessageBadge_->hide();
+        return;
+    }
+    const QRect rect = nav_->visualItemRect(item);
+    if (!rect.isValid()) {
+        navMessageBadge_->hide();
+        return;
+    }
+    const int width = std::max(18, navMessageBadge_->sizeHint().width());
+    navMessageBadge_->setFixedWidth(width);
+    navMessageBadge_->move(std::max(rect.left(), nav_->viewport()->width() - width - 12),
+                           rect.center().y() - 8);
+    navMessageBadge_->show();
+    navMessageBadge_->raise();
 }
 
 void GateWindow::setDarkTheme(bool dark) {
@@ -999,49 +1144,6 @@ void GateWindow::wireController() {
                 appendLog(QStringLiteral("状态"), status);
                 refreshControllerState();
                 if (sharedPage_ != nullptr) sharedPage_->refresh();
-                if (tray_ != nullptr && tray_->isVisible()) {
-                    tray_->setToolTip(QStringLiteral("SimpleTouch Agent — ") + status);
-                }
-            });
-    connect(controller_, &st::host::AppController::screenTimeNotice, this,
-            [this](st::domain::ScreenTimeNotice notice) {
-                if (tray_ == nullptr || !tray_->isVisible()) return;
-                auto duration_text = [](qint64 ms) {
-                    const qint64 minutes = std::max<qint64>(0, ms) / 60000;
-                    if (minutes >= 60) {
-                        return QStringLiteral("%1 小时 %2 分")
-                            .arg(minutes / 60)
-                            .arg(minutes % 60);
-                    }
-                    return QStringLiteral("%1 分钟").arg(minutes);
-                };
-                QString body;
-                switch (notice.kind) {
-                    case st::domain::ScreenTimeNoticeKind::Limit80:
-                        body = QStringLiteral("%1 今日已用 %2，达到限额的 80%")
-                                   .arg(notice.app_name,
-                                        duration_text(notice.used_ms));
-                        break;
-                    case st::domain::ScreenTimeNoticeKind::Limit100:
-                        body = QStringLiteral("%1 今日已用 %2，已达到限额")
-                                   .arg(notice.app_name,
-                                        duration_text(notice.used_ms));
-                        break;
-                    case st::domain::ScreenTimeNoticeKind::DailyGoal:
-                        body = QStringLiteral("今日使用已达目标 %1")
-                                   .arg(duration_text(notice.limit_ms));
-                        break;
-                    case st::domain::ScreenTimeNoticeKind::QuietHours:
-                        body = QStringLiteral("停用时间已开始，建议休息。");
-                        break;
-                    case st::domain::ScreenTimeNoticeKind::BreakReminder:
-                        body = QStringLiteral("%1 已连续使用 %2，建议休息一下。")
-                                   .arg(notice.app_name,
-                                        duration_text(notice.used_ms));
-                        break;
-                }
-                tray_->showMessage(QStringLiteral("SimpleTouch · 屏幕时间"), body,
-                                   QSystemTrayIcon::Information, 4000);
             });
     connect(connection, &st::host::ConnectionController::linkEnded, this,
             [this](const QString& reason) {
@@ -1077,6 +1179,12 @@ void GateWindow::wireController() {
                 if (sharedPage_ != nullptr) sharedPage_->refresh();
             });
         refreshControllerState();
+    if (auto* chat = controller_->chatController()) {
+        connect(chat, &st::host::ChatController::conversationsChanged, this,
+                [this]() { updateNavMessageBadge(); });
+        connect(chat, &st::host::ChatController::messagesChanged, this,
+                [this](const QString&) { updateNavMessageBadge(); });
+    }
     refreshLanUi();
     if (sharedPage_ != nullptr) sharedPage_->refresh();
     if (clipboardPage_ != nullptr) clipboardPage_->refresh();
@@ -1111,7 +1219,14 @@ void GateWindow::refreshControllerState() {
     if (connectionPage_ != nullptr) connectionPage_->refreshState();
     if (chatPage_ != nullptr) {
         chatPage_->setLinkReady(!connection->activeTransport().isEmpty());
+        chatPage_->setTransportLabel(transport);
+        if (nav_ != nullptr && nav_->currentRow() == 2) {
+            // 建链时 ChatSessionBridge 会 ensureConversation；页面已在消息页时需主动重查
+            chatPage_->refresh();
+            QTimer::singleShot(250, chatPage_, [this]() { chatPage_->refresh(); });
+        }
     }
+    updateNavMessageBadge();
 }
 
 void GateWindow::refreshLanUi() {

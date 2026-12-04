@@ -313,6 +313,8 @@ void LinkRunner::createLink() {
             &LinkRunner::clipboardPasteApplied, Qt::QueuedConnection);
     connect(session_.get(), &st::domain::Session::chatChanged, this,
             &LinkRunner::chatChanged, Qt::QueuedConnection);
+    connect(session_.get(), &st::domain::Session::chatAttachmentProgress, this,
+            &LinkRunner::chatAttachmentProgress, Qt::QueuedConnection);
 }
 
 void LinkRunner::onTransportConnected() {
