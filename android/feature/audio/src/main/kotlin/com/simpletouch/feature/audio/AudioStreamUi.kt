@@ -44,7 +44,7 @@ data class AudioUiState(
  * 时链路到达干净，自然液位带 42–128ms 零欠载零 drop——液位目标 3 帧（64ms）≈观测最坏间隙的
  * 1.5 倍；裁剪上限 5 帧容忍 ±1–2 帧队列瞬时抖动不误裁。手机 WiFi 开启（尤其 2.4GHz）时 BT
  * 到达呈 300ms–1s 级间隙，**任何固定缓冲都扛不住**（0.26.0 的 512ms 缓冲同样断续，0.26.1
- * 各档目标实测均欠载频发）——那是射频环境问题非缓冲问题，诊断见 docs/audio-acceptance.md §6。
+ * 各档目标实测均欠载频发）——那是射频环境问题非缓冲问题，诊断见开发期验收归档 _dev/docs/audio-acceptance.md §6。
  * 链路升级（L2CAP CoC 等）后调低本组值即可进一步降延迟。
  */
 object AudioStreamMath {

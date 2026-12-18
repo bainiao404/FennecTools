@@ -3,7 +3,7 @@ package com.simpletouch.sync
 /**
  * 三路合并计划器：PC inventory + 手机 inventory + baseline → 操作/冲突/baseline 更新。
  *
- * 规则与 [docs/folder-sync-plan.md] §6.2 一致：
+ * 规则与开发期设计文档（_dev/docs/folder-sync-plan.md）§6.2 一致：
  * - 首次同步两端合并；同路径不同内容按 mtime 最新者胜，平手/手机 mtime 不可靠时 PC 胜；
  * - 删除 vs 修改保留修改方（D6 优先于 D5）；
  * - 手机侧文件修改以全量 SHA-256 判断（D16）；PC 侧以 size/mtime（必要时 PC SHA）判断；

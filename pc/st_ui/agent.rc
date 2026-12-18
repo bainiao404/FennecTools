@@ -1,8 +1,8 @@
 #include <windows.h>
 
 VS_VERSION_INFO VERSIONINFO
- FILEVERSION 0,39,0,0
- PRODUCTVERSION 0,39,0,0
+ FILEVERSION 0,50,0,0
+ PRODUCTVERSION 0,50,0,0
  FILEFLAGSMASK 0x3fL
 #ifdef _DEBUG
  FILEFLAGS VS_FF_DEBUG
@@ -19,11 +19,11 @@ BEGIN
         BEGIN
             VALUE "CompanyName", "SimpleTouch"
             VALUE "FileDescription", "SimpleTouch Agent"
-            VALUE "FileVersion", "0.39.0.0"
+            VALUE "FileVersion", "0.50.0.0"
             VALUE "InternalName", "SimpleTouchAgent"
             VALUE "OriginalFilename", "SimpleTouchAgent.exe"
             VALUE "ProductName", "SimpleTouch Agent"
-            VALUE "ProductVersion", "0.39.0.0"
+            VALUE "ProductVersion", "0.50.0.0"
             VALUE "LegalCopyright", "SimpleTouch"
         END
     END

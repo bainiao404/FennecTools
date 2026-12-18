@@ -16,10 +16,24 @@ Requirements
 Data
 ----
 Settings, hotkeys, LAN tokens, message history (messages.db), chat thumbnails, tile
-boards (tiles.json + tile-icons/), screen-time history (screen_time.db), and
-route-recovery state live in:
+boards (tiles.json + tile-icons/), clipboard tables and images, screen-time history
+(screen_time.db), negative-one-screen widget packages/data, and route-recovery state
+live in:
   %LOCALAPPDATA%\SimpleTouch\Agent
 Uninstalling/deleting the program folder does not remove this configuration.
+
+0.49 / 0.50 highlights
+----------------------
+- Clipboard v3: independent PC and Android tables, text + images, persistent history,
+  pinned entries, phone tap = paste at the PC cursor.
+- Negative-one-screen custom widget packages: declarative JSON/JS (QuickJS-ng) or
+  native st_widget_api DLLs, with a package manager for trust/permissions.
+- Tile boards now use neutral geometric fallback icons instead of first-letter badges.
+- Optional favicon service for URL/search/bookmark shortcuts.
+
+Protocol v3.0 is required: peers on protocol v2 are rejected with BYE(3), so upgrade
+both the PC agent and the Android app together. Tile boards, clipboard tables and the
+other capabilities are negotiated through HELLO caps.
 
 First run
 ---------
@@ -39,8 +53,6 @@ First run
    a configured 1-480 minutes; switching apps or going idle restarts the timer. Data
    stays local and reminders only notify; they never close/minimize apps.
 
-Protocol v2.2 is additive: 0.42 peers can still connect, but tile boards need both ends on 0.42.0 (TILE_* + caps.tiles). Older peers simply do not expose the tile widget.
-
 Unsigned build / SmartScreen
 ----------------------------
 This build is not Authenticode-signed (no code-signing certificate is available in the
@@ -52,7 +64,9 @@ Licenses
 --------
 Qt 6.8.3 is dynamically linked under LGPL-3.0; see LICENSES/LGPL-3.0.txt.
 ViGEmClient is MIT; see LICENSES/ViGEmClient.txt and THIRD-PARTY-NOTICES.md.
-Windows Media Foundation provides the AAC codec; no third-party codec is bundled.
+miniz and QuickJS-ng are MIT; notices are included in THIRD-PARTY-NOTICES.md and
+LICENSES/. Windows Media Foundation provides the AAC codec; no third-party codec is
+bundled.
 
 Troubleshooting
 ---------------

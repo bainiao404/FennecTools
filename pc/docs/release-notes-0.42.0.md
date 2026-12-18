@@ -1,7 +1,9 @@
 # 0.42.0 发布说明 —— 画布磁贴板（协议 v2.2）
 
+> **历史版本**：本文记录 0.42.0；当前版本与协议见 [`README.md`](README.md)。
+> 设计/验收资料为开发期本地归档（`_dev`），不随仓库分发。
+>
 > 日期：2026-11-30 ｜ Android 0.42.0 (versionCode 51) + PC Qt 0.42.0 ｜ 协议 v2.2 additive
-> 验收：[../docs/tile-board-acceptance.md](../docs/tile-board-acceptance.md) ｜ 设计：[../docs/tile-board-plan.md](../docs/tile-board-plan.md)
 
 ## 亮点
 
@@ -17,7 +19,7 @@
   目标、校验与执行全部在 PC；手机不接受/不发送路径或命令，只发稳定 id。
 - **图标**：应用/文件/文件夹从 Windows Shell 提取（`TILE_ICON` 分帧、≤512KiB）；
   手机磁盘缓存 `tile_icons/` 跨会话复用，懒加载 + 5s REQ 去重；URL/内置图标暂以
-  首字母色块占位。
+  首字母色块占位（0.50 起已改为中性图形，不再使用首字）。
 - **兼容**：settings.json 仍为 **v4 不 bump**；旧 APK 静默丢弃 `tileboard` 组件，
   其余方案不受影响；旧 PC 无 `caps.tiles` 时组件灰显「PC 不支持磁贴板」。
 
@@ -52,7 +54,7 @@ caps bit19 `TILE_LIVE`。
 - 真机 LAN E2E：TILE_SYNC rev8 / 2 板 / 6 磁贴；PC 拖放「计算器」到空格并保存后手机热更新，
   空格保留；拖到占用格被拒绝；冷启动重连恢复；记事本/资源管理器/GitHub 动作均 `result=0`；
   记事本真实图标命中缓存并渲染。
-  详见 [../docs/tile-board-acceptance.md](../docs/tile-board-acceptance.md)。
+  验收资料为开发期本地归档（`_dev/docs/`，未随仓库分发）。
 
 ## 已知限制
 

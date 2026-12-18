@@ -1,5 +1,8 @@
 # SimpleTouch Agent 0.40.0 (Qt 6.8.3) — release notes
 
+> **历史版本**：本文记录 0.40.0；当前版本与协议见 [`README.md`](README.md)。
+> 设计/验收资料为开发期本地归档（`_dev`），不随仓库分发。
+
 消息中心版本。线协议升级 **v2.0**，与 Android **0.40.0** 同步发布；旧 0.38/0.39
 客户端因 `HELLO.ver=2` 被拒绝，**不可混用**。
 
@@ -23,7 +26,7 @@
 - UIA `uia_m6_probe.ps1` 七页 0 失败；`uia_gate_probe.ps1` 0 失败；浅/深主题截图通过。
 - 真机 Android 0.40.0（LAN TCP）E2E：文本双向 + 送达 ACK、附件双向 SHA 一致/自动接收/
   缩略图、后台通知 + 未读清零、重连与会话持久化、共享文件夹下载（不产生聊天消息）。
-  详见 [../../docs/message-center-acceptance.md](../../docs/message-center-acceptance.md)。
+  验收资料为开发期本地归档（`_dev/docs/`，未随仓库分发）。
 
 ## 已知限制（0.40.0）
 
@@ -34,7 +37,7 @@
 - Windows 蓝牙首连仍受 SDP 缓存限制：PC 主动连接可能在未配对时
   `Service cannot be found`，需手机发起配对或走 LAN。
 - PC GA 阻断项不变：无 Authenticode 签名、8h/24h 未跑、Win11 干净机未验、
-  QtBluetooth 重连句柄增长（见 [m7-report.md](m7-report.md)）。
+  QtBluetooth 重连句柄增长（报告为开发期本地归档，未随仓库分发）。
 - 剪贴板历史仍仅内存；日志不落盘；无诊断 ZIP。
 - 仅在 Windows 10 19044 x64 实测。
 

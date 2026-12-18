@@ -1,5 +1,8 @@
 # SimpleTouch Agent 0.39.0 (Qt 6.8.3) — release notes
 
+> **历史版本**：本文记录 0.39.0；当前版本与协议见 [`README.md`](README.md)。
+> 设计/验收资料为开发期本地归档（`_dev`），不随仓库分发。
+
 首个 C++/Qt6 PC Agent 版本，线协议仍为 v1.12，Android 0.38.0 无需改动。
 
 ## 功能

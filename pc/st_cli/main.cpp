@@ -1,5 +1,6 @@
-// SimpleTouch Agent — Phase-0 CLI skeleton.
-// Wired now: --version, --selftest (78 vectors), --ping (RFCOMM handshake + RTT).
+// SimpleTouch Agent — CLI and hardware probes.
+// Wired: --version, --selftest (protocol vectors), --ping (RFCOMM handshake + RTT),
+// --session, and the platform probes listed by --help.
 #include <QBluetoothAddress>
 #include <QCoreApplication>
 #include <QDateTime>
@@ -1451,7 +1452,7 @@ int main(int argc, char** argv) {
         return run_ping(device, address, count);
     }
 
-    std::printf("SimpleTouch Agent %s — Phase-0 skeleton\n", ST_APP_VERSION);
+    std::printf("SimpleTouch Agent %s — protocol v3\n", ST_APP_VERSION);
     std::printf("Commands:\n");
     std::printf("  --version\n");
     std::printf("  --selftest [vectors.json]\n");

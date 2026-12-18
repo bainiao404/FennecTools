@@ -113,17 +113,17 @@ mode: 1=令牌认证；2=配对
 | 0x28 | TASKBAR_ACTION | 手机→PC | 9 | 任务栏动作：激活/最小化切换、关闭、启动固定项（v1.6/0.24.0） |
 | 0x29 | TASKBAR_ICON_REQ | 手机→PC | 16 | 请求应用图标（v1.6/0.24.0，拉取模式） |
 | 0x2A | TASKBAR_ICON | PC→手机 | ≥17 | 应用图标数据（PNG，可分帧；v1.6/0.24.0） |
-| 0x30 | CLIPBOARD_SET | 双向 | ≥1 | 剪贴板同步（可分帧） |
+| 0x30 | CLIPBOARD_SET | 双向 | ≥1 | **v1.x 历史，v3.0 退役，ID 永久保留**（由 0x80–0x8E 取代） |
 | 0x31–0x35 | ~~FILE_*~~ | — | — | **v2.0 退役，ID 永久保留**（由 `MSG_FILE_*` 取代） |
 | 0x36 | AUDIO_REQ | 手机→PC | 1 | 音频镜像启停请求（v1.7/0.26.0，PC 端 WASAPI loopback 采集→AAC 推流） |
 | 0x37 | AUDIO_CFG | PC→手机 | ≥11 | 音频流参数通告（codec/采样率/声道/码率/ASC，见 §4） |
 | 0x38 | AUDIO_DATA | PC→手机 | 1..4095 | AAC 音频帧（数据 ≤4095B，一帧=1024 样本） |
 | 0x39 | AUDIO_STAT | 手机→PC | 6 | 播放缓冲状态回报（每秒一次，诊断用） |
 | 0x3A | AUDIO_STOP | PC→手机 | 1 | 音频流结束（正常/失败/挂起） |
-| 0x3B | CLIPBOARD_IMAGE | PC→手机 | ≥10 | 剪贴板图片（PNG，可分帧；v1.8/0.30.0，见 §4） |
-| 0x3C | CLIPBOARD_IMAGE_ACK | 手机→PC | 5 | 图片同步结果回报（v1.8/0.30.0） |
-| 0x3D | CLIPBOARD_PASTE | 手机→PC | ≥11 | 快捷粘贴内容（文本/图片，可分帧；v1.9/0.31.0，见 §4） |
-| 0x3E | CLIPBOARD_PASTE_ACK | PC→手机 | 5 | 快捷粘贴结果回报（v1.9/0.31.0） |
+| 0x3B | CLIPBOARD_IMAGE | PC→手机 | ≥10 | **v1.x 历史，v3.0 退役，ID 永久保留**（v1.8/0.30.0，见 §4） |
+| 0x3C | CLIPBOARD_IMAGE_ACK | 手机→PC | 5 | **v1.x 历史，v3.0 退役，ID 永久保留**（v1.8/0.30.0） |
+| 0x3D | CLIPBOARD_PASTE | 手机→PC | ≥11 | **v1.x 历史，v3.0 退役，ID 永久保留**（v1.9/0.31.0，见 §4） |
+| 0x3E | CLIPBOARD_PASTE_ACK | PC→手机 | 5 | **v1.x 历史，v3.0 退役，ID 永久保留**（v1.9/0.31.0） |
 | 0x3F | MIC_REQ | 手机→PC | 1 | 麦克风启停请求（v1.10/0.33.0，手机编码→PC 解码→虚拟声卡交付） |
 | 0x42 | MIC_CFG | 手机→PC | ≥11 | 麦克风编码参数通告（codec/采样率/声道/码率/ASC，见 §4；0x40/0x41 已被 PING/PONG 占用） |
 | 0x43 | MIC_DATA | 手机→PC | 1..4095 | AAC 麦克风帧（数据 ≤4095B，一帧=1024 样本） |
@@ -189,6 +189,11 @@ mode: 1=令牌认证；2=配对
 | 0x8D | CLIPBOARD_TABLE_IMPORT | 手机→PC | 50+ | 旧安卓历史一次性导入 PC 表（≤4046B/帧） |
 | 0x8E | CLIPBOARD_TABLE_IMPORT_RESULT | PC→手机 | 13 | 导入结果 + PC 新 id |
 
+> **剪贴板家族 v3.0 说明**：`CLIPBOARD_SET` (0x30)、`CLIPBOARD_IMAGE`/`ACK` (0x3B/0x3C)、
+> `CLIPBOARD_PASTE`/`ACK` (0x3D/0x3E) 为 v1.x 历史消息，v3.0 会话**不再发送或解码**；
+> 消息 ID 永久保留、禁止复用。新实现使用 `CLIPBOARD_TABLE_*` (0x80–0x8E)。
+> 下文 §4 保留旧载荷定义仅用于历史对照与向量阅读，不构成当前实现要求。
+
 ## 4. 载荷字段定义
 
 ### HELLO (0x01)
@@ -215,8 +220,8 @@ mode: 1=令牌认证；2=配对
 | 8 | GAMEPAD_AXIS (0x100) | 支持虚拟手柄摇杆轴（GAMEPAD_AXIS，v1.5/0.23.0 起；与 bit6 同条件，仅当 PC 端虚拟手柄就绪时置位） |
 | 9 | TASKBAR (0x200) | 支持任务栏镜像（TASKBAR_* 家族 0x27–0x2A，v1.6/0.24.0 起；静态位——shell 枚举无外部依赖，PC 端无条件置位） |
 | 10 | AUDIO (0x400) | 支持音频镜像（AUDIO_* 家族 0x36–0x3A，v1.7/0.26.0 起；动态位——仅当 PC 端 MF AAC 编码器可用时置位） |
-| 11 | CLIPBOARD_IMAGE (0x800) | 支持剪贴板图片同步（CLIPBOARD_IMAGE 0x3B / ACK 0x3C，v1.8/0.30.0 起；静态位——Windows DIB 读取与 GDI+ PNG 编码无外部依赖，PC 端无条件置位） |
-| 12 | CLIPBOARD_PASTE (0x1000) | 支持快捷粘贴（CLIPBOARD_PASTE 0x3D / ACK 0x3E，v1.9/0.31.0 起；静态位——PC 端写剪贴板 + SendInput Ctrl+V 无外部依赖；PC 声明“可接收并执行”，手机声明“可发起”） |
+| 11 | CLIPBOARD_IMAGE (0x800) | **v1.x 历史位**：剪贴板图片同步（CLIPBOARD_IMAGE 0x3B / ACK 0x3C，v1.8/0.30.0；v3.0 由 bit20 `CLIPBOARD_TABLES` 取代，保留定义、不再协商） |
+| 12 | CLIPBOARD_PASTE (0x1000) | **v1.x 历史位**：快捷粘贴（CLIPBOARD_PASTE 0x3D / ACK 0x3E，v1.9/0.31.0；v3.0 由 0x87/0x88 与 bit20 取代，保留定义、不再协商） |
 | 13 | MIC (0x2000) | 支持手机麦克风输入（MIC_* 家族 0x3F/0x42–0x45，v1.10/0.33.0 起；**动态位**——仅当 PC 端 MF AAC 解码器可用且能解析出「虚拟声卡渲染端点 + 对应录音端点」时置位；手机端置位表示具备采集/编码能力） |
 | 14 | FOLDER (0x4000) | 支持 PC 文件夹映射（FOLDER_* 家族 0x46–0x4E，v1.11/0.36.0 起；**静态位**——目录枚举/ShellExecute/Shell 缩略图无外部依赖，PC 端无条件置位；手机端置位表示具备浏览/预览能力） |
 | 15 | LAN (0x8000) | 支持局域网 TCP 通道（v1.12/0.37.0 起；**静态位**——PC=可提供 TCP 监听，手机=具备 TCP 客户端与配对能力；当前是否可用由 `LAN_INFO.flags` 动态告知） |
@@ -244,6 +249,8 @@ mode: 1=令牌认证；2=配对
 - mods 位掩码：bit0=Ctrl(0x01)，bit1=Shift(0x02)，bit2=Alt(0x04)，bit3=Meta/Win(0x08)
 
 ### TEXT (0x21) / CLIPBOARD_SET (0x30)
+
+> `CLIPBOARD_SET` 为 v1.x 历史消息（v3.0 退役，ID 永久保留）；本节定义仅用于历史对照。
 
 ```text
 ┌─────────┬──────────────────┐
@@ -633,7 +640,7 @@ PC 只发控制/诊断帧。手机端以 MIC_REQ 控制启停，PC 以 MIC_STOP 
 - 启用语义：**仅在手机端用户显式点按开启后发起**，不随连接自动开麦；断线/重连回落 IDLE
 - 兼容：旧端按「未知 type 丢弃」忽略；旧手机忽略 caps 未知 bit；主版本仍为 1
 
-### CLIPBOARD_IMAGE (0x3B) / CLIPBOARD_IMAGE_ACK (0x3C)：剪贴板图片同步（v1.8/0.30.0 新增）
+### CLIPBOARD_IMAGE (0x3B) / CLIPBOARD_IMAGE_ACK (0x3C)：剪贴板图片同步（v1.8/0.30.0 新增；v3.0 退役）
 
 PC 端检测到剪贴板里是**图片**（无可用文本时）即把其编码为 PNG 推送到手机；手机端按 id 累积、解码校验后
 存入本地剪贴板历史并回 ACK。**PC 是唯一 CLIPBOARD_IMAGE 图片发送方**（手机→PC 的图片只经 v1.9 的
@@ -662,7 +669,7 @@ CLIPBOARD_PASTE 手动快捷粘贴，不进入同步链路；手机→PC 文本�
   PC 端**不推图片**（文本仍照推，旧 APK 行为零变化）
 - 兼容：旧 PC（无此位）→ 手机不会收到图片帧；旧手机（无此位）→ PC 端跳过图片推送；未知 type 丢弃规则兜底
 
-### CLIPBOARD_PASTE (0x3D) / CLIPBOARD_PASTE_ACK (0x3E)：手机→PC 快捷粘贴（v1.9/0.31.0 新增）
+### CLIPBOARD_PASTE (0x3D) / CLIPBOARD_PASTE_ACK (0x3E)：手机→PC 快捷粘贴（v1.9/0.31.0 新增；v3.0 退役）
 
 手机端剪贴板历史条目被点按时，把该条内容发给 PC；PC 写入系统剪贴板后立即向**当前前台焦点窗口**
 注入 Ctrl+V（不切换前台窗口）。这是**用户手动动作**，与 PC→手机自动同步、手机端同步开关相互独立。
@@ -885,6 +892,9 @@ LAN_INFO_REQ (手机→PC): 空载荷
 - 局域网 UDP 发现：`lan-discovery-vectors.json`（查询/应答/畸形样本）
 - v3.0 已覆盖：CLIPBOARD_TABLE_SNAPSHOT（单页元数据）、TABLE_DELTA ADD、TABLE_ITEM_REQ、TABLE_ITEM FIN 文本、TABLE_OP PIN、PASTE_BY_ENTRY、APPLY_CONTENT
 - 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、CLIPBOARD_IMAGE×4（单帧 FIN / 两帧非 FIN+FIN / ACK 已入库）、CLIPBOARD_PASTE×4（文本单帧 FIN / 文本两帧非 FIN+FIN / 图片 FIN）、CLIPBOARD_PASTE_ACK（已执行）、MSG×10（TEXT 单帧 FIN / 同 id 两帧非 FIN+FIN、DELIVERED 批量、FILE_OFFER chat/folder、FILE_ACCEPT 忙、FILE_DATA、FILE_CANCEL、FILE_RESULT OK）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、MIC×7（REQ 开启/关闭、CFG 48k mono 48kbps asc=1188、DATA、STAT、STOP 失败/端点冲突）、FOLDER×13（SYNC 双 root/空、LIST_REQ、LIST OK/错误、ACTION 打开/下载、RESULT、THUMB_REQ/THUMB、PREVIEW_REQ/图片/文本截断）、TILE×6（SYNC 两片非 FIN+FIN、ACTION、RESULT 失败、ICON_REQ、ICON 单帧 FIN）、PING/PONG、BYE、LAN_INFO×2（监听中/未监听）+ LAN_INFO_REQ
+
+> 上述 `CLIPBOARD_SET/IMAGE/PASTE` 向量是 **v1.x 历史兼容样本**，仅用于验证旧 ID 不被误认；
+> v3.0 客户端不发送/不解码这些消息。当前剪贴板验收以 §8 的 `CLIPBOARD_TABLE_*` 向量为准。
 
 ## 8. 双剪贴板表（v3.0）
 

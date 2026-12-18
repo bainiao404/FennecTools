@@ -1,9 +1,10 @@
 # 0.44.0 发布说明 —— PC 屏幕时间管理（仅 PC）
 
+> **历史版本**：本文记录 0.44.0；当前版本与协议见 [`README.md`](README.md)。
+> 设计/验收资料为开发期本地归档（`_dev`），不随仓库分发。
+>
 > 日期：2026-12-01 ｜ PC Qt **0.44.0** ｜ Android 保持 **0.43.0**（动态磁贴完成后）
-> 协议：**不新增消息/caps**（0.43 的 v2.3 保持不变）｜ 设计：
-> [../../docs/screen-time-plan.md](../../docs/screen-time-plan.md) ｜ 验收：
-> [../../docs/screen-time-acceptance.md](../../docs/screen-time-acceptance.md)
+> 协议：**不新增消息/caps**（0.43 的 v2.3 保持不变）
 
 ## 亮点
 

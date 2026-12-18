@@ -86,7 +86,7 @@ private val CLIPBOARD_ROW_HEIGHT = 44.dp
  * 历史列表（表头「剪贴板 · N 条」+ 粘贴状态 / 可滚动条目），点按条目即粘贴到 PC 光标处
  * （复用 `CLIPBOARD_PASTE`）、长按条目=复制/存相册/删除菜单——不再打开二级历史弹层。
  *
- * 状态（见 docs/clipboard-widget-plan.md §3.4 修订）：
+ * 状态（见开发期设计归档 _dev/docs/clipboard-widget-plan.md）：
  * - 编辑态：固定「剪贴板」占位（与任务栏/文件夹同语义，不读实时数据）
  * - 灰显（caps.clipboardPaste=false）：图标降级 + 「PC 不支持快捷粘贴」，不渲染列表
  * - 运行·空历史：「暂无内容」空态；运行·有历史：表头 + 条目列表（最新在前）

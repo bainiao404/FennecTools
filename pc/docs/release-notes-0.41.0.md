@@ -1,7 +1,9 @@
 # 0.41.0 发布说明 —— 双向文件夹自动同步（协议 v2.1）
 
+> **历史版本**：本文记录 0.41.0；当前版本与协议见 [`README.md`](README.md)。
+> 设计/验收资料为开发期本地归档（`_dev`），不随仓库分发。
+>
 > 日期：2026-11-28 ｜ Android 0.41.0 (versionCode 50) + PC Qt 0.41.0 ｜ 协议 v2.1 additive
-> 方案：[folder-sync-plan.md](../../docs/folder-sync-plan.md)
 
 ## 新增
 
@@ -38,7 +40,7 @@
 
 ## 验收热修（真机 E2E，2026-11-28）
 
-双向同步在真机验收中发现并修复 18 项缺陷（详见 [folder-sync-acceptance.md](../../docs/folder-sync-acceptance.md) §4），
+双向同步在真机验收中发现并修复 18 项缺陷（验收资料为开发期本地归档 `_dev/docs/`，未随仓库分发），
 其中影响最大的三条：
 
 - **PC `syncReady` 未赋值** → 所有 `SYNC_BEGIN` 被 DENIED（同步完全不可用）。
@@ -55,4 +57,4 @@ push offset 异步游标竞态、停滞看门狗、HASH 分批按响应尺寸、
   FOLDER_SYNC root flags、SYNC 向量）。
 - Android：`:core:protocol` + `:core:sync` JVM 全绿；`:core:storage` Room androidTest 覆盖
   profile/baseline/conflict/run；`:app` ChatController 原有用例保持。
-- E2E/真机验收见 [../../docs/folder-sync-acceptance.md](../../docs/folder-sync-acceptance.md)。
+- E2E/真机验收资料为开发期本地归档（`_dev/docs/`，未随仓库分发）。
