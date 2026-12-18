@@ -252,8 +252,8 @@ class SessionController(context: Context) : SessionPipelinePort {
         context.applicationContext,
         mainHandler,
         log = { msg -> log(msg) },
-        send = { msg -> sender.send(msg) },
-        canPaste = { channel.value != null && peerCaps.value.clipboardPaste },
+        send = { msg -> sender.send(msg, SessionFrameSender.Queue.CLIPBOARD) },
+        canPaste = { channel.value != null && peerCaps.value.clipboardTables },
     )
 
     /** 0.36.0 PC 共享文件夹控制器（FOLDER_*；目录列表/动作/预览状态，缩略图分帧另存回调）。 */
@@ -409,7 +409,7 @@ class SessionController(context: Context) : SessionPipelinePort {
                 StMessage.Hello(
                     ProtocolConsts.PROTOCOL_VERSION,
                     caps = ProtocolConsts.CapsBits.ATTACHMENT or ProtocolConsts.CapsBits.AUDIO or
-                        ProtocolConsts.CapsBits.CLIPBOARD_IMAGE or ProtocolConsts.CapsBits.CLIPBOARD_PASTE or
+                        ProtocolConsts.CapsBits.CLIPBOARD_TABLES or
                         ProtocolConsts.CapsBits.MIC or ProtocolConsts.CapsBits.FOLDER or
                         ProtocolConsts.CapsBits.LAN or ProtocolConsts.CapsBits.CHAT or
                         ProtocolConsts.CapsBits.FOLDER_SYNC or ProtocolConsts.CapsBits.TILES,

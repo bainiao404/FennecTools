@@ -1,0 +1,6 @@
+<RCC>
+    <qresource prefix="/negone/icons">
+        <file alias="bookmark-list.svg">icons/bookmark-list.svg</file>
+        <file alias="bookmark-tree.svg">icons/bookmark-tree.svg</file>
+    </qresource>
+</RCC>

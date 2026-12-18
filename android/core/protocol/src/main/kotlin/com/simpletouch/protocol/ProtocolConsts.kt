@@ -1,8 +1,8 @@
 package com.simpletouch.protocol
 
-/** 协议常量，与 docs/protocol.md v2.0 对应。 */
+/** 协议常量，与 docs/protocol.md v3.0 对应。 */
 object ProtocolConsts {
-    const val PROTOCOL_VERSION = 2
+    const val PROTOCOL_VERSION = 3
     const val MAX_PAYLOAD = 4096
     const val FRAME_HEADER_SIZE = 4 // len:u16 + type:u8 + seq:u8
 
@@ -91,6 +91,23 @@ object ProtocolConsts {
         const val TILE_RESULT = 0x7B
         const val TILE_ICON_REQ = 0x7C
         const val TILE_ICON = 0x7D
+        // 0x80–0x8E：双剪贴板表 CLIPBOARD_*（协议 v3.0）；0x7E/0x7F 保留，
+        // v3 起旧的 CLIPBOARD_SET/IMAGE/PASTE 家族退役。
+        const val CLIPBOARD_TABLE_SNAPSHOT = 0x80
+        const val CLIPBOARD_TABLE_DELTA = 0x81
+        const val CLIPBOARD_TABLE_ITEM_REQ = 0x82
+        const val CLIPBOARD_TABLE_ITEM = 0x83
+        const val CLIPBOARD_TABLE_ITEM_ACK = 0x84
+        const val CLIPBOARD_TABLE_OP = 0x85
+        const val CLIPBOARD_TABLE_RESULT = 0x86
+        const val CLIPBOARD_PASTE_BY_ENTRY = 0x87
+        const val CLIPBOARD_PASTE_RESULT = 0x88
+        const val CLIPBOARD_APPLY_ENTRY = 0x89
+        const val CLIPBOARD_APPLY_RESULT = 0x8A
+        const val CLIPBOARD_APPLY_CONTENT = 0x8B
+        const val CLIPBOARD_CONTENT_RESULT = 0x8C
+        const val CLIPBOARD_TABLE_IMPORT = 0x8D
+        const val CLIPBOARD_TABLE_IMPORT_RESULT = 0x8E
     }
 
     object MouseButton {
@@ -140,6 +157,7 @@ object ProtocolConsts {
         const val CHAT = 0x10000 // MSG_TEXT / MSG_DELIVERED + 聊天 UI
         const val FOLDER_SYNC = 0x20000 // 双向文件夹同步（SYNC_* 0x68–0x78）
         const val TILES = 0x40000 // 画布磁贴板（TILE_* 0x79–0x7D，静态位）
+        const val CLIPBOARD_TABLES = 0x100000 // 双剪贴板表（CLIPBOARD_* 0x80–0x8E，静态位）
     }
 
 
@@ -238,6 +256,89 @@ object ProtocolConsts {
             const val SUPERSEDED = 4
 
             fun isValid(result: Int): Boolean = result in OK..SUPERSEDED
+        }
+    }
+
+    /**
+     * CLIPBOARD_* 双表常量（协议 v3.0）：PC 表与安卓表互相独立、永不合并；两端各自完整缓存
+     * 两张表，源设备拥有唯一写权限。消息族 0x80–0x8E。
+     */
+    object ClipboardTable {
+        const val TABLE_PC = 0
+        const val TABLE_ANDROID = 1
+
+        const val KIND_TEXT = 1
+        const val KIND_IMAGE = 2
+
+        const val MAX_ENTRIES = 100
+        const val MAX_ENTRIES_PER_SNAPSHOT = 16
+        const val MAX_PINNED = 20
+        const val MAX_PREVIEW_BYTES = 180
+        const val MAX_TEXT_BYTES = 512 * 1024
+        const val MAX_IMAGE_BYTES = 4 * 1024 * 1024
+        const val MAX_TABLE_BYTES = 128 * 1024 * 1024
+
+        const val ENTRY_FLAG_PINNED = 0x01
+        const val ITEM_FLAG_FIN = 0x01
+        const val ITEM_FLAG_ERROR = 0x02
+        const val PASTE_FLAG_COPY_ONLY = 0x01
+        const val IMPORT_FLAG_FIN = 0x01
+
+        const val SNAPSHOT_HEADER_BYTES = 1 + 8 + 2 + 2 + 1 // 14
+        const val ENTRY_HEADER_BYTES = 8 + 1 + 1 + 8 + 4 + 2 + 2 + 32 + 2 // 60
+        const val DELTA_HEADER_BYTES = 1 + 8 + 1 + 8 // 18
+        const val ITEM_HEADER_BYTES = 4 + 1 + 8 + 1 + 4 + 32 + 1 // 51
+        const val ITEM_CHUNK_DATA_BYTES = MAX_PAYLOAD - ITEM_HEADER_BYTES // 4045
+        const val IMPORT_HEADER_BYTES = 4 + 1 + 8 + 4 + 32 + 1 // 50
+        const val IMPORT_CHUNK_DATA_BYTES = MAX_PAYLOAD - IMPORT_HEADER_BYTES // 4046
+        const val APPLY_HEADER_BYTES = 4 + 1 + 4 + 1 // 10
+        const val APPLY_CHUNK_DATA_BYTES = MAX_PAYLOAD - APPLY_HEADER_BYTES // 4086
+
+        fun isValidTable(table: Int): Boolean = table == TABLE_PC || table == TABLE_ANDROID
+
+        fun isValidKind(kind: Int): Boolean = kind in KIND_TEXT..KIND_IMAGE
+
+        fun maxTotalFor(kind: Int): Int =
+            if (kind == KIND_TEXT) MAX_TEXT_BYTES else MAX_IMAGE_BYTES
+
+        object DeltaAction {
+            const val ADD = 1
+            const val UPDATE = 2
+            const val PIN = 3
+            const val UNPIN = 4
+            const val REMOVE = 5
+            const val CLEAR = 6
+            const val TRIM = 7
+            const val RESET = 8
+
+            fun isValid(action: Int): Boolean = action in ADD..RESET
+
+            fun hasMetadata(action: Int): Boolean = action in ADD..UNPIN
+        }
+
+        object OpAction {
+            const val PIN = 1
+            const val UNPIN = 2
+            const val REMOVE = 3
+            const val CLEAR = 4
+            const val SYNC_REQ = 5
+
+            fun isValid(action: Int): Boolean = action in PIN..SYNC_REQ
+        }
+
+        object Result {
+            const val OK = 0
+            const val NOT_FOUND = 1
+            const val DENIED = 2
+            const val BUSY = 3
+            const val TOO_LARGE = 4
+            const val STALE_REVISION = 5
+            const val UNSUPPORTED = 6
+            const val DECODE_FAILED = 7
+            const val SUPERSEDED = 8
+            const val DISABLED = 9
+
+            fun isValid(result: Int): Boolean = result in OK..DISABLED
         }
     }
 

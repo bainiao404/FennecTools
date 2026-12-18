@@ -100,6 +100,10 @@ public:
     // Bumps revision and writes. On failure the in-memory layout is unchanged.
     bool save(QString* error = nullptr);
 
+    // 0.47.0 draft autosave: writes normalized layout without bumping revision and
+    // without making it visible to sessions. Publish still goes through save().
+    bool save_draft(QString* error = nullptr);
+
     [[nodiscard]] QString path() const { return path_; }
     [[nodiscard]] std::uint32_t revision() const noexcept { return layout_.revision; }
     [[nodiscard]] st::protocol::TileDocument document() const {

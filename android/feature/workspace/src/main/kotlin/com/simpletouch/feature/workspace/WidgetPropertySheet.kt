@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -33,6 +35,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.simpletouch.designsystem.MiTokens
 import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.CustomHotkey
 
@@ -146,6 +149,8 @@ internal fun WidgetPropertySheet(
     folderRoots: List<FolderRoot> = emptyList(),
     /** PC 磁贴板快照摘要（0.42.0 板绑定选择；断线/未同步时为空）。 */
     tileBoards: List<TileBoardSummary> = emptyList(),
+    /** PC 指定默认板 id（0.47：属性面板标记默认徽标）。 */
+    tileDefaultBoardId: String? = null,
     onDraftChange: (LayoutScheme) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -230,6 +235,7 @@ internal fun WidgetPropertySheet(
                     is TileBoard -> TileBoardSection(
                         tileBoard = widget,
                         boards = tileBoards,
+                        defaultBoardId = tileDefaultBoardId,
                         scheme = scheme,
                         pageIndex = pageIndex,
                         onDraftChange = onDraftChange,
@@ -608,6 +614,7 @@ private fun JoystickSection(
 private fun TileBoardSection(
     tileBoard: TileBoard,
     boards: List<TileBoardSummary>,
+    defaultBoardId: String?,
     scheme: LayoutScheme,
     pageIndex: Int,
     onDraftChange: (LayoutScheme) -> Unit,
@@ -617,9 +624,10 @@ private fun TileBoardSection(
     })
     Text("绑定磁贴板", style = MaterialTheme.typography.labelMedium)
     val selected = tileBoard.config.boardId
+    val defaultName = boards.firstOrNull { it.id == defaultBoardId }?.name
     BoardPickRow(
         label = "跟随 PC 默认板",
-        trailing = if (selected == null) "当前" else null,
+        trailing = if (selected == null) "当前" else defaultName,
         selected = selected == null,
         onClick = {
             onDraftChange(scheme.withTileBoardConfig(pageIndex, tileBoard.id, TileBoardConfig(null)))
@@ -627,10 +635,10 @@ private fun TileBoardSection(
         modifier = Modifier.testTag(TILE_BOARD_FOLLOW_ROW_TAG),
     )
     boards.forEachIndexed { index, board ->
-        BoardPickRow(
-            label = board.name.ifEmpty { "未命名板" },
-            trailing = "${board.columns} 列 · ${board.tileCount} 磁贴",
+        BoardChoiceRow(
+            board = board,
             selected = selected == board.id,
+            isDefault = board.id == defaultBoardId,
             onClick = {
                 onDraftChange(
                     scheme.withTileBoardConfig(
@@ -643,6 +651,15 @@ private fun TileBoardSection(
             modifier = Modifier.testTag(TILE_BOARD_ROW_PREFIX + index),
         )
     }
+    val boundLabel = when {
+        selected == null -> "跟随默认（${defaultName ?: "未同步"}）"
+        else -> boards.firstOrNull { it.id == selected }?.name ?: "未同步/已删除"
+    }
+    Text(
+        "当前绑定：$boundLabel",
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
     if (boards.isEmpty()) {
         Text(
             "PC 端尚未同步磁贴板（未连接/未创建）。磁贴内容与布局在 PC 端「磁贴」页编辑。",
@@ -657,7 +674,7 @@ private fun TileBoardSection(
         )
     }
     Text(
-        "Win10 式自由画布磁贴：PC 端拖放并网格吸附，允许留空；点按磁贴由 PC 执行应用/文件/网址动作。" +
+        "自由画布磁贴：PC 端拖放并网格吸附，允许留空；点按磁贴由 PC 执行应用/文件/网址动作。" +
             "板内容、位置、尺寸与图标全部在 PC 端编辑，手机只负责绑定与展示。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -697,6 +714,71 @@ private fun BoardPickRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/** 磁贴板选择行（0.47）：真实板缩略图 + 名称/列数/磁贴数 + 默认徽标。 */
+@Composable
+private fun BoardChoiceRow(
+    board: TileBoardSummary,
+    selected: Boolean,
+    isDefault: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                if (selected) {
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+                } else {
+                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                },
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TileBoardMiniPreview(
+            summary = board,
+            modifier = Modifier
+                .width(56.dp)
+                .height(40.dp),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(
+                    board.name.ifEmpty { "未命名板" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (isDefault) {
+                    Text(
+                        "默认",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MiTokens.Warn,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MiTokens.WarnTint)
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+            }
+            Text(
+                "${board.columns} 列 · ${board.tileCount} 磁贴",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        RadioButton(selected = selected, onClick = onClick)
     }
 }
 
@@ -761,11 +843,23 @@ private fun ClipboardSection(
     onDraftChange: (LayoutScheme) -> Unit,
 ) {
     Text(
-        "组件面直接显示剪贴板历史列表：点按条目=粘贴到 PC 光标处，长按条目=复制/存相册/删除；" +
-            "历史来自 PC 复制的文本与图片（最多 50 条），筛选/清空在「剪贴板」页",
+        "组件面直接显示所选表的历史：点按条目=粘贴到 PC 光标处，长按条目=复制/存相册/置顶/删除；" +
+            "两表独立，每表最多 100 条，筛选/清空在「剪贴板」页",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = clipboard.table == 1,
+            onClick = { onDraftChange(scheme.withClipboardTable(pageIndex, clipboard.id, 1)) },
+            label = { Text("安卓表") },
+        )
+        FilterChip(
+            selected = clipboard.table == 0,
+            onClick = { onDraftChange(scheme.withClipboardTable(pageIndex, clipboard.id, 0)) },
+            label = { Text("PC 表") },
+        )
+    }
     ShapeChipsRow(shape = clipboard.shape, onSelect = { onDraftChange(scheme.withShape(pageIndex, clipboard.id, it)) })
 }
 

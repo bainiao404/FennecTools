@@ -20,7 +20,7 @@ class DefaultSchemesTest {
 
     @Test
     fun `默认方案 触摸板底部全宽无组件`() {
-        val tp = DefaultSchemes.defaultScheme().pages[0].touchpad
+        val tp = DefaultSchemes.defaultScheme().pages[0].touchpad!!
         assertEquals(0f, tp.x, 1e-4f)
         assertEquals(1f, tp.w, 1e-4f)
         assertEquals(0.55f, tp.y, 1e-4f)
@@ -60,11 +60,14 @@ class DefaultSchemesTest {
             val template = DefaultSchemes.blankTemplate(id = 99L, name = "新方案", orientation = orientation)
             assertEquals(orientation, template.orientation)
             assertTrue("出厂方案均单页", template.pages.size == 1)
-            assertEquals(0f, template.pages[0].touchpad.x, 1e-4f)
-            assertEquals(1f, template.pages[0].touchpad.w, 1e-4f)
-            assertTrue(template.pages[0].touchpad.y + template.pages[0].touchpad.h <= 1f)
+            val tp = template.pages[0].touchpad!!
+            assertEquals(0f, tp.x, 1e-4f)
+            assertEquals(1f, tp.w, 1e-4f)
+            assertTrue(tp.y + tp.h <= 1f)
             assertTrue(template.pages[0].widgets.isEmpty())
             assertEquals(template, WorkspaceGeometry.normalizeScheme(template))
+            // 移除后恢复入口共用同一默认几何（方向决定高度）
+            assertEquals(tp, DefaultSchemes.defaultTouchpadRect(orientation))
         }
     }
 }

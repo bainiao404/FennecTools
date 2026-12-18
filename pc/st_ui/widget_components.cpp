@@ -53,6 +53,12 @@ QFrame* makeCard(QWidget* parent) {
     return card;
 }
 
+void applyCardShadowContentPadding(QLayout* layout) {
+    if (layout == nullptr) return;
+    layout->setContentsMargins(kCardShadowSide, kCardShadowTop, kCardShadowSide,
+                               kCardShadowBottom);
+}
+
 QFrame* makeDivider(QWidget* parent) {
     auto* line = new QFrame(parent);
     line->setObjectName(QStringLiteral("rowDivider"));
@@ -179,6 +185,8 @@ QWidget* makeSegmented(QWidget* parent,
     outer->setObjectName(automation_id);
     outer->setAccessibleName(accessible_name);
     outer->setProperty("segmented", true);
+    outer->setAttribute(Qt::WA_StyledBackground, true);
+    // 38px height keeps the 17px QSS radius below half; see make_segmented().
     outer->setFixedHeight(38);
     auto* layout = new QHBoxLayout(outer);
     layout->setContentsMargins(4, 4, 4, 4);

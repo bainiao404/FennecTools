@@ -127,7 +127,9 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     clipboard_controller_ = std::make_unique<ClipboardController>(
         clipboard_.get(), settings_,
         [this]() { return saveSettings(); },
-        [this]() { applyClipboardSettingsToRunners(); });
+        [this]() { applyClipboardSettingsToRunners(); },
+        QDir(config_dir_).filePath(QStringLiteral("clipboard-tables")));
+    clipboard_controller_->setInjectWorker(injection_.get());
     clipboard_controller_->setPushNowHandler([this]() {
         if (connection_controller_ != nullptr) connection_controller_->pushClipboardNow();
     });
@@ -253,16 +255,17 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     connection_deps.save_settings = [this]() { return saveSettings(); };
     connection_deps.make_link_runner = [this]() {
         return std::make_unique<LinkRunner>(*core_, *injection_, hotkeys_, clipboard_.get(),
-                                            gamepad_.get(), taskbar_.get(), audio_.get(),
-                                            mic_.get(), folder_host_, message_repository_.get(),
-                                            tile_controller_->makeHost());
+                                            clipboard_controller_.get(), gamepad_.get(),
+                                            taskbar_.get(), audio_.get(), mic_.get(), folder_host_,
+                                            message_repository_.get(), tile_controller_->makeHost());
     };
     connection_deps.make_lan_runner =
         [this](std::function<void(st::transport::TcpTransport*)> dispose_transport) {
             return std::make_unique<LanSessionRunner>(
-                *core_, *injection_, hotkeys_, clipboard_.get(), gamepad_.get(), taskbar_.get(),
-                audio_.get(), mic_.get(), folder_host_, std::move(dispose_transport),
-                message_repository_.get(), tile_controller_->makeHost());
+                *core_, *injection_, hotkeys_, clipboard_.get(), clipboard_controller_.get(),
+                gamepad_.get(), taskbar_.get(), audio_.get(), mic_.get(), folder_host_,
+                std::move(dispose_transport), message_repository_.get(),
+                tile_controller_->makeHost());
         };
     connection_deps.audio_available = [this]() {
         return audio_ != nullptr && audio_->available();

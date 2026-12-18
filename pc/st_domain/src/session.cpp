@@ -28,7 +28,8 @@ constexpr std::uint32_t kDefaultCaps =
     st::protocol::caps::Taskbar | st::protocol::caps::ClipboardImage |
     st::protocol::caps::ClipboardPaste | st::protocol::caps::Folder |
     st::protocol::caps::Lan | st::protocol::caps::Chat |
-    st::protocol::caps::FolderSync | st::protocol::caps::Tiles;
+    st::protocol::caps::FolderSync | st::protocol::caps::Tiles |
+    st::protocol::caps::ClipboardTables;
 
 constexpr std::chrono::milliseconds kHandshakeTimeout{5000};
 constexpr std::chrono::milliseconds kControlRetryDelay{20};
@@ -43,29 +44,12 @@ Session::Session(CoreExecutor& core, IMessageSender& sender,
     : QObject(parent),
       core_(core),
       sender_(sender) {
+    static_cast<void>(clipboard);
     input_session_ = std::make_unique<InputSession>(injector, hotkeys, gamepad);
-    clipboard_session_ = std::make_unique<ClipboardSession>(
-        core_, sender_, injector, clipboard,
-        [this](const st::protocol::Message& message) { sendControl(message); });
-    clipboard_session_->on_push_started = [this](QString kind, int bytes) {
-        emit clipboardPushStarted(std::move(kind), bytes);
-    };
-    clipboard_session_->on_push_finished = [this](bool ok, QString detail) {
-        emit clipboardPushFinished(ok, std::move(detail));
-    };
-    clipboard_session_->on_paste_applied = [this](quint32 id, quint8 kind, quint8 result) {
-        emit clipboardPasteApplied(id, kind, result);
-    };
-    clipboard_session_->on_image_busy_changed = [this](bool) {
-        if (audio_session_ != nullptr) audio_session_->updateSuspend();
-    };
     audio_session_ = std::make_unique<AudioSession>(
         core_, sender_, audio, mic,
         [this](const st::protocol::Message& message) { sendControl(message); },
-        [this]() {
-            return (attachments_ != nullptr && attachments_->isBusy()) ||
-                   (clipboard_session_ != nullptr && clipboard_session_->imageBusy());
-        });
+        [this]() { return attachments_ != nullptr && attachments_->isBusy(); });
     taskbar_session_ = std::make_unique<TaskbarSession>(
         core_, sender_, taskbar,
         [this](const st::protocol::Message& message) { sendControl(message); });
@@ -251,15 +235,16 @@ void Session::setFileSaveDirectory(const QString& directory) {
 
 void Session::setClipboardSettings(bool text_enabled, bool push_on_connect,
                                    bool image_enabled, int image_max_kb) {
-    if (clipboard_session_ != nullptr) {
-        clipboard_session_->setSettings(text_enabled, push_on_connect, image_enabled,
-                                       image_max_kb);
-    }
+    // Clipboard settings are enforced by the host-lifetime ClipboardController; this
+    // per-link Session only carries protocol frames.
+    Q_UNUSED(text_enabled);
+    Q_UNUSED(push_on_connect);
+    Q_UNUSED(image_enabled);
+    Q_UNUSED(image_max_kb);
 }
 
 void Session::pushClipboardNow() {
-    if (closed_ || !handshake_done_ || clipboard_session_ == nullptr) return;
-    clipboard_session_->pushNow();
+    // v3 captures changes from the platform clipboard callbacks.
 }
 
 void Session::notifyFolderRootsChanged() {
@@ -283,7 +268,6 @@ void Session::start(const QString& local_name, std::uint32_t caps) {
     started_ = true;
     handshake_done_ = false;
     if (input_session_ != nullptr) input_session_->reset();
-    if (clipboard_session_ != nullptr) clipboard_session_->reset();
     peer_caps_ = 0;
     if (taskbar_session_ != nullptr) taskbar_session_->reset();
     if (folder_session_ != nullptr) folder_session_->setSessionActive(false);
@@ -400,11 +384,20 @@ void Session::installFrameHandlers() {
                           << "ver=" << hello.version << "caps=0x"
                           << QString::number(hello.caps, 16);
         emit handshakeCompleted(QString::fromStdString(hello.name), hello.version, hello.caps);
-        // Text sync follows .NET 0.29+ semantics: gated by the PC-side toggle only, not by
-        // the peer caps bit (old APKs ignore CLIPBOARD_SET; images are caps-gated).
-        if (clipboard_session_ != nullptr) {
-            clipboard_session_->setPeerCaps(hello.caps);
-            clipboard_session_->onConnected();
+        if (clipboard_table_link_ != nullptr) {
+            if ((hello.caps & st::protocol::caps::ClipboardTables) != 0) {
+                clipboard_table_link_->clipboardTableAttached(
+                    [this](const st::protocol::Message& message) {
+                        const bool bulk =
+                            std::holds_alternative<st::protocol::ClipboardTableItem>(message);
+                        const auto status = sender_.send(
+                            message, bulk ? SendLane::Bulk : SendLane::Control);
+                        return status == SendStatus::Queued;
+                    },
+                    hello.caps);
+            } else {
+                clipboard_table_link_->clipboardTableDetached();
+            }
         }
         if (audio_session_ != nullptr) {
             audio_session_->setPeerCaps(hello.caps);
@@ -556,22 +549,26 @@ void Session::installFrameHandlers() {
         if (input_session_ != nullptr) input_session_->handleGamepadAxis(axis);
     });
 
-    frame_router_.on<st::protocol::ClipboardSet>(
-        [this](const st::protocol::ClipboardSet& clipboard) {
-            if (clipboard_session_ != nullptr) {
-                clipboard_session_->handleIncomingBytes(clipboard.data, clipboard.fin);
-            }
-        });
-    frame_router_.on<st::protocol::ClipboardImageAck>(
-        [this](const st::protocol::ClipboardImageAck& ack) {
-            if (clipboard_session_ != nullptr) {
-                clipboard_session_->handleImageAck(ack.id, ack.result);
-            }
-        });
-    frame_router_.on<st::protocol::ClipboardPaste>(
-        [this](const st::protocol::ClipboardPaste& paste) {
-            if (clipboard_session_ != nullptr) clipboard_session_->handlePaste(paste);
-        });
+    auto forward_clipboard_table = [this](const auto& message) {
+        if (clipboard_table_link_ != nullptr) {
+            clipboard_table_link_->clipboardTableMessage(st::protocol::Message{message});
+        }
+    };
+    frame_router_.on<st::protocol::ClipboardTableSnapshot>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardTableDelta>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardTableItemRequest>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardTableItem>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardTableItemAck>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardTableOp>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardTableResult>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardPasteByEntry>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardPasteResult>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardApplyEntry>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardApplyResult>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardApplyContent>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardContentResult>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardTableImport>(forward_clipboard_table);
+    frame_router_.on<st::protocol::ClipboardTableImportResult>(forward_clipboard_table);
 
     frame_router_.on<st::protocol::TaskbarAction>(
         [this](const st::protocol::TaskbarAction& action) {
@@ -608,7 +605,7 @@ void Session::finish(const QString& reason) {
         core_.cancel(heartbeat_timer_);
         heartbeat_timer_ = 0;
     }
-    if (clipboard_session_ != nullptr) clipboard_session_->close();
+    if (clipboard_table_link_ != nullptr) clipboard_table_link_->clipboardTableDetached();
     peer_caps_ = 0;
     if (taskbar_session_ != nullptr) taskbar_session_->close();
     if (folder_session_ != nullptr) folder_session_->setSessionActive(false);

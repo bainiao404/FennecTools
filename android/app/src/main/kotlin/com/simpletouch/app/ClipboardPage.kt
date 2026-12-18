@@ -18,10 +18,10 @@ fun ClipboardPage(
 ) {
     ClipboardScreen(
         ui = controller.uiState().copy(
-            peerTextSupported = caps.clipboard,
-            peerImageSupported = caps.clipboardImage,
+            peerTextSupported = caps.clipboardTables,
+            peerImageSupported = caps.clipboardTables,
             connected = connected,
-            peerPasteSupported = caps.clipboardPaste,
+            peerPasteSupported = caps.clipboardTables,
         ),
         onCopyText = { controller.copyTextToClipboard(it) },
         onSaveImage = { item -> onSaveImage(controller, item) },
@@ -29,5 +29,8 @@ fun ClipboardPage(
         onClearAll = { controller.clearAll() },
         onPasteToPc = { controller.pasteToPc(it) },
         onCancelPaste = { controller.cancelPaste() },
+        onSelectTable = { controller.selectTable(it) },
+        onPin = { controller.pin(it) },
+        onResync = { controller.requestSync() },
     )
 }

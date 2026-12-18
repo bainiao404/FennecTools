@@ -12,14 +12,23 @@ class QColor;
 class QFrame;
 class QIcon;
 class QLabel;
+class QLayout;
 class QPixmap;
 class QWidget;
 
 namespace st::ui {
 
+// QGraphicsDropShadowEffect (blur 22, offset 0,7) paints outside the card frame.
+// Scroll contents and column layouts must reserve this padding, otherwise the shadow
+// is hard-clipped at the viewport/content boundary.
+inline constexpr int kCardShadowSide = 24;
+inline constexpr int kCardShadowTop = 18;
+inline constexpr int kCardShadowBottom = 32;
+
 QPixmap tintedPixmap(const QString& name, const QColor& color, int size);
 QIcon tintedIcon(const QString& name, const QColor& color);
 QLabel* iconLabel(const QString& name, const QColor& color, int size = 20);
+void applyCardShadowContentPadding(QLayout* layout);
 
 QWidget* makePage(const QString& title, const QString& subtitle, int index,
                   QWidget* owner, bool with_header = true);

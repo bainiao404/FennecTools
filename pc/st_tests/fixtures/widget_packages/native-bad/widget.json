@@ -1,0 +1,17 @@
+{
+  "apiVersion": 1,
+  "id": "com.example.nativebad",
+  "name": "原生 API 不兼容示例",
+  "version": "1.0.0",
+  "kind": "native",
+  "provider": "provider.dll",
+  "permissions": [],
+  "widgets": [{
+    "type": "com.example.nativebad.hello",
+    "title": "原生不兼容",
+    "description": "API 版本不匹配的测试组件",
+    "category": "自定义",
+    "defaultSize": [2, 2],
+    "sizes": [[2, 2]]
+  }]
+}

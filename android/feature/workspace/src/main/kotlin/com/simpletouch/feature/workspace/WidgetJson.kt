@@ -58,9 +58,13 @@ object WorkspaceJson {
         }
     }
 
-    /** 页对象 → 写入目标 JSONObject 的 touchpad/widgets 字段（单页直写与多页镜像共用）。 */
+    /**
+     * 页对象 → 写入目标 JSONObject 的 touchpad/widgets 字段（单页直写与多页镜像共用）。
+     * 触摸板已移除（[CanvasPage.touchpad]=null）写显式 JSON null——键缺失仍是畸形页，
+     * 两种语义不混用（旧版 App 两种都视为无效页，不影响新版往返）。
+     */
     private fun writePageInto(target: JSONObject, page: CanvasPage) {
-        target.put("touchpad", writeRect(page.touchpad))
+        target.put("touchpad", page.touchpad?.let { writeRect(it) } ?: JSONObject.NULL)
         target.put("widgets", JSONArray().apply { page.widgets.forEach { put(writeWidget(it)) } })
     }
 
@@ -94,9 +98,14 @@ object WorkspaceJson {
         return WorkspaceGeometry.normalizeScheme(LayoutScheme(id, name, orientation, pages))
     }
 
-    /** 解析单页对象（{touchpad,widgets}；触摸板矩形缺失=整页无效）。 */
+    /** 解析单页对象（{touchpad,widgets}；touchpad 键缺失=畸形页整页无效，显式 null=触摸板已移除）。 */
     fun parsePage(obj: JSONObject): CanvasPage? {
-        val touchpad = parseRect(obj.optJSONObject("touchpad")) ?: return null
+        // 键缺失=畸形（旧格式/防御路径语义不变）；显式 null=触摸板已移除（可空字段的合法值）
+        if (!obj.has("touchpad")) return null
+        val touchpad: LayoutRect? = when {
+            obj.isNull("touchpad") -> null
+            else -> parseRect(obj.optJSONObject("touchpad")) ?: return null
+        }
         val widgets = mutableListOf<CanvasWidget>()
         obj.optJSONArray("widgets")?.let { arr ->
             for (j in 0 until arr.length()) {
@@ -169,9 +178,12 @@ object WorkspaceJson {
                     },
                 )
             }
-            // 剪贴板（0.35.0；0.38.0 内嵌列表改版后无 config——0.35.0 的 config.tap
-            // 退役：新文件不再写出，读旧文件时该字段被忽略）
-            is Clipboard -> {}
+            // 剪贴板（0.35.0；0.38.0 内嵌列表；0.50.0 追加 config.table 可加性）
+            is Clipboard -> {
+                put("config", JSONObject().apply {
+                    put("table", if (widget.table == 0) "pc" else "android")
+                })
+            }
             // 文件夹（0.36.0 可加性：config 缺失=默认 dock，v4 不 bump；folderId 仅 card/inline）
             is Folder -> {
                 put(
@@ -235,11 +247,14 @@ object WorkspaceJson {
                 shape = shape,
                 config = parseTaskbarConfig(obj.optJSONObject("config")),
             )
-            // 0.38.0：无 config；0.35.0 旧文件的 config.tap 读入时忽略
+            // 0.50.0：config.table 可加性（缺失=安卓表）；0.35.0 config.tap 读入时忽略
             CanvasWidget.TYPE_CLIPBOARD -> Clipboard(
                 id = id,
                 rect = rect,
                 shape = shape,
+                table = if (obj.optJSONObject("config")
+                        ?.optString("table", "android") == "pc"
+                ) 0 else 1,
             )
             CanvasWidget.TYPE_FOLDER -> Folder(
                 id = id,

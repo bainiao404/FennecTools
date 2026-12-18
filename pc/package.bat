@@ -7,8 +7,21 @@ set "ROOT=%~dp0"
 set "QTDIR=D:\Qt\6.8.3\msvc2022_64"
 set "SRC=%ROOT%out\build\release\bin"
 set "STAGE=%ROOT%out\package\SimpleTouchAgent"
-set "ZIP=%ROOT%out\SimpleTouchAgent-0.44.0-win64.zip"
+set "ZIP=%ROOT%out\SimpleTouchAgent-0.50.0-win64.zip"
 set "ORIG_PATH=%PATH%"
+
+rem Refuse to package while an app instance is running: otherwise the stage may
+rem keep a stale add-on DLL and xcopy silently leaves the old file in place.
+tasklist /FI "IMAGENAME eq SimpleTouchAgent.exe" /NH 2>nul | "%SystemRoot%\System32\findstr.exe" /I /C:"SimpleTouchAgent.exe" >nul
+if not errorlevel 1 (
+  echo SimpleTouchAgent.exe is running; close it before packaging
+  exit /b 1
+)
+tasklist /FI "IMAGENAME eq st_agent_ui.exe" /NH 2>nul | "%SystemRoot%\System32\findstr.exe" /I /C:"st_agent_ui.exe" >nul
+if not errorlevel 1 (
+  echo st_agent_ui.exe is running; close it before packaging
+  exit /b 1
+)
 
 if not exist "%SRC%\st_agent_ui.exe" (
   echo missing %SRC%\st_agent_ui.exe; run build.bat release first
@@ -23,6 +36,20 @@ if exist "%ROOT%out\package" rmdir /s /q "%ROOT%out\package"
 mkdir "%STAGE%"
 copy /y "%SRC%\st_agent_ui.exe" "%STAGE%\SimpleTouchAgent.exe" >nul
 copy /y "%ROOT%third_party\vigem\ViGEmClient.dll" "%STAGE%\ViGEmClient.dll" >nul
+if not exist "%SRC%\addons\com.simpletouch.negone\negone.dll" (
+  echo missing %SRC%\addons\com.simpletouch.negone\negone.dll; run build.bat release first
+  exit /b 1
+)
+xcopy /e /i /y "%SRC%\addons" "%STAGE%\addons" >nul
+if errorlevel 1 (
+  echo addons copy failed
+  exit /b 1
+)
+"%SystemRoot%\System32\fc.exe" /b "%SRC%\addons\com.simpletouch.negone\negone.dll" "%STAGE%\addons\com.simpletouch.negone\negone.dll" >nul
+if errorlevel 1 (
+  echo packaged add-on DLL does not match the build; close any running app and retry
+  exit /b 1
+)
 
 "%QTDIR%\bin\windeployqt.exe" --release --no-system-d3d-compiler --no-opengl-sw ^
   --compiler-runtime "%STAGE%\SimpleTouchAgent.exe"
@@ -30,10 +57,11 @@ if errorlevel 1 (
   echo windeployqt failed
   exit /b 1
 )
-
 mkdir "%STAGE%\LICENSES"
 copy /y "%ROOT%LICENSES\LGPL-3.0.txt" "%STAGE%\LICENSES\LGPL-3.0.txt" >nul
 copy /y "%ROOT%LICENSES\ViGEmClient.txt" "%STAGE%\LICENSES\ViGEmClient.txt" >nul
+copy /y "%ROOT%LICENSES\miniz.txt" "%STAGE%\LICENSES\miniz.txt" >nul
+copy /y "%ROOT%LICENSES\quickjs-ng.txt" "%STAGE%\LICENSES\quickjs-ng.txt" >nul
 copy /y "%ROOT%THIRD-PARTY-NOTICES.md" "%STAGE%\THIRD-PARTY-NOTICES.md" >nul
 copy /y "%ROOT%st_ui\package-readme.txt" "%STAGE%\README.txt" >nul
 
@@ -77,6 +105,30 @@ if errorlevel 1 (
   exit /b 1
 )
 del /q "%STAGE%\VERSION-CHECK-ERR.txt" >nul 2>&1
+
+rem Add-on load smoke: isolated config dir with 负一屏 enabled. Exit code 2 means a
+rem discovered add-on failed to load/activate, so a stale DLL is a packaging failure.
+mkdir "%STAGE%\smoke-config" >nul 2>&1
+> "%STAGE%\smoke-config\addons.json" (
+  echo {
+  echo   "version": 1,
+  echo   "addons": {
+  echo     "com.simpletouch.negone": { "enabled": true }
+  echo   }
+  echo }
+)
+"%PS%" -NoProfile -ExecutionPolicy Bypass -Command ^
+  "$p = Start-Process -FilePath '%STAGE%\SimpleTouchAgent.exe' -ArgumentList '--config-dir','smoke-config','--addons-check' -WorkingDirectory '%STAGE%' -Wait -PassThru -RedirectStandardOutput '%STAGE%\ADDONS-CHECK.txt' -RedirectStandardError '%STAGE%\ADDONS-CHECK-ERR.txt'; exit $p.ExitCode"
+if errorlevel 1 (
+  echo clean-PATH addons-check failed
+  type "%STAGE%\ADDONS-CHECK.txt"
+  type "%STAGE%\ADDONS-CHECK-ERR.txt"
+  exit /b 1
+)
+type "%STAGE%\ADDONS-CHECK.txt"
+del /q "%STAGE%\ADDONS-CHECK.txt" "%STAGE%\ADDONS-CHECK-ERR.txt" >nul 2>&1
+rmdir /s /q "%STAGE%\smoke-config"
+
 "%PS%" -NoProfile -ExecutionPolicy Bypass -Command ^
   "$p = Start-Process -FilePath '%STAGE%\SimpleTouchAgent.exe' -ArgumentList '--smoke','2' -Wait -PassThru -RedirectStandardOutput '%TEMP%\st-smoke-out.txt' -RedirectStandardError '%TEMP%\st-smoke-err.txt'; exit $p.ExitCode"
 if errorlevel 1 (
@@ -93,7 +145,7 @@ if errorlevel 1 (
   echo ZIP creation failed
   exit /b 1
 )
-powershell -NoProfile -Command "(Get-FileHash '%ZIP%' -Algorithm SHA256).Hash + '  SimpleTouchAgent-0.44.0-win64.zip' | Set-Content '%ZIP%.sha256'"
+powershell -NoProfile -Command "(Get-FileHash '%ZIP%' -Algorithm SHA256).Hash + '  SimpleTouchAgent-0.50.0-win64.zip' | Set-Content '%ZIP%.sha256'"
 if errorlevel 1 exit /b 1
 
 for %%F in ("%ZIP%") do echo package: %%~fF (%%~zF bytes)

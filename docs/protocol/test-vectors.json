@@ -1,15 +1,15 @@
 {
-  "version": 2,
+  "version": 3,
   "vectors": [
     {
       "name": "hello_agent",
-      "desc": "HELLO 手机端 (ver=2, caps=0x0F, name=SimpleTouch.Agent)",
-      "hex": "1800010102000F0000001153696D706C65546F7563682E4167656E74"
+      "desc": "HELLO 手机端 (ver=3, caps=0x0F, name=SimpleTouch.Agent)",
+      "hex": "1800010103000F0000001153696D706C65546F7563682E4167656E74"
     },
     {
       "name": "hello_pc",
-      "desc": "HELLO PC 端 (ver=2, caps=0x0F, name=SimpleTouch.PC)",
-      "hex": "1500010202000F0000000E53696D706C65546F7563682E5043"
+      "desc": "HELLO PC 端 (ver=3, caps=0x0F, name=SimpleTouch.PC)",
+      "hex": "1500010203000F0000000E53696D706C65546F7563682E5043"
     },
     {
       "name": "ready",
@@ -455,6 +455,41 @@
       "name": "tile_icon_single_fin",
       "desc": "TILE_ICON 单帧 PNG（total=8, FIN）seq=0x43",
       "hex": "1d007d430123456789abcdef0123456789abcdef080000000189504e470d0a1a0a"
+    },
+    {
+      "name": "clipboard_table_snapshot",
+      "desc": "CLIPBOARD_TABLE_SNAPSHOT PC rev=5 start=0 total=1 entry id=1 kind=text preview=你好",
+      "hex": "50008001000500000000000000000001000001000000000000000100E80300000000000006000000000000000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F200600E4BDA0E5A5BD"
+    },
+    {
+      "name": "clipboard_table_delta_add",
+      "desc": "CLIPBOARD_TABLE_DELTA PC rev=6 action=ADD id=1",
+      "hex": "4C0081020006000000000000000101000000000000000100E80300000000000006000000000000000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F200600E4BDA0E5A5BD"
+    },
+    {
+      "name": "clipboard_table_item_req",
+      "desc": "CLIPBOARD_TABLE_ITEM_REQ req=7 table=PC id=1 kind=text",
+      "hex": "2F00820307000000000100000000000000010102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F2000"
+    },
+    {
+      "name": "clipboard_table_item",
+      "desc": "CLIPBOARD_TABLE_ITEM req=7 PC id=1 FIN data=你好",
+      "hex": "390083040700000000010000000000000001060000000102030405060708090A0B0C0D0E0F101112131415161718191A1B1C1D1E1F2001E4BDA0E5A5BD"
+    },
+    {
+      "name": "clipboard_table_op_pin",
+      "desc": "CLIPBOARD_TABLE_OP req=8 table=PC action=PIN id=1",
+      "hex": "0E0085050800000000010100000000000000"
+    },
+    {
+      "name": "clipboard_paste_by_entry",
+      "desc": "CLIPBOARD_PASTE_BY_ENTRY req=9 table=PC id=1",
+      "hex": "0E0087060900000000010000000000000000"
+    },
+    {
+      "name": "clipboard_apply_content",
+      "desc": "CLIPBOARD_APPLY_CONTENT req=10 kind=text total=6 FIN data=你好",
+      "hex": "10008B070A000000010600000001E4BDA0E5A5BD"
     }
   ]
 }

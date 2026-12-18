@@ -93,7 +93,7 @@ class WorkspaceScreenTest {
         val CAPS_GAMEPAD_BTN = CAPS_FULL.copy(gamepadBtn = true)
 
         /** 0.35.0 剪贴板快捷粘贴能力（bit12）。 */
-        val CAPS_CLIPBOARD = CAPS_FULL.copy(clipboardPaste = true)
+        val CAPS_CLIPBOARD = CAPS_FULL.copy(clipboardTables = true)
 
         /** 0.36.0 文件夹映射能力（bit14）。 */
         val CAPS_FOLDER = CAPS_FULL.copy(folder = true)
@@ -2122,7 +2122,64 @@ class WorkspaceScreenTest {
         }
         composeRule.waitForIdle()
         val last = drafts.lastOrNull() ?: error("手柄拖拽应产生草稿更新")
-        assertTrue("触摸板宽应缩小（原始 1.0，实际 ${last.pages[0].touchpad.w}）", last.pages[0].touchpad.w < 1f)
+        val tp = last.pages[0].touchpad ?: error("触摸板应存在")
+        assertTrue("触摸板宽应缩小（原始 1.0，实际 ${tp.w}）", tp.w < 1f)
+    }
+
+    @Test
+    fun editMode_选中触摸板可删除_删除后槽位消失组件保留() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        setContent(RecordingChannel(), CAPS_FULL, editing = true, drafts = drafts)
+        composeRule.onNodeWithTag(FAKE_TP_TAG).performClick()
+        composeRule.waitForIdle()
+        // 触摸板选中：删除出现（可移除）、属性仍不出现（属性仅画布组件）
+        composeRule.onNodeWithText("删除").assertExists()
+        composeRule.onNodeWithText("属性").assertDoesNotExist()
+        composeRule.onNodeWithText("删除").performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("删除触摸板应产生草稿更新")
+        assertNull("删除后该页无触摸板", last.pages[0].touchpad)
+        assertEquals("组件不受影响", 3, last.pages[0].widgets.size)
+        composeRule.onNodeWithTag(FAKE_TP_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun editMode_触摸板移除后从picker恢复() {
+        val drafts = CopyOnWriteArrayList<LayoutScheme>()
+        val withoutTouchpad = scheme().copy(
+            pages = listOf(CanvasPage(touchpad = null, widgets = scheme().pages[0].widgets)),
+        )
+        setContent(
+            RecordingChannel(),
+            CAPS_FULL,
+            editing = true,
+            drafts = drafts,
+            scheme = withoutTouchpad,
+        )
+        composeRule.onNodeWithTag(FAKE_TP_TAG).assertDoesNotExist()
+        composeRule.onNodeWithText("＋ 添加组件").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PICKER_TOUCHPAD_ROW_TAG).performScrollTo().assertIsEnabled().performClick()
+        composeRule.waitForIdle()
+        val last = drafts.lastOrNull() ?: error("恢复触摸板应产生草稿更新")
+        assertEquals(
+            "恢复默认底部全宽（按方案朝向）",
+            DefaultSchemes.defaultTouchpadRect(last.orientation),
+            last.pages[0].touchpad,
+        )
+        composeRule.onNodeWithTag(FAKE_TP_TAG).assertExists()
+        // 恢复后再次打开 picker：卡片灰显「已放置」
+        composeRule.onNodeWithText("＋ 添加组件").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PICKER_TOUCHPAD_ROW_TAG).performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test
+    fun editMode_picker触摸板已放置时灰显() {
+        setContent(RecordingChannel(), CAPS_FULL, editing = true)
+        composeRule.onNodeWithText("＋ 添加组件").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(PICKER_TOUCHPAD_ROW_TAG).performScrollTo().assertIsNotEnabled()
     }
 
     @Test
@@ -2530,7 +2587,7 @@ class WorkspaceScreenTest {
         composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "5").performClick()
         composeRule.waitForIdle()
         assertEquals(listOf(5L), pastes.toList())
-        composeRule.onNodeWithText("剪贴板 · 2 条").assertExists()
+        composeRule.onNodeWithText("· 2 条").assertExists()
     }
 
     @Test
@@ -2559,19 +2616,18 @@ class WorkspaceScreenTest {
     }
 
     @Test
-    fun runMode_剪贴板caps缺失灰显_点按不粘贴() {
+    fun runMode_剪贴板caps缺失_仍显示历史但点按不粘贴() {
         val pastes = CopyOnWriteArrayList<Long>()
         setContent(
-            RecordingChannel(), CAPS_FULL, // clipboardPaste=false
+            RecordingChannel(), CAPS_FULL, // clipboardTables=false
             scheme = clipboardScheme(clipboardWidget()),
             clipboardEntries = listOf(clipboardTextEntry(5L)),
             clipboardPastes = pastes,
         )
-        composeRule.onNodeWithText("PC 不支持快捷粘贴").assertExists()
-        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "5").assertDoesNotExist()
-        composeRule.onNodeWithTag(clipboardTag(20L)).performClick()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "5").assertExists()
+        composeRule.onNodeWithTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + "5").performClick()
         composeRule.waitForIdle()
-        assertEquals("灰显不应粘贴", emptyList<Long>(), pastes.toList())
+        assertEquals("caps 缺失时点按不应粘贴", emptyList<Long>(), pastes.toList())
     }
 
     @Test
@@ -2854,6 +2910,22 @@ class WorkspaceScreenTest {
     }
 
     @Test
+    fun settings_触摸板移除_显式null往返且键缺失仍视为畸形() {
+        val removed = scheme().copy(
+            pages = listOf(CanvasPage(touchpad = null, widgets = scheme().pages[0].widgets)),
+        )
+        val written = WorkspaceJson.writeScheme(removed)
+        assertTrue("移除写显式 null 键", written.has("touchpad") && written.isNull("touchpad"))
+        val parsed = WorkspaceJson.parseScheme(written)
+        assertEquals(1, parsed?.pages?.size)
+        assertNull(parsed?.pages?.get(0)?.touchpad)
+        assertEquals(removed.pages[0].widgets, parsed?.pages?.get(0)?.widgets)
+        // 键缺失=畸形页（防御语义不变，不能与「显式 null=已移除」混用）
+        val missing = JSONObject(written.toString()).apply { remove("touchpad") }
+        assertNull(WorkspaceJson.parsePage(missing))
+    }
+
+    @Test
     fun settings_页结构双格式_多页写出含pages与旧字段镜像() {
         val written = WorkspaceJson.writeScheme(twoPageScheme())
         assertTrue(written.has("pages"))
@@ -3072,6 +3144,23 @@ class WorkspaceScreenTest {
     }
 
     @Test
+    fun runMode_磁贴无图标_不渲染标题首字占位() {
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_TILES,
+            scheme = tileBoardScheme(boardId = TILE_BOARD_A),
+            tileBoards = tileBoards(),
+            tileDefaultBoardId = TILE_BOARD_A,
+            tileSupported = true,
+        )
+        // 标题照常渲染；无图标时不再以标题首字（「记」「资」）占位
+        composeRule.onNodeWithText("记事本").assertExists()
+        composeRule.onNodeWithText("资源管理器").assertExists()
+        composeRule.onNodeWithText("记").assertDoesNotExist()
+        composeRule.onNodeWithText("资").assertDoesNotExist()
+    }
+
+    @Test
     fun runMode_磁贴板未绑定_跟随PC默认板() {
         setContent(
             channel = RecordingChannel(),
@@ -3125,6 +3214,41 @@ class WorkspaceScreenTest {
         // 运行态外层不挂点击（clickable=editing），灰显由内容区提示表达
         composeRule.onNodeWithText("PC 不支持磁贴板").assertExists()
         composeRule.onNodeWithTag(tileBoardTag(42L)).assertExists()
+        composeRule.onNodeWithTag(TILE_BOARD_CELL_TAG_PREFIX + TILE_BOARD_A.take(8) + "_1")
+            .assertDoesNotExist()
+    }
+
+    @Test
+    fun runMode_磁贴板显示板头与默认徽标() {
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_TILES,
+            scheme = tileBoardScheme(boardId = TILE_BOARD_A),
+            tileBoards = tileBoards(),
+            tileDefaultBoardId = TILE_BOARD_A,
+            tileSupported = true,
+        )
+        composeRule.onNodeWithTag(TILE_BOARD_HEADER_TAG).assertExists()
+        composeRule.onNodeWithText("工作").assertExists()
+        composeRule.onNodeWithText("默认").assertExists()
+        composeRule.onNodeWithText("已同步").assertExists()
+    }
+
+    @Test
+    fun runMode_空磁贴板显示空态标签() {
+        val emptyBoards = listOf(
+            TileBoardView(id = TILE_BOARD_A, name = "空板", columns = 4, tiles = emptyList()),
+        )
+        setContent(
+            channel = RecordingChannel(),
+            caps = CAPS_TILES,
+            scheme = tileBoardScheme(boardId = TILE_BOARD_A),
+            tileBoards = emptyBoards,
+            tileDefaultBoardId = TILE_BOARD_A,
+            tileSupported = true,
+        )
+        composeRule.onNodeWithTag(TILE_BOARD_EMPTY_TAG).assertExists()
+        composeRule.onNodeWithText("磁贴板为空").assertExists()
         composeRule.onNodeWithTag(TILE_BOARD_CELL_TAG_PREFIX + TILE_BOARD_A.take(8) + "_1")
             .assertDoesNotExist()
     }

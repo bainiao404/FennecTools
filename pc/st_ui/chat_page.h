@@ -1,6 +1,6 @@
-// The "messages" page (stack index 2): 0.46.0 three-pane workspace
-// (conversation rail / timeline / files-info panel) with filters, unread divider,
-// delivery ticks, attachment progress and a preview-before-send composer.
+// The "messages" page (stack index 2): 0.46.0 two-pane workspace
+// (conversation rail + stacked pane: chat timeline or full-width files/info page).
+// The files page opens from the chat header folder button and returns via its back arrow.
 #pragma once
 
 #include <QHash>
@@ -70,14 +70,14 @@ private:
     void buildUi();
     QWidget* buildLeftPanel();
     QWidget* buildChatPanel();
-    QWidget* buildDetailPanel();
+    QWidget* buildFilesPage();
     void refreshConversations();
     void refreshThreadInternal();
     void refreshFiles();
     void refreshInfo();
     void updateHeader();
     void updateComposerEnabled();
-    void updateDetailVisibility();
+    void showFilesPage(bool show);
     void updateScrollPill();
     void selectPeer(const QString& peer_key, const QString& peer_name, bool mark_seen);
     void sendInput();
@@ -108,7 +108,6 @@ private:
     QString peer_name_;
     QString transport_label_;
     bool link_ready_ = false;
-    bool details_open_ = true;
     bool marking_seen_ = false;
     int unread_on_open_ = 0;
     int filter_mode_ = 0;  // 0 all / 1 unread / 2 files
@@ -126,6 +125,7 @@ private:
     QStackedWidget* chat_stack_ = nullptr;
     QWidget* chat_view_ = nullptr;
     QWidget* chat_empty_ = nullptr;
+    QWidget* files_page_ = nullptr;
     QLabel* peer_name_label_ = nullptr;
     QLabel* peer_meta_label_ = nullptr;
     QLabel* peer_avatar_ = nullptr;
@@ -145,7 +145,6 @@ private:
     QLabel* attach_name_ = nullptr;
     QLabel* attach_size_ = nullptr;
 
-    QWidget* detail_panel_ = nullptr;
     QStackedWidget* detail_stack_ = nullptr;
     QPushButton* file_tab_ = nullptr;
     QPushButton* info_tab_ = nullptr;

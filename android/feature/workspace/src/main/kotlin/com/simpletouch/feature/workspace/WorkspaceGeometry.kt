@@ -162,12 +162,12 @@ object WorkspaceGeometry {
     fun clampTouchpad(rect: LayoutRect): LayoutRect = clampRect(rect, TOUCHPAD_MIN_W, TOUCHPAD_MIN_H)
 
     /**
-     * 页规整（0.27.0）：触摸板钳制、组件钳制、页内去重（[CanvasWidget.dedupKey]：
-     * 预置/自定义按绑定值、文本组件每页唯一、手势组件按自身 id 永不塌缩）、组件数截断。
-     * 去重与上限均以页为域——同键组件可分布在不同页。
+     * 页规整（0.27.0）：触摸板钳制（null=已移除，保持 null）、组件钳制、页内去重
+     * （[CanvasWidget.dedupKey]：预置/自定义按绑定值、文本组件每页唯一、手势组件按自身
+     * id 永不塌缩）、组件数截断。去重与上限均以页为域——同键组件可分布在不同页。
      */
     fun normalizePage(page: CanvasPage): CanvasPage = page.copy(
-        touchpad = clampTouchpad(page.touchpad),
+        touchpad = page.touchpad?.let { clampTouchpad(it) },
         widgets = page.widgets
             .distinctBy { it.dedupKey }
             .take(MAX_WIDGETS_PER_PAGE)

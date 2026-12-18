@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(SimpleTouchAgent VERSION 0.44.0 LANGUAGES CXX)
+project(SimpleTouchAgent VERSION 0.50.0 LANGUAGES CXX C)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -12,8 +12,40 @@ find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network Bluetooth Svg 
 qt_standard_project_setup()
 set(CMAKE_AUTORCC ON)
 
+add_library(st_widget_api INTERFACE)
+target_include_directories(st_widget_api INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/st_widget_api/include")
+target_link_libraries(st_widget_api INTERFACE Qt6::Core)
+target_compile_features(st_widget_api INTERFACE cxx_std_20)
+
+add_library(st_addon_api INTERFACE)
+target_include_directories(st_addon_api INTERFACE
+    "${CMAKE_CURRENT_SOURCE_DIR}/st_addon_api/include")
+target_link_libraries(st_addon_api INTERFACE Qt6::Core)
+target_compile_features(st_addon_api INTERFACE cxx_std_20)
+
+add_library(st_favicon STATIC
+    st_favicon/include/st/favicon/favicon_url.h
+    st_favicon/include/st/favicon/favicon_cache.h
+    st_favicon/include/st/favicon/favicon_service.h
+    st_favicon/src/favicon_url.cpp
+    st_favicon/src/favicon_cache.cpp
+    st_favicon/src/favicon_service.cpp
+)
+target_include_directories(st_favicon PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/st_favicon/include")
+target_link_libraries(st_favicon PUBLIC
+    st_addon_api Qt6::Core Qt6::Gui Qt6::Network)
+target_compile_features(st_favicon PUBLIC cxx_std_20)
 if(MSVC)
-    add_compile_options(/utf-8 /permissive- /Zc:__cplusplus)
+    target_compile_options(st_favicon PRIVATE /W4 /WX)
+endif()
+
+if(MSVC)
+    add_compile_options(
+        $<$<COMPILE_LANGUAGE:CXX>:/utf-8>
+        $<$<COMPILE_LANGUAGE:CXX>:/permissive->
+        $<$<COMPILE_LANGUAGE:CXX>:/Zc:__cplusplus>)
 endif()
 
 add_library(st_protocol STATIC
@@ -90,6 +122,7 @@ add_library(st_domain STATIC
     st_domain/include/st/domain/input/input_session.h
     st_domain/include/st/domain/taskbar/taskbar_session.h
     st_domain/include/st/domain/ports/i_message_sender.h
+    st_domain/include/st/domain/ports/i_clipboard_table_link.h
     st_domain/include/st/domain/core_executor.h
     st_domain/include/st/domain/inject_worker.h
     st_domain/include/st/domain/config/hotkey_map.h
@@ -162,6 +195,9 @@ add_library(st_host STATIC
     st_host/src/connection_controller.cpp
     st_host/src/file_transfer_controller.cpp
     st_host/src/clipboard_controller.cpp
+    st_host/src/clipboard_table_store.cpp
+    st_host/src/clipboard_table_sync.cpp
+    st_host/src/clipboard_thumbnail_cache.cpp
     st_host/src/screen_time_controller.cpp
     st_host/src/settings_controller.cpp
     st_host/src/shared_files_controller.cpp
@@ -181,6 +217,9 @@ add_library(st_host STATIC
     st_host/include/st/host/connection_controller.h
     st_host/include/st/host/file_transfer_controller.h
     st_host/include/st/host/clipboard_controller.h
+    st_host/include/st/host/clipboard_table_store.h
+    st_host/include/st/host/clipboard_table_sync.h
+    st_host/include/st/host/clipboard_thumbnail_cache.h
     st_host/include/st/host/screen_time_controller.h
     st_host/include/st/host/settings_controller.h
     st_host/include/st/host/shared_files_controller.h
@@ -205,6 +244,218 @@ target_link_libraries(st_host PUBLIC st_domain st_transport st_platform Qt6::Cor
 target_compile_features(st_host PUBLIC cxx_std_20)
 if(MSVC)
     target_compile_options(st_host PRIVATE /W4 /WX)
+endif()
+
+add_library(st_addon_host STATIC
+    st_addon_host/addon_manager.cpp
+    st_addon_host/include/st/addon_host/addon_manager.h
+)
+target_include_directories(st_addon_host PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/st_addon_host/include")
+target_link_libraries(st_addon_host PUBLIC st_addon_api Qt6::Core Qt6::Widgets)
+target_compile_features(st_addon_host PUBLIC cxx_std_20)
+if(MSVC)
+    target_compile_options(st_addon_host PRIVATE /W4 /WX)
+endif()
+
+set(MINIZ_SOURCES
+    third_party/miniz/miniz.c
+    third_party/miniz/miniz_tdef.c
+    third_party/miniz/miniz_tinfl.c
+    third_party/miniz/miniz_zip.c
+)
+set_source_files_properties(${MINIZ_SOURCES} PROPERTIES LANGUAGE CXX)
+add_library(quickjs STATIC
+    third_party/quickjs/quickjs.c
+    third_party/quickjs/dtoa.c
+    third_party/quickjs/libregexp.c
+    third_party/quickjs/libunicode.c
+)
+target_include_directories(quickjs PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/quickjs")
+set_target_properties(quickjs PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+target_compile_definitions(quickjs PRIVATE
+    _GNU_SOURCE WIN32_LEAN_AND_MEAN _WIN32_WINNT=0x0601)
+if(MSVC)
+    target_compile_options(quickjs PRIVATE /W0 /experimental:c11atomics)
+endif()
+
+add_library(miniz STATIC ${MINIZ_SOURCES})
+target_include_directories(miniz PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/miniz")
+if(MSVC)
+    target_compile_options(miniz PRIVATE /W3)
+endif()
+
+add_library(st_addon_negone_core STATIC
+    st_addon_negone/negone_layout.cpp
+    st_addon_negone/negone_layout.h
+    st_addon_negone/negone_settings.cpp
+    st_addon_negone/negone_settings.h
+    st_addon_negone/github_contrib.cpp
+    st_addon_negone/github_contrib.h
+    st_addon_negone/system_metrics.cpp
+    st_addon_negone/system_metrics.h
+    st_addon_negone/web_search.cpp
+    st_addon_negone/web_search.h
+    st_addon_negone/bookmark_model.cpp
+    st_addon_negone/bookmark_model.h
+    st_addon_negone/todo_store.cpp
+    st_addon_negone/todo_store.h
+    st_addon_negone/folder_items.cpp
+    st_addon_negone/folder_items.h
+    st_addon_negone/widget_descriptor.h
+    st_addon_negone/widget_descriptor_store.cpp
+    st_addon_negone/widget_descriptor_store.h
+    st_addon_negone/widget_catalog.cpp
+    st_addon_negone/widget_catalog.h
+    st_addon_negone/widget_package_manifest.cpp
+    st_addon_negone/widget_package_manifest.h
+    st_addon_negone/widget_package_state.cpp
+    st_addon_negone/widget_package_state.h
+    st_addon_negone/widget_package_importer.cpp
+    st_addon_negone/widget_package_importer.h
+    st_addon_negone/declarative_js_runtime.cpp
+    st_addon_negone/declarative_js_runtime.h
+    st_addon_negone/declarative_file_bridge.cpp
+    st_addon_negone/declarative_file_bridge.h
+)
+target_include_directories(st_addon_negone_core PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/st_addon_negone")
+target_link_libraries(st_addon_negone_core PUBLIC Qt6::Core Qt6::Gui Qt6::Sql)
+if(WIN32)
+    target_link_libraries(st_addon_negone_core PUBLIC pdh dxgi iphlpapi)
+endif()
+target_link_libraries(st_addon_negone_core PRIVATE miniz quickjs)
+target_compile_features(st_addon_negone_core PUBLIC cxx_std_20)
+if(MSVC)
+    target_compile_options(st_addon_negone_core PRIVATE /W4 /WX)
+endif()
+
+add_library(st_addon_negone MODULE
+    st_addon_negone/negone_addon.cpp
+    st_addon_negone/negone_addon.h
+    st_addon_negone/panel_window.cpp
+    st_addon_negone/panel_window.h
+    st_addon_negone/hotkey.cpp
+    st_addon_negone/hotkey.h
+    st_addon_negone/settings_widget.cpp
+    st_addon_negone/settings_widget.h
+    st_addon_negone/widget_context.h
+    st_addon_negone/widget_provider.h
+    st_addon_negone/widget_registry.cpp
+    st_addon_negone/widget_registry.h
+    st_addon_negone/widget_builtin_providers.cpp
+    st_addon_negone/widget_builtin_providers.h
+    st_addon_negone/declarative_widget_provider.cpp
+    st_addon_negone/declarative_widget_provider.h
+    st_addon_negone/native_widget_provider.cpp
+    st_addon_negone/native_widget_provider.h
+    st_addon_negone/widget_package_manager.cpp
+    st_addon_negone/widget_package_manager.h
+    st_addon_negone/widget_package_dialog.cpp
+    st_addon_negone/widget_package_dialog.h
+    st_addon_negone/declarative_widget_view.cpp
+    st_addon_negone/declarative_widget_view.h
+    st_addon_negone/declarative_ui_renderer.cpp
+    st_addon_negone/declarative_ui_renderer.h
+    st_addon_negone/widget_config_dialog.cpp
+    st_addon_negone/widget_config_dialog.h
+    st_addon_negone/widgets_basic.cpp
+    st_addon_negone/todo_content.cpp
+    st_addon_negone/todo_content.h
+    st_addon_negone/widgets_basic.h
+    st_addon_negone/widgets_host.cpp
+    st_addon_negone/widgets_host.h
+    st_addon_negone/widgets_content.cpp
+    st_addon_negone/widgets_content.h
+    st_addon_negone/widgets_resources.cpp
+    st_addon_negone/widgets_resources.h
+    st_addon_negone/widgets_websearch.cpp
+    st_addon_negone/widgets_websearch.h
+    st_addon_negone/browser_catalog.cpp
+    st_addon_negone/browser_catalog.h
+    st_addon_negone/bookmark_sources.cpp
+    st_addon_negone/bookmark_sources.h
+    st_addon_negone/widgets_bookmarks.cpp
+    st_addon_negone/widgets_bookmarks.h
+    st_addon_negone/bookmark_icons.qrc
+    st_addon_negone/media_worker.cpp
+    st_addon_negone/media_worker.h
+    st_addon_negone/widget_frame.cpp
+    st_addon_negone/widget_frame.h
+    st_addon_negone/grid_page.cpp
+    st_addon_negone/grid_page.h
+    st_addon_negone/widget_gallery.cpp
+    st_addon_negone/widget_gallery.h
+    st_addon_negone/negone.json
+)
+# C++/WinRT projection for SMTC ships with the Windows SDK (no NuGet dependency).
+if(WIN32)
+    set(ST_CPPWINRT_INCLUDE
+        "$ENV{WindowsSdkDir}Include/$ENV{WindowsSDKVersion}cppwinrt")
+    if(NOT EXISTS "${ST_CPPWINRT_INCLUDE}/winrt/base.h")
+        file(GLOB ST_CPPWINRT_CANDIDATES
+            "C:/Program Files (x86)/Windows Kits/10/Include/*/cppwinrt")
+        if(ST_CPPWINRT_CANDIDATES)
+            list(GET ST_CPPWINRT_CANDIDATES 0 ST_CPPWINRT_INCLUDE)
+        else()
+            message(FATAL_ERROR "Windows SDK C++/WinRT headers not found")
+        endif()
+    endif()
+endif()
+target_include_directories(st_addon_negone PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/st_addon_negone"
+    ${ST_CPPWINRT_INCLUDE})
+target_link_libraries(st_addon_negone PRIVATE
+    st_addon_api st_widget_api st_addon_negone_core miniz Qt6::Widgets Qt6::Gui
+    Qt6::Core Qt6::Network shell32 user32 advapi32 windowsapp)
+target_compile_features(st_addon_negone PRIVATE cxx_std_20)
+set_target_properties(st_addon_negone PROPERTIES
+    OUTPUT_NAME negone
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/addons/com.simpletouch.negone"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/addons/com.simpletouch.negone")
+if(MSVC)
+    target_compile_options(st_addon_negone PRIVATE /W4)
+endif()
+
+add_library(st_native_widget_fixture MODULE
+    st_tests/fixtures/native_widget_fixture/native_widget_fixture.cpp
+    st_tests/fixtures/native_widget_fixture/provider.json
+)
+target_link_libraries(st_native_widget_fixture PRIVATE st_widget_api Qt6::Core Qt6::Widgets)
+set_target_properties(st_native_widget_fixture PROPERTIES
+    OUTPUT_NAME provider
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/widget-fixtures/native-demo"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/widget-fixtures/native-demo")
+
+add_library(st_native_widget_bad_api MODULE
+    st_tests/fixtures/native_widget_bad_api/native_widget_bad_api.cpp
+    st_tests/fixtures/native_widget_bad_api/provider.json
+)
+target_link_libraries(st_native_widget_bad_api PRIVATE st_widget_api Qt6::Core Qt6::Widgets)
+set_target_properties(st_native_widget_bad_api PROPERTIES
+    OUTPUT_NAME provider
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/widget-fixtures/native-bad"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/widget-fixtures/native-bad")
+
+add_library(st_addon_fixture MODULE
+    st_tests/fixtures/addon_fixture/fixture_addon.cpp
+    st_tests/fixtures/addon_fixture/fixture.json
+)
+target_include_directories(st_addon_fixture PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/st_tests/fixtures/addon_fixture")
+target_link_libraries(st_addon_fixture PRIVATE st_addon_api Qt6::Core)
+set_target_properties(st_addon_fixture PROPERTIES
+    OUTPUT_NAME fixture
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/addons-test/com.simpletouch.fixture"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/addons-test/com.simpletouch.fixture")
+if(MSVC)
+    target_compile_options(st_addon_fixture PRIVATE /W4 /WX)
 endif()
 
 add_executable(st_agent st_cli/main.cpp)
@@ -238,6 +489,8 @@ add_executable(st_agent_ui
     st_ui/chat_page.h
     st_ui/settings_page.cpp
     st_ui/settings_page.h
+    st_ui/addon_host_services.cpp
+    st_ui/addon_host_services.h
     st_ui/connection_page.cpp
     st_ui/connection_page.h
     st_ui/tile_editor_page.cpp
@@ -250,7 +503,7 @@ add_executable(st_agent_ui
     st_ui/agent.rc
     st_ui/SimpleTouchAgent.manifest
 )
-target_link_libraries(st_agent_ui PRIVATE st_host st_platform st_domain st_transport Qt6::Widgets Qt6::Gui Qt6::Core Qt6::Network Qt6::Svg user32 psapi)
+target_link_libraries(st_agent_ui PRIVATE st_addon_host st_favicon st_host st_platform st_domain st_transport Qt6::Widgets Qt6::Gui Qt6::Core Qt6::Network Qt6::Svg user32 psapi)
 target_compile_features(st_agent_ui PRIVATE cxx_std_20)
 target_compile_definitions(st_agent_ui PRIVATE ST_APP_VERSION="${PROJECT_VERSION}")
 if(MSVC)
@@ -259,7 +512,8 @@ if(MSVC)
     # the console subsystem for logs. mainCRTStartup preserves the normal main() entry.
     target_link_options(st_agent_ui PRIVATE
         "$<$<NOT:$<CONFIG:Debug>>:/SUBSYSTEM:WINDOWS>"
-        "$<$<NOT:$<CONFIG:Debug>>:/ENTRY:mainCRTStartup>")
+        "$<$<NOT:$<CONFIG:Debug>>:/ENTRY:mainCRTStartup>"
+        /STACK:8388608)
 endif()
 
 add_executable(st_tests
@@ -285,6 +539,28 @@ add_executable(st_tests
     st_tests/hotkey_map_test.cpp
     st_tests/link_runner_test.cpp
     st_tests/agent_settings_test.cpp
+    st_tests/addon_manager_test.cpp
+    st_tests/favicon_api_test.cpp
+    st_tests/favicon_url_test.cpp
+    st_tests/favicon_cache_test.cpp
+    st_tests/favicon_service_test.cpp
+    st_tests/negone_layout_test.cpp
+    st_tests/negone_settings_test.cpp
+    st_tests/negone_todo_store_test.cpp
+    st_tests/system_metrics_test.cpp
+    st_tests/input_stats_monitor_test.cpp
+    st_tests/web_search_test.cpp
+    st_tests/widget_descriptor_store_test.cpp
+    st_tests/folder_items_test.cpp
+    st_tests/bookmark_model_test.cpp
+    st_tests/widget_package_test.cpp
+    st_tests/widget_package_state_test.cpp
+    st_tests/widget_package_importer_test.cpp
+    st_tests/native_widget_api_test.cpp
+    st_tests/quickjs_direct_test.cpp
+    st_tests/declarative_js_test.cpp
+    st_tests/declarative_file_bridge_test.cpp
+    st_tests/github_contrib_test.cpp
     st_tests/lan_crypto_test.cpp
     st_tests/lan_models_test.cpp
     st_tests/lan_auth_test.cpp
@@ -295,6 +571,8 @@ add_executable(st_tests
     st_tests/sqlite_screen_time_repository_test.cpp
     st_tests/chat_session_bridge_test.cpp
     st_tests/clipboard_controller_test.cpp
+    st_tests/clipboard_table_store_test.cpp
+    st_tests/clipboard_thumbnail_test.cpp
     st_tests/chat_controller_test.cpp
     st_tests/thumbnail_service_test.cpp
     st_tests/folder_session_test.cpp
@@ -306,13 +584,23 @@ add_executable(st_tests
 )
 target_include_directories(st_tests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/third_party"
+    "${CMAKE_CURRENT_SOURCE_DIR}/third_party/quickjs"
     "${CMAKE_CURRENT_SOURCE_DIR}/st_tests"
 )
-target_link_libraries(st_tests PRIVATE st_protocol st_platform st_domain st_host Qt6::Core Qt6::Gui psapi)
+target_link_libraries(st_tests PRIVATE st_addon_host st_favicon st_addon_negone_core
+    st_protocol st_platform st_domain st_host st_widget_api Qt6::Core Qt6::Gui
+    Qt6::Network psapi)
+add_dependencies(st_tests st_addon_fixture st_native_widget_fixture
+    st_native_widget_bad_api)
+if(MSVC)
+    target_link_options(st_tests PRIVATE /STACK:8388608)
+endif()
 target_compile_definitions(st_tests PRIVATE
     ST_VECTORS_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../docs/protocol/test-vectors.json"
     ST_LAN_AUTH_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../docs/protocol/lan-auth-vectors.json"
     ST_LAN_DISCOVERY_PATH="${CMAKE_CURRENT_SOURCE_DIR}/../docs/protocol/lan-discovery-vectors.json"
+    ST_WIDGET_FIXTURES_PATH="${CMAKE_CURRENT_SOURCE_DIR}/st_tests/fixtures/widget_packages"
+    ST_NATIVE_FIXTURES_DIR="${CMAKE_BINARY_DIR}/bin/widget-fixtures"
 )
 if(MSVC)
     # doctest/Qt headers are third-party; keep warnings visible but do not fail the build.

@@ -12,11 +12,13 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
-#include <QFont>
 #include <QImage>
 #include <QMetaObject>
 #include <QPainter>
+#include <QPainterPath>
 #include <QThread>
+
+#include <cmath>
 
 #include "st/platform/clipboard_image.h"
 #include "st/platform/taskbar_probe.h"
@@ -36,18 +38,59 @@ QByteArray builtin_png(const QString& source) {
     image.fill(Qt::transparent);
     QPainter painter(&image);
     painter.setRenderHint(QPainter::Antialiasing, true);
+    if (name.startsWith(QLatin1String("link"))) {
+        // URL tiles: a neutral globe instead of a letter badge. Drawn transparent so
+        // it sits directly on the tile color on both PC and phone.
+        painter.setBrush(Qt::NoBrush);
+        painter.setPen(QPen(color, 9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawEllipse(QRectF(19, 19, 90, 90));
+        painter.drawEllipse(QRectF(40, 19, 48, 90));
+        painter.drawLine(QPointF(19, 64), QPointF(109, 64));
+        painter.end();
+        return encodePng(image);
+    }
     painter.setPen(Qt::NoPen);
     painter.setBrush(color);
     painter.drawRoundedRect(QRectF(8, 8, 112, 112), 24, 24);
     const int luminance =
         (color.red() * 299 + color.green() * 587 + color.blue() * 114) / 1000;
-    painter.setPen(luminance > 160 ? QColor("#1A1A1A") : QColor(Qt::white));
-    QFont font = painter.font();
-    font.setPixelSize(64);
-    font.setBold(true);
-    painter.setFont(font);
-    painter.drawText(QRectF(0, 0, 128, 128), Qt::AlignCenter,
-                     name.left(1).toUpper());
+    const QColor glyph = luminance > 160 ? QColor(QStringLiteral("#1A1A1A")) : QColor(Qt::white);
+    // Neutral geometric glyphs only: never draw the tile/source name's first letter.
+    const QPen pen(glyph, 9, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    painter.setPen(pen);
+    painter.setBrush(Qt::NoBrush);
+    if (name.startsWith(QLatin1String("clock"))) {
+        painter.drawEllipse(QRectF(27, 27, 74, 74));
+        painter.drawLine(QPointF(64, 62), QPointF(64, 38));
+        painter.drawLine(QPointF(64, 62), QPointF(84, 74));
+    } else if (name.startsWith(QLatin1String("gauge"))) {
+        painter.drawArc(QRectF(28, 34, 72, 72), 210 * 16, -240 * 16);
+        painter.drawLine(QPointF(64, 70), QPointF(86, 46));
+    } else if (name.startsWith(QLatin1String("play"))) {
+        QPainterPath triangle;
+        triangle.moveTo(45, 33);
+        triangle.lineTo(97, 64);
+        triangle.lineTo(45, 95);
+        triangle.closeSubpath();
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(glyph);
+        painter.drawPath(triangle);
+    } else if (name.startsWith(QLatin1String("sun"))) {
+        painter.drawEllipse(QRectF(42, 42, 44, 44));
+        for (int i = 0; i < 8; ++i) {
+            const qreal angle = i * 3.14159265358979323846 / 4.0;
+            painter.drawLine(QPointF(64 + std::cos(angle) * 40, 64 + std::sin(angle) * 40),
+                             QPointF(64 + std::cos(angle) * 54, 64 + std::sin(angle) * 54));
+        }
+    } else {
+        // grid / generic fallback: four rounded cells.
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(glyph);
+        painter.drawRoundedRect(QRectF(30, 30, 28, 28), 6, 6);
+        painter.drawRoundedRect(QRectF(70, 30, 28, 28), 6, 6);
+        painter.drawRoundedRect(QRectF(30, 70, 28, 28), 6, 6);
+        painter.drawRoundedRect(QRectF(70, 70, 28, 28), 6, 6);
+    }
     painter.end();
     return encodePng(image);
 }

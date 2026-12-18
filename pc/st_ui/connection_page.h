@@ -78,7 +78,6 @@ private:
     QTableWidget* log_table_ = nullptr;
     QLabel* lan_status_label_ = nullptr;
     QLabel* lan_address_label_ = nullptr;
-    QLabel* transport_label_ = nullptr;
     QLabel* lan_pair_stat_label_ = nullptr;
     QLabel* lan_paired_stat_label_ = nullptr;
     QLabel* cap_lan_label_ = nullptr;

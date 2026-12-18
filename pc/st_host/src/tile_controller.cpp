@@ -68,6 +68,24 @@ bool TileController::saveTileLayout(st::domain::TileLayout layout, QString* erro
     return true;
 }
 
+bool TileController::saveTileDraft(st::domain::TileLayout layout, QString* error) {
+    if (layout_ == nullptr) {
+        if (error != nullptr) *error = QStringLiteral("tiles.json 未加载");
+        return false;
+    }
+    std::lock_guard lock(mutex_);
+    layout_->set_layout(std::move(layout));
+    if (!layout_->save_draft(error)) return false;
+    // 不 rebuildCachesLocked / 不 emit changed：草稿不进入 TILE_SYNC 快照，
+    // 手机端仍看到上一次已发布的 revision。
+    qInfo() << "[tile] draft autosaved";
+    return true;
+}
+
+std::uint8_t TileController::testTileAction(const st::domain::TileAction& action) const {
+    return st::platform::perform_tile_action(action);
+}
+
 bool TileController::tileIconPreviewAvailable() const { return icons_ != nullptr; }
 
 void TileController::requestTileIconPreview(const QString& icon_id, const QString& source,

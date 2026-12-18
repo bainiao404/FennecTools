@@ -16,6 +16,7 @@ dependencies {
 
     // 纯 JVM 单测：ClipboardHistoryOps（插入去重/裁剪，无 Android 依赖）
     testImplementation(libs.junit)
+    testImplementation(libs.org.json)
 
     // Compose UI 测试（0.30.0：列表渲染/点击回调/空态/caps 灰显/清空确认）
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

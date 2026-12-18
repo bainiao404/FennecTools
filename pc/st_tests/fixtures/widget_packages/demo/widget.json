@@ -1,0 +1,104 @@
+{
+  "apiVersion": 1,
+  "id": "com.example.demo",
+  "name": "示例状态组件",
+  "version": "1.0.0",
+  "kind": "declarative",
+  "permissions": [
+    "host.query.device.status",
+    "host.subscribe.device",
+    "host.invoke.app.openPage",
+    "files.read"
+  ],
+  "widgets": [
+    {
+      "type": "com.example.demo.status",
+      "title": "示例状态",
+      "description": "宿主数据 + JavaScript 渲染",
+      "category": "自定义",
+      "defaultSize": [
+        2,
+        2
+      ],
+      "sizes": [
+        [
+          2,
+          2
+        ],
+        [
+          4,
+          2
+        ]
+      ],
+      "script": "widget.js",
+      "config": {
+        "fields": [
+          {
+            "key": "label",
+            "type": "text",
+            "label": "标题",
+            "default": "设备"
+          },
+          {
+            "key": "refreshMin",
+            "type": "number",
+            "label": "刷新分钟",
+            "default": 10,
+            "min": 1,
+            "max": 120
+          },
+          {
+            "key": "showDetail",
+            "type": "bool",
+            "label": "显示详情",
+            "default": true
+          }
+        ]
+      },
+      "data": [
+        {
+          "id": "device",
+          "type": "host",
+          "query": "device.status",
+          "events": [
+            "device"
+          ]
+        }
+      ],
+      "actions": [
+        "app.openPage"
+      ]
+    },
+    {
+      "type": "com.example.demo.clock",
+      "title": "示例时钟",
+      "description": "第二个声明式组件",
+      "category": "自定义",
+      "defaultSize": [
+        2,
+        1
+      ],
+      "sizes": [
+        [
+          2,
+          1
+        ],
+        [
+          4,
+          1
+        ]
+      ],
+      "script": "clock.js",
+      "config": {
+        "fields": [
+          {
+            "key": "label",
+            "type": "text",
+            "label": "标题",
+            "default": "时钟"
+          }
+        ]
+      }
+    }
+  ]
+}

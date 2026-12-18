@@ -96,7 +96,7 @@ Release 构建为 Windows GUI 子系统，不会创建控制台窗口。以 `--v
 无窗口。Debug 构建保留控制台子系统用于日志与调试。批处理脚本若需同步等待退出码，
 请使用 `start "" /wait` 或 PowerShell `Start-Process -Wait`。
 
-UI 九页：连接 / 设置 / 消息 / 共享 / 剪贴板 / 磁贴 / 时间 / 日志 / 后续功能。配置、热键、LAN 令牌与音频路由
+UI 八页：连接 / 设置 / 消息 / 共享 / 剪贴板 / 磁贴 / 时间 / 日志。配置、热键、LAN 令牌与音频路由
 状态在 `%LOCALAPPDATA%\SimpleTouch\Agent`（可用 `--config-dir` 覆盖）。
 
 托盘/后台模式：标题栏 X / Alt+F4 默认销毁全部页面并驻留托盘（服务与活动会话不中断），

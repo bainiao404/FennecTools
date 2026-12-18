@@ -75,7 +75,7 @@ std::string hex_of(const Bytes& bytes) {
 TEST_SUITE("protocol") {
     TEST_CASE("all vectors: decode then re-encode is byte-identical") {
         const auto vectors = load_vectors();
-        CHECK(vectors.size() == 91);
+        CHECK(vectors.size() == 98);
 
         for (const auto& vector : vectors) {
             CAPTURE(vector.name);
@@ -97,10 +97,10 @@ TEST_SUITE("protocol") {
 
     TEST_CASE("HELLO fields") {
         const auto result = st::protocol::decode(from_hex(
-            "1800010102000F0000001153696D706C65546F7563682E4167656E74"));
+            "1800010103000F0000001153696D706C65546F7563682E4167656E74"));
         REQUIRE(result.ok());
         const auto& hello = std::get<st::protocol::Hello>(result.value().message);
-        CHECK(hello.version == 2);
+        CHECK(hello.version == 3);
         CHECK(hello.caps == 0x0F);
         CHECK(hello.name == "SimpleTouch.Agent");
         CHECK(result.value().seq == 0x01);

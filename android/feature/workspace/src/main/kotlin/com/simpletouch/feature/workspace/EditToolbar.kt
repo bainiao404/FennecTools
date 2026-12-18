@@ -34,8 +34,9 @@ import com.simpletouch.designsystem.MiIcons
  * 阴影；内边距 7×10、按钮 9×14 / 13sp SemiBold、竖分隔线、保存=实心蓝 + 勾图标）。
  *
  * 结构/回调/文案与 0.19.0 一致（「＋ 添加组件 | 删除 | 属性 | 另存为 | 取消 | 保存」，
- * 选中非触摸板对象时显示「删除」「属性」）；外层 Box 固定 57dp 槽位高度——保持画布可用
- * 高度与 0.19.0 全宽条一致，进出编辑态不改变组件比例几何。
+ * 选中触摸板时同样显示「删除」（触摸板可移除），「属性」仅选中画布组件时显示）；外层
+ * Box 固定 57dp 槽位高度——保持画布可用高度与 0.19.0 全宽条一致，进出编辑态不改变组件
+ * 比例几何。
  */
 @Composable
 internal fun EditToolbar(
@@ -47,6 +48,7 @@ internal fun EditToolbar(
     onCancel: () -> Unit,
     onSaveAs: () -> Unit,
 ) {
+    val hasSelection = selectedId != null
     val isWidget = selectedId != null && selectedId != WorkspaceGeometry.TOUCHPAD_WIDGET_ID
     val canvas = LocalCanvasColors.current
     Box(
@@ -77,12 +79,14 @@ internal fun EditToolbar(
                     .size(width = 1.dp, height = 18.dp)
                     .background(canvas.text.copy(alpha = 0.12f)),
             )
-            if (isWidget) {
+            if (hasSelection) {
                 ToolbarAction(
                     text = "删除",
                     color = MaterialTheme.colorScheme.error,
                     onClick = onDeleteClick,
                 )
+            }
+            if (isWidget) {
                 ToolbarAction(
                     text = "属性",
                     color = canvas.text.copy(alpha = 0.82f),

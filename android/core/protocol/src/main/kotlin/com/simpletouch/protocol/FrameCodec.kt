@@ -82,6 +82,21 @@ object FrameCodec {
         is StMessage.Ping -> ProtocolConsts.MsgType.PING
         is StMessage.Pong -> ProtocolConsts.MsgType.PONG
         is StMessage.Bye -> ProtocolConsts.MsgType.BYE
+        is StMessage.ClipboardTableSnapshot -> ProtocolConsts.MsgType.CLIPBOARD_TABLE_SNAPSHOT
+        is StMessage.ClipboardTableDelta -> ProtocolConsts.MsgType.CLIPBOARD_TABLE_DELTA
+        is StMessage.ClipboardTableItemRequest -> ProtocolConsts.MsgType.CLIPBOARD_TABLE_ITEM_REQ
+        is StMessage.ClipboardTableItem -> ProtocolConsts.MsgType.CLIPBOARD_TABLE_ITEM
+        is StMessage.ClipboardTableItemAck -> ProtocolConsts.MsgType.CLIPBOARD_TABLE_ITEM_ACK
+        is StMessage.ClipboardTableOp -> ProtocolConsts.MsgType.CLIPBOARD_TABLE_OP
+        is StMessage.ClipboardTableResult -> ProtocolConsts.MsgType.CLIPBOARD_TABLE_RESULT
+        is StMessage.ClipboardPasteByEntry -> ProtocolConsts.MsgType.CLIPBOARD_PASTE_BY_ENTRY
+        is StMessage.ClipboardPasteResult -> ProtocolConsts.MsgType.CLIPBOARD_PASTE_RESULT
+        is StMessage.ClipboardApplyEntry -> ProtocolConsts.MsgType.CLIPBOARD_APPLY_ENTRY
+        is StMessage.ClipboardApplyResult -> ProtocolConsts.MsgType.CLIPBOARD_APPLY_RESULT
+        is StMessage.ClipboardApplyContent -> ProtocolConsts.MsgType.CLIPBOARD_APPLY_CONTENT
+        is StMessage.ClipboardContentResult -> ProtocolConsts.MsgType.CLIPBOARD_CONTENT_RESULT
+        is StMessage.ClipboardTableImport -> ProtocolConsts.MsgType.CLIPBOARD_TABLE_IMPORT
+        is StMessage.ClipboardTableImportResult -> ProtocolConsts.MsgType.CLIPBOARD_TABLE_IMPORT_RESULT
         is StMessage.Unknown -> message.type
     }
 
@@ -308,6 +323,107 @@ object FrameCodec {
         is StMessage.Ping -> long8(m.timestamp)
         is StMessage.Pong -> long8(m.timestamp)
         is StMessage.Bye -> byteArrayOf(m.reason.toByte())
+        is StMessage.ClipboardTableSnapshot -> encodeClipboardTableSnapshot(m)
+        is StMessage.ClipboardTableDelta -> encodeClipboardTableDelta(m)
+        is StMessage.ClipboardTableItemRequest -> encodeClipboardTableItemRequest(m)
+        is StMessage.ClipboardTableItem -> encodeClipboardTableItem(m)
+        is StMessage.ClipboardTableItemAck -> {
+            check(ProtocolConsts.ClipboardTable.isValidTable(m.table)) {
+                "CLIPBOARD_TABLE_ITEM_ACK table ${m.table} 越界（0..1）"
+            }
+            check(m.reqId > 0) { "CLIPBOARD_TABLE_ITEM_ACK reqId 必须 >0" }
+            check(m.id > 0) { "CLIPBOARD_TABLE_ITEM_ACK id 必须 >0" }
+            check(ProtocolConsts.ClipboardTable.Result.isValid(m.result)) {
+                "CLIPBOARD_TABLE_ITEM_ACK result ${m.result} 越界（0..9）"
+            }
+            u32(m.reqId) + byteArrayOf(m.table.toByte()) + u64(m.id) + byteArrayOf(m.result.toByte())
+        }
+        is StMessage.ClipboardTableOp -> {
+            check(m.reqId > 0) { "CLIPBOARD_TABLE_OP reqId 必须 >0" }
+            check(ProtocolConsts.ClipboardTable.isValidTable(m.table)) {
+                "CLIPBOARD_TABLE_OP table ${m.table} 越界（0..1）"
+            }
+            check(ProtocolConsts.ClipboardTable.OpAction.isValid(m.action)) {
+                "CLIPBOARD_TABLE_OP action ${m.action} 越界（1..5）"
+            }
+            val needsId = m.action == ProtocolConsts.ClipboardTable.OpAction.PIN ||
+                m.action == ProtocolConsts.ClipboardTable.OpAction.UNPIN ||
+                m.action == ProtocolConsts.ClipboardTable.OpAction.REMOVE
+            check(if (needsId) m.id > 0 else m.id == 0L) {
+                "CLIPBOARD_TABLE_OP action ${m.action} id=${m.id} 非法"
+            }
+            u32(m.reqId) + byteArrayOf(m.table.toByte(), m.action.toByte()) + u64(m.id)
+        }
+        is StMessage.ClipboardTableResult -> {
+            check(m.reqId > 0) { "CLIPBOARD_TABLE_RESULT reqId 必须 >0" }
+            check(ProtocolConsts.ClipboardTable.isValidTable(m.table)) {
+                "CLIPBOARD_TABLE_RESULT table ${m.table} 越界（0..1）"
+            }
+            check(ProtocolConsts.ClipboardTable.OpAction.isValid(m.action)) {
+                "CLIPBOARD_TABLE_RESULT action ${m.action} 越界（1..5）"
+            }
+            check(ProtocolConsts.ClipboardTable.Result.isValid(m.result)) {
+                "CLIPBOARD_TABLE_RESULT result ${m.result} 越界（0..9）"
+            }
+            u32(m.reqId) + byteArrayOf(m.table.toByte(), m.action.toByte(), m.result.toByte()) +
+                u64(m.revision)
+        }
+        is StMessage.ClipboardPasteByEntry -> {
+            check(m.reqId > 0) { "CLIPBOARD_PASTE_BY_ENTRY reqId 必须 >0" }
+            check(ProtocolConsts.ClipboardTable.isValidTable(m.table)) {
+                "CLIPBOARD_PASTE_BY_ENTRY table ${m.table} 越界（0..1）"
+            }
+            check(m.id > 0) { "CLIPBOARD_PASTE_BY_ENTRY id 必须 >0" }
+            check(m.flags and ProtocolConsts.ClipboardTable.PASTE_FLAG_COPY_ONLY.inv() == 0) {
+                "CLIPBOARD_PASTE_BY_ENTRY flags 保留位被置位"
+            }
+            u32(m.reqId) + byteArrayOf(m.table.toByte()) + u64(m.id) + byteArrayOf(m.flags.toByte())
+        }
+        is StMessage.ClipboardPasteResult -> {
+            check(m.reqId > 0) { "CLIPBOARD_PASTE_RESULT reqId 必须 >0" }
+            check(ProtocolConsts.ClipboardTable.isValidTable(m.table)) {
+                "CLIPBOARD_PASTE_RESULT table ${m.table} 越界（0..1）"
+            }
+            check(ProtocolConsts.ClipboardTable.Result.isValid(m.result)) {
+                "CLIPBOARD_PASTE_RESULT result ${m.result} 越界（0..9）"
+            }
+            u32(m.reqId) + byteArrayOf(m.table.toByte()) + u64(m.id) + byteArrayOf(m.result.toByte())
+        }
+        is StMessage.ClipboardApplyEntry -> {
+            check(m.reqId > 0) { "CLIPBOARD_APPLY_ENTRY reqId 必须 >0" }
+            check(ProtocolConsts.ClipboardTable.isValidTable(m.table)) {
+                "CLIPBOARD_APPLY_ENTRY table ${m.table} 越界（0..1）"
+            }
+            check(m.id > 0) { "CLIPBOARD_APPLY_ENTRY id 必须 >0" }
+            check(m.flags == 0) { "CLIPBOARD_APPLY_ENTRY flags 保留位被置位" }
+            u32(m.reqId) + byteArrayOf(m.table.toByte()) + u64(m.id) + byteArrayOf(m.flags.toByte())
+        }
+        is StMessage.ClipboardApplyResult -> {
+            check(m.reqId > 0) { "CLIPBOARD_APPLY_RESULT reqId 必须 >0" }
+            check(ProtocolConsts.ClipboardTable.isValidTable(m.table)) {
+                "CLIPBOARD_APPLY_RESULT table ${m.table} 越界（0..1）"
+            }
+            check(ProtocolConsts.ClipboardTable.Result.isValid(m.result)) {
+                "CLIPBOARD_APPLY_RESULT result ${m.result} 越界（0..9）"
+            }
+            u32(m.reqId) + byteArrayOf(m.table.toByte()) + u64(m.id) + byteArrayOf(m.result.toByte())
+        }
+        is StMessage.ClipboardApplyContent -> encodeClipboardApplyContent(m)
+        is StMessage.ClipboardContentResult -> {
+            check(m.reqId > 0) { "CLIPBOARD_CONTENT_RESULT reqId 必须 >0" }
+            check(ProtocolConsts.ClipboardTable.Result.isValid(m.result)) {
+                "CLIPBOARD_CONTENT_RESULT result ${m.result} 越界（0..9）"
+            }
+            u32(m.reqId) + byteArrayOf(m.result.toByte())
+        }
+        is StMessage.ClipboardTableImport -> encodeClipboardTableImport(m)
+        is StMessage.ClipboardTableImportResult -> {
+            check(m.reqId > 0) { "CLIPBOARD_TABLE_IMPORT_RESULT reqId 必须 >0" }
+            check(ProtocolConsts.ClipboardTable.Result.isValid(m.result)) {
+                "CLIPBOARD_TABLE_IMPORT_RESULT result ${m.result} 越界（0..9）"
+            }
+            u32(m.reqId) + byteArrayOf(m.result.toByte()) + u64(m.id)
+        }
         is StMessage.Unknown -> m.payload.copyOf()
     }
 
@@ -715,6 +831,155 @@ object FrameCodec {
                 id = ByteBuffer.wrap(p, 0, 4).order(ByteOrder.LITTLE_ENDIAN).int,
                 result = result,
             )
+        }
+        ProtocolConsts.MsgType.CLIPBOARD_TABLE_SNAPSHOT ->
+            decodeClipboardTableSnapshot(p)
+        ProtocolConsts.MsgType.CLIPBOARD_TABLE_DELTA ->
+            decodeClipboardTableDelta(p)
+        ProtocolConsts.MsgType.CLIPBOARD_TABLE_ITEM_REQ ->
+            decodeClipboardTableItemRequest(p)
+        ProtocolConsts.MsgType.CLIPBOARD_TABLE_ITEM ->
+            decodeClipboardTableItem(p)
+        ProtocolConsts.MsgType.CLIPBOARD_TABLE_ITEM_ACK -> {
+            requireLen(p, 14)
+            val reqId = readU32(p, 0)
+            val table = p[4].toInt() and 0xFF
+            val id = readU64(p, 5)
+            val result = p[13].toInt() and 0xFF
+            if (reqId <= 0) throw ProtocolException("CLIPBOARD_TABLE_ITEM_ACK reqId 必须 >0")
+            if (!ProtocolConsts.ClipboardTable.isValidTable(table)) {
+                throw ProtocolException("CLIPBOARD_TABLE_ITEM_ACK table $table 越界（0..1）")
+            }
+            if (id <= 0) throw ProtocolException("CLIPBOARD_TABLE_ITEM_ACK id 必须 >0")
+            if (!ProtocolConsts.ClipboardTable.Result.isValid(result)) {
+                throw ProtocolException("CLIPBOARD_TABLE_ITEM_ACK result $result 越界（0..9）")
+            }
+            StMessage.ClipboardTableItemAck(reqId, table, id, result)
+        }
+        ProtocolConsts.MsgType.CLIPBOARD_TABLE_OP -> {
+            requireLen(p, 14)
+            val reqId = readU32(p, 0)
+            val table = p[4].toInt() and 0xFF
+            val action = p[5].toInt() and 0xFF
+            val id = readU64(p, 6)
+            if (reqId <= 0) throw ProtocolException("CLIPBOARD_TABLE_OP reqId 必须 >0")
+            if (!ProtocolConsts.ClipboardTable.isValidTable(table)) {
+                throw ProtocolException("CLIPBOARD_TABLE_OP table $table 越界（0..1）")
+            }
+            if (!ProtocolConsts.ClipboardTable.OpAction.isValid(action)) {
+                throw ProtocolException("CLIPBOARD_TABLE_OP action $action 越界（1..5）")
+            }
+            val needsId = action == ProtocolConsts.ClipboardTable.OpAction.PIN ||
+                action == ProtocolConsts.ClipboardTable.OpAction.UNPIN ||
+                action == ProtocolConsts.ClipboardTable.OpAction.REMOVE
+            if (if (needsId) id <= 0 else id != 0L) {
+                throw ProtocolException("CLIPBOARD_TABLE_OP action $action id=$id 非法")
+            }
+            StMessage.ClipboardTableOp(reqId, table, action, id)
+        }
+        ProtocolConsts.MsgType.CLIPBOARD_TABLE_RESULT -> {
+            requireLen(p, 15)
+            val reqId = readU32(p, 0)
+            val table = p[4].toInt() and 0xFF
+            val action = p[5].toInt() and 0xFF
+            val result = p[6].toInt() and 0xFF
+            val revision = readU64(p, 7)
+            if (reqId <= 0) throw ProtocolException("CLIPBOARD_TABLE_RESULT reqId 必须 >0")
+            if (!ProtocolConsts.ClipboardTable.isValidTable(table)) {
+                throw ProtocolException("CLIPBOARD_TABLE_RESULT table $table 越界（0..1）")
+            }
+            if (!ProtocolConsts.ClipboardTable.OpAction.isValid(action)) {
+                throw ProtocolException("CLIPBOARD_TABLE_RESULT action $action 越界（1..5）")
+            }
+            if (!ProtocolConsts.ClipboardTable.Result.isValid(result)) {
+                throw ProtocolException("CLIPBOARD_TABLE_RESULT result $result 越界（0..9）")
+            }
+            StMessage.ClipboardTableResult(reqId, table, action, result, revision)
+        }
+        ProtocolConsts.MsgType.CLIPBOARD_PASTE_BY_ENTRY -> {
+            requireLen(p, 14)
+            val reqId = readU32(p, 0)
+            val table = p[4].toInt() and 0xFF
+            val id = readU64(p, 5)
+            val flags = p[13].toInt() and 0xFF
+            if (reqId <= 0) throw ProtocolException("CLIPBOARD_PASTE_BY_ENTRY reqId 必须 >0")
+            if (!ProtocolConsts.ClipboardTable.isValidTable(table)) {
+                throw ProtocolException("CLIPBOARD_PASTE_BY_ENTRY table $table 越界（0..1）")
+            }
+            if (id <= 0) throw ProtocolException("CLIPBOARD_PASTE_BY_ENTRY id 必须 >0")
+            if (flags and ProtocolConsts.ClipboardTable.PASTE_FLAG_COPY_ONLY.inv() != 0) {
+                throw ProtocolException("CLIPBOARD_PASTE_BY_ENTRY flags 保留位被置位")
+            }
+            StMessage.ClipboardPasteByEntry(reqId, table, id, flags)
+        }
+        ProtocolConsts.MsgType.CLIPBOARD_PASTE_RESULT -> {
+            requireLen(p, 14)
+            val reqId = readU32(p, 0)
+            val table = p[4].toInt() and 0xFF
+            val id = readU64(p, 5)
+            val result = p[13].toInt() and 0xFF
+            if (reqId <= 0) throw ProtocolException("CLIPBOARD_PASTE_RESULT reqId 必须 >0")
+            if (!ProtocolConsts.ClipboardTable.isValidTable(table)) {
+                throw ProtocolException("CLIPBOARD_PASTE_RESULT table $table 越界（0..1）")
+            }
+            if (!ProtocolConsts.ClipboardTable.Result.isValid(result)) {
+                throw ProtocolException("CLIPBOARD_PASTE_RESULT result $result 越界（0..9）")
+            }
+            StMessage.ClipboardPasteResult(reqId, table, id, result)
+        }
+        ProtocolConsts.MsgType.CLIPBOARD_APPLY_ENTRY -> {
+            requireLen(p, 14)
+            val reqId = readU32(p, 0)
+            val table = p[4].toInt() and 0xFF
+            val id = readU64(p, 5)
+            val flags = p[13].toInt() and 0xFF
+            if (reqId <= 0) throw ProtocolException("CLIPBOARD_APPLY_ENTRY reqId 必须 >0")
+            if (!ProtocolConsts.ClipboardTable.isValidTable(table)) {
+                throw ProtocolException("CLIPBOARD_APPLY_ENTRY table $table 越界（0..1）")
+            }
+            if (id <= 0) throw ProtocolException("CLIPBOARD_APPLY_ENTRY id 必须 >0")
+            if (flags != 0) throw ProtocolException("CLIPBOARD_APPLY_ENTRY flags 保留位被置位")
+            StMessage.ClipboardApplyEntry(reqId, table, id, flags)
+        }
+        ProtocolConsts.MsgType.CLIPBOARD_APPLY_RESULT -> {
+            requireLen(p, 14)
+            val reqId = readU32(p, 0)
+            val table = p[4].toInt() and 0xFF
+            val id = readU64(p, 5)
+            val result = p[13].toInt() and 0xFF
+            if (reqId <= 0) throw ProtocolException("CLIPBOARD_APPLY_RESULT reqId 必须 >0")
+            if (!ProtocolConsts.ClipboardTable.isValidTable(table)) {
+                throw ProtocolException("CLIPBOARD_APPLY_RESULT table $table 越界（0..1）")
+            }
+            if (!ProtocolConsts.ClipboardTable.Result.isValid(result)) {
+                throw ProtocolException("CLIPBOARD_APPLY_RESULT result $result 越界（0..9）")
+            }
+            StMessage.ClipboardApplyResult(reqId, table, id, result)
+        }
+        ProtocolConsts.MsgType.CLIPBOARD_APPLY_CONTENT ->
+            decodeClipboardApplyContent(p)
+        ProtocolConsts.MsgType.CLIPBOARD_CONTENT_RESULT -> {
+            requireLen(p, 5)
+            val reqId = readU32(p, 0)
+            val result = p[4].toInt() and 0xFF
+            if (reqId <= 0) throw ProtocolException("CLIPBOARD_CONTENT_RESULT reqId 必须 >0")
+            if (!ProtocolConsts.ClipboardTable.Result.isValid(result)) {
+                throw ProtocolException("CLIPBOARD_CONTENT_RESULT result $result 越界（0..9）")
+            }
+            StMessage.ClipboardContentResult(reqId, result)
+        }
+        ProtocolConsts.MsgType.CLIPBOARD_TABLE_IMPORT ->
+            decodeClipboardTableImport(p)
+        ProtocolConsts.MsgType.CLIPBOARD_TABLE_IMPORT_RESULT -> {
+            requireLen(p, 13)
+            val reqId = readU32(p, 0)
+            val result = p[4].toInt() and 0xFF
+            val id = readU64(p, 5)
+            if (reqId <= 0) throw ProtocolException("CLIPBOARD_TABLE_IMPORT_RESULT reqId 必须 >0")
+            if (!ProtocolConsts.ClipboardTable.Result.isValid(result)) {
+                throw ProtocolException("CLIPBOARD_TABLE_IMPORT_RESULT result $result 越界（0..9）")
+            }
+            StMessage.ClipboardTableImportResult(reqId, result, id)
         }
         ProtocolConsts.MsgType.PING -> {
             requireLen(p, 8)
@@ -2185,5 +2450,384 @@ object FrameCodec {
 
     private fun requireMin(p: ByteArray, min: Int) {
         check(p.size >= min) { "载荷长度 ${p.size} < 最低 $min" }
+    }
+
+    // ---------- CLIPBOARD_TABLE_*（协议 v3.0，docs/protocol.md §4） ----------
+
+    private fun encodeClipboardTableSnapshot(m: StMessage.ClipboardTableSnapshot): ByteArray {
+        val ct = ProtocolConsts.ClipboardTable
+        check(ct.isValidTable(m.table)) { "CLIPBOARD_TABLE_SNAPSHOT table ${m.table} 越界（0..1）" }
+        check(m.total in 0..ct.MAX_ENTRIES) { "CLIPBOARD_TABLE_SNAPSHOT total ${m.total} 越界（0..100）" }
+        check(m.entries.size <= ct.MAX_ENTRIES_PER_SNAPSHOT) {
+            "CLIPBOARD_TABLE_SNAPSHOT 单页 ${m.entries.size} 条超上限 ${ct.MAX_ENTRIES_PER_SNAPSHOT}"
+        }
+        check(m.flags == 0) { "CLIPBOARD_TABLE_SNAPSHOT flags 保留位被置位" }
+        if (m.total == 0) {
+            check(m.start == 0 && m.entries.isEmpty()) { "CLIPBOARD_TABLE_SNAPSHOT 空表必须 start=0 且无条目" }
+        } else {
+            check(m.start in 0 until m.total) { "CLIPBOARD_TABLE_SNAPSHOT start ${m.start} 越界（0..${m.total - 1}）" }
+            check(m.entries.isNotEmpty()) { "CLIPBOARD_TABLE_SNAPSHOT 非空表页不能为空" }
+            check(m.start + m.entries.size <= m.total) { "CLIPBOARD_TABLE_SNAPSHOT 页超出 total" }
+        }
+        val out = java.io.ByteArrayOutputStream()
+        out.write(m.table)
+        out.write(u64(m.revision))
+        writeU16(out, m.start)
+        writeU16(out, m.total)
+        out.write(m.flags)
+        for (e in m.entries) writeClipboardEntry(out, e, withId = true)
+        return out.toByteArray()
+    }
+
+    private fun encodeClipboardTableDelta(m: StMessage.ClipboardTableDelta): ByteArray {
+        val ct = ProtocolConsts.ClipboardTable
+        check(ct.isValidTable(m.table)) { "CLIPBOARD_TABLE_DELTA table ${m.table} 越界（0..1）" }
+        check(ProtocolConsts.ClipboardTable.DeltaAction.isValid(m.action)) { "CLIPBOARD_TABLE_DELTA action ${m.action} 越界（1..8）" }
+        val hasMeta = ProtocolConsts.ClipboardTable.DeltaAction.hasMetadata(m.action)
+        if (hasMeta) {
+            val entry = m.entry
+            check(entry != null && m.id > 0 && entry.id == m.id) {
+                "CLIPBOARD_TABLE_DELTA 元数据动作需要 id>0 且 entry.id 一致"
+            }
+        } else if (m.action == ProtocolConsts.ClipboardTable.DeltaAction.REMOVE) {
+            check(m.id > 0) { "CLIPBOARD_TABLE_DELTA REMOVE id 必须 >0" }
+        } else {
+            check(m.id == 0L) { "CLIPBOARD_TABLE_DELTA CLEAR/TRIM/RESET id 必须为 0" }
+        }
+        val out = java.io.ByteArrayOutputStream()
+        out.write(m.table)
+        out.write(u64(m.revision))
+        out.write(m.action)
+        out.write(u64(m.id))
+        if (hasMeta) writeClipboardEntry(out, m.entry!!, withId = false)
+        return out.toByteArray()
+    }
+
+    private fun encodeClipboardTableItemRequest(m: StMessage.ClipboardTableItemRequest): ByteArray {
+        val ct = ProtocolConsts.ClipboardTable
+        check(m.reqId > 0) { "CLIPBOARD_TABLE_ITEM_REQ reqId 必须 >0" }
+        check(ct.isValidTable(m.table)) { "CLIPBOARD_TABLE_ITEM_REQ table ${m.table} 越界（0..1）" }
+        check(m.id > 0) { "CLIPBOARD_TABLE_ITEM_REQ id 必须 >0" }
+        check(ct.isValidKind(m.kind)) { "CLIPBOARD_TABLE_ITEM_REQ kind ${m.kind} 越界（1..2）" }
+        check(m.flags == 0) { "CLIPBOARD_TABLE_ITEM_REQ flags 保留位被置位" }
+        check(m.sha256.size == 32) { "CLIPBOARD_TABLE_ITEM_REQ sha256 必须 32 字节" }
+        return u32(m.reqId) + byteArrayOf(m.table.toByte()) + u64(m.id) +
+            byteArrayOf(m.kind.toByte()) + m.sha256 + byteArrayOf(m.flags.toByte())
+    }
+
+    private fun encodeClipboardTableItem(m: StMessage.ClipboardTableItem): ByteArray {
+        val ct = ProtocolConsts.ClipboardTable
+        check(m.reqId > 0) { "CLIPBOARD_TABLE_ITEM reqId 必须 >0" }
+        check(ct.isValidTable(m.table)) { "CLIPBOARD_TABLE_ITEM table ${m.table} 越界（0..1）" }
+        check(m.id > 0) { "CLIPBOARD_TABLE_ITEM id 必须 >0" }
+        check(ct.isValidKind(m.kind)) { "CLIPBOARD_TABLE_ITEM kind ${m.kind} 越界（1..2）" }
+        check(m.data.size <= ct.ITEM_CHUNK_DATA_BYTES) {
+            "CLIPBOARD_TABLE_ITEM 数据块 ${m.data.size} 超上限 ${ct.ITEM_CHUNK_DATA_BYTES}"
+        }
+        check(m.sha256.size == 32) { "CLIPBOARD_TABLE_ITEM sha256 必须 32 字节" }
+        var flags = 0
+        if (m.fin) flags = flags or ct.ITEM_FLAG_FIN
+        if (m.error) flags = flags or ct.ITEM_FLAG_ERROR
+        if (m.error) {
+            check(m.fin && m.total == 0 && m.data.isEmpty()) {
+                "CLIPBOARD_TABLE_ITEM ERROR 必须 FIN 且 total=0、无数据"
+            }
+            check(m.sha256.all { it.toInt() == 0 }) { "CLIPBOARD_TABLE_ITEM ERROR hash 必须全 0" }
+        } else {
+            val maxTotal = ct.maxTotalFor(m.kind)
+            check(m.total in 1..maxTotal) { "CLIPBOARD_TABLE_ITEM total ${m.total} 越界（1..$maxTotal）" }
+            check(m.data.isNotEmpty()) { "CLIPBOARD_TABLE_ITEM 非 ERROR 数据不能为空" }
+            check(m.data.size <= m.total) { "CLIPBOARD_TABLE_ITEM 数据块超过 total" }
+        }
+        return u32(m.reqId) + byteArrayOf(m.table.toByte()) + u64(m.id) +
+            byteArrayOf(m.kind.toByte()) + u32(m.total) + m.sha256 +
+            byteArrayOf(flags.toByte()) + m.data
+    }
+
+    private fun encodeClipboardApplyContent(m: StMessage.ClipboardApplyContent): ByteArray {
+        val ct = ProtocolConsts.ClipboardTable
+        check(m.reqId > 0) { "CLIPBOARD_APPLY_CONTENT reqId 必须 >0" }
+        check(ct.isValidKind(m.kind)) { "CLIPBOARD_APPLY_CONTENT kind ${m.kind} 越界（1..2）" }
+        val maxTotal = ct.maxTotalFor(m.kind)
+        check(m.total in 1..maxTotal) { "CLIPBOARD_APPLY_CONTENT total ${m.total} 越界（1..$maxTotal）" }
+        check(m.data.size <= ct.APPLY_CHUNK_DATA_BYTES) {
+            "CLIPBOARD_APPLY_CONTENT 数据块 ${m.data.size} 超上限 ${ct.APPLY_CHUNK_DATA_BYTES}"
+        }
+        return u32(m.reqId) + byteArrayOf(m.kind.toByte()) + u32(m.total) +
+            byteArrayOf((if (m.fin) ct.ITEM_FLAG_FIN else 0).toByte()) + m.data
+    }
+
+    private fun encodeClipboardTableImport(m: StMessage.ClipboardTableImport): ByteArray {
+        val ct = ProtocolConsts.ClipboardTable
+        check(m.reqId > 0) { "CLIPBOARD_TABLE_IMPORT reqId 必须 >0" }
+        check(ct.isValidKind(m.kind)) { "CLIPBOARD_TABLE_IMPORT kind ${m.kind} 越界（1..2）" }
+        val maxTotal = ct.maxTotalFor(m.kind)
+        check(m.total in 1..maxTotal) { "CLIPBOARD_TABLE_IMPORT total ${m.total} 越界（1..$maxTotal）" }
+        check(m.data.size <= ct.IMPORT_CHUNK_DATA_BYTES) {
+            "CLIPBOARD_TABLE_IMPORT 数据块 ${m.data.size} 超上限 ${ct.IMPORT_CHUNK_DATA_BYTES}"
+        }
+        check(m.sha256.size == 32) { "CLIPBOARD_TABLE_IMPORT sha256 必须 32 字节" }
+        return u32(m.reqId) + byteArrayOf(m.kind.toByte()) + u64(m.createdAtMs) +
+            u32(m.total) + m.sha256 +
+            byteArrayOf((if (m.fin) ct.IMPORT_FLAG_FIN else 0).toByte()) + m.data
+    }
+
+    private fun writeClipboardEntry(
+        out: java.io.ByteArrayOutputStream,
+        e: StMessage.ClipboardTableEntry,
+        withId: Boolean,
+    ) {
+        val ct = ProtocolConsts.ClipboardTable
+        check(e.id > 0) { "CLIPBOARD_TABLE entry id 必须 >0" }
+        check(ct.isValidKind(e.kind)) { "CLIPBOARD_TABLE entry kind ${e.kind} 越界（1..2）" }
+        check(e.flags and ct.ENTRY_FLAG_PINNED.inv() == 0) { "CLIPBOARD_TABLE entry flags 保留位被置位" }
+        val maxTotal = ct.maxTotalFor(e.kind)
+        check(e.sizeBytes in 0..maxTotal) { "CLIPBOARD_TABLE entry size ${e.sizeBytes} 越界（0..$maxTotal）" }
+        check(e.sha256.size == 32) { "CLIPBOARD_TABLE entry sha256 必须 32 字节" }
+        val preview = e.preview.toByteArray(Charsets.UTF_8)
+        check(preview.size <= ct.MAX_PREVIEW_BYTES) {
+            "CLIPBOARD_TABLE entry preview ${preview.size} 字节超上限 ${ct.MAX_PREVIEW_BYTES}"
+        }
+        if (withId) out.write(u64(e.id))
+        out.write(e.kind)
+        out.write(e.flags)
+        out.write(u64(e.createdAtMs))
+        out.write(u32(e.sizeBytes))
+        writeU16(out, e.width)
+        writeU16(out, e.height)
+        out.write(e.sha256, 0, 32)
+        writeU16(out, preview.size)
+        out.write(preview, 0, preview.size)
+    }
+
+    private fun readClipboardEntry(
+        p: ByteArray,
+        start: Int,
+        withId: Boolean,
+        what: String,
+    ): Pair<StMessage.ClipboardTableEntry, Int> {
+        val ct = ProtocolConsts.ClipboardTable
+        var i = start
+        if (withId) {
+            if (p.size - i < 8) throw ProtocolException("$what id 截断")
+            i += 8
+        }
+        if (p.size - i < 52) throw ProtocolException("$what 元数据截断")
+        val id = if (withId) readU64(p, start) else 0L
+        if (withId && id <= 0) throw ProtocolException("$what id 必须 >0")
+        val kind = p[i].toInt() and 0xFF
+        i += 1
+        if (!ct.isValidKind(kind)) throw ProtocolException("$what kind $kind 越界（1..2）")
+        val flags = p[i].toInt() and 0xFF
+        i += 1
+        if (flags and ct.ENTRY_FLAG_PINNED.inv() != 0) {
+            throw ProtocolException("$what flags 保留位被置位")
+        }
+        val createdAtMs = readU64(p, i)
+        i += 8
+        val sizeBytes = readU32(p, i)
+        i += 4
+        if (sizeBytes < 0 || sizeBytes > ct.maxTotalFor(kind)) {
+            throw ProtocolException("$what size $sizeBytes 越界")
+        }
+        val width = readU16(p, i)
+        i += 2
+        val height = readU16(p, i)
+        i += 2
+        val sha256 = p.copyOfRange(i, i + 32)
+        i += 32
+        val previewLen = readU16(p, i)
+        i += 2
+        if (previewLen > ct.MAX_PREVIEW_BYTES) throw ProtocolException("$what preview 超上限")
+        if (p.size - i < previewLen) throw ProtocolException("$what preview 截断")
+        val preview = String(p, i, previewLen, Charsets.UTF_8)
+        i += previewLen
+        return StMessage.ClipboardTableEntry(
+            id = id,
+            kind = kind,
+            flags = flags,
+            createdAtMs = createdAtMs,
+            sizeBytes = sizeBytes,
+            width = width,
+            height = height,
+            sha256 = sha256,
+            preview = preview,
+        ) to i
+    }
+
+    private fun decodeClipboardTableSnapshot(p: ByteArray): StMessage {
+        val ct = ProtocolConsts.ClipboardTable
+        requireMin(p, ct.SNAPSHOT_HEADER_BYTES)
+        val table = p[0].toInt() and 0xFF
+        if (!ct.isValidTable(table)) throw ProtocolException("CLIPBOARD_TABLE_SNAPSHOT table $table 越界（0..1）")
+        val revision = readU64(p, 1)
+        val start = readU16(p, 9)
+        val total = readU16(p, 11)
+        val flags = p[13].toInt() and 0xFF
+        if (flags != 0) throw ProtocolException("CLIPBOARD_TABLE_SNAPSHOT flags 保留位被置位")
+        if (total > ct.MAX_ENTRIES) throw ProtocolException("CLIPBOARD_TABLE_SNAPSHOT total $total 超上限 100")
+        if (total == 0) {
+            if (start != 0 || p.size != ct.SNAPSHOT_HEADER_BYTES) {
+                throw ProtocolException("CLIPBOARD_TABLE_SNAPSHOT 空表载荷非法")
+            }
+            return StMessage.ClipboardTableSnapshot(table, revision, start, total, flags, emptyList())
+        }
+        if (start >= total) throw ProtocolException("CLIPBOARD_TABLE_SNAPSHOT start $start 越界")
+        val entries = ArrayList<StMessage.ClipboardTableEntry>()
+        var i = ct.SNAPSHOT_HEADER_BYTES
+        while (i < p.size) {
+            if (entries.size == ct.MAX_ENTRIES_PER_SNAPSHOT) {
+                throw ProtocolException("CLIPBOARD_TABLE_SNAPSHOT 单页超上限 16")
+            }
+            val (entry, next) = readClipboardEntry(p, i, withId = true, what = "CLIPBOARD_TABLE_SNAPSHOT")
+            if (entries.any { it.id == entry.id }) {
+                throw ProtocolException("CLIPBOARD_TABLE_SNAPSHOT 重复 id ${entry.id}")
+            }
+            entries.add(entry)
+            i = next
+        }
+        if (entries.isEmpty()) throw ProtocolException("CLIPBOARD_TABLE_SNAPSHOT 非空表页不能为空")
+        if (start + entries.size > total) throw ProtocolException("CLIPBOARD_TABLE_SNAPSHOT 页超出 total")
+        return StMessage.ClipboardTableSnapshot(table, revision, start, total, flags, entries)
+    }
+
+    private fun decodeClipboardTableDelta(p: ByteArray): StMessage {
+        val ct = ProtocolConsts.ClipboardTable
+        requireMin(p, ct.DELTA_HEADER_BYTES)
+        val table = p[0].toInt() and 0xFF
+        if (!ct.isValidTable(table)) throw ProtocolException("CLIPBOARD_TABLE_DELTA table $table 越界（0..1）")
+        val revision = readU64(p, 1)
+        val action = p[9].toInt() and 0xFF
+        if (!ProtocolConsts.ClipboardTable.DeltaAction.isValid(action)) {
+            throw ProtocolException("CLIPBOARD_TABLE_DELTA action $action 越界（1..8）")
+        }
+        val id = readU64(p, 10)
+        if (ProtocolConsts.ClipboardTable.DeltaAction.hasMetadata(action)) {
+            if (id <= 0) throw ProtocolException("CLIPBOARD_TABLE_DELTA 元数据动作 id 必须 >0")
+            val (entry, next) = readClipboardEntry(p, 18, withId = false, what = "CLIPBOARD_TABLE_DELTA")
+            if (next != p.size) throw ProtocolException("CLIPBOARD_TABLE_DELTA 尾部多余 ${p.size - next} 字节")
+            return StMessage.ClipboardTableDelta(
+                table, revision, action, id,
+                entry.copy(id = id),
+            )
+        }
+        if (action == ProtocolConsts.ClipboardTable.DeltaAction.REMOVE) {
+            if (id <= 0) throw ProtocolException("CLIPBOARD_TABLE_DELTA REMOVE id 必须 >0")
+        } else if (id != 0L) {
+            throw ProtocolException("CLIPBOARD_TABLE_DELTA CLEAR/TRIM/RESET id 必须为 0")
+        }
+        if (p.size != ct.DELTA_HEADER_BYTES) {
+            throw ProtocolException("CLIPBOARD_TABLE_DELTA 尾部多余 ${p.size - ct.DELTA_HEADER_BYTES} 字节")
+        }
+        return StMessage.ClipboardTableDelta(table, revision, action, id, null)
+    }
+
+    private fun decodeClipboardTableItemRequest(p: ByteArray): StMessage {
+        val ct = ProtocolConsts.ClipboardTable
+        requireLen(p, 47)
+        val reqId = readU32(p, 0)
+        val table = p[4].toInt() and 0xFF
+        val id = readU64(p, 5)
+        val kind = p[13].toInt() and 0xFF
+        val sha256 = p.copyOfRange(14, 46)
+        val flags = p[46].toInt() and 0xFF
+        if (reqId <= 0) throw ProtocolException("CLIPBOARD_TABLE_ITEM_REQ reqId 必须 >0")
+        if (!ct.isValidTable(table)) throw ProtocolException("CLIPBOARD_TABLE_ITEM_REQ table $table 越界（0..1）")
+        if (id <= 0) throw ProtocolException("CLIPBOARD_TABLE_ITEM_REQ id 必须 >0")
+        if (!ct.isValidKind(kind)) throw ProtocolException("CLIPBOARD_TABLE_ITEM_REQ kind $kind 越界（1..2）")
+        if (flags != 0) throw ProtocolException("CLIPBOARD_TABLE_ITEM_REQ flags 保留位被置位")
+        return StMessage.ClipboardTableItemRequest(reqId, table, id, kind, sha256, flags)
+    }
+
+    private fun decodeClipboardTableItem(p: ByteArray): StMessage {
+        val ct = ProtocolConsts.ClipboardTable
+        requireMin(p, ct.ITEM_HEADER_BYTES)
+        val reqId = readU32(p, 0)
+        val table = p[4].toInt() and 0xFF
+        val id = readU64(p, 5)
+        val kind = p[13].toInt() and 0xFF
+        val total = readU32(p, 14)
+        val sha256 = p.copyOfRange(18, 50)
+        val flags = p[50].toInt() and 0xFF
+        if (reqId <= 0) throw ProtocolException("CLIPBOARD_TABLE_ITEM reqId 必须 >0")
+        if (!ct.isValidTable(table)) throw ProtocolException("CLIPBOARD_TABLE_ITEM table $table 越界（0..1）")
+        if (id <= 0) throw ProtocolException("CLIPBOARD_TABLE_ITEM id 必须 >0")
+        if (!ct.isValidKind(kind)) throw ProtocolException("CLIPBOARD_TABLE_ITEM kind $kind 越界（1..2）")
+        if (flags and (ct.ITEM_FLAG_FIN or ct.ITEM_FLAG_ERROR).inv() != 0) {
+            throw ProtocolException("CLIPBOARD_TABLE_ITEM flags 保留位被置位")
+        }
+        val fin = flags and ct.ITEM_FLAG_FIN != 0
+        val error = flags and ct.ITEM_FLAG_ERROR != 0
+        if (error) {
+            if (!fin || total != 0 || p.size != ct.ITEM_HEADER_BYTES) {
+                throw ProtocolException("CLIPBOARD_TABLE_ITEM ERROR 载荷非法")
+            }
+            if (!sha256.all { it.toInt() == 0 }) {
+                throw ProtocolException("CLIPBOARD_TABLE_ITEM ERROR hash 必须全 0")
+            }
+            return StMessage.ClipboardTableItem(reqId, table, id, kind, total, sha256, fin, true, ByteArray(0))
+        }
+        if (total <= 0 || total > ct.maxTotalFor(kind)) {
+            throw ProtocolException("CLIPBOARD_TABLE_ITEM total $total 越界")
+        }
+        if (p.size == ct.ITEM_HEADER_BYTES) throw ProtocolException("CLIPBOARD_TABLE_ITEM 数据为空")
+        if (p.size - ct.ITEM_HEADER_BYTES > ct.ITEM_CHUNK_DATA_BYTES) {
+            throw ProtocolException("CLIPBOARD_TABLE_ITEM 数据块超上限")
+        }
+        if (p.size - ct.ITEM_HEADER_BYTES > total) {
+            throw ProtocolException("CLIPBOARD_TABLE_ITEM 数据块超过 total")
+        }
+        return StMessage.ClipboardTableItem(
+            reqId, table, id, kind, total, sha256, fin, false,
+            p.copyOfRange(ct.ITEM_HEADER_BYTES, p.size),
+        )
+    }
+
+    private fun decodeClipboardApplyContent(p: ByteArray): StMessage {
+        val ct = ProtocolConsts.ClipboardTable
+        requireMin(p, ct.APPLY_HEADER_BYTES)
+        val reqId = readU32(p, 0)
+        val kind = p[4].toInt() and 0xFF
+        val total = readU32(p, 5)
+        val flags = p[9].toInt() and 0xFF
+        if (reqId <= 0) throw ProtocolException("CLIPBOARD_APPLY_CONTENT reqId 必须 >0")
+        if (!ct.isValidKind(kind)) throw ProtocolException("CLIPBOARD_APPLY_CONTENT kind $kind 越界（1..2）")
+        if (total <= 0 || total > ct.maxTotalFor(kind)) {
+            throw ProtocolException("CLIPBOARD_APPLY_CONTENT total $total 越界")
+        }
+        if (flags and ct.ITEM_FLAG_FIN.inv() != 0) {
+            throw ProtocolException("CLIPBOARD_APPLY_CONTENT flags 保留位被置位")
+        }
+        val data = p.copyOfRange(ct.APPLY_HEADER_BYTES, p.size)
+        if (data.size > ct.APPLY_CHUNK_DATA_BYTES) {
+            throw ProtocolException("CLIPBOARD_APPLY_CONTENT 数据块超上限")
+        }
+        return StMessage.ClipboardApplyContent(reqId, kind, total, flags and ct.ITEM_FLAG_FIN != 0, data)
+    }
+
+    private fun decodeClipboardTableImport(p: ByteArray): StMessage {
+        val ct = ProtocolConsts.ClipboardTable
+        requireMin(p, ct.IMPORT_HEADER_BYTES)
+        val reqId = readU32(p, 0)
+        val kind = p[4].toInt() and 0xFF
+        val createdAtMs = readU64(p, 5)
+        val total = readU32(p, 13)
+        val sha256 = p.copyOfRange(17, 49)
+        val flags = p[49].toInt() and 0xFF
+        if (reqId <= 0) throw ProtocolException("CLIPBOARD_TABLE_IMPORT reqId 必须 >0")
+        if (!ct.isValidKind(kind)) throw ProtocolException("CLIPBOARD_TABLE_IMPORT kind $kind 越界（1..2）")
+        if (total <= 0 || total > ct.maxTotalFor(kind)) {
+            throw ProtocolException("CLIPBOARD_TABLE_IMPORT total $total 越界")
+        }
+        if (flags and ct.IMPORT_FLAG_FIN.inv() != 0) {
+            throw ProtocolException("CLIPBOARD_TABLE_IMPORT flags 保留位被置位")
+        }
+        val data = p.copyOfRange(ct.IMPORT_HEADER_BYTES, p.size)
+        if (data.size > ct.IMPORT_CHUNK_DATA_BYTES) {
+            throw ProtocolException("CLIPBOARD_TABLE_IMPORT 数据块超上限")
+        }
+        return StMessage.ClipboardTableImport(
+            reqId, kind, createdAtMs, total, sha256, flags and ct.IMPORT_FLAG_FIN != 0, data,
+        )
     }
 }

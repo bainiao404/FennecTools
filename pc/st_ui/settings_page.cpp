@@ -4,37 +4,46 @@
 #include <QColor>
 #include <QComboBox>
 #include <QDateTime>
+#include <QDesktopServices>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QListWidgetItem>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QSpinBox>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include <utility>
 
+#include "st/addon_host/addon_manager.h"
 #include "st/host/settings_controller.h"
 #include "widget_components.h"
 
 namespace st::ui {
 
-SettingsPage::SettingsPage(st::host::SettingsController* controller, LogCallback log,
+SettingsPage::SettingsPage(st::host::SettingsController* controller,
+                           st::addon_host::AddonManager* addons, LogCallback log,
                            LanChangedCallback lan_changed, QWidget* parent)
     : QWidget(parent),
       controller_(controller),
+      addons_(addons),
       log_(std::move(log)),
       lan_changed_(std::move(lan_changed)) {
     setObjectName(QStringLiteral("page-1"));
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(28, 20, 28, 24);
+    layout->setContentsMargins(4, 2, 4, 0);  // card shadows reserve the rest
     layout->setSpacing(14);
 
     auto* scroll = new QScrollArea(this);
@@ -44,14 +53,16 @@ SettingsPage::SettingsPage(st::host::SettingsController* controller, LogCallback
     auto* content = new QWidget(scroll);
     auto* columns = new QHBoxLayout(content);
     columns->setContentsMargins(0, 0, 0, 0);
-    columns->setSpacing(18);
+    columns->setSpacing(0);
     auto* left = new QWidget(content);
     auto* left_layout = new QVBoxLayout(left);
-    left_layout->setContentsMargins(0, 0, 0, 0);
+    left_layout->setContentsMargins(kCardShadowSide, kCardShadowTop,
+                                     kCardShadowSide, kCardShadowBottom);
     left_layout->setSpacing(8);
     auto* right = new QWidget(content);
     auto* right_layout = new QVBoxLayout(right);
-    right_layout->setContentsMargins(0, 0, 0, 0);
+    right_layout->setContentsMargins(kCardShadowSide, kCardShadowTop,
+                                      kCardShadowSide, kCardShadowBottom);
     right_layout->setSpacing(8);
     columns->addWidget(left, 1);
     columns->addWidget(right, 1);
@@ -550,6 +561,44 @@ SettingsPage::SettingsPage(st::host::SettingsController* controller, LogCallback
         right_layout->addSpacing(10);
     }
 
+    // Add-ons: host owns discovery/enable state; the add-on owns its own settings page.
+    if (addons_ != nullptr && controller_ != nullptr) {
+        right_layout->addWidget(makeGroupHeader(content, QStringLiteral("附加组件")));
+        auto* addon_card = makeCard(content);
+        auto* addon_layout = new QVBoxLayout(addon_card);
+        addon_layout->setContentsMargins(18, 10, 18, 12);
+        addon_layout->setSpacing(6);
+        auto* addon_hint = new QLabel(
+            QStringLiteral("组件以主程序权限运行，仅启用可信组件；默认关闭，"
+                           "启用/停用无需重启。"),
+            addon_card);
+        addon_hint->setObjectName(QStringLiteral("rowSub"));
+        addon_hint->setWordWrap(true);
+        addon_layout->addWidget(addon_hint);
+        addon_rows_layout_ = new QVBoxLayout();
+        addon_rows_layout_->setContentsMargins(0, 4, 0, 0);
+        addon_rows_layout_->setSpacing(4);
+        addon_layout->addLayout(addon_rows_layout_);
+        auto* open_addons = new QPushButton(QStringLiteral("打开组件目录"), addon_card);
+        open_addons->setObjectName(QStringLiteral("addonOpenDirButton"));
+        open_addons->setAccessibleName(QStringLiteral("打开组件目录"));
+        open_addons->setCursor(Qt::PointingHandCursor);
+        connect(open_addons, &QPushButton::clicked, this, [this]() {
+            if (addons_ != nullptr) {
+                QDesktopServices::openUrl(QUrl::fromLocalFile(addons_->addonsDir()));
+            }
+        });
+        auto* addon_footer = new QHBoxLayout();
+        addon_footer->setContentsMargins(0, 4, 0, 0);
+        addon_footer->addStretch(1);
+        addon_footer->addWidget(open_addons);
+        addon_layout->addLayout(addon_footer);
+        right_layout->addWidget(addon_card);
+        right_layout->addSpacing(10);
+        connect(addons_, &st::addon_host::AddonManager::changed, this,
+                &SettingsPage::refreshAddons, Qt::QueuedConnection);
+    }
+
     // Config file
     right_layout->addWidget(makeGroupHeader(content, QStringLiteral("配置文件")));
     auto* config_card = makeCard(content);
@@ -615,7 +664,161 @@ SettingsPage::SettingsPage(st::host::SettingsController* controller, LogCallback
     right_layout->addWidget(about_card);
     right_layout->addStretch(1);
 
+    refreshAddons();
     refreshLan();
+}
+
+void SettingsPage::refreshAddons() {
+    if (addon_rows_layout_ == nullptr) return;
+
+    while (QLayoutItem* item = addon_rows_layout_->takeAt(0)) {
+        if (QWidget* widget = item->widget()) widget->deleteLater();
+        delete item;
+    }
+    if (addons_ == nullptr) return;
+
+    QWidget* parent = addon_rows_layout_->parentWidget();
+    const auto descriptors = addons_->descriptors();
+    if (descriptors.isEmpty()) {
+        auto* empty = new QLabel(
+            QStringLiteral("未安装组件。可将组件放入 addons 目录后重启主程序。"), parent);
+        empty->setObjectName(QStringLiteral("addonEmptyLabel"));
+        empty->setWordWrap(true);
+        empty->setContentsMargins(0, 4, 0, 4);
+        addon_rows_layout_->addWidget(empty);
+        return;
+    }
+
+    for (int i = 0; i < descriptors.size(); ++i) {
+        const auto& addon = descriptors.at(i);
+        auto* row = new QWidget(parent);
+        row->setObjectName(QStringLiteral("addonRow_") + addon.id);
+        auto* row_layout = new QHBoxLayout(row);
+        row_layout->setContentsMargins(0, 6, 0, 6);
+        row_layout->setSpacing(10);
+        row_layout->addWidget(iconLabel(QStringLiteral("grid"),
+                                        QColor(QStringLiteral("#3482FF")), 22),
+                             0, Qt::AlignTop);
+
+        auto* text_layout = new QVBoxLayout();
+        text_layout->setSpacing(2);
+        auto* title_row = new QHBoxLayout();
+        title_row->setSpacing(8);
+        auto* title = new QLabel(addon.name, row);
+        title->setObjectName(QStringLiteral("rowTitle"));
+        title_row->addWidget(title);
+        title_row->addWidget(makeTag(addon.version, "tagMuted"));
+        title_row->addStretch(1);
+        text_layout->addLayout(title_row);
+
+        QString status_text = addon.status_text();
+        if (!addon.error.isEmpty()) status_text = QStringLiteral("错误：") + addon.error;
+        auto* status = new QLabel(status_text, row);
+        status->setObjectName(QStringLiteral("addonStatus_") + addon.id);
+        status->setAccessibleName(status_text);
+        status->setWordWrap(true);
+        if (!addon.error.isEmpty()) {
+            status->setStyleSheet(QStringLiteral("color:#FF3B30;"));
+        } else if (addon.active) {
+            status->setStyleSheet(QStringLiteral("color:#35C759;"));
+        } else {
+            status->setStyleSheet(QStringLiteral("color:#8A8D96;"));
+        }
+        text_layout->addWidget(status);
+        if (!addon.description.isEmpty() && addon.error.isEmpty()) {
+            auto* description = new QLabel(addon.description, row);
+            description->setObjectName(QStringLiteral("rowSub"));
+            description->setWordWrap(true);
+            text_layout->addWidget(description);
+        }
+        row_layout->addLayout(text_layout, 1);
+
+        auto* actions = new QVBoxLayout();
+        actions->setSpacing(4);
+        auto* enable = new QCheckBox(QStringLiteral("启用"), row);
+        enable->setObjectName(QStringLiteral("addonEnabled_") + addon.id);
+        enable->setAccessibleName(QStringLiteral("启用组件 ") + addon.name);
+        {
+            const QSignalBlocker blocker(enable);
+            enable->setChecked(addon.enabled);
+        }
+        const bool installable = !addon.id.isEmpty() &&
+                                 addon.api_version == st::addon::kApiVersion;
+        enable->setEnabled(installable);
+        connect(enable, &QCheckBox::toggled, this, [this, addon, enable](bool checked) {
+            QString error;
+            if (!addons_->setEnabled(addon.id, checked, &error)) {
+                const QSignalBlocker blocker(enable);
+                enable->setChecked(!checked);
+                QMessageBox::warning(this, QStringLiteral("附加组件"),
+                                     error.isEmpty() ? QStringLiteral("组件切换失败") : error);
+            }
+        });
+        actions->addWidget(enable);
+
+        auto* buttons = new QHBoxLayout();
+        buttons->setSpacing(4);
+        auto* config = new QPushButton(QStringLiteral("配置…"), row);
+        config->setObjectName(QStringLiteral("addonConfig_") + addon.id);
+        config->setAccessibleName(QStringLiteral("配置组件 ") + addon.name);
+        config->setCursor(Qt::PointingHandCursor);
+        config->setEnabled(installable);
+        connect(config, &QPushButton::clicked, this, [this, addon]() {
+            QString error;
+            QWidget* page = addons_->createSettingsWidget(addon.id, nullptr, &error);
+            if (page == nullptr) {
+                QMessageBox::warning(this, QStringLiteral("附加组件"),
+                                     error.isEmpty() ? QStringLiteral("无法打开配置")
+                                                     : error);
+                return;
+            }
+            QDialog dialog(this);
+            dialog.setObjectName(QStringLiteral("addonSettingsDialog_") + addon.id);
+            dialog.setWindowTitle(QStringLiteral("%1 设置").arg(addon.name));
+            dialog.setStyleSheet(window() != nullptr ? window()->styleSheet() : QString());
+            auto* layout = new QVBoxLayout(&dialog);
+            layout->setContentsMargins(10, 10, 10, 10);
+            auto* scroll = new QScrollArea(&dialog);
+            scroll->setObjectName(QStringLiteral("addonSettingsScroll"));
+            scroll->setWidgetResizable(true);
+            scroll->setFrameShape(QFrame::NoFrame);
+            scroll->setWidget(page);
+            layout->addWidget(scroll, 1);
+            auto* buttons_box = new QDialogButtonBox(QDialogButtonBox::Close, &dialog);
+            if (auto* close = buttons_box->button(QDialogButtonBox::Close)) {
+                close->setText(QStringLiteral("关闭"));
+            }
+            connect(buttons_box, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+            layout->addWidget(buttons_box);
+            dialog.resize(780, 780);
+            dialog.exec();
+            refreshAddons();
+        });
+        buttons->addWidget(config);
+
+        if (addon.has_surface) {
+            auto* show = new QPushButton(QStringLiteral("显示"), row);
+            show->setObjectName(QStringLiteral("addonShow_") + addon.id);
+            show->setAccessibleName(QStringLiteral("显示组件 ") + addon.name);
+            show->setCursor(Qt::PointingHandCursor);
+            show->setEnabled(addon.active);
+            connect(show, &QPushButton::clicked, this, [this, addon]() {
+                QString error;
+                if (!addons_->showSurface(addon.id, &error)) {
+                    QMessageBox::warning(this, QStringLiteral("附加组件"),
+                                         error.isEmpty() ? QStringLiteral("无法显示组件")
+                                                         : error);
+                }
+            });
+            buttons->addWidget(show);
+        }
+        actions->addLayout(buttons);
+        row_layout->addLayout(actions, 0);
+        addon_rows_layout_->addWidget(row);
+        if (i + 1 < descriptors.size()) {
+            addon_rows_layout_->addWidget(makeDivider(parent));
+        }
+    }
 }
 
 void SettingsPage::notifyLanChanged() {

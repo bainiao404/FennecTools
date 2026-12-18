@@ -192,8 +192,16 @@ fun WorkspacePage(
                         height = item.height,
                         byteSize = item.byteSize,
                         receivedAtMs = item.receivedAtMs,
+                        table = item.table,
+                        pinned = item.pinned,
+                        contentReady = item.contentReady,
                     )
                 }
+
+            override val selectedTable: Int
+                get() = session.clipboard.selectedTable.value
+
+            override fun selectTable(table: Int) = session.clipboard.selectTable(table)
 
             override val pasting: ClipboardPasteInfo?
                 get() = session.clipboard.pasting.value?.let {
@@ -232,6 +240,11 @@ fun WorkspacePage(
             }
 
             override fun delete(id: Long) = session.clipboard.delete(id)
+
+            override fun pin(id: Long) {
+                val item = session.clipboard.items.firstOrNull { it.id == id } ?: return
+                session.clipboard.pin(item)
+            }
         },
         // 文件夹端口（0.36.0）：PC 根快照/列表状态/缩略图/动作/预览
         folder = object : FolderPort {

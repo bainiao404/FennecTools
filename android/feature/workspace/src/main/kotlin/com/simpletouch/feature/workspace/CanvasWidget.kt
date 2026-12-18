@@ -136,6 +136,8 @@ data class Clipboard(
     override val id: Long,
     override val rect: LayoutRect,
     override val shape: String = ButtonShape.RECT,
+    /** 初始展示表：0=PC 表，1=安卓表（0.50.0 可加性；运行态可在组件表头切换）。 */
+    val table: Int = 1,
 ) : CanvasWidget
 
 /**

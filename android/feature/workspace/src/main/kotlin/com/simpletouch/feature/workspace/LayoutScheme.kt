@@ -10,7 +10,7 @@ package com.simpletouch.feature.workspace
  * - 所有几何量为画布比例（0..1）：x/w 相对画布宽度、y/h 相对画布高度，
  *   由 WorkspaceScreen 的 BoxWithConstraints 换算为像素
  * - 触摸板与快捷键组件都是画布组件；0.27.0 起方案含 1..N 页（[CanvasPage]），
- *   每页各自持有触摸板矩形与组件，运行态横向翻页切换
+ *   每页各自持有可选触摸板矩形（触摸板允许移除）与组件，运行态横向翻页切换
  * - 持久化在 settings.json（version=4，序列化在本模块 [WidgetJson]；畸形数据解析时
  *   跳过+钳制，旧版本文件整体重置不迁移；页结构双格式兼容——无 pages 键=单页）
  */
@@ -260,12 +260,14 @@ data class VibeSegment(val durationMs: Int, val amplitude: Int) {
 }
 
 /**
- * 画布页（0.27.0）：一页=完整迷你画布（触摸板矩形 + 组件集合），方案内横向翻页切换
- * （类安卓桌面分页）。触摸板每页有且仅有一个（不可删除）；组件 z 序=列表顺序（后加的
- * 在上层）；去重/组件上限均以页为域（文本/任务栏每页至多一个、每页 ≤[WorkspaceGeometry.MAX_WIDGETS_PER_PAGE]）。
+ * 画布页（0.27.0；触摸板可移除）：一页=完整迷你画布（可选触摸板矩形 + 组件集合），
+ * 方案内横向翻页切换（类安卓桌面分页）。触摸板每页至多一个，[touchpad]=null 表示
+ * 该页手势区已移除（仅组件与空白区可用，可经「添加组件」恢复）；组件 z 序=列表顺序
+ * （后加的在上层）；去重/组件上限均以页为域（文本/任务栏每页至多一个、每页
+ * ≤[WorkspaceGeometry.MAX_WIDGETS_PER_PAGE]）。
  */
 data class CanvasPage(
-    val touchpad: LayoutRect,
+    val touchpad: LayoutRect? = null,
     val widgets: List<CanvasWidget> = emptyList(),
 )
 

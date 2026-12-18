@@ -1,0 +1,5 @@
+QuickJS-ng v0.18.0
+Upstream: https://github.com/quickjs-ng/quickjs
+Commit: d7215b0 (tag v0.18.0)
+Vendored files: quickjs.c/h, dtoa, libregexp, libunicode, builtin headers.
+License: MIT (see LICENSE).

@@ -1,0 +1,8 @@
+{
+  "id": "com.simpletouch.fixture",
+  "name": "测试组件",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "author": "SimpleTouch",
+  "description": "AddonManager tests only."
+}

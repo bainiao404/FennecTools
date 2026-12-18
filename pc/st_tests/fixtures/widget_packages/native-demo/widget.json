@@ -1,0 +1,17 @@
+{
+  "apiVersion": 1,
+  "id": "com.example.native",
+  "name": "原生示例组件",
+  "version": "1.0.0",
+  "kind": "native",
+  "provider": "provider.dll",
+  "permissions": [],
+  "widgets": [{
+    "type": "com.example.native.hello",
+    "title": "原生示例",
+    "description": "由 C++ Widget Provider 绘制",
+    "category": "自定义",
+    "defaultSize": [2, 2],
+    "sizes": [[2, 2], [4, 2]]
+  }]
+}

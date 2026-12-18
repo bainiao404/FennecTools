@@ -41,6 +41,7 @@ import com.simpletouch.protocol.Capabilities
 import com.simpletouch.protocol.CustomHotkey
 
 /** 添加组件 picker 功能组件预览卡 testTag（androidTest 定位；值与 0.18.0 及之前一致）。 */
+const val PICKER_TOUCHPAD_ROW_TAG = "workspace_picker_touchpad_row"
 const val PICKER_TEXT_ROW_TAG = "workspace_picker_text_row"
 const val PICKER_KNOB_ROW_TAG = "workspace_picker_knob_row"
 const val PICKER_WHEEL_ROW_TAG = "workspace_picker_wheel_row"
@@ -61,10 +62,12 @@ private const val PREVIEW_WIDGET_ID = -1L
 
 /**
  * 「添加组件」picker（0.10.0；0.19.0 视觉升级）：「点按按键」区=预置/自定义 chip 网格
- * （已放置/PC 不支持灰显）+ 新建自定义入口；「功能组件」区=文本/旋钮/滚轮/摇杆迷你预览卡
- * （与画布渲染同源，见 [WidgetPreview]）。组件构造统一走 [WidgetFactory]；创建时序
- * （先放置后配置：智能落位+自动选中+手势组件自动弹属性面板）由 WorkspaceScreen 接线。
- * 组件数达 [WorkspaceGeometry.MAX_WIDGETS_PER_PAGE] 时全区禁用（防 normalize 静默截断）。
+ * （已放置/PC 不支持灰显）+ 新建自定义入口；「功能组件」区=触摸板/文本/旋钮/滚轮/摇杆/
+ * 任务栏/剪贴板/文件夹/磁贴板迷你预览卡（与画布渲染同源，见 [WidgetPreview]）。触摸板
+ * 卡片=移除后的恢复入口（当前页已有触摸板时灰显「已放置」）。组件构造统一走
+ * [WidgetFactory]；创建时序（先放置后配置：智能落位+自动选中+手势组件自动弹属性面板）
+ * 由 WorkspaceScreen 接线。组件数达 [WorkspaceGeometry.MAX_WIDGETS_PER_PAGE] 时全区禁用
+ * （防 normalize 静默截断；触摸板不计入组件数）。
  */
 @Composable
 internal fun AddWidgetPicker(
@@ -74,6 +77,8 @@ internal fun AddWidgetPicker(
     caps: Capabilities,
     customHotkeys: List<CustomHotkey>,
     onAdd: (CanvasWidget) -> Unit,
+    /** 触摸板移除后的恢复入口（默认底部全宽落位）。 */
+    onAddTouchpad: () -> Unit,
     onAddKnob: () -> Unit,
     onAddWheel: () -> Unit,
     onAddJoystick: () -> Unit,
@@ -150,6 +155,8 @@ internal fun AddWidgetPicker(
 
                 // ---- 功能组件区：迷你预览卡（与画布渲染同源） ----
                 Text("功能组件", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                // 触摸板（可移除）：未放置时提供恢复入口，每页至多一个
+                val touchpadPlaced = currentPage.touchpad != null
                 val textStatus = when {
                     atLimit -> "已达上限"
                     textPlaced -> "已放置"
@@ -172,6 +179,21 @@ internal fun AddWidgetPicker(
                     customHotkeys,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PreviewCard(
+                        tag = PICKER_TOUCHPAD_ROW_TAG,
+                        name = "触摸板",
+                        desc = "手势控制区",
+                        status = if (touchpadPlaced) "已放置" else null,
+                        enabled = !touchpadPlaced,
+                        onClick = onAddTouchpad,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        TouchpadPreviewVisual(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(30.dp),
+                        )
+                    }
                     PreviewCard(
                         tag = PICKER_TEXT_ROW_TAG,
                         name = "文本输入",
@@ -219,6 +241,33 @@ internal fun AddWidgetPicker(
                                 .size(width = WIDGET_PREVIEW_WHEEL_WIDTH, height = WIDGET_PREVIEW_SIZE),
                         )
                     }
+                }
+                // 任务栏（0.24.0）/ 剪贴板（0.35.0）：每页至多一个（dedupKey 哨兵）+ caps 门控
+                val taskbarPlaced = (CanvasWidget.TYPE_TASKBAR to 0L) in placedKeys
+                val taskbarStatus = when {
+                    atLimit -> "已达上限"
+                    taskbarPlaced -> "已放置"
+                    !caps.taskbar -> "PC 不支持"
+                    else -> null
+                }
+                val clipboardPlaced = (CanvasWidget.TYPE_CLIPBOARD to 0L) in placedKeys
+                val clipboardStatus = when {
+                    atLimit -> "已达上限"
+                    clipboardPlaced -> "已放置"
+                    !caps.clipboardTables -> "PC 不支持"
+                    else -> null
+                }
+                val folderStatus = when {
+                    atLimit -> "已达上限"
+                    !caps.folder -> "PC 不支持"
+                    else -> null
+                }
+                val tileBoardStatus = when {
+                    atLimit -> "已达上限"
+                    !caps.tiles -> "PC 不支持"
+                    else -> null
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PreviewCard(
                         tag = PICKER_JOYSTICK_ROW_TAG,
                         name = "摇杆",
@@ -234,33 +283,6 @@ internal fun AddWidgetPicker(
                     ) {
                         JoystickPreviewVisual(modifier = Modifier.size(WIDGET_PREVIEW_SIZE))
                     }
-                }
-                // 任务栏（0.24.0）/ 剪贴板（0.35.0）：每页至多一个（dedupKey 哨兵）+ caps 门控
-                val taskbarPlaced = (CanvasWidget.TYPE_TASKBAR to 0L) in placedKeys
-                val taskbarStatus = when {
-                    atLimit -> "已达上限"
-                    taskbarPlaced -> "已放置"
-                    !caps.taskbar -> "PC 不支持"
-                    else -> null
-                }
-                val clipboardPlaced = (CanvasWidget.TYPE_CLIPBOARD to 0L) in placedKeys
-                val clipboardStatus = when {
-                    atLimit -> "已达上限"
-                    clipboardPlaced -> "已放置"
-                    !caps.clipboardPaste -> "PC 不支持"
-                    else -> null
-                }
-                val folderStatus = when {
-                    atLimit -> "已达上限"
-                    !caps.folder -> "PC 不支持"
-                    else -> null
-                }
-                val tileBoardStatus = when {
-                    atLimit -> "已达上限"
-                    !caps.tiles -> "PC 不支持"
-                    else -> null
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PreviewCard(
                         tag = PICKER_TASKBAR_ROW_TAG,
                         name = "任务栏",
@@ -306,6 +328,8 @@ internal fun AddWidgetPicker(
                                 .height(30.dp),
                         )
                     }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PreviewCard(
                         tag = PICKER_TILE_BOARD_ROW_TAG,
                         name = "磁贴板",

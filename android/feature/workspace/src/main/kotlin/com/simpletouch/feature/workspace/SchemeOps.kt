@@ -15,10 +15,10 @@ package com.simpletouch.feature.workspace
 
 // ---------- 页级组件操作（操作本体：触摸板 + 组件列表） ----------
 
-/** 平移组件（触摸板或画布组件）：位移为画布比例增量，钳制收回画布内。 */
+/** 平移组件（触摸板或画布组件）：位移为画布比例增量，钳制收回画布内；触摸板已移除时原样返回。 */
 fun CanvasPage.moveWidget(id: Long, dxFrac: Float, dyFrac: Float): CanvasPage {
     if (id == WorkspaceGeometry.TOUCHPAD_WIDGET_ID) {
-        val t = touchpad
+        val t = touchpad ?: return this
         return copy(
             touchpad = WorkspaceGeometry.clampTouchpad(
                 t.copy(x = t.x + dxFrac, y = t.y + dyFrac)
@@ -34,13 +34,14 @@ fun CanvasPage.moveWidget(id: Long, dxFrac: Float, dyFrac: Float): CanvasPage {
 
 /**
  * 调整组件尺寸（宽/高可独立配置，0.10.1）：[newW]/[newH] 传 null 表示保持原值，
- * 位置保持左上角，钳制收回画布内。
+ * 位置保持左上角，钳制收回画布内；触摸板已移除时原样返回。
  */
 fun CanvasPage.resizeWidget(id: Long, newW: Float?, newH: Float?): CanvasPage {
     if (id == WorkspaceGeometry.TOUCHPAD_WIDGET_ID) {
-        val w = (newW ?: touchpad.w).coerceIn(WorkspaceGeometry.TOUCHPAD_MIN_W, 1f)
-        val h = (newH ?: touchpad.h).coerceIn(WorkspaceGeometry.TOUCHPAD_MIN_H, 1f)
-        return copy(touchpad = WorkspaceGeometry.clampTouchpad(LayoutRect(touchpad.x, touchpad.y, w, h)))
+        val t = touchpad ?: return this
+        val w = (newW ?: t.w).coerceIn(WorkspaceGeometry.TOUCHPAD_MIN_W, 1f)
+        val h = (newH ?: t.h).coerceIn(WorkspaceGeometry.TOUCHPAD_MIN_H, 1f)
+        return copy(touchpad = WorkspaceGeometry.clampTouchpad(LayoutRect(t.x, t.y, w, h)))
     }
     val target = widgets.firstOrNull { it.id == id } ?: return this
     val (minW, minH) = WorkspaceGeometry.minSizeFor(target)
@@ -79,6 +80,13 @@ fun CanvasPage.withShape(id: Long, shape: String): CanvasPage = copy(
             else -> it
         }
     }
+)
+
+/** 切换剪贴板组件初始表（0=PC / 1=安卓）。 */
+fun CanvasPage.withClipboardTable(id: Long, table: Int): CanvasPage = copy(
+    widgets = widgets.map {
+        if (it.id == id && it is Clipboard) it.copy(table = table.coerceIn(0, 1)) else it
+    },
 )
 
 /**
@@ -173,10 +181,23 @@ fun CanvasPage.withIcon(id: Long, icon: ResourceRef?): CanvasPage = copy(
     widgets = widgets.map { if (it.id == id && it is Action) it.copy(icon = icon) else it }
 )
 
-/** 删除组件（触摸板不可删——调用方以 id 守卫）。 */
-fun CanvasPage.withoutWidget(id: Long): CanvasPage = copy(
-    widgets = widgets.filterNot { it.id == id }
-)
+/**
+ * 删除组件；[WorkspaceGeometry.TOUCHPAD_WIDGET_ID] = 移除该页触摸板（touchpad=null，
+ * 之后可经 [withTouchpad] 恢复），其余 id 过滤组件列表。
+ */
+fun CanvasPage.withoutWidget(id: Long): CanvasPage =
+    if (id == WorkspaceGeometry.TOUCHPAD_WIDGET_ID) {
+        copy(touchpad = null)
+    } else {
+        copy(widgets = widgets.filterNot { it.id == id })
+    }
+
+/**
+ * 放置/恢复触摸板（触摸板可移除后的反向操作）：仅在当前页无触摸板时生效，已存在则
+ * 原样返回（防误改既有矩形）；几何经 [WorkspaceGeometry.clampTouchpad] 钳制。
+ */
+fun CanvasPage.withTouchpad(rect: LayoutRect): CanvasPage =
+    if (touchpad != null) this else copy(touchpad = WorkspaceGeometry.clampTouchpad(rect))
 
 /** 添加组件（追加到列表尾=最上层）。 */
 fun CanvasPage.withAddedWidget(widget: CanvasWidget): CanvasPage = copy(
@@ -206,9 +227,17 @@ fun LayoutScheme.moveWidget(pageIndex: Int, id: Long, dxFrac: Float, dyFrac: Flo
 fun LayoutScheme.resizeWidget(pageIndex: Int, id: Long, newW: Float?, newH: Float?): LayoutScheme =
     updatePage(pageIndex) { it.resizeWidget(id, newW, newH) }
 
+/** 放置/恢复触摸板（页内；已存在则原样保留）。 */
+fun LayoutScheme.withTouchpad(pageIndex: Int, rect: LayoutRect): LayoutScheme =
+    updatePage(pageIndex) { it.withTouchpad(rect) }
+
 /** 切换组件形状（页内）。 */
 fun LayoutScheme.withShape(pageIndex: Int, id: Long, shape: String): LayoutScheme =
     updatePage(pageIndex) { it.withShape(id, shape) }
+
+/** 切换剪贴板组件初始表（页内）。 */
+fun LayoutScheme.withClipboardTable(pageIndex: Int, id: Long, table: Int): LayoutScheme =
+    updatePage(pageIndex) { it.withClipboardTable(id, table) }
 
 /** 更换点按组件绑定（页内）。 */
 fun LayoutScheme.withTrigger(pageIndex: Int, id: Long, trigger: HotkeyBinding): LayoutScheme =
@@ -260,7 +289,7 @@ fun LayoutScheme.withVibration(pageIndex: Int, id: Long, vibration: ResourceRef?
 fun LayoutScheme.withIcon(pageIndex: Int, id: Long, icon: ResourceRef?): LayoutScheme =
     updatePage(pageIndex) { it.withIcon(id, icon) }
 
-/** 删除组件（页内；触摸板不可删——调用方以 id 守卫）。 */
+/** 删除组件（页内；触摸板 id=移除该页触摸板，其余=过滤组件列表）。 */
 fun LayoutScheme.withoutWidget(pageIndex: Int, id: Long): LayoutScheme =
     updatePage(pageIndex) { it.withoutWidget(id) }
 
@@ -275,8 +304,9 @@ fun LayoutScheme.findWidget(id: Long): CanvasWidget? = pages.firstNotNullOfOrNul
 fun LayoutScheme.indexOfWidget(id: Long): Int = pages.indexOfFirst { it.findWidget(id) != null }
 
 /**
- * 添加页（0.27.0）：在 [at] 下标后插入新页，新页触摸板复制 pages[at] 的矩形（跨页触摸板
- * 位置连续性）+空组件；到 [WorkspaceGeometry.MAX_PAGES] 上限返回原方案。
+ * 添加页（0.27.0）：在 [at] 下标后插入新页，新页触摸板原样复制 pages[at] 的矩形
+ * （跨页触摸板位置连续性；已移除=新页同样无触摸板）+空组件；到
+ * [WorkspaceGeometry.MAX_PAGES] 上限返回原方案。
  */
 fun LayoutScheme.withPageAdded(at: Int): LayoutScheme {
     if (pages.size >= WorkspaceGeometry.MAX_PAGES) return this

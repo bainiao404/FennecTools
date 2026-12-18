@@ -9,6 +9,7 @@ import com.simpletouch.feature.messages.ChatController
 import com.simpletouch.feature.workspace.FolderController
 import com.simpletouch.feature.workspace.TileBoardController
 import com.simpletouch.protocol.Capabilities
+import com.simpletouch.protocol.ProtocolConsts
 import com.simpletouch.protocol.StMessage
 import com.simpletouch.transport.LinkConnection
 
@@ -99,8 +100,21 @@ class SessionPipeline(
 
             override fun registerRoutes(router: SessionFrameRouter) {
                 router.on(
-                    StMessage.ClipboardSet::class, StMessage.ClipboardImage::class,
-                    StMessage.ClipboardPasteAck::class,
+                    StMessage.ClipboardTableSnapshot::class,
+                    StMessage.ClipboardTableDelta::class,
+                    StMessage.ClipboardTableItemRequest::class,
+                    StMessage.ClipboardTableItem::class,
+                    StMessage.ClipboardTableItemAck::class,
+                    StMessage.ClipboardTableOp::class,
+                    StMessage.ClipboardTableResult::class,
+                    StMessage.ClipboardPasteByEntry::class,
+                    StMessage.ClipboardPasteResult::class,
+                    StMessage.ClipboardApplyEntry::class,
+                    StMessage.ClipboardApplyResult::class,
+                    StMessage.ClipboardApplyContent::class,
+                    StMessage.ClipboardContentResult::class,
+                    StMessage.ClipboardTableImport::class,
+                    StMessage.ClipboardTableImportResult::class,
                 ) { _, m -> clipboard.handleFrame(m) }
             }
         },
@@ -188,9 +202,16 @@ class SessionPipeline(
         port.writeLog(
             "HELLO: ${message.name} ver=${message.version} caps=0x${Integer.toHexString(message.caps)}",
         )
+        if (message.version != ProtocolConsts.PROTOCOL_VERSION) {
+            port.writeLog("协议版本不匹配（对端 v${message.version}，本端 v${ProtocolConsts.PROTOCOL_VERSION}）")
+            runCatching { link.send(StMessage.Bye(ProtocolConsts.ByeReason.VERSION_MISMATCH)) }
+            runCatching { link.close() }
+            return
+        }
         chat.setPeer(peerKeyOf(link), message.name)
         val caps = Capabilities.fromMask(message.caps)
         mainHandler.post { port.applyPeerCaps(caps) }
+        clipboard.onSessionAttached(message.caps)
         if (caps.folderSync) sync.onConnected(link.kind)
         if (caps.tiles) tile.onConnected() else tile.onDisconnected()
     }

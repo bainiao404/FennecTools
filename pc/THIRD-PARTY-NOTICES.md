@@ -24,6 +24,19 @@ SimpleTouch Agent (Qt/C++ PC client) dynamically links the following components.
 - AAC-LC encode/decode uses the built-in Windows Media Foundation transforms. No
   third-party codec binaries are redistributed.
 
+## QuickJS-ng — MIT
+
+- Vendored source under `third_party/quickjs` (QuickJS-ng v0.18.0), statically
+  compiled into the negative-one-screen add-on for declarative JavaScript widgets.
+- Includes a hard 16MB heap limit and interrupt-based 150ms execution timeout.
+- License text: `LICENSES/quickjs-ng.txt`.
+
+## miniz — MIT
+
+- Vendored source under `third_party/miniz`, statically compiled into the
+  negative-one-screen add-on for safe ZIP widget-package extraction.
+- License text: `LICENSES/miniz.txt`.
+
 ## doctest
 
 - Test-only, not shipped in the release package (v2.4.11, MIT).

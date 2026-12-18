@@ -32,6 +32,7 @@ bool wait_writer_idle(st::transport::FrameWriter* writer, int timeout_ms) {
 LinkRunner::LinkRunner(st::domain::CoreExecutor& core, st::domain::InjectWorker& injection,
                        const st::domain::HotkeyMap& hotkeys,
                        st::domain::IClipboardPort* clipboard,
+                       st::domain::IClipboardTableLink* clipboard_tables,
                        const st::domain::IGamepad* gamepad,
                        st::domain::ITaskbarPort* taskbar,
                        st::domain::IAudioStreamPort* audio,
@@ -44,6 +45,7 @@ LinkRunner::LinkRunner(st::domain::CoreExecutor& core, st::domain::InjectWorker&
       injection_(injection),
       hotkeys_(hotkeys),
       clipboard_(clipboard),
+      clipboard_tables_(clipboard_tables),
       gamepad_(gamepad),
       taskbar_(taskbar),
       audio_(audio),
@@ -256,6 +258,7 @@ void LinkRunner::createLink() {
     session_ = std::make_unique<st::domain::Session>(core_, *sender_, injection_, &hotkeys_,
                                                      clipboard_, gamepad_, taskbar_, audio_,
                                                      mic_, folder_host_, messages_, tile_host_);
+    session_->setClipboardTableLink(clipboard_tables_);
     const QString peer_key = QStringLiteral("bt:") +
                              (config_.address.isEmpty() ? config_.device_name : config_.address);
     peer_key_ = peer_key;

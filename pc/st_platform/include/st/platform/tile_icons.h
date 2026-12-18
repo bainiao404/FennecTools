@@ -5,7 +5,7 @@
 //   app:<identity>          identity = exe path or "aumid:<AUMID>"
 //   path:<absolute path>    file/folder Shell icon
 //   asset:<file name>       PNG/JPG under <config>/tile-assets/ (URL favicon/custom)
-//   builtin:<name>:<#RRGGBB>placeholder glyph rendered locally
+//   builtin:<name>:<#RRGGBB>neutral glyph rendered locally (no text placeholder)
 //   url:<url>               builtin link fallback unless an asset override exists
 #pragma once
 

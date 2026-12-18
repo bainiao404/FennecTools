@@ -161,10 +161,19 @@ fun SettingsScreen(store: SettingsStore) {
                 icon = MiIcons.Clipboard,
                 iconTint = MiTokens.IconClip,
                 title = "PC 剪贴板同步",
-                subtitle = if (store.clipboardEnabled) "开：PC 复制的文本/图片自动同步到「剪贴板」页"
-                else "关：忽略 PC 推送（不占链路、不写历史）",
+                subtitle = if (store.clipboardEnabled) "开：PC 表快照/增量同步到「剪贴板」页"
+                else "关：忽略 PC 表镜像（安卓表仍可本地使用）",
                 checked = store.clipboardEnabled,
                 onCheckedChange = { store.updateClipboardEnabled(it) },
+            )
+            SwitchSettingRow(
+                icon = MiIcons.Clipboard,
+                iconTint = MiTokens.IconClip,
+                title = "本机剪贴板采集",
+                subtitle = if (store.clipboardLocalCaptureEnabled) "开：仅前台记录安卓复制的文本/图片"
+                else "关：安卓表不再记录本机复制",
+                checked = store.clipboardLocalCaptureEnabled,
+                onCheckedChange = { store.updateClipboardLocalCaptureEnabled(it) },
             )
         }
 

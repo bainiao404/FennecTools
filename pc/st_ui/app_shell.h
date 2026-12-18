@@ -4,6 +4,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QJsonObject>
 #include <QObject>
 #include <QString>
 
@@ -11,6 +12,14 @@
 
 namespace st::host {
 class AppController;
+}
+
+namespace st::addon_host {
+class AddonManager;
+}
+
+namespace st::favicon {
+class FaviconService;
 }
 
 namespace st::ui {
@@ -40,15 +49,23 @@ public:
     [[nodiscard]] GateWindow* window() const { return window_.get(); }
     [[nodiscard]] bool windowOpen() const { return window_ != nullptr; }
     [[nodiscard]] bool trayAvailable() const;
+    [[nodiscard]] st::addon_host::AddonManager* addons() const {
+        return addon_manager_.get();
+    }
+    [[nodiscard]] QJsonObject addonSummary() const;
+    void showAddonSurface(const QString& id);
 
 private:
     void createWindow();
     void handleCloseRequested();
     void saveWindowState();
+    void showPage(const QString& key);
     [[nodiscard]] bool backgroundOnClose() const;
 
     st::host::AppController* controller_ = nullptr;
     std::unique_ptr<GateWindow> window_;
+    std::unique_ptr<st::favicon::FaviconService> favicons_;
+    std::unique_ptr<st::addon_host::AddonManager> addon_manager_;
     TrayHost* tray_ = nullptr;
     QByteArray geometry_;
     int last_page_ = 0;

@@ -30,6 +30,8 @@ internal fun WidgetSheetHost(
     folderRoots: List<FolderRoot> = emptyList(),
     /** PC 磁贴板摘要（0.42.0 磁贴板属性面板绑定选择）。 */
     tileBoards: List<TileBoardSummary> = emptyList(),
+    /** PC 指定默认板 id（0.47：属性面板默认徽标）。 */
+    tileDefaultBoardId: String? = null,
     scheme: LayoutScheme,
     /** 被编辑组件所在页下标（0.27.0 多页：属性面板回写恒作用该页）。 */
     pageIndex: Int,
@@ -50,6 +52,7 @@ internal fun WidgetSheetHost(
                 vibe = vibe,
                 folderRoots = folderRoots,
                 tileBoards = tileBoards,
+                tileDefaultBoardId = tileDefaultBoardId,
                 onDraftChange = onDraftChange,
                 onDismiss = onDismiss,
             )

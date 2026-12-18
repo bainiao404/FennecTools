@@ -39,20 +39,22 @@ LogsPage::LogsPage(LogsPageDeps deps, QWidget* parent)
     : QWidget(parent), deps_(std::move(deps)) {
     setObjectName(QStringLiteral("page-7"));
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(28, 20, 28, 24);
+    layout->setContentsMargins(4, 2, 4, 0);
     layout->setSpacing(14);
 
     auto* columns = new QWidget(this);
     auto* column_layout = new QHBoxLayout(columns);
     column_layout->setContentsMargins(0, 0, 0, 0);
-    column_layout->setSpacing(18);
+    column_layout->setSpacing(0);
     auto* left = new QWidget(columns);
     auto* left_layout = new QVBoxLayout(left);
-    left_layout->setContentsMargins(0, 0, 0, 0);
+    left_layout->setContentsMargins(kCardShadowSide, kCardShadowTop,
+                                     kCardShadowSide, kCardShadowBottom);
     left_layout->setSpacing(0);
     auto* right = new QWidget(columns);
     auto* right_layout = new QVBoxLayout(right);
-    right_layout->setContentsMargins(0, 0, 0, 0);
+    right_layout->setContentsMargins(kCardShadowSide, kCardShadowTop,
+                                      kCardShadowSide, kCardShadowBottom);
     right_layout->setSpacing(18);
 
     auto* log_card = makeCard(columns);

@@ -7,7 +7,6 @@
 #include <QComboBox>
 #include <QDateTime>
 #include <QFrame>
-#include <QGraphicsDropShadowEffect>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -40,34 +39,8 @@ ConnectionPage::ConnectionPage(st::host::ConnectionController* controller, LogCa
       lan_changed_(std::move(lan_changed)) {
     setObjectName(QStringLiteral("page-0"));
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(28, 0, 28, 24);
+    layout->setContentsMargins(4, 2, 4, 0);  // card shadows reserve the rest
     layout->setSpacing(14);
-
-    // Page header (same structure as makePage()).
-    auto* header = new QWidget(this);
-    auto* header_layout = new QHBoxLayout(header);
-    header_layout->setContentsMargins(2, 20, 2, 8);
-    header_layout->setSpacing(16);
-    auto* header_text = new QVBoxLayout();
-    header_text->setSpacing(5);
-    auto* heading = new QLabel(QStringLiteral("连接"), header);
-    heading->setObjectName("pageTitle");
-    heading->setAccessibleName(QStringLiteral("连接"));
-    header_text->addWidget(heading);
-    auto* sub = new QLabel(
-        QStringLiteral("蓝牙 RFCOMM 与局域网 TCP 双通道；自动模式优先局域网，断线自动回退。"),
-        header);
-    sub->setObjectName("pageSubtitle");
-    sub->setWordWrap(true);
-    header_text->addWidget(sub);
-    header_layout->addLayout(header_text, 1);
-    auto* actions = new QWidget(header);
-    actions->setObjectName(QStringLiteral("pageHeaderActions"));
-    auto* action_layout = new QHBoxLayout(actions);
-    action_layout->setContentsMargins(0, 0, 0, 2);
-    action_layout->setSpacing(8);
-    header_layout->addWidget(actions, 0, Qt::AlignBottom);
-    layout->addWidget(header);
 
     auto* scroll = new QScrollArea(this);
     scroll->setObjectName(QStringLiteral("connectionScroll"));
@@ -76,15 +49,17 @@ ConnectionPage::ConnectionPage(st::host::ConnectionController* controller, LogCa
     auto* content = new QWidget(scroll);
     auto* column_layout = new QHBoxLayout(content);
     column_layout->setContentsMargins(0, 0, 0, 0);
-    column_layout->setSpacing(18);
+    column_layout->setSpacing(0);
 
     auto* left = new QWidget(content);
     auto* left_layout = new QVBoxLayout(left);
-    left_layout->setContentsMargins(0, 0, 0, 0);
+    left_layout->setContentsMargins(kCardShadowSide, kCardShadowTop,
+                                     kCardShadowSide, kCardShadowBottom);
     left_layout->setSpacing(18);
     auto* right = new QWidget(content);
     auto* right_layout = new QVBoxLayout(right);
-    right_layout->setContentsMargins(0, 0, 0, 0);
+    right_layout->setContentsMargins(kCardShadowSide, kCardShadowTop,
+                                      kCardShadowSide, kCardShadowBottom);
     right_layout->setSpacing(18);
 
     // Status hero
@@ -328,11 +303,6 @@ ConnectionPage::ConnectionPage(st::host::ConnectionController* controller, LogCa
     lan_addr_box->addWidget(lan_address_label_);
     lan_addr_row->addLayout(lan_addr_box, 1);
     lan_body_layout->addLayout(lan_addr_row);
-    transport_label_ = new QLabel(QStringLiteral("传输: 未连接"), lan_body);
-    transport_label_->setObjectName(QStringLiteral("transportLabel"));
-    transport_label_->setAccessibleName(QStringLiteral("当前传输"));
-    lan_body_layout->addWidget(transport_label_);
-
     auto* stats = new QFrame(lan_body);
     stats->setObjectName(QStringLiteral("lanStats"));
     auto* stats_layout = new QHBoxLayout(stats);
@@ -390,11 +360,6 @@ ConnectionPage::ConnectionPage(st::host::ConnectionController* controller, LogCa
         if (navigate_) navigate_(1);
     });
 
-    auto* lan_hint = new QLabel(
-        QStringLiteral("UDP 47820 发现 · 配对码与设备簿在「设置」页管理"), lan_body);
-    lan_hint->setObjectName(QStringLiteral("hintText"));
-    lan_hint->setWordWrap(true);
-    lan_body_layout->addWidget(lan_hint);
     lan_layout->addWidget(lan_body);
     right_layout->addWidget(lan_card);
 
@@ -449,34 +414,6 @@ ConnectionPage::ConnectionPage(st::host::ConnectionController* controller, LogCa
     }
     right_layout->addWidget(caps);
 
-    // First-pairing tip
-    auto* tip = new QFrame(this);
-    tip->setObjectName(QStringLiteral("tipCard"));
-    auto* tip_shadow = new QGraphicsDropShadowEffect(tip);
-    tip_shadow->setBlurRadius(18);
-    tip_shadow->setOffset(0, 5);
-    tip_shadow->setColor(QColor(52, 130, 255, 22));
-    tip->setGraphicsEffect(tip_shadow);
-    auto* tip_layout = new QHBoxLayout(tip);
-    tip_layout->setContentsMargins(16, 14, 16, 14);
-    tip_layout->setSpacing(12);
-    tip_layout->addWidget(
-        iconLabel(QStringLiteral("info"), QColor(QStringLiteral("#3482FF")), 18),
-        0, Qt::AlignTop);
-    auto* tip_text = new QVBoxLayout();
-    tip_text->setSpacing(3);
-    auto* tip_title = new QLabel(QStringLiteral("首次配对要点"), tip);
-    tip_title->setObjectName(QStringLiteral("rowTitle"));
-    tip_text->addWidget(tip_title);
-    auto* tip_body = new QLabel(
-        QStringLiteral("自定义 RFCOMM 服务需在手机端监听时配对；由手机发起配对，"
-                       "SDP 记录才会进入 Windows 缓存。"),
-        tip);
-    tip_body->setObjectName(QStringLiteral("rowSub"));
-    tip_body->setWordWrap(true);
-    tip_text->addWidget(tip_body);
-    tip_layout->addLayout(tip_text, 1);
-    right_layout->addWidget(tip);
     right_layout->addStretch(1);
 
     column_layout->addWidget(left, 3);
@@ -684,14 +621,6 @@ void ConnectionPage::refreshLan() {
         lan_address_label_->setAccessibleName(QStringLiteral("局域网地址"));
     }
 
-    if (transport_label_ != nullptr) {
-        const QString transport = controller_->activeTransport();
-        const QString text = transport.isEmpty()
-                                 ? QStringLiteral("传输: 未连接")
-                                 : QStringLiteral("传输: %1").arg(transport);
-        transport_label_->setText(text);
-        transport_label_->setAccessibleName(text);
-    }
     if (lan_pair_stat_label_ != nullptr) {
         const QString code = controller_->lanPairCode();
         lan_pair_stat_label_->setText(code.isEmpty() ? QStringLiteral("—") : code);

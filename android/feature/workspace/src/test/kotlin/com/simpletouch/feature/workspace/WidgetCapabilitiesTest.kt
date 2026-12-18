@@ -106,9 +106,9 @@ class WidgetCapabilitiesTest {
     // ---------- isEnabled / label：Clipboard（0.35.0） ----------
 
     @Test
-    fun `剪贴板组件查 clipboardPaste 位_无反馈域`() {
+    fun `剪贴板组件查 clipboardTables 位_无反馈域`() {
         val clipboard = Clipboard(id = 1, rect = rect)
-        assertTrue(WidgetCapabilities.isEnabled(clipboard, caps.copy(clipboardPaste = true), emptyList()))
+        assertTrue(WidgetCapabilities.isEnabled(clipboard, caps.copy(clipboardTables = true), emptyList()))
         assertFalse(WidgetCapabilities.isEnabled(clipboard, caps, emptyList()))
         assertEquals("剪贴板", WidgetCapabilities.label(clipboard, keys))
         // v1 无组件反馈域（0.35.0 D7）

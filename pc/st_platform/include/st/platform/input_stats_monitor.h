@@ -1,15 +1,23 @@
 // Aggregate low-level keyboard/mouse input counters (0.44.0 input stats).
 //
-// Uses WH_KEYBOARD_LL / WH_MOUSE_LL on the installing thread. Counts, per-key press
-// totals and coarse (128x72) virtual-desktop cells are kept for the heatmaps; no
-// text, key sequence, raw coordinates or window titles. Injected events
-// (SimpleTouch's own phone-driven input, automation) are excluded by default.
+// Uses WH_KEYBOARD_LL / WH_MOUSE_LL on a dedicated worker thread with its own
+// message loop. Keeping the hooks off the Qt GUI thread is deliberate: Windows
+// delivers low-level hook callbacks synchronously to the installing thread, so
+// a GUI-thread stall (startup, database, COM, painting) would otherwise freeze
+// system-wide mouse and keyboard input. Counts, per-key press totals and coarse
+// (128x72) virtual-desktop cells are kept for the heatmaps; no text, key
+// sequence, raw coordinates or window titles. Injected events are excluded by
+// default.
 #pragma once
 
 #include <QHash>
 #include <QString>
 
 #include <array>
+#include <atomic>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
 #include <windows.h>
 
 namespace st::platform {
@@ -33,11 +41,12 @@ public:
     InputStatsMonitor(const InputStatsMonitor&) = delete;
     InputStatsMonitor& operator=(const InputStatsMonitor&) = delete;
 
-    // Installs both hooks on the current (message-pumping) thread.
+    // Spawns a dedicated hook thread, installs both hooks there, and waits until
+    // the thread is ready. Never installs a hook on the calling thread.
     bool start(QString* error = nullptr);
     void stop();
     [[nodiscard]] bool running() const {
-        return keyboard_hook_ != nullptr || mouse_hook_ != nullptr;
+        return running_.load(std::memory_order_acquire);
     }
 
     // Disabled hooks keep receiving events but do not count them.
@@ -63,11 +72,28 @@ private:
     void on_keyboard(WPARAM w_param, const KBDLLHOOKSTRUCT& info);
     void on_mouse(WPARAM w_param, const MSLLHOOKSTRUCT& info);
     void reset_counters();
+    void hook_thread_main();
 
-    static InputStatsMonitor* instance_;
+    static std::atomic<InputStatsMonitor*> instance_;
 
+    std::thread hook_thread_;
+    std::atomic<bool> running_{false};
+    std::atomic<bool> stop_requested_{false};
+    std::atomic<DWORD> hook_thread_id_{0};
+
+    // Serializes counter/map access between the hook thread and the GUI thread.
+    mutable std::mutex data_mutex_;
+    // Handshake for start()/hook_thread_main().
+    std::mutex start_mutex_;
+    std::condition_variable start_cv_;
+    bool start_ready_ = false;
+    bool start_ok_ = false;
+    QString start_error_;
+
+    // Owned by the hook thread while running.
     HHOOK keyboard_hook_ = nullptr;
     HHOOK mouse_hook_ = nullptr;
+
     bool enabled_ = true;
     bool include_injected_ = false;
     bool detailed_enabled_ = true;

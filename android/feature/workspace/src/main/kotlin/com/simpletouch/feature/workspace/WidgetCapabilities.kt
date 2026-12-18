@@ -37,7 +37,7 @@ object WidgetCapabilities {
             // 任务栏（0.24.0）：caps bit9 门控（PC 端 shell 枚举能力，静态位）
             is Taskbar -> caps.taskbar
             // 剪贴板（0.35.0）：caps bit12 门控（PC 端可写剪贴板并注入 Ctrl+V，静态位）
-            is Clipboard -> caps.clipboardPaste
+            is Clipboard -> caps.clipboardTables
             // 文件夹（0.36.0）：caps bit14 门控（PC 端目录枚举/ShellExecute/缩略图，静态位）
             is Folder -> caps.folder
             // 磁贴板（0.42.0）：caps bit18 门控（PC 端布局/图标/动作执行，静态位）

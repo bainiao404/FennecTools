@@ -1,6 +1,6 @@
 # SimpleTouch 通信协议规范
 
-> **协议版本 v2.2**（HELLO.ver u16 = 2；0.42.0 起，additive）｜ v2.1 基础上新增画布磁贴板 `TILE_*`(0x79–0x7D)、caps bit18 `TILES`（2026-11-30 修订：TILE_SYNC 文档 v2 = 自由画布网格吸附，无分组；v1 不复用）；`HELLO.ver` 仍为 2，旧 0.41 对端可互连但不具备磁贴能力｜ v2.1：双向文件夹同步 `SYNC_*`(0x68–0x78)、caps bit17 `FOLDER_SYNC`｜ v2.0：消息中心 `MSG_*`(0x60–0x67)，`FILE_*`(0x31–0x35) 退役；caps bit5 改为 `ATTACHMENT`、新增 bit16 `CHAT`｜ **不兼容 v1**：HELLO.ver≠2 → BYE(3) 并断开｜ 定稿：2026-11-30
+> **协议版本 v3.0**（HELLO.ver u16 = 3；0.50.0 起，**不兼容 v2**）｜ v3.0 重写剪贴板家族：`CLIPBOARD_TABLE_*` 0x80–0x8E + caps bit20 `CLIPBOARD_TABLES`，PC 表/安卓表独立、源设备权威、两端完整缓存；旧 `CLIPBOARD_SET/IMAGE/PASTE` 退役｜ `HELLO.ver != 3` → BYE(3) 并断开｜ 定稿：2026-12-08
 > 本文件是协议的**唯一权威来源**。任何变更必须先改本文件与 `test-vectors.json`，再动双端实现（三同步原则）。
 > 双端编解码单测必须加载同一份 `docs/protocol/test-vectors.json`。
 
@@ -173,6 +173,21 @@ mode: 1=令牌认证；2=配对
 | 0x7B | TILE_RESULT | PC→手机 | 19 | 磁贴动作结果回执（v2.2/0.42.0） |
 | 0x7C | TILE_ICON_REQ | 手机→PC | 16 | 请求磁贴图标/图片（v2.2/0.42.0，拉取模式） |
 | 0x7D | TILE_ICON | PC→手机 | ≥21 | 磁贴图标/图片 PNG 分片（v2.2/0.42.0） |
+| 0x80 | CLIPBOARD_TABLE_SNAPSHOT | 源→镜像 | 14+ | 源表元数据快照分页（v3.0，单页≤16 条） |
+| 0x81 | CLIPBOARD_TABLE_DELTA | 源→镜像 | 18+ | 源表增量（ADD/UPDATE/PIN/UNPIN/REMOVE/CLEAR/TRIM/RESET） |
+| 0x82 | CLIPBOARD_TABLE_ITEM_REQ | 镜像→源 | 47 | 按 id/hash 请求条目全文/图片 |
+| 0x83 | CLIPBOARD_TABLE_ITEM | 源→镜像 | 51+ | 条目内容分片（≤4045B/帧） |
+| 0x84 | CLIPBOARD_TABLE_ITEM_ACK | 镜像→源 | 14 | 内容接收结果 |
+| 0x85 | CLIPBOARD_TABLE_OP | 镜像→源 | 14 | 置顶/取消/删除/清空/重拉快照 |
+| 0x86 | CLIPBOARD_TABLE_RESULT | 源→镜像 | 15 | 表操作结果 + revision |
+| 0x87 | CLIPBOARD_PASTE_BY_ENTRY | 手机→PC | 14 | 按 table/id 粘贴到 PC 光标 |
+| 0x88 | CLIPBOARD_PASTE_RESULT | PC→手机 | 14 | 粘贴结果 |
+| 0x89 | CLIPBOARD_APPLY_ENTRY | PC→手机 | 14 | 把条目写入安卓系统剪贴板 |
+| 0x8A | CLIPBOARD_APPLY_RESULT | 手机→PC | 14 | 应用结果 |
+| 0x8B | CLIPBOARD_APPLY_CONTENT | 手机→PC | 10+ | 文本页草稿写 PC 剪贴板（不注入） |
+| 0x8C | CLIPBOARD_CONTENT_RESULT | PC→手机 | 5 | 草稿写入结果 |
+| 0x8D | CLIPBOARD_TABLE_IMPORT | 手机→PC | 50+ | 旧安卓历史一次性导入 PC 表（≤4046B/帧） |
+| 0x8E | CLIPBOARD_TABLE_IMPORT_RESULT | PC→手机 | 13 | 导入结果 + PC 新 id |
 
 ## 4. 载荷字段定义
 
@@ -208,6 +223,7 @@ mode: 1=令牌认证；2=配对
 | 16 | CHAT (0x10000) | 支持文本消息与送达回执（`MSG_TEXT` 0x60 / `MSG_DELIVERED` 0x61 + 会话 UI；v2.0/0.40.0 起；**静态位**） |
 | 17 | FOLDER_SYNC (0x20000) | 支持双向文件夹自动同步（`SYNC_*` 0x68–0x78，v2.1/0.41.0 起；**静态位**——PC 具备同步服务，手机具备 SAF 扫描/写入；是否建立会话由手机 profile 的链路配置决定） |
 | 18 | TILES (0x40000) | 支持画布磁贴板（`TILE_*` 0x79–0x7D，v2.2/0.42.0 起；**静态位**——PC 具备磁贴编辑器/布局与动作执行，手机具备磁贴渲染/图标缓存/动作回发；v2.3 起 bit19 另行门控动态状态） |
+| 20 | CLIPBOARD_TABLES (0x100000) | 支持双剪贴板表（`CLIPBOARD_*` 0x80–0x8E，v3.0 起；**静态位**——双方均具备源表/镜像、快照/增量与内容拉取能力） |
 
 > 以下 §4 各子节中的「兼容」注记描述 **v1.x 内部演进**（当时主版本恒为 1）。自 v2.0 起不再向后兼容：
 > `HELLO.ver != 2` 直接 BYE(3)，旧客户端无法建立会话。
@@ -860,11 +876,50 @@ LAN_INFO_REQ (手机→PC): 空载荷
 `test-vectors.json` 为双端共同验收基准：
 
 ```json
-{ "version": 2, "vectors": [ { "name": "...", "desc": "...", "hex": "1800..." } ] }
+{ "version": 3, "vectors": [ { "name": "...", "desc": "...", "hex": "1800..." } ] }
 ```
 
 - hex 为**完整帧**（含帧头）的十六进制串
 - 双端单测要求：① 解码字段断言正确；② 以相同 seq 重新编码后与向量逐字节一致
 - 局域网 TCP 认证前导：`lan-auth-vectors.json`（令牌/配对 proof、pairKey、AES-GCM 封装）
 - 局域网 UDP 发现：`lan-discovery-vectors.json`（查询/应答/畸形样本）
+- v3.0 已覆盖：CLIPBOARD_TABLE_SNAPSHOT（单页元数据）、TABLE_DELTA ADD、TABLE_ITEM_REQ、TABLE_ITEM FIN 文本、TABLE_OP PIN、PASTE_BY_ENTRY、APPLY_CONTENT
 - 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、CLIPBOARD_IMAGE×4（单帧 FIN / 两帧非 FIN+FIN / ACK 已入库）、CLIPBOARD_PASTE×4（文本单帧 FIN / 文本两帧非 FIN+FIN / 图片 FIN）、CLIPBOARD_PASTE_ACK（已执行）、MSG×10（TEXT 单帧 FIN / 同 id 两帧非 FIN+FIN、DELIVERED 批量、FILE_OFFER chat/folder、FILE_ACCEPT 忙、FILE_DATA、FILE_CANCEL、FILE_RESULT OK）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、MIC×7（REQ 开启/关闭、CFG 48k mono 48kbps asc=1188、DATA、STAT、STOP 失败/端点冲突）、FOLDER×13（SYNC 双 root/空、LIST_REQ、LIST OK/错误、ACTION 打开/下载、RESULT、THUMB_REQ/THUMB、PREVIEW_REQ/图片/文本截断）、TILE×6（SYNC 两片非 FIN+FIN、ACTION、RESULT 失败、ICON_REQ、ICON 单帧 FIN）、PING/PONG、BYE、LAN_INFO×2（监听中/未监听）+ LAN_INFO_REQ
+
+## 8. 双剪贴板表（v3.0）
+
+### 8.1 模型与权威规则
+
+- `TableId`：PC=0，ANDROID=1。两张表**完全独立**：不合并、不跨表去重、各自 revision/id 空间。
+- PC 表只由 PC 写，安卓表只由安卓写；对端只保存完整镜像。
+- 每条：`id:u64`（源设备分配、持久化）、`kind`（1=文本 UTF-8 / 2=图片 PNG）、
+  `flags bit0=PINNED`、`createdAtMs:u64`、`sizeBytes:u32`、`width/height:u16`、
+  `sha256:32B`、`preview`（≤180 UTF-8 字节）。
+- 每表上限：100 条 / 128 MiB / 置顶 20 条；单条文本 ≤512 KiB，图片 PNG ≤4 MiB。
+- 表内按 SHA-256 去重；重复内容保留原 id、刷新时间并移到最新位置。排序为置顶优先、再时间倒序；
+  “当前条目”仍是 created 最新的条目（置顶不改变当前）。
+- 清空/删除只改该表历史，不改系统剪贴板、不动另一张表。
+
+### 8.2 同步流程
+
+1. 握手后双方各发自己**源表**的 `TABLE_SNAPSHOT`（14B 头 + 每条 60B + preview，单页≤16 条），
+   并可用 `TABLE_OP(SYNC_REQ)` 请求对端重发。
+2. 镜像按页累积到完整 total 后整体替换元数据；本地已有同 hash 正文则复用，
+   缺失条目按队列逐条发 `TABLE_ITEM_REQ` 补全（一次一个请求）。
+3. 源表每次变更递增 revision 并发送 `TABLE_DELTA`；同一批多帧可共享 revision。
+   镜像发现 revision 跳号（> 本地+1）或收到 TRIM/RESET 时重拉快照。
+4. 镜像端置顶/删除/清空发 `TABLE_OP`，源端执行并回 `TABLE_RESULT`，随后广播 DELTA。
+5. 安卓两个表的行点按都发 `PASTE_BY_ENTRY`（PC 从自己的完整缓存解析并写剪贴板）；
+   文本页草稿发 `APPLY_CONTENT`；PC 要求写入安卓剪贴板发 `APPLY_ENTRY`。
+6. 旧安卓 v1 历史在首次 v3 握手后通过 `TABLE_IMPORT` 导入 PC 表，全部 ACK 后本地改名为 `.migrated`。
+
+### 8.3 结果码
+
+`0 OK / 1 NOT_FOUND / 2 DENIED / 3 BUSY / 4 TOO_LARGE / 5 STALE_REVISION /
+6 UNSUPPORTED / 7 DECODE_FAILED / 8 SUPERSEDED / 9 DISABLED`
+
+### 8.4 门控
+
+- 双方 HELLO 必须声明 caps bit20 `CLIPBOARD_TABLES`；缺失时不建立表同步（旧功能其余不受影响）。
+- 旧 v2 对端 `HELLO.ver=2` → `BYE(3)` 并断开；v3 不再解码/发送旧 CLIPBOARD_SET/IMAGE/PASTE 家族。
+- Android 10+ 仅在 App 前台采集本机剪贴板；后台复制不会进入安卓表。

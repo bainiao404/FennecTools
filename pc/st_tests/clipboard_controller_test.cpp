@@ -1,5 +1,8 @@
 #include "doctest/doctest.h"
 
+#include <QBuffer>
+#include <QCoreApplication>
+#include <QImage>
 #include <QObject>
 #include <QString>
 
@@ -60,4 +63,50 @@ TEST_CASE("clipboard controller: snapshot, settings, history and push routing") 
     controller.setPushNowHandler([&pushes]() { ++pushes; });
     controller.pushNow();
     CHECK(pushes == 1);
+}
+
+TEST_CASE("clipboard controller: image limit, thumbnails and v3 operation records") {
+    st::test::FakeClipboardPort port;
+    st::domain::AgentSettings settings;
+    settings.clipboard_image_enabled = true;
+    settings.clipboard_image_max_kb = 512;
+    st::host::ClipboardController controller(&port, settings, []() { return true; },
+                                             []() {});
+
+    // Over the configured capture limit: the entry is skipped and recorded.
+    const QByteArray oversized(600 * 1024, 'x');
+    port.emitImage(std::string(oversized.constData(), oversized.size()));
+    QCoreApplication::processEvents();
+    CHECK(controller.tableStore().entries(st::host::ClipboardTableId::Pc).isEmpty());
+    REQUIRE(!controller.records().isEmpty());
+    CHECK(controller.records().front().state == QStringLiteral("跳过"));
+    CHECK(controller.records().front().detail.contains(QStringLiteral("512")));
+
+    QImage image(200, 100, QImage::Format_RGB32);
+    image.fill(QColor(QStringLiteral("#3482FF")));
+    QByteArray png;
+    QBuffer buffer(&png);
+    buffer.open(QIODevice::WriteOnly);
+    REQUIRE(image.save(&buffer, "PNG"));
+    port.emitImage(std::string(png.constData(), png.size()));
+    QCoreApplication::processEvents();
+    const auto& entries = controller.tableStore().entries(st::host::ClipboardTableId::Pc);
+    REQUIRE(entries.size() == 1);
+    const auto id = entries.front().id;
+
+    const QByteArray thumb = controller.thumbnailPng(st::host::ClipboardTableId::Pc, id, 64);
+    CHECK(!thumb.isEmpty());
+    CHECK(controller.thumbnailPng(st::host::ClipboardTableId::Pc, id, 64) == thumb);
+
+    const auto before_copy = controller.records().size();
+    CHECK(controller.copyEntryToPc(st::host::ClipboardTableId::Pc, id));
+    CHECK(controller.records().size() == before_copy + 1);
+    CHECK(controller.records().front().state == QStringLiteral("成功"));
+    CHECK(!port.imageWrites().empty());
+
+    CHECK(controller.pinEntry(st::host::ClipboardTableId::Pc, id));
+    CHECK(controller.records().front().state == QStringLiteral("成功"));
+    CHECK(controller.deleteEntry(st::host::ClipboardTableId::Pc, id));
+    CHECK(controller.records().front().state == QStringLiteral("成功"));
+    CHECK(controller.tableStore().entries(st::host::ClipboardTableId::Pc).isEmpty());
 }

@@ -1,4 +1,4 @@
-SimpleTouch Agent 0.44.0 (Qt 6.8.3, protocol v2.2 on this branch)
+SimpleTouch Agent 0.50.0 (Qt 6.8.3, protocol v3.0 dual clipboard tables)
 ================================================================
 
 Portable Windows x64 package. Extract to any folder and run SimpleTouchAgent.exe.

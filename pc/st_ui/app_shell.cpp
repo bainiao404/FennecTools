@@ -8,16 +8,22 @@
 
 #include <QApplication>
 #include <QCoreApplication>
+#include <QDir>
 #include <QEvent>
 #include <QEventLoop>
+#include <QHash>
+#include <QJsonArray>
 #include <QPixmapCache>
 #include <QSettings>
 #include <QTimer>
 
 #include <cstdio>
 
+#include "st/addon_host/addon_manager.h"
+#include "st/favicon/favicon_service.h"
 #include "st/host/app_controller.h"
 #include "st/host/connection_controller.h"
+#include "addon_host_services.h"
 #include "gate_window.h"
 #include "tray_host.h"
 
@@ -54,6 +60,49 @@ void trimWorkingSet() {
 
 AppShell::AppShell(st::host::AppController* controller, QObject* parent)
     : QObject(parent), controller_(controller) {
+    if (controller_ != nullptr) {
+        favicons_ = std::make_unique<st::favicon::FaviconService>(
+            QDir(controller_->configDir()).filePath(QStringLiteral("favicon-cache")));
+        const QString addons_dir =
+            QDir(QCoreApplication::applicationDirPath()).filePath(QStringLiteral("addons"));
+        addon_manager_ = std::make_unique<st::addon_host::AddonManager>(
+            addons_dir, controller_->configDir());
+        addon_manager_->setServicesFactory(
+            [this](const st::addon_host::AddonDescriptor& descriptor) {
+                AddonHostServices::Context context;
+                context.controller = controller_;
+                context.addon_id = descriptor.id;
+                context.favicons = favicons_.get();
+                context.addon_id = descriptor.id;
+                context.data_dir = QDir(controller_->configDir())
+                                       .filePath(QStringLiteral("addons/") + descriptor.id);
+                context.cache_dir =
+                    QDir(context.data_dir).filePath(QStringLiteral("cache"));
+                context.show_main = [this]() { showWindow(); };
+                context.open_page = [this](const QString& page) { showPage(page); };
+                context.open_chat = [this](const QString& peer) {
+                    showWindow();
+                    if (window_ != nullptr) window_->focusChat(peer);
+                };
+                context.start_connection = [this]() { startConnection(); };
+                context.stop_connection = [this]() { stopConnection(); };
+                context.dark_theme = []() {
+                    QSettings settings(QSettings::IniFormat, QSettings::UserScope,
+                                       QStringLiteral("SimpleTouch"),
+                                       QStringLiteral("AgentUi"));
+                    return settings.value(QStringLiteral("dark"), false).toBool();
+                };
+                auto services = std::make_unique<AddonHostServices>(context);
+                auto* raw = services.get();
+                st::addon_host::AddonManager::ServicesBundle bundle;
+                bundle.services = std::move(services);
+                bundle.publish = [raw](const QString& event, const QJsonObject& payload) {
+                    raw->publishEvent(event, payload);
+                };
+                return bundle;
+            });
+    }
+
     tray_ = new TrayHost(controller_, this);
     connect(tray_, &TrayHost::showRequested, this, &AppShell::showWindow);
     connect(tray_, &TrayHost::chatRequested, this, [this](const QString& peer_key) {
@@ -64,10 +113,14 @@ AppShell::AppShell(st::host::AppController* controller, QObject* parent)
     connect(tray_, &TrayHost::startRequested, this, &AppShell::startConnection);
     connect(tray_, &TrayHost::stopRequested, this, &AppShell::stopConnection);
     connect(tray_, &TrayHost::quitRequested, this, &AppShell::quit);
-    connect(qApp, &QCoreApplication::aboutToQuit, this, [this]() { quitting_ = true; });
+    connect(qApp, &QCoreApplication::aboutToQuit, this, [this]() {
+        quitting_ = true;
+        if (addon_manager_) addon_manager_->shutdown();
+    });
 }
 
 AppShell::~AppShell() {
+    if (addon_manager_) addon_manager_->shutdown();
     window_.reset();
 }
 
@@ -78,6 +131,7 @@ bool AppShell::trayAvailable() const {
 void AppShell::start(bool background, int initial_page, const QString& theme) {
     pending_page_ = initial_page;
     theme_override_ = theme;
+    if (addon_manager_ != nullptr) addon_manager_->loadEnabled();
     if (background && controller_ != nullptr && trayAvailable()) return;
     if (background && !trayAvailable()) {
         std::printf("shell: tray unavailable; showing the main window instead\n");
@@ -98,9 +152,15 @@ void AppShell::showWindow() {
 }
 
 void AppShell::createWindow() {
-    window_ = std::make_unique<GateWindow>(controller_);
+    window_ = std::make_unique<GateWindow>(controller_, addon_manager_.get());
     connect(window_.get(), &GateWindow::closeRequested, this,
             &AppShell::handleCloseRequested);
+    connect(window_.get(), &GateWindow::themeChanged, this, [this](bool dark) {
+        if (addon_manager_ != nullptr) {
+            addon_manager_->broadcast(QStringLiteral("theme"),
+                                      QJsonObject{{QStringLiteral("dark"), dark}});
+        }
+    });
     connect(window_.get(), &GateWindow::notificationRequested, this,
             [this](const QString& title, const QString& body) {
                 tray_->showMessage(title, body);
@@ -200,8 +260,41 @@ void AppShell::stopConnection() {
     controller_->connectionController()->stopLink();
 }
 
+void AppShell::showPage(const QString& key) {
+    showWindow();
+    if (window_ == nullptr) return;
+    static const QHash<QString, int> pages{
+        {QStringLiteral("connection"), 0}, {QStringLiteral("settings"), 1},
+        {QStringLiteral("messages"), 2},   {QStringLiteral("shared"), 3},
+        {QStringLiteral("clipboard"), 4},  {QStringLiteral("tiles"), 5},
+        {QStringLiteral("screenTime"), 6}, {QStringLiteral("logs"), 7},
+    };
+    window_->showPage(pages.value(key, 0));
+}
+
+QJsonObject AppShell::addonSummary() const {
+    if (addon_manager_ == nullptr) {
+        return QJsonObject{{QStringLiteral("addons"), QJsonArray{}}};
+    }
+    return addon_manager_->summary();
+}
+
+void AppShell::showAddonSurface(const QString& id) {
+    if (addon_manager_ == nullptr) {
+        std::printf("addons: host unavailable\n");
+        std::fflush(stdout);
+        return;
+    }
+    QString error;
+    const bool ok = addon_manager_->showSurface(id, &error);
+    std::printf("addons: show %s -> %s%s\n", id.toUtf8().constData(),
+                ok ? "PASS" : "FAIL", error.isEmpty() ? "" : error.toUtf8().constData());
+    std::fflush(stdout);
+}
+
 void AppShell::quit() {
     quitting_ = true;
+    if (addon_manager_ != nullptr) addon_manager_->shutdown();
     QCoreApplication::quit();
 }
 

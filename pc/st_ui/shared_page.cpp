@@ -29,7 +29,7 @@ SharedPage::SharedPage(st::host::SharedFilesController* controller, QWidget* par
     : QWidget(parent), controller_(controller) {
     setObjectName(QStringLiteral("page-3"));
     auto* layout = new QVBoxLayout(this);
-    layout->setContentsMargins(28, 20, 28, 24);
+    layout->setContentsMargins(4, 2, 4, 0);  // card shadows reserve the rest
     layout->setSpacing(14);
 
     auto* scroll = new QScrollArea(this);
@@ -39,14 +39,16 @@ SharedPage::SharedPage(st::host::SharedFilesController* controller, QWidget* par
     auto* content = new QWidget(scroll);
     auto* columns = new QHBoxLayout(content);
     columns->setContentsMargins(0, 0, 0, 0);
-    columns->setSpacing(18);
+    columns->setSpacing(0);
     auto* left = new QWidget(content);
     auto* left_layout = new QVBoxLayout(left);
-    left_layout->setContentsMargins(0, 0, 0, 0);
+    left_layout->setContentsMargins(kCardShadowSide, kCardShadowTop,
+                                     kCardShadowSide, kCardShadowBottom);
     left_layout->setSpacing(18);
     auto* right = new QWidget(content);
     auto* right_layout = new QVBoxLayout(right);
-    right_layout->setContentsMargins(0, 0, 0, 0);
+    right_layout->setContentsMargins(kCardShadowSide, kCardShadowTop,
+                                      kCardShadowSide, kCardShadowBottom);
     right_layout->setSpacing(18);
     columns->addWidget(left, 3);
     columns->addWidget(right, 2);

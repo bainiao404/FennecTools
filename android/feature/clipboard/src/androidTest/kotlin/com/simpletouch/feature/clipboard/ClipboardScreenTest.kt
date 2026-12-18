@@ -1,16 +1,22 @@
 package com.simpletouch.feature.clipboard
 
+import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import java.io.File
+import java.io.FileOutputStream
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -45,6 +51,8 @@ class ClipboardScreenTest {
         connected: Boolean = true,
         peerPaste: Boolean = true,
         pasting: ClipboardPasting? = null,
+        selectedTable: Int = com.simpletouch.protocol.ProtocolConsts.ClipboardTable.TABLE_ANDROID,
+        tablesReady: Boolean = false,
     ) = ClipboardUiState(
         items = items,
         receiving = receiving,
@@ -54,6 +62,8 @@ class ClipboardScreenTest {
         connected = connected,
         peerPasteSupported = peerPaste,
         pasting = pasting,
+        selectedTable = selectedTable,
+        tablesReady = tablesReady,
     )
 
     @Test
@@ -63,7 +73,7 @@ class ClipboardScreenTest {
         }
         rule.onNodeWithTag(CLIPBOARD_EMPTY_TAG).assertIsDisplayed()
         rule.onNodeWithTag(CLIPBOARD_CLEAR_TAG).assertIsNotEnabled()
-        rule.onNodeWithText("暂无内容\n在 PC 上复制文本或图片即可同步到这里").assertIsDisplayed()
+        rule.onNodeWithText("暂无内容", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -253,5 +263,108 @@ class ClipboardScreenTest {
         }
         rule.onNodeWithText("等待 PC 确认粘贴…").assertIsDisplayed()
         rule.onNodeWithTag(CLIPBOARD_CANCEL_PASTE_TAG).assertDoesNotExist()
+    }
+
+    @Test
+    fun 搜索_过滤条目并支持清除筛选() {
+        rule.setContent {
+            ClipboardScreen(
+                state(items = listOf(textItem(1, "hello clipboard"), textItem(2, "unrelated entry"))),
+                {}, {}, {}, {},
+            )
+        }
+        rule.onNodeWithTag(CLIPBOARD_SEARCH_TAG).performTextInput("hello")
+        rule.waitForIdle()
+        rule.onNodeWithTag(CLIPBOARD_ITEM_TAG_PREFIX + 1).assertIsDisplayed()
+        rule.onNodeWithTag(CLIPBOARD_ITEM_TAG_PREFIX + 2).assertDoesNotExist()
+
+        rule.onNodeWithTag(CLIPBOARD_SEARCH_TAG).performTextInput("zzz")
+        rule.waitForIdle()
+        rule.onNodeWithText("没有匹配的记录").assertIsDisplayed()
+        rule.onNodeWithTag(CLIPBOARD_CLEAR_FILTER_TAG).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(CLIPBOARD_ITEM_TAG_PREFIX + 1).assertIsDisplayed()
+        rule.onNodeWithTag(CLIPBOARD_ITEM_TAG_PREFIX + 2).assertIsDisplayed()
+    }
+
+    @Test
+    fun 置顶筛选_只显示置顶条目() {
+        rule.setContent {
+            ClipboardScreen(
+                state(items = listOf(textItem(1, "normal"), textItem(2, "pinned").copy(pinned = true))),
+                {}, {}, {}, {},
+            )
+        }
+        rule.onNodeWithTag(CLIPBOARD_FILTER_PINNED_TAG).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(CLIPBOARD_ITEM_TAG_PREFIX + 2).assertIsDisplayed()
+        rule.onNodeWithTag(CLIPBOARD_ITEM_TAG_PREFIX + 1).assertDoesNotExist()
+    }
+
+    @Test
+    fun 图片正文未同步_显示同步中文案() {
+        rule.setContent {
+            ClipboardScreen(
+                state(items = listOf(imageItem().copy(contentReady = false))),
+                {}, {}, {}, {},
+            )
+        }
+        rule.onNodeWithText("同步中…", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun 行内更多按钮_打开菜单并删除() {
+        var deleted: ClipboardItem? = null
+        rule.setContent {
+            ClipboardScreen(
+                state(items = listOf(textItem(7))), {}, {}, onDelete = { deleted = it }, {},
+            )
+        }
+        rule.onNodeWithTag(CLIPBOARD_ROW_MENU_TAG_PREFIX + 7).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(CLIPBOARD_MENU_DELETE_TAG_PREFIX + 7).assertIsDisplayed().performClick()
+        assertEquals(7L, deleted?.id)
+    }
+
+    @Test
+    fun 图片缩略图与大图预览可用() {
+        val file = File(
+            InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+            "clipboard-ui-thumb.png",
+        )
+        Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.RED)
+            FileOutputStream(file).use { compress(Bitmap.CompressFormat.PNG, 100, it) }
+        }
+        val item = imageItem().copy(imagePath = file.absolutePath, contentReady = true)
+        rule.setContent {
+            ClipboardScreen(state(items = listOf(item)), {}, {}, {}, {})
+        }
+        rule.waitUntil(3_000) {
+            rule.onAllNodesWithContentDescription("剪贴板图片缩略图")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        rule.onNodeWithTag(CLIPBOARD_ROW_MENU_TAG_PREFIX + 2).performClick()
+        rule.waitForIdle()
+        rule.onNodeWithTag(CLIPBOARD_MENU_VIEW_TAG_PREFIX + 2).assertIsDisplayed().performClick()
+        rule.onNodeWithTag(CLIPBOARD_IMAGE_PREVIEW_TAG).assertIsDisplayed()
+    }
+
+    @Test
+    fun PC表_重新同步按钮回调() {
+        var synced = false
+        rule.setContent {
+            ClipboardScreen(
+                state(
+                    items = listOf(textItem()),
+                    selectedTable = com.simpletouch.protocol.ProtocolConsts.ClipboardTable.TABLE_PC,
+                    tablesReady = true,
+                ),
+                {}, {}, {}, {},
+                onResync = { synced = true },
+            )
+        }
+        rule.onNodeWithTag(CLIPBOARD_RESYNC_TAG).performClick()
+        assertTrue(synced)
     }
 }

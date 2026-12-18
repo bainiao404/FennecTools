@@ -452,17 +452,16 @@ ChatPage::ChatPage(st::host::ChatController* controller, LogCallback log,
     setAcceptDrops(true);
 
     auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(22, 10, 26, 24);
+    root->setContentsMargins(kCardShadowSide, kCardShadowTop, kCardShadowSide,
+                             kCardShadowBottom);
     root->setSpacing(0);
 
     auto* workspace = makeCard(this);
-    workspace->setObjectName(QStringLiteral("msgWorkspace"));
     auto* columns = new QHBoxLayout(workspace);
     columns->setContentsMargins(0, 0, 0, 0);
     columns->setSpacing(0);
     columns->addWidget(buildLeftPanel());
     columns->addWidget(buildChatPanel(), 1);
-    columns->addWidget(buildDetailPanel());
     root->addWidget(workspace, 1);
 
     if (chat_ != nullptr) {
@@ -650,10 +649,8 @@ QWidget* ChatPage::buildChatPanel() {
     search_button->setEnabled(false);
     head_layout->addWidget(search_button);
     files_toggle_ = makeHeadButton(QStringLiteral("folder"),
-                                   QStringLiteral("会话文件与信息"), head);
+                                   QStringLiteral("文件与信息"), head);
     files_toggle_->setObjectName(QStringLiteral("chatFilesToggle"));
-    files_toggle_->setCheckable(true);
-    files_toggle_->setChecked(true);
     head_layout->addWidget(files_toggle_);
     files_toggle_badge_ = new QLabel(head);
     files_toggle_badge_->setObjectName(QStringLiteral("msgHeadBadge"));
@@ -667,9 +664,8 @@ QWidget* ChatPage::buildChatPanel() {
     more_button->setEnabled(false);
     head_layout->addWidget(more_button);
     view_layout->addWidget(head);
-    connect(files_toggle_, &QPushButton::toggled, this, [this](bool checked) {
-        details_open_ = checked;
-        updateDetailVisibility();
+    connect(files_toggle_, &QPushButton::clicked, this, [this]() {
+        showFilesPage(true);
     });
 
     offline_banner_ = new QWidget(chat_view_);
@@ -888,26 +884,38 @@ QWidget* ChatPage::buildChatPanel() {
     empty->addWidget(connect_button, 0, Qt::AlignHCenter);
     empty->addStretch(1);
     chat_stack_->addWidget(chat_empty_);
+    files_page_ = buildFilesPage();
+    chat_stack_->addWidget(files_page_);
     chat_stack_->setCurrentWidget(chat_empty_);
     outer->addWidget(chat_stack_, 1);
     return panel;
 }
 
-QWidget* ChatPage::buildDetailPanel() {
-    auto* panel = new QWidget(this);
-    detail_panel_ = panel;
-    panel->setObjectName(QStringLiteral("msgRight"));
-    panel->setFixedWidth(300);
+QWidget* ChatPage::buildFilesPage() {
+    auto* panel = new QWidget(chat_stack_);
+    panel->setObjectName(QStringLiteral("msgFilesPage"));
     auto* layout = new QVBoxLayout(panel);
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
 
     auto* head = new QWidget(panel);
-    head->setObjectName(QStringLiteral("msgDetailHead"));
-    head->setFixedHeight(46);
+    head->setObjectName(QStringLiteral("msgFilesHead"));
+    head->setFixedHeight(62);
     auto* head_layout = new QHBoxLayout(head);
-    head_layout->setContentsMargins(12, 0, 8, 0);
-    head_layout->setSpacing(2);
+    head_layout->setContentsMargins(12, 0, 16, 0);
+    head_layout->setSpacing(4);
+    auto* back = new QPushButton(head);
+    back->setObjectName(QStringLiteral("chatFilesBack"));
+    back->setIcon(tintedIcon(QStringLiteral("arrow-left"),
+                             QColor(QStringLiteral("#5A5D66"))));
+    back->setIconSize(QSize(17, 17));
+    back->setFixedSize(30, 30);
+    back->setToolTip(QStringLiteral("返回聊天"));
+    back->setAccessibleName(QStringLiteral("返回聊天"));
+    back->setCursor(Qt::PointingHandCursor);
+    connect(back, &QPushButton::clicked, this, [this]() { showFilesPage(false); });
+    head_layout->addWidget(back);
+    head_layout->addSpacing(4);
     file_tab_ = new QPushButton(QStringLiteral("文件"), head);
     file_tab_->setObjectName(QStringLiteral("chatFilesTab"));
     file_tab_->setCheckable(true);
@@ -920,36 +928,21 @@ QWidget* ChatPage::buildDetailPanel() {
     info_tab_->setCursor(Qt::PointingHandCursor);
     head_layout->addWidget(info_tab_);
     head_layout->addStretch(1);
-    auto* collapse = new QPushButton(head);
-    collapse->setObjectName(QStringLiteral("chatDetailCollapse"));
-    collapse->setIcon(tintedIcon(QStringLiteral("chevron-right"),
-                                 QColor(QStringLiteral("#8A8D96"))));
-    collapse->setIconSize(QSize(15, 15));
-    collapse->setFixedSize(28, 28);
-    collapse->setToolTip(QStringLiteral("收起文件栏"));
-    collapse->setAccessibleName(QStringLiteral("收起文件栏"));
-    collapse->setCursor(Qt::PointingHandCursor);
-    connect(collapse, &QPushButton::clicked, this, [this]() {
-        details_open_ = false;
-        files_toggle_->setChecked(false);
-        updateDetailVisibility();
-    });
-    head_layout->addWidget(collapse);
     layout->addWidget(head);
 
     detail_stack_ = new QStackedWidget(panel);
-    auto* files_page = new QWidget(detail_stack_);
-    auto* files_layout = new QVBoxLayout(files_page);
-    files_layout->setContentsMargins(12, 10, 12, 10);
-    files_layout->setSpacing(8);
+    auto* files_view = new QWidget(detail_stack_);
+    auto* files_layout = new QVBoxLayout(files_view);
+    files_layout->setContentsMargins(22, 12, 22, 12);
+    files_layout->setSpacing(10);
     auto* filters = new QHBoxLayout();
     filters->setSpacing(5);
-    auto* file_group = new QButtonGroup(files_page);
+    auto* file_group = new QButtonGroup(files_view);
     file_group->setExclusive(true);
     const QStringList file_names = {QStringLiteral("全部"), QStringLiteral("图片"),
                                     QStringLiteral("文档"), QStringLiteral("其他")};
     for (int i = 0; i < file_names.size(); ++i) {
-        auto* chip = new QPushButton(file_names.at(i), files_page);
+        auto* chip = new QPushButton(file_names.at(i), files_view);
         chip->setObjectName(QStringLiteral("msgFileChip"));
         chip->setCheckable(true);
         chip->setFlat(true);
@@ -964,7 +957,7 @@ QWidget* ChatPage::buildDetailPanel() {
         file_filter_ = id;
         refreshFiles();
     });
-    files_list_ = new QListWidget(files_page);
+    files_list_ = new QListWidget(files_view);
     files_list_->setObjectName(QStringLiteral("chatFilesList"));
     files_list_->setAccessibleName(QStringLiteral("会话文件列表"));
     files_list_->setFrameShape(QFrame::NoFrame);
@@ -979,10 +972,10 @@ QWidget* ChatPage::buildDetailPanel() {
                 }
             });
     files_layout->addWidget(files_list_, 1);
-    auto* dir = new QLabel(QStringLiteral("接收目录由设置页管理"), files_page);
+    auto* dir = new QLabel(QStringLiteral("接收目录由设置页管理"), files_view);
     dir->setObjectName(QStringLiteral("msgDetailFoot"));
     files_layout->addWidget(dir);
-    detail_stack_->addWidget(files_page);
+    detail_stack_->addWidget(files_view);
 
     info_view_ = new QWidget(detail_stack_);
     auto* info_layout = new QVBoxLayout(info_view_);
@@ -1194,13 +1187,11 @@ void ChatPage::selectPeer(const QString& peer_key, const QString& peer_name,
     if (peer_key_.isEmpty()) {
         unread_on_open_ = 0;
         if (chat_stack_ != nullptr) chat_stack_->setCurrentWidget(chat_empty_);
-        if (detail_panel_ != nullptr) detail_panel_->hide();
         updateHeader();
         updateComposerEnabled();
         return;
     }
     if (chat_stack_ != nullptr) chat_stack_->setCurrentWidget(chat_view_);
-    if (detail_panel_ != nullptr && details_open_) detail_panel_->show();
     updateHeader();
     updateComposerEnabled();
     refreshThreadInternal();
@@ -1215,6 +1206,9 @@ void ChatPage::selectPeer(const QString& peer_key, const QString& peer_name,
 
 void ChatPage::maybeMarkSeen() {
     if (marking_seen_ || chat_ == nullptr || peer_key_.isEmpty() || !isVisible()) return;
+    // Only clear unread when the timeline is actually on screen; the files page
+    // shares the pane and does not imply the user has read the new messages.
+    if (chat_stack_ != nullptr && chat_stack_->currentWidget() != chat_view_) return;
     const auto conversations = chat_->conversations();
     for (const auto& conversation : conversations) {
         if (conversation.peer_key == peer_key_ && conversation.unread_count > 0) {
@@ -1264,22 +1258,21 @@ void ChatPage::updateHeader() {
         files_toggle_badge_->setText(files > 0 ? QString::number(files) : QString());
         files_toggle_badge_->setVisible(files > 0);
     }
-    if (files_toggle_ != nullptr) {
-        const QSignalBlocker blocker(files_toggle_);
-        files_toggle_->setChecked(details_open_);
-    }
-    updateDetailVisibility();
-}
-
-void ChatPage::updateDetailVisibility() {
-    if (detail_panel_ == nullptr) return;
-    detail_panel_->setVisible(details_open_ && !peer_key_.isEmpty());
-    if (files_toggle_ != nullptr) {
-        const QSignalBlocker blocker(files_toggle_);
-        files_toggle_->setChecked(details_open_);
-    }
     if (offline_banner_ != nullptr) {
         offline_banner_->setVisible(!link_ready_ && !peer_key_.isEmpty());
+    }
+}
+
+void ChatPage::showFilesPage(bool show) {
+    if (chat_stack_ == nullptr || files_page_ == nullptr) return;
+    if (show && peer_key_.isEmpty()) return;
+    chat_stack_->setCurrentWidget(
+        show ? files_page_ : (peer_key_.isEmpty() ? chat_empty_ : chat_view_));
+    if (show) {
+        refreshFiles();
+        refreshInfo();
+    } else {
+        maybeMarkSeen();
     }
 }
 
@@ -1737,6 +1730,9 @@ void ChatPage::dropEvent(QDropEvent* event) {
     if (event->mimeData()->hasUrls()) {
         for (const QUrl& url : event->mimeData()->urls()) {
             if (url.isLocalFile() && QFileInfo::exists(url.toLocalFile())) {
+                // A drop anywhere on the page targets the composer, so leave the
+                // files page before staging the attachment.
+                showFilesPage(false);
                 setPendingAttachment(url.toLocalFile());
                 event->acceptProposedAction();
                 return;

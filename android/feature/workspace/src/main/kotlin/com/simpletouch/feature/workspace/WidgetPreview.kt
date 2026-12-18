@@ -1,5 +1,6 @@
 package com.simpletouch.feature.workspace
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +18,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -50,6 +53,35 @@ internal fun ButtonPreviewVisual(label: String, modifier: Modifier = Modifier) {
     ) {
         Text(label, style = MaterialTheme.typography.bodyMedium, color = contentColor, maxLines = 1)
     }
+}
+
+/**
+ * 触摸板预览（可移除后经 picker 恢复）：拟物面示意——同画布触摸板色板的机身/描边
+ * + 点阵（不做手势层，纯视觉）。
+ */
+@Composable
+internal fun TouchpadPreviewVisual(modifier: Modifier = Modifier) {
+    val tp = LocalCanvasColors.current.touchpad
+    val shape = RoundedCornerShape(10.dp)
+    Box(
+        modifier = modifier
+            .clip(shape)
+            .background(tp.body)
+            .border(1.dp, tp.border, shape)
+            .drawBehind {
+                val step = 10.dp.toPx()
+                val radius = 0.7.dp.toPx()
+                var y = step
+                while (y < size.height) {
+                    var x = step
+                    while (x < size.width) {
+                        drawCircle(tp.dot, radius, Offset(x, y))
+                        x += step
+                    }
+                    y += step
+                }
+            },
+    )
 }
 
 /** 旋钮预览（静态指针指向左上 -60°，与画布 [KnobWidget] 同源绘制）。 */
@@ -266,7 +298,7 @@ internal fun FolderPreviewVisual(modifier: Modifier = Modifier) {
     }
 }
 
-/** 磁贴板预览（0.42.0）：Win10 式 2×2 彩色磁贴网格，最后一块跨两列示意自由画布摆放。 */
+/** 磁贴板预览（0.42.0/0.47.0）：2×2 彩色磁贴 + 一块 C 混合动态玻璃示意。 */
 @Composable
 internal fun TileBoardPreviewVisual(modifier: Modifier = Modifier) {
     val canvas = LocalCanvasColors.current
@@ -275,7 +307,6 @@ internal fun TileBoardPreviewVisual(modifier: Modifier = Modifier) {
         Color(0xFF0078D4),
         Color(0xFF8764B8),
         Color(0xFF00B294),
-        Color(0xFFFF9F0A),
     )
     Box(
         modifier = modifier
@@ -293,8 +324,66 @@ internal fun TileBoardPreviewVisual(modifier: Modifier = Modifier) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 Box(Modifier.size(13.dp).clip(RoundedCornerShape(2.dp)).background(colors[2]))
-                Box(Modifier.size(13.dp).clip(RoundedCornerShape(2.dp)).background(colors[3]))
+                Box(
+                    Modifier
+                        .size(13.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(canvas.cardHi)
+                        .border(
+                            1.dp,
+                            Color(0x33FFFFFF),
+                            RoundedCornerShape(2.dp),
+                        ),
+                )
             }
+        }
+    }
+}
+
+/** 属性面板板选择缩略图（0.47）：按真实 row/col/span 绘制，颜色与运行态同源。 */
+@Composable
+internal fun TileBoardMiniPreview(summary: TileBoardSummary, modifier: Modifier = Modifier) {
+    val canvas = LocalCanvasColors.current
+    val shape = RoundedCornerShape(6.dp)
+    val columns = summary.columns.coerceIn(2, 6)
+    val rows = summary.previewTiles
+        .maxOfOrNull { it.row + it.spanH }
+        ?.coerceAtLeast(4)
+        ?: 4
+    Canvas(
+        modifier = modifier
+            .clip(shape)
+            .background(canvas.bg)
+            .border(1.dp, canvas.line, shape)
+            .padding(3.dp),
+    ) {
+        val gap = 2.dp.toPx()
+        val cellWidth = (size.width - gap * (columns - 1)) / columns
+        val cellHeight = (size.height - gap * (rows - 1)) / rows
+        if (cellWidth <= 0f || cellHeight <= 0f) return@Canvas
+        for (row in 0 until rows) {
+            for (col in 0 until columns) {
+                drawRoundRect(
+                    color = canvas.line.copy(alpha = 0.07f),
+                    topLeft = Offset(col * (cellWidth + gap), row * (cellHeight + gap)),
+                    size = Size(cellWidth, cellHeight),
+                    cornerRadius = CornerRadius(1.2.dp.toPx()),
+                )
+            }
+        }
+        summary.previewTiles.forEach { tile ->
+            drawRoundRect(
+                color = Color(tile.colorArgb),
+                topLeft = Offset(
+                    tile.col * (cellWidth + gap),
+                    tile.row * (cellHeight + gap),
+                ),
+                size = Size(
+                    cellWidth * tile.spanW + gap * (tile.spanW - 1),
+                    cellHeight * tile.spanH + gap * (tile.spanH - 1),
+                ),
+                cornerRadius = CornerRadius(2.2.dp.toPx()),
+            )
         }
     }
 }

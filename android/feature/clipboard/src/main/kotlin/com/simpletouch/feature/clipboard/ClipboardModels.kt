@@ -17,6 +17,9 @@ data class ClipboardItem(
     val height: Int = 0,
     val byteSize: Int = 0,
     val receivedAtMs: Long = 0L,
+    val table: Int = 0,
+    val pinned: Boolean = false,
+    val contentReady: Boolean = true,
 ) {
     enum class Kind { TEXT, IMAGE }
 
@@ -61,6 +64,8 @@ data class ClipboardUiState(
     val connected: Boolean = false,
     val peerPasteSupported: Boolean = false,
     val pasting: ClipboardPasting? = null,
+    val selectedTable: Int = 0,
+    val tablesReady: Boolean = false,
 )
 
 /** 快捷粘贴发送进度（列表顶部进度条；[totalBytes]==0 表示文本总字节尚未算出）。 */

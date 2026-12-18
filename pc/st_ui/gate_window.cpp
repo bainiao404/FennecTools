@@ -4,11 +4,11 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#include <dwmapi.h>
 
 #include <QCloseEvent>
 #include <QColor>
 #include <QFrame>
-#include <QGridLayout>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -78,7 +78,7 @@ QLabel#navMessageBadge { background: #FF3B30; color: #FFFFFF; border-radius: 8px
 #titleBarSep { background: #ECEDF2; border: none; }
 QLabel#groupTitle { font-size: 13px; font-weight: 600; color: #5A5D66;
                     padding: 0 8px 8px; }
-QWidget[segmented="true"] { background: #F1F3F7; border-radius: 18px; }
+QWidget[segmented="true"] { background: #F1F3F7; border-radius: 17px; }
 QPushButton#segItem { background: transparent; color: #5A5D66;
                       border-radius: 14px; padding: 7px 14px;
                       font-size: 12px; font-weight: 600; }
@@ -88,17 +88,11 @@ QPushButton#segItem:disabled { color: #B8BCC5; }
 QFrame#heroCard { background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
                    stop:0 #FFFFFF, stop:0.62 #FFFFFF, stop:1 #EAF3FF);
                   border: none; border-radius: 20px; }
-QFrame#roadmapNote { background: #EAF2FF; border: none; border-radius: 20px; }
-#roadmapItemTitle { font-size: 15px; font-weight: 600; color: #17181C; }
-#roadmapBullets { font-size: 11px; color: #8A8D96; line-height: 150%; }
 QFrame#card { background: #FFFFFF; border: none; border-radius: 20px; }
-QFrame#card QLabel { background: transparent; }
-QFrame#tipCard { background: #EAF2FF; border: none; border-radius: 20px; }
-#transportLabel, #lanAddressLabel { color: #5A5D66; font-size: 11px; }
+#lanAddressLabel { color: #5A5D66; font-size: 11px; }
 #lanStatusLabel { font-size: 11px; font-weight: 600; }
 #pageTitle { font-size: 26px; font-weight: 700; color: #111318; }
 #pageSubtitle { font-size: 13px; color: #777B85; }
-#roadmapLabel { font-size: 12px; color: #777B85; }
 #sectionTitle { font-size: 17px; font-weight: 600; color: #17181C; }
 #rowTitle { font-size: 14px; font-weight: 500; color: #17181C; }
 #rowSub, #screenTimeKeyboardHeatStats, #screenTimePointerHeatStats { font-size: 12px; color: #8A8D96; }
@@ -189,11 +183,6 @@ QPushButton#fileSaveDirButton:hover { background: #EAF2FF; }
 #buildLabel { font-size: 11px; color: #8A8D96; }
 #clipboardStatusLabel { font-size: 11px; color: #5A5D66; }
 #clipboardCurrentLabel { font-size: 12px; color: #17181C; }
-QPushButton#clipboardPushNowButton { background: #3482FF; color: #FFFFFF;
-                                     border: 1px solid #3482FF; border-radius: 16px;
-                                     padding: 8px 16px; font-size: 12px;
-                                     font-weight: 600; }
-QPushButton#clipboardPushNowButton:hover { background: #2574F5; }
 QPushButton#logClearButton, QPushButton#logOpenConfigButton { background: transparent;
                                                               color: #5A5D66;
                                                               border-radius: 9px;
@@ -209,7 +198,6 @@ QPushButton#logChip { background: #F1F3F7; color: #5A5D66; border-radius: 12px;
                       padding: 5px 13px; font-size: 11px; font-weight: 600; }
 QPushButton#logChip:hover:!checked { background: #E7E9EE; color: #17181C; }
 QPushButton#logChip:checked { background: #DCEAFF; color: #3482FF; }
-QFrame#roadmapCard { background: #FFFFFF; border: none; border-radius: 20px; }
 QFrame#clipPreview { background: #F6F7FA; border: none; border-radius: 12px; }
 #diagSummary { background: #F6F7FA; border-radius: 12px; padding: 12px;
                font-family: "Cascadia Mono", "Consolas"; font-size: 11px;
@@ -338,11 +326,8 @@ QPushButton#chatAttach:hover { background: #EAF2FF; color: #3482FF; }
 QPushButton#chatAttach[pressed="true"] { background: #DCEAFF; }
 
 /* ---- 0.46.0 messages workspace ---- */
-QFrame#msgWorkspace { border-radius: 20px; }
-QWidget#msgLeft, QWidget#msgRight { background: #F6F7FA; }
-QWidget#msgLeft { border-top-left-radius: 20px; border-bottom-left-radius: 20px;
-                  border-right: 1px solid #ECEDF2; }
-QWidget#msgRight { border-left: 1px solid #ECEDF2; }
+QWidget#msgLeft { background: #F6F7FA; border-top-left-radius: 20px;
+                  border-bottom-left-radius: 20px; border-right: 1px solid #ECEDF2; }
 #msgTitle { font-size: 19px; font-weight: 700; color: #17181C; }
 #msgUnreadPill { background: #EAF2FF; color: #3482FF; border-radius: 9px;
                  padding: 2px 8px; font-size: 10px; font-weight: 600; }
@@ -366,12 +351,11 @@ QLabel#convPreview[unread="true"] { color: #17181C; font-weight: 600; }
 #msgChatHead { background: transparent; border-bottom: 1px solid #ECEDF2; }
 #msgPeerAvatar { background: #EAF2FF; border-radius: 19px; }
 QPushButton#msgHeadButton, QPushButton#chatSearchButton, QPushButton#chatFilesToggle,
-QPushButton#chatMoreButton, QPushButton#chatDetailCollapse {
+QPushButton#chatMoreButton, QPushButton#chatFilesBack {
     background: transparent; border: none; border-radius: 9px; padding: 0; }
 QPushButton#msgHeadButton:hover, QPushButton#chatSearchButton:hover,
 QPushButton#chatFilesToggle:hover, QPushButton#chatMoreButton:hover,
-QPushButton#chatDetailCollapse:hover { background: #F1F3F7; }
-QPushButton#chatFilesToggle:checked { background: #EAF2FF; }
+QPushButton#chatFilesBack:hover { background: #F1F3F7; }
 QPushButton#msgHeadButton:disabled, QPushButton#chatSearchButton:disabled,
 QPushButton#chatMoreButton:disabled { background: transparent; }
 #msgHeadBadge { background: #3482FF; color: #FFFFFF; border-radius: 7px;
@@ -380,7 +364,8 @@ QPushButton#chatFilesTab, QPushButton#chatInfoTab { background: transparent; col
     border: none; border-bottom: 2px solid transparent; padding: 12px 7px 11px; font-size: 12px; }
 QPushButton#chatFilesTab:checked, QPushButton#chatInfoTab:checked { color: #17181C;
     font-weight: 600; border-bottom: 2px solid #3482FF; }
-QWidget#msgDetailHead { background: #F6F7FA; border-bottom: 1px solid #ECEDF2; }
+#msgFilesHead { background: transparent; border-bottom: 1px solid #ECEDF2; }
+QWidget#msgFilesPage { background: transparent; }
 QListWidget#chatFilesList { background: transparent; border: none; outline: 0; }
 QListWidget#chatFilesList::item { border: none; border-radius: 9px; margin: 1px 0;
                                   background: transparent; }
@@ -477,9 +462,42 @@ QDialog { background: #F3F4F7; }
 QDialog QLabel { color: #17181C; }
 )";
 
+// Kept separate: the combined light-theme sheet is close to MSVC's single string-literal
+// limit (C2026), and the clipboard page's card rows are a self-contained block.
+const char kQssClipboard[] = R"(
+QPushButton#clipboardTableTab { background: transparent; color: #5A5D66;
+                                border-radius: 10px; padding: 4px 9px; font-size: 11px; }
+QPushButton#clipboardTableTab:hover:!checked { background: #F1F3F7; color: #17181C; }
+QPushButton#clipboardTableTab:checked { background: #EAF2FF; color: #3482FF;
+                                        font-weight: 600; }
+QLineEdit#clipboardSearchEdit { padding: 6px 9px; font-size: 12px; }
+QComboBox#clipboardKindFilter { padding: 5px 8px; font-size: 11px; }
+#clipboardFilterCount { font-size: 11px; color: #8A8D96; }
+QListWidget#clipboardEntriesList { background: transparent; border: none; outline: 0; }
+QListWidget#clipboardEntriesList::item { border: none; border-radius: 12px; margin: 1px 0;
+                                         background: transparent; }
+QListWidget#clipboardEntriesList::item:hover { background: #F6F7FA; }
+QListWidget#clipboardEntriesList::item:selected { background: #EAF2FF; }
+QFrame#clipboardHistoryRow { background: transparent; border: none; }
+QLabel#clipboardHistoryThumb { background: #F1F3F7; border-radius: 10px; }
+QLabel#clipboardHistoryPreview { font-size: 13px; font-weight: 600; color: #17181C; }
+QLabel#clipboardHistoryMeta { font-size: 11px; color: #8A8D96; }
+QLabel#clipboardHistoryTag { background: #F1F3F7; color: #5A5D66; border-radius: 8px;
+                             padding: 1px 6px; font-size: 10px; }
+QLabel#clipboardHistoryTagAccent { background: #EAF2FF; color: #3482FF; border-radius: 8px;
+                                    padding: 1px 6px; font-size: 10px; font-weight: 600; }
+QLabel#clipboardEmptyHint { color: #8A8D96; font-size: 12px; }
+QPushButton#clipboardRowMenuButton { background: transparent; border: none;
+                                     border-radius: 6px; color: #8A8D96;
+                                     font-size: 14px; font-weight: 600; }
+QPushButton#clipboardRowMenuButton:hover { background: #EAF2FF; color: #3482FF; }
+QLabel#clipboardImageDialogPreview { background: #F6F7FA; border-radius: 12px; padding: 8px; }
+QDialog#clipboardImageDialog { background: #F3F4F7; }
+)";
+
 QString themeQss(bool dark) {
     QString qss = QString::fromUtf8(kQss) + QString::fromUtf8(kQssChat) +
-                  QString::fromUtf8(kQssScreenTime);
+                  QString::fromUtf8(kQssScreenTime) + QString::fromUtf8(kQssClipboard);
     if (!dark) return qss;
     // Targeted replacements avoid turning white button text or the slider knob dark.
     const std::pair<const char*, const char*> map[] = {
@@ -488,7 +506,6 @@ QString themeQss(bool dark) {
         {"QFrame#tileCard { background: #FFFFFF;", "QFrame#tileCard { background: #1D1F24;"},
         {"QFrame#chatBubbleFile { background: #FFFFFF;", "QFrame#chatBubbleFile { background: #1F2126;"},
         {"QPushButton#secondary { background: #FFFFFF;", "QPushButton#secondary { background: #1D1F24;"},
-        {"QFrame#roadmapCard { background: #FFFFFF;", "QFrame#roadmapCard { background: #1D1F24;"},
         {"QComboBox QAbstractItemView { background: #FFFFFF;", "QComboBox QAbstractItemView { background: #1D1F24;"},
         {"#F3F4F7", "#101114"},
         {"#FAFBFD", "#15161A"},
@@ -534,8 +551,9 @@ short signed_high(LPARAM v) { return static_cast<short>(HIWORD(v)); }
 
 }  // namespace
 
-GateWindow::GateWindow(st::host::AppController* controller, QWidget* parent)
-    : QWidget(parent), controller_(controller) {
+GateWindow::GateWindow(st::host::AppController* controller,
+                       st::addon_host::AddonManager* addons, QWidget* parent)
+    : QWidget(parent), controller_(controller), addons_(addons) {
     setObjectName("gateRoot");
     setWindowTitle(controller_ != nullptr ? QStringLiteral("SimpleTouch Agent")
                                           : QStringLiteral("SimpleTouch Agent — Phase-0 Gate"));
@@ -551,6 +569,7 @@ GateWindow::GateWindow(st::host::AppController* controller, QWidget* parent)
     QTimer::singleShot(0, this, [this]() { updateNavMessageBadge(); });
     QTimer::singleShot(120, this, [this]() { updateNavMessageBadge(); });
     if (screenTimePage_ != nullptr) screenTimePage_->setDarkTheme(darkTheme_);
+    if (tilePage_ != nullptr) tilePage_->setDarkTheme(darkTheme_);
     if (controller_ != nullptr) {
         wireController();
         appendLog(QStringLiteral("Agent 启动"), QStringLiteral("OK"));
@@ -569,6 +588,18 @@ void GateWindow::closeEvent(QCloseEvent* event) {
     // the window immediately and destroys it on the next event-loop turn.
     emit closeRequested();
     QWidget::closeEvent(event);
+}
+
+void GateWindow::showEvent(QShowEvent* event) {
+    QWidget::showEvent(event);
+    // WM_NCCALCSIZE gives the whole window rect to the client, and Windows then treats
+    // the window as shadowless. Extending the DWM frame by one pixel re-enables the
+    // native drop shadow; the painted client area stays pixel-identical.
+    if (shadow_frame_applied_) return;
+    shadow_frame_applied_ = true;
+    MARGINS margins{1, 1, 1, 1};
+    static_cast<void>(
+        DwmExtendFrameIntoClientArea(reinterpret_cast<HWND>(winId()), &margins));
 }
 
 bool GateWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr* result) {
@@ -755,16 +786,14 @@ void GateWindow::buildUi() {
     const QStringList labels = {QStringLiteral("连接"), QStringLiteral("设置"),
                                 QStringLiteral("消息"), QStringLiteral("共享"),
                                 QStringLiteral("剪贴板"), QStringLiteral("磁贴"),
-                                QStringLiteral("时间"), QStringLiteral("日志"),
-                                QStringLiteral("后续功能")};
+                                QStringLiteral("时间"), QStringLiteral("日志")};
     const QStringList iconNames = {QStringLiteral("link"), QStringLiteral("settings"),
                                    QStringLiteral("note"), QStringLiteral("folder-open"),
                                    QStringLiteral("clipboard"), QStringLiteral("grid"),
-                                   QStringLiteral("clock"), QStringLiteral("terminal"),
-                                   QStringLiteral("bolt")};
-    const QColor iconColors[9] = {QColor("#3482FF"), QColor("#8A8D96"), QColor("#00C2B2"),
+                                   QStringLiteral("clock"), QStringLiteral("terminal")};
+    const QColor iconColors[8] = {QColor("#3482FF"), QColor("#8A8D96"), QColor("#00C2B2"),
                                   QColor("#FF9F0A"), QColor("#35C759"), QColor("#3482FF"),
-                                  QColor("#00C2B2"), QColor("#A66BFF"), QColor("#00C2B2")};
+                                  QColor("#00C2B2"), QColor("#A66BFF")};
     for (int i = 0; i < labels.size(); ++i) {
         auto* item = new QListWidgetItem(labels[i], nav_);
         item->setSizeHint(QSize(0, 44));
@@ -810,6 +839,7 @@ void GateWindow::buildUi() {
     {
         settingsPage_ = new SettingsPage(
             controller_ != nullptr ? controller_->settingsController() : nullptr,
+            addons_,
             [this](const QString& event, const QString& result) {
                 appendLog(event, result);
             },
@@ -887,134 +917,6 @@ void GateWindow::buildUi() {
         stack_->addWidget(logsPage_);
     }
 
-    // 8: Roadmap
-    {
-        auto* page = makePage(QStringLiteral("后续功能"), QStringLiteral("0.42.0 之后的候选能力与 GA 前必须闭合的工程项。"), 8, this);
-        auto* layout = qobject_cast<QVBoxLayout*>(page->layout());
-        auto* label = new QLabel(
-            QStringLiteral("0.40.0 已交付消息中心（协议 v2.0）；以下为后续候选，"
-                           "优先级以项目计划为准。"),
-            page);
-        label->setObjectName(QStringLiteral("roadmapLabel"));
-        label->setAccessibleName(QStringLiteral("后续功能说明"));
-        label->setWordWrap(true);
-        label->setProperty("hint", true);
-        layout->addWidget(label);
-
-        struct RoadmapItem {
-            const char* icon;
-            const char* color;
-            const char* title;
-            const char* tag;
-            const char* tone;
-            const char* desc;
-            const char* bullets;
-            const char* footer;
-        };
-        const RoadmapItem items[6] = {
-            {"shield", "#FF3B30", "PC Qt GA 闭环", "阻断项", "tagDanger",
-             "发布门禁还差四项，完成前不宣称 GA。",
-             "QtBluetooth 重连原生句柄增长|8h 浸泡 / 24h fuzz|Authenticode 签名|Win11 干净机冒烟",
-             "m7-report §3"},
-            {"gamepad", "#FF9F0A", "HID 降级模式", "可选", "tagWarn",
-             "无 Agent 的 PC 上提供基础键鼠，演示/借用机器场景。",
-             "BluetoothHidDevice 复合描述符|复用触摸板手势层|与 RFCOMM 会话互斥",
-             "计划 §8.2"},
-            {"file-plus", "#3482FF", "诊断包导出", "候选", "tagAccent",
-             "把配置、版本与最近日志打成 ZIP，方便远程排障。",
-             "日志落盘（滚动上限）|配置快照脱敏|一键生成诊断 ZIP",
-             "M6 遗留"},
-            {"note", "#A66BFF", "消息中心后续", "候选", "tagMuted",
-             "0.40.0 已上线文本/附件/未读；继续补齐长历史体验。",
-             "反向分页加载更早消息|通知点击直达会话|已读回执（可选）",
-             "0.40 后续"},
-            {"clock", "#35C759", "历史持久化", "候选", "tagMuted",
-             "消息已落 SQLite；剪贴板与运行日志仍仅进程内。",
-             "剪贴板历史 JSON 落盘|日志滚动落盘|历史检索/清空",
-             "M6 遗留"},
-            {"router", "#00C2B2", "安全与网络加固", "候选", "tagMuted",
-             "LAN 为明文 TCP；令牌与防火墙仍需补齐。",
-             "令牌 DPAPI 封装|防火墙规则添加/移除|端口冲突检测",
-             "M3 遗留"},
-        };
-        auto* grid = new QWidget(page);
-        auto* grid_layout = new QGridLayout(grid);
-        grid_layout->setContentsMargins(0, 0, 0, 0);
-        grid_layout->setHorizontalSpacing(16);
-        grid_layout->setVerticalSpacing(16);
-        for (int i = 0; i < 6; ++i) {
-            const auto& item = items[i];
-            auto* card = makeCard(grid);
-            auto* card_layout = new QVBoxLayout(card);
-            card_layout->setContentsMargins(17, 17, 17, 15);
-            card_layout->setSpacing(7);
-            auto* top = new QHBoxLayout();
-            top->setSpacing(8);
-            top->addWidget(iconLabel(QString::fromLatin1(item.icon),
-                                     QColor(QString::fromLatin1(item.color)), 24));
-            top->addStretch();
-            top->addWidget(makeTag(QString::fromUtf8(item.tag), item.tone));
-            card_layout->addLayout(top);
-            auto* title = new QLabel(QString::fromUtf8(item.title), card);
-            title->setObjectName(QStringLiteral("roadmapItemTitle"));
-            card_layout->addWidget(title);
-            auto* desc = new QLabel(QString::fromUtf8(item.desc), card);
-            desc->setObjectName(QStringLiteral("rowSub"));
-            desc->setWordWrap(true);
-            desc->setMinimumHeight(36);
-            card_layout->addWidget(desc);
-            const QStringList bullet_lines =
-                QString::fromUtf8(item.bullets).split(QLatin1Char('|'));
-            QString bullets_text;
-            for (const auto& line : bullet_lines) {
-                if (!bullets_text.isEmpty()) bullets_text += QLatin1Char('\n');
-                bullets_text += QStringLiteral("•  ") + line;
-            }
-            auto* bullets = new QLabel(bullets_text, card);
-            bullets->setObjectName(QStringLiteral("roadmapBullets"));
-            bullets->setWordWrap(true);
-            card_layout->addWidget(bullets);
-            auto* foot = new QWidget(card);
-            auto* foot_layout = new QHBoxLayout(foot);
-            foot_layout->setContentsMargins(0, 8, 0, 0);
-            auto* source = new QLabel(QString::fromUtf8(item.footer), foot);
-            source->setObjectName(QStringLiteral("hintText"));
-            foot_layout->addWidget(source, 1);
-            auto* detail = new QLabel(QStringLiteral("详情 →"), foot);
-            detail->setObjectName(QStringLiteral("tagAccent"));
-            foot_layout->addWidget(detail);
-            card_layout->addWidget(foot);
-            card_layout->addStretch(1);
-            grid_layout->addWidget(card, i / 3, i % 3);
-        }
-        layout->addWidget(grid);
-
-        auto* scope_note = new QFrame(page);
-        scope_note->setObjectName(QStringLiteral("roadmapNote"));
-        auto* scope_note_layout = new QHBoxLayout(scope_note);
-        scope_note_layout->setContentsMargins(15, 14, 15, 14);
-        scope_note_layout->setSpacing(11);
-        scope_note_layout->addWidget(iconLabel(QStringLiteral("info"),
-                                         QColor(QStringLiteral("#3482FF")), 18),
-                               0, Qt::AlignTop);
-        auto* scope_note_text = new QVBoxLayout();
-        scope_note_text->setSpacing(3);
-        auto* scope_note_title = new QLabel(QStringLiteral("范围说明"), scope_note);
-        scope_note_title->setObjectName(QStringLiteral("rowTitle"));
-        scope_note_text->addWidget(scope_note_title);
-        auto* scope_note_body = new QLabel(
-            QStringLiteral("本页展示后续候选在 MIUI 视觉体系下的卡片化表达；"
-                           "实际实现与优先级以项目计划为准。"),
-            scope_note);
-        scope_note_body->setObjectName(QStringLiteral("rowSub"));
-        scope_note_body->setWordWrap(true);
-        scope_note_text->addWidget(scope_note_body);
-        scope_note_layout->addLayout(scope_note_text, 1);
-        layout->addWidget(scope_note);
-        layout->addStretch(1);
-        stack_->addWidget(page);
-    }
-
     body->addWidget(stack_, 1);
     root->addLayout(body, 1);
 
@@ -1023,7 +925,7 @@ void GateWindow::buildUi() {
         stack_->setCurrentIndex(row);
         if (controller_ == nullptr) return;
         // 页面顺序：0 连接 / 1 设置 / 2 消息 / 3 共享 / 4 剪贴板 /
-        // 5 磁贴 / 6 时间 / 7 日志 / 8 后续
+        // 5 磁贴 / 6 时间 / 7 日志
         if (row == 2 && chatPage_ != nullptr) chatPage_->refresh();
         if (row == 3 && sharedPage_ != nullptr) sharedPage_->refresh();
         if (row == 4 && clipboardPage_ != nullptr) {
@@ -1267,6 +1169,7 @@ void GateWindow::applyTheme() {
     setStyleSheet(themeQss(darkTheme_));
     refreshWindowIcons();
     if (screenTimePage_ != nullptr) screenTimePage_->setDarkTheme(darkTheme_);
+    if (tilePage_ != nullptr) tilePage_->setDarkTheme(darkTheme_);
     if (connectionPage_ != nullptr) connectionPage_->setDarkTheme(darkTheme_);
     if (themeButton_ != nullptr) {
         themeButton_->setIcon(tintedIcon(darkTheme_ ? QStringLiteral("sun")
@@ -1280,6 +1183,7 @@ void GateWindow::applyTheme() {
     QSettings ui_settings(QSettings::IniFormat, QSettings::UserScope,
                           QStringLiteral("SimpleTouch"), QStringLiteral("AgentUi"));
     ui_settings.setValue(QStringLiteral("dark"), darkTheme_);
+    emit themeChanged(darkTheme_);
 }
 
 void GateWindow::toggleRail() {

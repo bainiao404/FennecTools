@@ -8,12 +8,17 @@
 class QCloseEvent;
 class QLabel;
 class QResizeEvent;
+class QShowEvent;
 class QListWidget;
 class QPushButton;
 class QStackedWidget;
 
 namespace st::host {
 class AppController;
+}
+
+namespace st::addon_host {
+class AddonManager;
 }
 
 namespace st::ui {
@@ -32,6 +37,7 @@ class GateWindow : public QWidget {
 
 public:
     explicit GateWindow(st::host::AppController* controller = nullptr,
+                        st::addon_host::AddonManager* addons = nullptr,
                         QWidget* parent = nullptr);
 
     [[nodiscard]] bool hasController() const noexcept { return controller_ != nullptr; }
@@ -49,11 +55,13 @@ signals:
     // The shell decides whether this becomes background mode or an explicit quit.
     void closeRequested();
     void notificationRequested(const QString& title, const QString& body);
+    void themeChanged(bool dark);
 
 protected:
     bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
     void closeEvent(QCloseEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
 
 private:
     void buildUi();
@@ -69,6 +77,7 @@ private:
     void appendLogLine(const QString& line);
 
     st::host::AppController* controller_ = nullptr;
+    st::addon_host::AddonManager* addons_ = nullptr;
 
     QListWidget* nav_ = nullptr;
     QWidget* rail_ = nullptr;
@@ -91,6 +100,7 @@ private:
     QPushButton* closeButton_ = nullptr;
     bool railCollapsed_ = false;
     bool darkTheme_ = false;
+    bool shadow_frame_applied_ = false;
 };
 
 }  // namespace st::ui

@@ -1,6 +1,7 @@
-// SimpleTouch protocol constants (v2.0). This header is Qt-free and is the single source
-// for st_protocol. v2.0 replaces FILE_* with the MSG_* family; old clients are rejected by
-// the HELLO version check (BYE 3).
+// SimpleTouch protocol constants (v3.0). This header is Qt-free and is the single source
+// for st_protocol. v3.0 retires the CLIPBOARD_SET/IMAGE/PASTE family in favour of the
+// dual clipboard-table family CLIPBOARD_* (0x80-0x8E); old v2 clients are rejected by the
+// HELLO version check (BYE 3).
 #pragma once
 
 #include <cstddef>
@@ -8,12 +9,13 @@
 
 namespace st::protocol {
 
-inline constexpr std::uint16_t kProtocolVersion = 2;
+inline constexpr std::uint16_t kProtocolVersion = 3;
 inline constexpr std::size_t kMaxPayloadSize = 4096;
 inline constexpr std::size_t kFrameHeaderSize = 4;
 
-// Message types (HELLO.ver is always 2). IDs 0x31-0x35 (FILE_*) are retired and must
-// never be reused.
+// Message types (HELLO.ver is always 3). IDs 0x31-0x35 (FILE_*) are retired and must
+// never be reused. 0x50-0x52 are BYE/LAN_INFO/LAN_INFO_REQ, so the v3 clipboard-table
+// family lives at 0x80-0x8E.
 enum class MsgType : std::uint8_t {
     Hello = 0x01,
     Ready = 0x02,
@@ -103,6 +105,24 @@ enum class MsgType : std::uint8_t {
     TileIconReq = 0x7C,
     TileIcon = 0x7D,
 
+    // Dual clipboard tables (v3.0). 0x80-0x8E: 0x7E/0x7F stay reserved; the old
+    // CLIPBOARD_SET/IMAGE/PASTE family above is retired in v3.
+    ClipboardTableSnapshot = 0x80,
+    ClipboardTableDelta = 0x81,
+    ClipboardTableItemReq = 0x82,
+    ClipboardTableItem = 0x83,
+    ClipboardTableItemAck = 0x84,
+    ClipboardTableOp = 0x85,
+    ClipboardTableResult = 0x86,
+    ClipboardPasteByEntry = 0x87,
+    ClipboardPasteResult = 0x88,
+    ClipboardApplyEntry = 0x89,
+    ClipboardApplyResult = 0x8A,
+    ClipboardApplyContent = 0x8B,
+    ClipboardContentResult = 0x8C,
+    ClipboardTableImport = 0x8D,
+    ClipboardTableImportResult = 0x8E,
+
     Unknown = 0xFF,  // synthetic decode fallback; not a wire type
 };
 
@@ -157,6 +177,7 @@ inline constexpr std::uint32_t Lan = 0x8000;
 inline constexpr std::uint32_t Chat = 0x10000;  // MSG_TEXT / MSG_DELIVERED + chat UI
 inline constexpr std::uint32_t FolderSync = 0x20000;  // SYNC_* 0x68-0x78
 inline constexpr std::uint32_t Tiles = 0x40000;       // TILE_* 0x79-0x7D (v2.2)
+inline constexpr std::uint32_t ClipboardTables = 0x100000;  // dual clipboard tables (v3.0)
 }  // namespace caps
 
 // LAN constants (protocol v1.12).
@@ -229,6 +250,95 @@ inline constexpr std::uint8_t Superseded = 4;
 inline constexpr bool is_valid(int value) noexcept { return value >= Ok && value <= Superseded; }
 }  // namespace result
 }  // namespace clipboard_paste
+
+// CLIPBOARD_* dual tables (v3.0 / 0.50.0). Each table is owned by exactly one device:
+// PC table (id 0) by PC, Android table (id 1) by Android. Both ends cache both tables;
+// the mirror never invents or reorders entries.
+namespace clipboard_table {
+inline constexpr std::uint8_t TablePc = 0;
+inline constexpr std::uint8_t TableAndroid = 1;
+inline constexpr std::uint8_t KindText = 1;
+inline constexpr std::uint8_t KindImage = 2;
+
+inline constexpr std::size_t MaxEntries = 100;
+inline constexpr std::size_t MaxEntriesPerSnapshot = 16;
+inline constexpr std::size_t MaxPinned = 20;
+inline constexpr std::size_t MaxPreviewBytes = 180;
+inline constexpr std::uint32_t MaxTextBytes = 512u * 1024u;
+inline constexpr std::uint32_t MaxImageBytes = 4u * 1024u * 1024u;
+inline constexpr std::uint32_t MaxTableBytes = 128u * 1024u * 1024u;
+
+inline constexpr std::uint8_t EntryFlagPinned = 0x01;
+
+inline constexpr std::uint8_t ItemFlagFin = 0x01;
+inline constexpr std::uint8_t ItemFlagError = 0x02;
+inline constexpr std::uint8_t PasteFlagCopyOnly = 0x01;
+inline constexpr std::uint8_t ImportFlagFin = 0x01;
+
+inline constexpr std::size_t SnapshotHeaderBytes = 1 + 8 + 2 + 2 + 1;  // 14
+inline constexpr std::size_t EntryHeaderBytes = 8 + 1 + 1 + 8 + 4 + 2 + 2 + 32 + 2;  // 60
+inline constexpr std::size_t DeltaHeaderBytes = 1 + 8 + 1 + 8;  // 18
+inline constexpr std::size_t ItemHeaderBytes = 4 + 1 + 8 + 1 + 4 + 32 + 1;  // 51
+inline constexpr std::size_t ItemChunkDataBytes = kMaxPayloadSize - ItemHeaderBytes;  // 4045
+inline constexpr std::size_t ImportHeaderBytes = 4 + 1 + 8 + 4 + 32 + 1;  // 50
+inline constexpr std::size_t ImportChunkDataBytes = kMaxPayloadSize - ImportHeaderBytes;  // 4046
+inline constexpr std::size_t ApplyHeaderBytes = 4 + 1 + 4 + 1;  // 10
+inline constexpr std::size_t ApplyChunkDataBytes = kMaxPayloadSize - ApplyHeaderBytes;  // 4086
+
+inline constexpr bool is_valid_table(int value) noexcept {
+    return value == TablePc || value == TableAndroid;
+}
+inline constexpr bool is_valid_kind(int value) noexcept {
+    return value >= KindText && value <= KindImage;
+}
+inline constexpr std::uint32_t max_total_for(std::uint8_t kind) noexcept {
+    return kind == KindText ? MaxTextBytes : MaxImageBytes;
+}
+
+namespace delta_action {
+inline constexpr std::uint8_t Add = 1;
+inline constexpr std::uint8_t Update = 2;
+inline constexpr std::uint8_t Pin = 3;
+inline constexpr std::uint8_t Unpin = 4;
+inline constexpr std::uint8_t Remove = 5;
+inline constexpr std::uint8_t Clear = 6;
+inline constexpr std::uint8_t Trim = 7;
+inline constexpr std::uint8_t Reset = 8;
+inline constexpr bool is_valid(int value) noexcept {
+    return value >= Add && value <= Reset;
+}
+inline constexpr bool has_metadata(int value) noexcept {
+    return value >= Add && value <= Unpin;
+}
+}  // namespace delta_action
+
+namespace op_action {
+inline constexpr std::uint8_t Pin = 1;
+inline constexpr std::uint8_t Unpin = 2;
+inline constexpr std::uint8_t Remove = 3;
+inline constexpr std::uint8_t Clear = 4;
+inline constexpr std::uint8_t SyncReq = 5;
+inline constexpr bool is_valid(int value) noexcept {
+    return value >= Pin && value <= SyncReq;
+}
+}  // namespace op_action
+
+namespace result {
+inline constexpr std::uint8_t Ok = 0;
+inline constexpr std::uint8_t NotFound = 1;
+inline constexpr std::uint8_t Denied = 2;
+inline constexpr std::uint8_t Busy = 3;
+inline constexpr std::uint8_t TooLarge = 4;
+inline constexpr std::uint8_t StaleRevision = 5;
+inline constexpr std::uint8_t Unsupported = 6;
+inline constexpr std::uint8_t DecodeFailed = 7;
+inline constexpr std::uint8_t Superseded = 8;
+inline constexpr std::uint8_t Disabled = 9;
+inline constexpr bool is_valid(int value) noexcept {
+    return value >= Ok && value <= Disabled;
+}
+}  // namespace result
+}  // namespace clipboard_table
 
 // FOLDER_* (v1.11 / 0.36.0).
 namespace folder {

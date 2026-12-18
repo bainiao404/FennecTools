@@ -269,7 +269,7 @@ QString tile_icon_source(const TileItem& tile) {
         return QStringLiteral("path:") + QDir::toNativeSeparators(tile.action.target).toLower();
     }
     if (tile.action.kind == QLatin1String("url")) {
-        return QStringLiteral("builtin:link:#FFFFFF");
+        return QStringLiteral("builtin:link2:#FFFFFF");
     }
     return default_live_icon(tile.live.kind);
 }
@@ -455,6 +455,14 @@ bool TileLayoutStore::save(QString* error) {
     TileLayout next = layout_;
     normalize_tile_layout(next);
     ++next.revision;
+    if (!write(next, error)) return false;
+    layout_ = std::move(next);
+    return true;
+}
+
+bool TileLayoutStore::save_draft(QString* error) {
+    TileLayout next = layout_;
+    normalize_tile_layout(next);
     if (!write(next, error)) return false;
     layout_ = std::move(next);
     return true;

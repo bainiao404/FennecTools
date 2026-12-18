@@ -13,6 +13,18 @@ object DefaultSchemes {
     /** 内置「经典」方案 id。 */
     const val CLASSIC_SCHEME_ID = 2L
 
+    /**
+     * 默认触摸板矩形（底部全宽；横屏 45%、竖屏 40% 高）——出厂方案与触摸板移除后
+     * 经 picker 恢复共用同一几何来源。
+     */
+    fun defaultTouchpadRect(orientation: SchemeOrientation): LayoutRect {
+        val touchpadH = when (orientation) {
+            SchemeOrientation.LANDSCAPE -> 0.45f
+            SchemeOrientation.PORTRAIT -> 0.4f
+        }
+        return LayoutRect(x = 0f, y = 1f - touchpadH, w = 1f, h = touchpadH)
+    }
+
     fun createDefaults(): List<LayoutScheme> = listOf(defaultScheme(), classicScheme())
 
     /** 默认方案：触摸板在底部、横向覆盖全宽，无组件。 */
@@ -20,7 +32,7 @@ object DefaultSchemes {
         id = DEFAULT_SCHEME_ID,
         name = "默认",
         orientation = SchemeOrientation.LANDSCAPE,
-        pages = listOf(CanvasPage(touchpad = LayoutRect(x = 0f, y = 0.55f, w = 1f, h = 0.45f))),
+        pages = listOf(CanvasPage(touchpad = defaultTouchpadRect(SchemeOrientation.LANDSCAPE))),
     )
 
     /**
@@ -52,17 +64,11 @@ object DefaultSchemes {
     /**
      * 新建方案空白模板：触摸板底部全宽（朝向对应默认高度）、无组件。
      */
-    fun blankTemplate(id: Long, name: String, orientation: SchemeOrientation): LayoutScheme {
-        val touchpadH = when (orientation) {
-            SchemeOrientation.LANDSCAPE -> 0.45f
-            SchemeOrientation.PORTRAIT -> 0.4f
-        }
-        val touchpadY = 1f - touchpadH
-        return LayoutScheme(
+    fun blankTemplate(id: Long, name: String, orientation: SchemeOrientation): LayoutScheme =
+        LayoutScheme(
             id = id,
             name = name,
             orientation = orientation,
-            pages = listOf(CanvasPage(touchpad = LayoutRect(x = 0f, y = touchpadY, w = 1f, h = touchpadH))),
+            pages = listOf(CanvasPage(touchpad = defaultTouchpadRect(orientation))),
         )
-    }
 }

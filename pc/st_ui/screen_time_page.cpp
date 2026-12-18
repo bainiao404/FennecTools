@@ -45,6 +45,7 @@
 #include <functional>
 
 #include "st/host/screen_time_controller.h"
+#include "widget_components.h"
 
 namespace st::ui {
 namespace {
@@ -154,6 +155,8 @@ QWidget* make_segmented(QWidget* parent, const QStringList& labels, int current,
                         QVector<QPushButton*>* buttons_out) {
     auto* outer = new QWidget(parent);
     outer->setProperty("segmented", true);
+    outer->setAttribute(Qt::WA_StyledBackground, true);
+    // Height/2 must stay >= the 17px QSS radius, otherwise Qt paints a square track.
     outer->setFixedHeight(34);
     auto* layout = new QHBoxLayout(outer);
     layout->setContentsMargins(3, 3, 3, 3);
@@ -502,25 +505,14 @@ ScreenTimePage::ScreenTimePage(st::host::ScreenTimeController* controller, QWidg
 
 void ScreenTimePage::buildUi() {
     auto* root = new QVBoxLayout(this);
-    root->setContentsMargins(28, 0, 28, 24);
-    root->setSpacing(14);
+    root->setContentsMargins(4, 0, 4, 0);
+    root->setSpacing(4);
 
     auto* header = new QWidget(this);
     auto* header_layout = new QHBoxLayout(header);
-    header_layout->setContentsMargins(2, 20, 2, 8);
+    header_layout->setContentsMargins(26, 20, 26, 0);
     header_layout->setSpacing(16);
-    auto* header_text = new QVBoxLayout();
-    header_text->setSpacing(5);
-    auto* title = new QLabel(QStringLiteral("屏幕时间"), header);
-    title->setObjectName(QStringLiteral("pageTitle"));
-    title->setAccessibleName(QStringLiteral("屏幕时间"));
-    header_text->addWidget(title);
-    auto* subtitle = new QLabel(
-        QStringLiteral("仅统计本机使用情况，数据保存在本地，不上传。"), header);
-    subtitle->setObjectName(QStringLiteral("pageSubtitle"));
-    subtitle->setWordWrap(true);
-    header_text->addWidget(subtitle);
-    header_layout->addLayout(header_text, 1);
+    header_layout->addStretch(1);
 
     auto* actions = new QWidget(header);
     auto* action_layout = new QHBoxLayout(actions);
@@ -556,7 +548,7 @@ void ScreenTimePage::buildUi() {
     scroll->setFrameShape(QFrame::NoFrame);
     auto* content = new QWidget(scroll);
     auto* column = new QVBoxLayout(content);
-    column->setContentsMargins(0, 0, 0, 0);
+    applyCardShadowContentPadding(column);
     column->setSpacing(16);
 
     auto* top = new QHBoxLayout();

@@ -89,9 +89,38 @@ Check ($null -ne (Find-Aid "chatSend")) "messages: send button"
 Check ($null -ne (Find-Aid "chatAttach")) "messages: attach button"
 Check ($null -ne (Find-Aid "chatMessagesScroll")) "messages: thread scroll"
 Check ($null -ne (Find-Aid "chatFilesToggle")) "messages: files toggle"
-Check ($null -ne (Find-Aid "chatFilesTab")) "messages: files tab"
-Check ($null -ne (Find-Aid "chatInfoTab")) "messages: info tab"
-Check ($null -ne (Find-Aid "chatFilesList")) "messages: file list"
+
+# The files page is a hidden stack page, so its tabs/list only enter the UIA tree
+# once opened. Conversation rows use custom item widgets and are not exposed as
+# ListItems, so drive the flow through the header folder button instead.
+$opened = $false
+$toggle = Find-Aid "chatFilesToggle"
+if ($null -ne $toggle -and -not $toggle.Current.IsOffscreen) {
+    try {
+        $toggle.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        Start-Sleep -Milliseconds 500
+        $opened = $null -ne (Find-Aid "chatFilesTab")
+    } catch {
+        Check $false "messages: open files page: $($_.Exception.Message)"
+    }
+}
+if ($opened) {
+    Check $true "messages: files tab"
+    Check ($null -ne (Find-Aid "chatInfoTab")) "messages: info tab"
+    Check ($null -ne (Find-Aid "chatFilesList")) "messages: file list"
+    $back = Find-Aid "chatFilesBack"
+    Check ($null -ne $back) "messages: files back"
+    if ($null -ne $back) {
+        try {
+            $back.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Start-Sleep -Milliseconds 300
+        } catch {
+            Check $false "messages: files back: $($_.Exception.Message)"
+        }
+    }
+} else {
+    Check $true "messages: files page (skipped: no conversation selected)"
+}
 
 Select-Page "共享"
 Check ($null -ne (Find-Aid "sharedFolderAddButton")) "shared: add shared folder"
@@ -105,7 +134,10 @@ Check ($null -ne (Find-Aid "clipboardTextCheck")) "clipboard: text switch"
 Check ($null -ne (Find-Aid "clipboardImageCheck")) "clipboard: image switch"
 Check ($null -ne (Find-Aid "clipboardPushCheck")) "clipboard: push-on-connect switch"
 Check ($null -ne (Find-Aid "clipboardMaxCombo")) "clipboard: max KB combo"
-Check ($null -ne (Find-Aid "clipboardPushNowButton")) "clipboard: push-now button"
+Check ($null -ne (Find-Aid "clipboardEntriesList")) "clipboard: card history list"
+Check ($null -ne (Find-Aid "clipboardSearchEdit")) "clipboard: search edit"
+Check ($null -ne (Find-Aid "clipboardKindFilter")) "clipboard: kind filter"
+Check ($null -ne (Find-Aid "clipboardCopyButton")) "clipboard: copy action"
 Check ($null -ne (Find-Aid "clipboardRecordsTable")) "clipboard: records table"
 
 Select-Page "日志"

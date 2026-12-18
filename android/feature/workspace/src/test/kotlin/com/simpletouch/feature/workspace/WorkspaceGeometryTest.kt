@@ -3,6 +3,7 @@ package com.simpletouch.feature.workspace
 import com.simpletouch.protocol.CustomHotkey
 import com.simpletouch.protocol.HotkeyStep
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -189,9 +190,18 @@ class WorkspaceGeometryTest {
         )
         val scheme = singlePageScheme(touchpad = LayoutRect(0f, 0f, 10f, 10f), widgets = listOf(wild))
         val normalized = WorkspaceGeometry.normalizeScheme(scheme)
-        assertTrue(normalized.pages[0].touchpad.w <= 1f)
+        assertTrue(normalized.pages[0].touchpad!!.w <= 1f)
         assertTrue(normalized.pages[0].widgets[0].rect.w in WorkspaceGeometry.WIDGET_MIN..WorkspaceGeometry.WIDGET_MAX)
         assertTrue(normalized.pages[0].widgets[0].rect.x + normalized.pages[0].widgets[0].rect.w <= 1f)
+    }
+
+    @Test
+    fun `normalizeScheme 触摸板已移除保持为空`() {
+        val scheme = LayoutScheme(
+            id = 10L, name = "t", orientation = SchemeOrientation.LANDSCAPE,
+            pages = listOf(CanvasPage(touchpad = null, widgets = listOf(presetAction(1L, 1)))),
+        )
+        assertNull(WorkspaceGeometry.normalizeScheme(scheme).pages[0].touchpad)
     }
 
     // ---------- filterOrphans ----------

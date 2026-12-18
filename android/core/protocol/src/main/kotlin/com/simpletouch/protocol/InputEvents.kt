@@ -15,8 +15,8 @@ sealed class InputEvent {
     data class ConsumerAction(val presetId: Int) : InputEvent()
     data class TextInput(val text: String) : InputEvent()
 
-    /** 剪贴板同步（手机→PC 方向；PC→手机由会话层接收，不走输入事件）。 */
-    data class ClipboardSet(val text: String) : InputEvent()
+    /** 文本页草稿写 PC 剪贴板（协议 v3 CLIPBOARD_APPLY_CONTENT，不注入 Ctrl+V）。 */
+    data class ClipboardApplyContent(val text: String) : InputEvent()
     data class HotkeyTrigger(val presetId: Int) : InputEvent()
 
     /**
@@ -99,6 +99,7 @@ data class Capabilities(
     val chat: Boolean = false, // v2.0 bit16：文本消息/送达回执（静态位，旧 PC 握手无此位 → 置 0）
     val folderSync: Boolean = false, // v2.1 bit17：双向文件夹同步（静态位，旧 PC 握手无此位 → 置 0）
     val tiles: Boolean = false, // v2.2 bit18：画布磁贴板（静态位，旧 PC 握手无此位 → 置 0）
+    val clipboardTables: Boolean = false, // v3.0 bit20：双剪贴板表（静态位，旧 PC 握手无此位 → 置 0）
 ) {
     fun toMask(): Int {
         var mask = 0
@@ -121,6 +122,7 @@ data class Capabilities(
         if (chat) mask = mask or ProtocolConsts.CapsBits.CHAT
         if (folderSync) mask = mask or ProtocolConsts.CapsBits.FOLDER_SYNC
         if (tiles) mask = mask or ProtocolConsts.CapsBits.TILES
+        if (clipboardTables) mask = mask or ProtocolConsts.CapsBits.CLIPBOARD_TABLES
         return mask
     }
 
@@ -145,6 +147,7 @@ data class Capabilities(
             chat = mask and ProtocolConsts.CapsBits.CHAT != 0,
             folderSync = mask and ProtocolConsts.CapsBits.FOLDER_SYNC != 0,
             tiles = mask and ProtocolConsts.CapsBits.TILES != 0,
+            clipboardTables = mask and ProtocolConsts.CapsBits.CLIPBOARD_TABLES != 0,
         )
     }
 }

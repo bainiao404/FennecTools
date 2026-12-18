@@ -28,8 +28,8 @@ android {
     defaultConfig {
         applicationId = "com.simpletouch.app"
         targetSdk = 35
-        versionCode = 51
-        versionName = "0.42.0" // 画布磁贴板：PC 编辑 Win10 式分组磁贴、TILE_* v2.2 全量同步/图标拉取/动作回执
+        versionCode = 53
+        versionName = "0.48.0" // 协议 v3 双表剪贴板：PC 表/安卓表独立 + 前台采集
     }
 
     signingConfigs {

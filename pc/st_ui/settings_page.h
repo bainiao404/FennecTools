@@ -12,9 +12,14 @@ class QLineEdit;
 class QListWidget;
 class QPushButton;
 class QSpinBox;
+class QVBoxLayout;
 
 namespace st::host {
 class SettingsController;
+}
+
+namespace st::addon_host {
+class AddonManager;
 }
 
 namespace st::ui {
@@ -25,16 +30,20 @@ public:
         std::function<void(const QString& event, const QString& result)>;
     using LanChangedCallback = std::function<void()>;
 
-    explicit SettingsPage(st::host::SettingsController* controller, LogCallback log,
+    explicit SettingsPage(st::host::SettingsController* controller,
+                          st::addon_host::AddonManager* addons, LogCallback log,
                           LanChangedCallback lan_changed, QWidget* parent = nullptr);
 
     // Refresh only the fields owned by this page (connection page handles its own).
     void refreshLan();
+    void refreshAddons();
 
 private:
     void notifyLanChanged();
 
     st::host::SettingsController* controller_ = nullptr;
+    st::addon_host::AddonManager* addons_ = nullptr;
+    QVBoxLayout* addon_rows_layout_ = nullptr;
     LogCallback log_;
     LanChangedCallback lan_changed_;
     QWidget* mode_seg_ = nullptr;

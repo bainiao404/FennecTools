@@ -95,6 +95,28 @@ TEST_SUITE("tile_layout") {
         CHECK(board.tiles[1].action.kind == "url");
     }
 
+    TEST_CASE("draft save writes without bumping published revision") {
+        QTemporaryDir dir;
+        REQUIRE(dir.isValid());
+        const auto path = dir.filePath(QStringLiteral("tiles.json"));
+        st::domain::TileLayoutStore store(path);
+        store.set_layout(sample_layout());
+        QString error;
+        REQUIRE(store.save(&error));
+        CHECK(store.revision() == 1);
+
+        auto draft = store.layout();
+        draft.boards[0].tiles[0].label = "草稿标题";
+        store.set_layout(draft);
+        REQUIRE(store.save_draft(&error));
+        CHECK(store.revision() == 1);
+
+        auto loaded = st::domain::TileLayoutStore::loadOrCreate(path, &error);
+        REQUIRE(loaded.layout().boards.size() == 1);
+        CHECK(loaded.layout().boards[0].tiles[0].label == "草稿标题");
+        CHECK(loaded.revision() == 1);
+    }
+
     TEST_CASE("document carries flat tiles with absolute cells and no action targets") {
         auto layout = sample_layout();
         const auto document = st::domain::build_tile_document(layout);

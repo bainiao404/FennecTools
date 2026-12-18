@@ -78,6 +78,12 @@ class SimpleTouchApp : Application(), MiThemeModeProvider {
         lan.startAutoConnect()
         // 0.30.0：剪贴板总开关由设置注入（关=丢弃 PC 推送，图片回 ACK 4）
         session.clipboard.enabledProvider = { settingsStore.clipboardEnabled }
+        session.clipboard.localCaptureEnabledProvider = {
+            settingsStore.clipboardLocalCaptureEnabled
+        }
+        settingsStore.clipboardSettingsChanged = {
+            session.clipboard.refreshSyncEnabled()
+        }
         // 0.31.0：快捷粘贴结果 Toast（控制器保证回调在主线程；Application context 可在页面外提示）
         session.clipboard.onPasteResult = { ok, message ->
             Toast.makeText(

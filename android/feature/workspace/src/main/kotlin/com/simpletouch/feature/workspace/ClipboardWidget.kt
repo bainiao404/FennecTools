@@ -50,6 +50,7 @@ import com.simpletouch.designsystem.LocalCanvasColors
 import com.simpletouch.designsystem.MiIcon
 import com.simpletouch.designsystem.MiIcons
 import com.simpletouch.designsystem.components.MiDivider
+import com.simpletouch.protocol.ProtocolConsts
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -70,6 +71,11 @@ const val WORKSPACE_CLIPBOARD_CANCEL_TAG = "workspace_clipboard_cancel_paste"
 const val WORKSPACE_CLIPBOARD_MENU_COPY_PREFIX = "workspace_clipboard_menu_copy_"
 const val WORKSPACE_CLIPBOARD_MENU_SAVE_PREFIX = "workspace_clipboard_menu_save_"
 const val WORKSPACE_CLIPBOARD_MENU_DELETE_PREFIX = "workspace_clipboard_menu_delete_"
+const val WORKSPACE_CLIPBOARD_MENU_PIN_PREFIX = "workspace_clipboard_menu_pin_"
+
+/** 表切换 chips testTag。 */
+const val WORKSPACE_CLIPBOARD_TABLE_ANDROID_TAG = "workspace_clipboard_table_android"
+const val WORKSPACE_CLIPBOARD_TABLE_PC_TAG = "workspace_clipboard_table_pc"
 
 /** 表头高度 / 历史行高（组件内紧凑行，弹层 78dp 行的压缩版）。 */
 private val CLIPBOARD_HEADER_HEIGHT = 28.dp
@@ -104,7 +110,8 @@ internal fun ClipboardWidget(
     onDrag: (Offset) -> Unit,
 ) {
     val canvas = LocalCanvasColors.current
-    val active = editing || enabled
+    val active = editing || enabled || port.items.isNotEmpty() || port.pasting != null
+    LaunchedEffect(widget.id, widget.table) { port.selectTable(widget.table) }
 
     Box(
         modifier = Modifier
@@ -123,8 +130,7 @@ internal fun ClipboardWidget(
     ) {
         when {
             editing -> ClipboardEditPlaceholder()
-            !enabled -> ClipboardHint("PC 不支持快捷粘贴")
-            else -> ClipboardInlineList(port = port)
+            else -> ClipboardInlineList(port = port, pasteEnabled = enabled)
         }
     }
 }
@@ -171,7 +177,7 @@ private fun ClipboardHint(text: String) {
 
 /** 内嵌列表主体：表头（条数+粘贴状态）+ 条目 LazyColumn / 空态。 */
 @Composable
-private fun ClipboardInlineList(port: ClipboardPort) {
+private fun ClipboardInlineList(port: ClipboardPort, pasteEnabled: Boolean) {
     val canvas = LocalCanvasColors.current
     val entries = port.items
 
@@ -180,6 +186,8 @@ private fun ClipboardInlineList(port: ClipboardPort) {
         Column(modifier = Modifier.fillMaxSize()) {
             ClipboardHeader(
                 count = entries.size,
+                selectedTable = port.selectedTable,
+                onSelectTable = port::selectTable,
                 pasting = port.pasting,
                 onCancelPaste = port::cancelPaste,
             )
@@ -192,7 +200,11 @@ private fun ClipboardInlineList(port: ClipboardPort) {
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "暂无内容\n在 PC 上复制后自动同步",
+                            text = if (port.selectedTable == ProtocolConsts.ClipboardTable.TABLE_PC) {
+                                "PC 表暂无内容\n在 PC 上复制后自动同步"
+                            } else {
+                                "安卓表暂无内容\n在手机上复制后自动记录"
+                            },
                             color = canvas.textDim,
                             style = MaterialTheme.typography.labelSmall,
                             textAlign = TextAlign.Center,
@@ -202,11 +214,13 @@ private fun ClipboardInlineList(port: ClipboardPort) {
                     ClipboardEntryList(
                         entries = entries,
                         compact = compact,
+                        pasteEnabled = pasteEnabled,
                         thumbnail = port::thumbnail,
                         onPaste = port::paste,
                         onCopyText = port::copyTextToPhone,
                         onSaveImage = port::saveImageToGallery,
                         onDelete = port::delete,
+                        onPin = port::pin,
                     )
                 }
             }
@@ -218,6 +232,8 @@ private fun ClipboardInlineList(port: ClipboardPort) {
 @Composable
 private fun ClipboardHeader(
     count: Int,
+    selectedTable: Int,
+    onSelectTable: (Int) -> Unit,
     pasting: ClipboardPasteInfo?,
     onCancelPaste: () -> Unit,
 ) {
@@ -228,12 +244,42 @@ private fun ClipboardHeader(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "剪贴板 · $count 条",
-                color = canvas.textDim,
+                text = "安卓",
+                color = if (selectedTable == ProtocolConsts.ClipboardTable.TABLE_ANDROID) canvas.accent
+                else canvas.textDim,
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 10.sp,
-                    fontWeight = FontWeight.Medium,
+                    fontWeight = FontWeight.SemiBold,
                 ),
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .clickable {
+                        onSelectTable(ProtocolConsts.ClipboardTable.TABLE_ANDROID)
+                    }
+                    .testTag(WORKSPACE_CLIPBOARD_TABLE_ANDROID_TAG)
+                    .padding(horizontal = 5.dp, vertical = 3.dp),
+            )
+            Text(
+                text = "PC",
+                color = if (selectedTable == ProtocolConsts.ClipboardTable.TABLE_PC) canvas.accent
+                else canvas.textDim,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+                maxLines = 1,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(5.dp))
+                    .clickable { onSelectTable(ProtocolConsts.ClipboardTable.TABLE_PC) }
+                    .testTag(WORKSPACE_CLIPBOARD_TABLE_PC_TAG)
+                    .padding(horizontal = 5.dp, vertical = 3.dp),
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = "· $count 条",
+                color = canvas.textDim,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
@@ -288,17 +334,21 @@ private fun ClipboardHeader(
 private fun ClipboardEntryList(
     entries: List<ClipboardEntry>,
     compact: Boolean,
+    pasteEnabled: Boolean,
     thumbnail: (ClipboardEntry) -> ImageBitmap?,
     onPaste: (Long) -> Unit,
     onCopyText: (Long) -> Unit,
     onSaveImage: (Long) -> Unit,
     onDelete: (Long) -> Unit,
+    onPin: (Long) -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val newestKey = entries.firstOrNull()?.let { "${it.kind.name}_${it.id}" }
+    val latestId = entries.maxByOrNull { it.receivedAtMs }?.id
+    val newestIndex = entries.indexOfFirst { !it.pinned }.coerceAtLeast(0)
+    val newestKey = entries.getOrNull(newestIndex)?.let { "${it.kind.name}_${it.id}" }
     LaunchedEffect(newestKey) {
         if (newestKey != null && listState.firstVisibleItemIndex <= 1) {
-            listState.scrollToItem(0)
+            listState.scrollToItem(newestIndex)
         }
     }
     LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
@@ -312,13 +362,15 @@ private fun ClipboardEntryList(
                 }
                 ClipboardEntryRow(
                     entry = entry,
-                    latest = index == 0,
+                    latest = entry.id == latestId,
                     compact = compact,
+                    pasteEnabled = pasteEnabled,
                     thumbnail = thumbnail,
                     onPaste = { onPaste(entry.id) },
                     onCopyText = { onCopyText(entry.id) },
                     onSaveImage = { onSaveImage(entry.id) },
                     onDelete = { onDelete(entry.id) },
+                    onPin = { onPin(entry.id) },
                 )
             }
         }
@@ -332,11 +384,13 @@ private fun ClipboardEntryRow(
     entry: ClipboardEntry,
     latest: Boolean,
     compact: Boolean,
+    pasteEnabled: Boolean,
     thumbnail: (ClipboardEntry) -> ImageBitmap?,
     onPaste: () -> Unit,
     onCopyText: () -> Unit,
     onSaveImage: () -> Unit,
     onDelete: () -> Unit,
+    onPin: () -> Unit,
 ) {
     var menuOpen by remember(entry.id) { mutableStateOf(false) }
     val canvas = LocalCanvasColors.current
@@ -349,7 +403,7 @@ private fun ClipboardEntryRow(
                 .heightIn(min = CLIPBOARD_ROW_HEIGHT)
                 .clip(RoundedCornerShape(6.dp))
                 .combinedClickable(
-                    onClick = onPaste,
+                    onClick = { if (pasteEnabled) onPaste() },
                     onLongClick = { menuOpen = true },
                 )
                 .testTag(WORKSPACE_CLIPBOARD_ITEM_TAG_PREFIX + entry.id)
@@ -375,7 +429,11 @@ private fun ClipboardEntryRow(
                             ClipboardEntryKind.TEXT ->
                                 "${entry.charCount} 字符 · ${clipboardFormatTime(entry.receivedAtMs)}"
                             ClipboardEntryKind.IMAGE ->
-                                "${entry.byteSize / 1024}KB · ${clipboardFormatTime(entry.receivedAtMs)}"
+                                if (!entry.contentReady) {
+                                    "同步中… · ${clipboardFormatTime(entry.receivedAtMs)}"
+                                } else {
+                                    "${entry.byteSize / 1024}KB · ${clipboardFormatTime(entry.receivedAtMs)}"
+                                }
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                         color = canvas.textDim,
@@ -383,6 +441,18 @@ private fun ClipboardEntryRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            if (entry.pinned) {
+                Spacer(modifier = Modifier.width(5.dp))
+                Text(
+                    text = "置顶",
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(canvas.accent.copy(alpha = 0.10f))
+                        .padding(horizontal = 5.dp, vertical = 2.dp),
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = canvas.textDim,
+                )
             }
             if (latest) {
                 Spacer(modifier = Modifier.width(6.dp))
@@ -411,6 +481,11 @@ private fun ClipboardEntryRow(
                     modifier = Modifier.testTag(WORKSPACE_CLIPBOARD_MENU_SAVE_PREFIX + entry.id),
                 )
             }
+            DropdownMenuItem(
+                text = { Text(if (entry.pinned) "取消置顶" else "置顶") },
+                onClick = { menuOpen = false; onPin() },
+                modifier = Modifier.testTag(WORKSPACE_CLIPBOARD_MENU_PIN_PREFIX + entry.id),
+            )
             DropdownMenuItem(
                 text = { Text("删除") },
                 onClick = { menuOpen = false; onDelete() },

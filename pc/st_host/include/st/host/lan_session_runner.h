@@ -17,6 +17,7 @@
 #include "st/domain/folders/folder_session.h"
 #include "st/domain/inject_worker.h"
 #include "st/domain/ports/i_clipboard_port.h"
+#include "st/domain/ports/i_clipboard_table_link.h"
 #include "st/domain/ports/i_audio_stream_port.h"
 #include "st/domain/ports/i_mic_stream_port.h"
 #include "st/domain/ports/i_gamepad.h"
@@ -46,6 +47,7 @@ public:
     LanSessionRunner(st::domain::CoreExecutor& core, st::domain::InjectWorker& injection,
                      const st::domain::HotkeyMap& hotkeys,
                      st::domain::IClipboardPort* clipboard,
+                     st::domain::IClipboardTableLink* clipboard_tables,
                      const st::domain::IGamepad* gamepad,
                      st::domain::ITaskbarPort* taskbar = nullptr,
                      st::domain::IAudioStreamPort* audio = nullptr,
@@ -114,6 +116,7 @@ private:
     st::domain::InjectWorker& injection_;
     const st::domain::HotkeyMap& hotkeys_;
     st::domain::IClipboardPort* clipboard_;
+    st::domain::IClipboardTableLink* clipboard_tables_;
     const st::domain::IGamepad* gamepad_;
     st::domain::ITaskbarPort* taskbar_;
     st::domain::IAudioStreamPort* audio_;

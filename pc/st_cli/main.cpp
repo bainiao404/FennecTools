@@ -611,7 +611,8 @@ int run_session(const QString& device_name, const QString& address_text, int sec
     });
     clipboard_port->start();
 
-    st::host::LinkRunner runner(core, injection, hotkeys, clipboard_port.get(), gamepad.get());
+    st::host::LinkRunner runner(core, injection, hotkeys, clipboard_port.get(), nullptr,
+                                gamepad.get());
     st::host::LinkConfig config;
     config.device_name = device_name;
     config.address = address_text;

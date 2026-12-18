@@ -1,0 +1,17 @@
+{
+  "apiVersion": 1,
+  "id": "com.example.nativehello",
+  "name": "原生 Hello 组件",
+  "version": "1.0.0",
+  "kind": "native",
+  "provider": "provider.dll",
+  "permissions": [],
+  "widgets": [{
+    "type": "com.example.nativehello.hello",
+    "title": "原生 Hello",
+    "description": "C++ Widget Provider 示例",
+    "category": "自定义",
+    "defaultSize": [2, 2],
+    "sizes": [[2, 2], [4, 2]]
+  }]
+}

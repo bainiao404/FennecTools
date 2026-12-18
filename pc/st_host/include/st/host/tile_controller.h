@@ -48,6 +48,10 @@ public:
     [[nodiscard]] QString tilesPath() const;
     [[nodiscard]] std::uint32_t tileRevision() const;
     bool saveTileLayout(st::domain::TileLayout layout, QString* error = nullptr);
+    // 0.47.0：草稿自动保存（只落盘，不 bump revision、不通知会话）。
+    bool saveTileDraft(st::domain::TileLayout layout, QString* error = nullptr);
+    // 编辑器「在 PC 上试运行」：只执行 PC 当前草稿里的动作，不经过手机链路。
+    [[nodiscard]] std::uint8_t testTileAction(const st::domain::TileAction& action) const;
 
     [[nodiscard]] bool tileIconPreviewAvailable() const;
     void requestTileIconPreview(const QString& icon_id, const QString& source,

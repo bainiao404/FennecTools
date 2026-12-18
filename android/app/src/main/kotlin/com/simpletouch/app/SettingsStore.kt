@@ -59,6 +59,13 @@ class SettingsStore(context: Context) {
     var clipboardEnabled by mutableStateOf(true)
         private set
 
+    /** 安卓本机剪贴板采集（v3，默认开）：仅前台监听并写入安卓表。 */
+    var clipboardLocalCaptureEnabled by mutableStateOf(true)
+        private set
+
+    /** 剪贴板相关开关变更回调（由 Application 注入，用于立即挂/断双表同步）。 */
+    var clipboardSettingsChanged: (() -> Unit)? = null
+
     /**
      * 外观模式（0.32.0 P6，默认跟随系统）：System/Light/Dark。
      * 手动模式优先于系统深色开关；settings.json 缺失/未知值回落 System（v4 可加性，不 bump）。
@@ -126,6 +133,8 @@ class SettingsStore(context: Context) {
                     vibrationIntensity = json.optDouble(KEY_VIBRATION_INTENSITY, 1.0).toFloat().coerceIn(0f, 1f)
                     // 0.30.0：剪贴板同步开关（缺失→默认开，v4 可加性兼容，不 bump 版本）
                     clipboardEnabled = json.optBoolean(KEY_CLIPBOARD_ENABLED, true)
+                    clipboardLocalCaptureEnabled =
+                        json.optBoolean(KEY_CLIPBOARD_LOCAL_CAPTURE_ENABLED, true)
                     // 0.32.0 P6：外观模式（缺失/未知→跟随系统）
                     themeMode = MiThemeMode.fromKey(json.optString(KEY_THEME_MODE, "system"))
                     // 0.37.0：局域网客户端设置（v4 可加性，不 bump 版本）
@@ -163,6 +172,7 @@ class SettingsStore(context: Context) {
         vibrationEnabled = true
         vibrationIntensity = 1f
         clipboardEnabled = true
+        clipboardLocalCaptureEnabled = true
         themeMode = MiThemeMode.System
         lanClientEnabled = true
         lanAutoConnect = true
@@ -215,6 +225,13 @@ class SettingsStore(context: Context) {
     fun updateClipboardEnabled(enabled: Boolean) {
         clipboardEnabled = enabled
         persist()
+        clipboardSettingsChanged?.invoke()
+    }
+
+    fun updateClipboardLocalCaptureEnabled(enabled: Boolean) {
+        clipboardLocalCaptureEnabled = enabled
+        persist()
+        clipboardSettingsChanged?.invoke()
     }
 
     /** 外观模式（0.32.0 P6）：立即重组生效（Compose 状态），异步落盘。 */
@@ -434,6 +451,7 @@ class SettingsStore(context: Context) {
                         put(KEY_VIBRATION_INTENSITY, vibrationIntensity.toDouble())
                         // 0.30.0：剪贴板同步开关（v4 可加性，不 bump 版本）
                         put(KEY_CLIPBOARD_ENABLED, clipboardEnabled)
+                        put(KEY_CLIPBOARD_LOCAL_CAPTURE_ENABLED, clipboardLocalCaptureEnabled)
                         // 0.32.0 P6：外观模式（v4 可加性，不 bump 版本；缺失=跟随系统）
                         put(KEY_THEME_MODE, themeMode.key)
                         // 0.37.0 局域网客户端（v4 可加性，不 bump 版本）
@@ -486,6 +504,7 @@ class SettingsStore(context: Context) {
         const val KEY_VIBRATION_ENABLED = "vibrationEnabled"
         const val KEY_VIBRATION_INTENSITY = "vibrationIntensity"
         const val KEY_CLIPBOARD_ENABLED = "clipboardEnabled"
+        const val KEY_CLIPBOARD_LOCAL_CAPTURE_ENABLED = "clipboardLocalCaptureEnabled"
         const val KEY_THEME_MODE = "themeMode"
         const val KEY_SCHEMES = "schemes"
         const val KEY_LAN_CLIENT_ENABLED = "lanClientEnabled"

@@ -79,7 +79,7 @@ build.bat release --test
 package.bat
 ```
 
-- UI 八页：连接 / 设置 / 消息 / 共享 / 剪贴板 / 磁贴 / 日志 / 后续功能；托盘常驻，单实例。
+- UI 八页：连接 / 设置 / 消息 / 共享 / 剪贴板 / 磁贴 / 时间 / 日志；托盘常驻，单实例。
 - CLI/诊断：`st_agent.exe --ping|--session|--selftest|--probe ...`，完整命令见
   [pc/README.md](pc/README.md)。
 

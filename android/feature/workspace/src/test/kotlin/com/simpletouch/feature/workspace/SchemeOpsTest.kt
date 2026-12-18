@@ -64,12 +64,35 @@ class SchemeOpsTest {
 
     @Test
     fun `resizeWidget 触摸板宽高独立且各用各自范围钳制`() {
-        val t = page().resizeWidget(WorkspaceGeometry.TOUCHPAD_WIDGET_ID, newW = 0.2f, newH = 0.05f).touchpad
+        val t = page().resizeWidget(WorkspaceGeometry.TOUCHPAD_WIDGET_ID, newW = 0.2f, newH = 0.05f).touchpad!!
         assertEquals(WorkspaceGeometry.TOUCHPAD_MIN_W, t.w, 1e-4f)
         assertEquals(WorkspaceGeometry.TOUCHPAD_MIN_H, t.h, 1e-4f)
-        val full = page().resizeWidget(WorkspaceGeometry.TOUCHPAD_WIDGET_ID, newW = 1f, newH = 1f).touchpad
+        val full = page().resizeWidget(WorkspaceGeometry.TOUCHPAD_WIDGET_ID, newW = 1f, newH = 1f).touchpad!!
         assertEquals(1f, full.w, 1e-4f)
         assertEquals(1f, full.h, 1e-4f)
+    }
+
+    @Test
+    fun `withoutWidget 触摸板id移除触摸板_组件保留`() {
+        val removed = page().withoutWidget(WorkspaceGeometry.TOUCHPAD_WIDGET_ID)
+        assertNull(removed.touchpad)
+        assertEquals(1L, removed.findWidget(1L)?.id)
+    }
+
+    @Test
+    fun `触摸板已移除时平移与缩放操作原样返回`() {
+        val removed = page().withoutWidget(WorkspaceGeometry.TOUCHPAD_WIDGET_ID)
+        assertEquals(removed, removed.moveWidget(WorkspaceGeometry.TOUCHPAD_WIDGET_ID, 0.1f, 0.1f))
+        assertEquals(removed, removed.resizeWidget(WorkspaceGeometry.TOUCHPAD_WIDGET_ID, 1f, 1f))
+    }
+
+    @Test
+    fun `withTouchpad 恢复触摸板_已存在则不覆盖`() {
+        val rect = LayoutRect(0f, 0.6f, 1f, 0.4f)
+        val removed = page().withoutWidget(WorkspaceGeometry.TOUCHPAD_WIDGET_ID)
+        assertEquals(WorkspaceGeometry.clampTouchpad(rect), removed.withTouchpad(rect).touchpad)
+        // 已存在（page() 原本有触摸板）→ 保留原矩形
+        assertEquals(page().touchpad, page().withTouchpad(rect).touchpad)
     }
 
     // ---------- 其他操作回归 ----------

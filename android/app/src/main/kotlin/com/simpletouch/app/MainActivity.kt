@@ -43,6 +43,14 @@ class MainActivity : ComponentActivity(), AppHost, PermissionHost {
         super.onResume()
         // 0.33.0：从系统设置授予麦克风权限后返回 App，立即刷新权限门控
         permissions.refreshMicState()
+        // 协议 v3：Android 10+ 仅前台可读剪贴板；进入前台补读一次并挂监听
+        session.clipboard.setForeground(true)
+        session.clipboard.refreshSyncEnabled()
+    }
+
+    override fun onPause() {
+        session.clipboard.setForeground(false)
+        super.onPause()
     }
 
     override fun onNewIntent(intent: Intent) {

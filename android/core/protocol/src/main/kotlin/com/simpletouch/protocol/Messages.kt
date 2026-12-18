@@ -403,6 +403,170 @@ sealed class StMessage {
     data class ClipboardPasteAck(val id: Int, val result: Int) : StMessage()
 
     /**
+     * 双剪贴板表消息族（0x80–0x8E，协议 v3.0）。PC 表由 PC 写入，安卓表由安卓写入；
+     * 两端完整缓存两张表，镜像端永不新增/重排条目。旧 v2 剪贴板家族在 v3 退役。
+     */
+
+    /** 表条目元数据（快照/增量共用）：preview 最多 180 UTF-8 字节。 */
+    data class ClipboardTableEntry(
+        val id: Long,
+        val kind: Int,
+        val flags: Int,
+        val createdAtMs: Long,
+        val sizeBytes: Int,
+        val width: Int,
+        val height: Int,
+        val sha256: ByteArray,
+        val preview: String,
+    ) {
+        override fun equals(other: Any?): Boolean =
+            other is ClipboardTableEntry && other.id == id && other.kind == kind &&
+                other.flags == flags && other.createdAtMs == createdAtMs &&
+                other.sizeBytes == sizeBytes && other.width == width && other.height == height &&
+                other.sha256.contentEquals(sha256) && other.preview == preview
+
+        override fun hashCode(): Int =
+            id.hashCode() * 31 + kind * 31 + flags * 31 + createdAtMs.hashCode() * 31 +
+                sizeBytes * 31 + width * 31 + height * 31 + sha256.contentHashCode() * 31 +
+                preview.hashCode()
+    }
+
+    /** 源表元数据快照分页（0x80，源→镜像）：start/total 寻址整表，单帧最多 16 条。 */
+    data class ClipboardTableSnapshot(
+        val table: Int,
+        val revision: Long,
+        val start: Int,
+        val total: Int,
+        val flags: Int,
+        val entries: List<ClipboardTableEntry>,
+    ) : StMessage()
+
+    /**
+     * 源表单条变更（0x81，源→镜像）：action 见 ProtocolConsts.ClipboardTable.DeltaAction；
+     * ADD/UPDATE/PIN/UNPIN 带 entry，REMOVE/CLEAR/TRIM/RESET 只带 id（后三者 id=0）。
+     */
+    data class ClipboardTableDelta(
+        val table: Int,
+        val revision: Long,
+        val action: Int,
+        val id: Long,
+        val entry: ClipboardTableEntry?,
+    ) : StMessage()
+
+    /** 请求条目全文/图片（0x82，镜像→源）：镜像以 hash 校验本地缓存是否缺失。 */
+    data class ClipboardTableItemRequest(
+        val reqId: Int,
+        val table: Int,
+        val id: Long,
+        val kind: Int,
+        val sha256: ByteArray,
+        val flags: Int,
+    ) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is ClipboardTableItemRequest && other.reqId == reqId && other.table == table &&
+                other.id == id && other.kind == kind && other.sha256.contentEquals(sha256) &&
+                other.flags == flags
+
+        override fun hashCode(): Int =
+            reqId * 31 + table * 31 + id.hashCode() * 31 + kind * 31 + sha256.contentHashCode() * 31 +
+                flags
+    }
+
+    /** 条目内容分片（0x83，源→镜像）：flags bit0=FIN、bit1=ERROR（ERROR 时无 data/hash）。 */
+    data class ClipboardTableItem(
+        val reqId: Int,
+        val table: Int,
+        val id: Long,
+        val kind: Int,
+        val total: Int,
+        val sha256: ByteArray,
+        val fin: Boolean,
+        val error: Boolean,
+        val data: ByteArray,
+    ) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is ClipboardTableItem && other.reqId == reqId && other.table == table &&
+                other.id == id && other.kind == kind && other.total == total &&
+                other.sha256.contentEquals(sha256) && other.fin == fin && other.error == error &&
+                other.data.contentEquals(data)
+
+        override fun hashCode(): Int =
+            reqId * 31 + table * 31 + id.hashCode() * 31 + kind * 31 + total * 31 +
+                sha256.contentHashCode() * 31 + fin.hashCode() * 31 + error.hashCode() * 31 +
+                data.contentHashCode()
+    }
+
+    /** 内容接收回执（0x84，镜像→源）：result 用 ProtocolConsts.ClipboardTable.Result。 */
+    data class ClipboardTableItemAck(val reqId: Int, val table: Int, val id: Long, val result: Int) : StMessage()
+
+    /** 远端表管理/重拉快照（0x85，镜像→源）：action 用 ProtocolConsts.ClipboardTable.OpAction。 */
+    data class ClipboardTableOp(val reqId: Int, val table: Int, val action: Int, val id: Long) : StMessage()
+
+    /** 表操作结果（0x86，源→镜像）：源执行后另发 DELTA，revision 为执行后的表版本。 */
+    data class ClipboardTableResult(
+        val reqId: Int,
+        val table: Int,
+        val action: Int,
+        val result: Int,
+        val revision: Long,
+    ) : StMessage()
+
+    /** 按条目粘贴到 PC 光标（0x87，手机→PC）：flags bit0=只复制不注入 Ctrl+V。 */
+    data class ClipboardPasteByEntry(val reqId: Int, val table: Int, val id: Long, val flags: Int) : StMessage()
+
+    /** 粘贴结果（0x88，PC→手机）：result 用 ProtocolConsts.ClipboardTable.Result。 */
+    data class ClipboardPasteResult(val reqId: Int, val table: Int, val id: Long, val result: Int) : StMessage()
+
+    /** 请求安卓把条目写入系统剪贴板（0x89，PC→手机）。 */
+    data class ClipboardApplyEntry(val reqId: Int, val table: Int, val id: Long, val flags: Int) : StMessage()
+
+    /** 应用结果（0x8A，手机→PC）。 */
+    data class ClipboardApplyResult(val reqId: Int, val table: Int, val id: Long, val result: Int) : StMessage()
+
+    /** 文本页草稿直接写 PC 剪贴板（0x8B，手机→PC）：不分表、不注入。 */
+    data class ClipboardApplyContent(
+        val reqId: Int,
+        val kind: Int,
+        val total: Int,
+        val fin: Boolean,
+        val data: ByteArray,
+    ) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is ClipboardApplyContent && other.reqId == reqId && other.kind == kind &&
+                other.total == total && other.fin == fin && other.data.contentEquals(data)
+
+        override fun hashCode(): Int =
+            reqId * 31 + kind * 31 + total * 31 + fin.hashCode() * 31 + data.contentHashCode()
+    }
+
+    /** 草稿写入结果（0x8C，PC→手机）。 */
+    data class ClipboardContentResult(val reqId: Int, val result: Int) : StMessage()
+
+    /** 旧安卓历史一次性导入 PC 表（0x8D，手机→PC）：单条一条消息，可分帧。 */
+    data class ClipboardTableImport(
+        val reqId: Int,
+        val kind: Int,
+        val createdAtMs: Long,
+        val total: Int,
+        val sha256: ByteArray,
+        val fin: Boolean,
+        val data: ByteArray,
+    ) : StMessage() {
+        override fun equals(other: Any?): Boolean =
+            other is ClipboardTableImport && other.reqId == reqId && other.kind == kind &&
+                other.createdAtMs == createdAtMs && other.total == total &&
+                other.sha256.contentEquals(sha256) && other.fin == fin &&
+                other.data.contentEquals(data)
+
+        override fun hashCode(): Int =
+            reqId * 31 + kind * 31 + createdAtMs.hashCode() * 31 + total * 31 +
+                sha256.contentHashCode() * 31 + fin.hashCode() * 31 + data.contentHashCode()
+    }
+
+    /** 导入结果（0x8E，PC→手机）：OK 时 id 为 PC 表新分配的条目 id。 */
+    data class ClipboardTableImportResult(val reqId: Int, val result: Int, val id: Long) : StMessage()
+
+    /**
      * 双向文件夹同步消息族（0x68–0x78，协议 v2.1/0.41.0）。
      * 手机是计划/冲突裁决方；PC 只提供 inventory、哈希与文件/目录原语。
      */

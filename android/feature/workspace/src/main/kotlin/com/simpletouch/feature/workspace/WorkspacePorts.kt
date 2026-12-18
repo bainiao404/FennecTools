@@ -110,6 +110,9 @@ data class ClipboardEntry(
     val height: Int,
     val byteSize: Int,
     val receivedAtMs: Long,
+    val table: Int = 0,
+    val pinned: Boolean = false,
+    val contentReady: Boolean = true,
 )
 
 /** 快捷粘贴进度（0.35.0）：[fraction] 总字节未知时为 null（进度条 indeterminate）。 */
@@ -126,8 +129,14 @@ data class ClipboardPasteInfo(
  * [pasting] 读其 Compose 状态；组件面/弹层组合期读取即随同步与粘贴进度重组。
  */
 interface ClipboardPort {
-    /** 历史（最新在前）。 */
+    /** 历史（当前选中表，置顶优先、再按时间倒序）。 */
     val items: List<ClipboardEntry>
+
+    /** 当前展示表：0=PC 表，1=安卓表。 */
+    val selectedTable: Int
+        get() = 0
+
+    fun selectTable(table: Int) {}
 
     /** 正在发送/等待 ACK；null=空闲。 */
     val pasting: ClipboardPasteInfo?
@@ -147,9 +156,21 @@ interface ClipboardPort {
     fun saveImageToGallery(id: Long)
 
     fun delete(id: Long)
+
+    fun pin(id: Long) {}
 }
 
 // ===== 0.42.0 PC 磁贴板（多板库；内容/布局/动作全部在 PC 端） =====
+
+/** 板缩略图用的轻量磁贴投影（0.47：属性面板板选择显示真实布局）。 */
+data class TilePreview(
+    val row: Int,
+    val col: Int,
+    val spanW: Int,
+    val spanH: Int,
+    val colorArgb: Int,
+    val liveKind: Int = 0,
+)
 
 /** 磁贴板摘要（属性面板板选择；内容由 TILE_SYNC 运行时注入）。 */
 data class TileBoardSummary(
@@ -157,6 +178,7 @@ data class TileBoardSummary(
     val name: String,
     val columns: Int,
     val tileCount: Int,
+    val previewTiles: List<TilePreview> = emptyList(),
 )
 
 /** 单块磁贴视图（row/col/span 为 PC 自由画布拖放吸附后的绝对坐标；手机直接定位渲染）。 */
@@ -185,7 +207,22 @@ data class TileBoardView(
     val tiles: List<TileView>,
 ) {
     val tileCount: Int get() = tiles.size
-    fun summary(): TileBoardSummary = TileBoardSummary(id, name, columns, tileCount)
+    fun summary(): TileBoardSummary = TileBoardSummary(
+        id = id,
+        name = name,
+        columns = columns,
+        tileCount = tileCount,
+        previewTiles = tiles.map {
+            TilePreview(
+                row = it.row,
+                col = it.col,
+                spanW = it.spanW,
+                spanH = it.spanH,
+                colorArgb = it.colorArgb,
+                liveKind = it.liveKind,
+            )
+        },
+    )
 }
 
 /** 动态磁贴状态（0.43 起使用；v1 静态板恒 null）。 */

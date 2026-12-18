@@ -123,7 +123,7 @@ object WidgetFactory {
         config = config.normalized(),
     )
 
-    /** 默认落位（0.27.0 按当前页）：智能空位优先（占用=该页既有组件矩形+触摸板），画布满时回退数量错开。 */
+    /** 默认落位（0.27.0 按当前页）：智能空位优先（占用=该页既有组件矩形+触摸板[可已移除]），画布满时回退数量错开。 */
     private fun dropRect(
         scheme: LayoutScheme,
         pageIndex: Int,
@@ -134,7 +134,7 @@ object WidgetFactory {
     ): LayoutRect {
         val page = scheme.pages.getOrNull(pageIndex) ?: scheme.pages.first()
         return WorkspaceGeometry.findDropPosition(
-            occupied = page.widgets.map { it.rect } + page.touchpad,
+            occupied = page.widgets.map { it.rect } + listOfNotNull(page.touchpad),
             w = w,
             h = h,
             existingCount = page.widgets.size,

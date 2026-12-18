@@ -171,7 +171,7 @@ class LinkInputChannel(
             )
             is InputEvent.GamepadAxis -> Unit // 走合并槽位路径，不会入队
             is InputEvent.TextInput -> sendText(event.text)
-            is InputEvent.ClipboardSet -> sendClipboard(event.text)
+            is InputEvent.ClipboardApplyContent -> sendClipboardApplyContent(event.text)
             is InputEvent.PointerMove -> Unit // 走合并路径，不会入队
             // 0.24.0 任务栏镜像：动作/图标请求低频点击语义，直入 UNLIMITED FIFO（与点按同路径）
             is InputEvent.TaskbarAction -> link.send(StMessage.TaskbarAction(event.id, event.action))
@@ -190,13 +190,28 @@ class LinkInputChannel(
         }
     }
 
-    /** CLIPBOARD_SET 分帧发送（手机→PC 方向），分帧规则同 TEXT。 */
-    private suspend fun sendClipboard(text: String) {
-        val frames = TextFrameSplitter.split(text)
+    /** 协议 v3：文本页草稿 → CLIPBOARD_APPLY_CONTENT（分帧，手机→PC）。 */
+    private suspend fun sendClipboardApplyContent(text: String) {
+        val reqId = clipboardApplyReqId.incrementAndGet().let { if (it == 0) 1 else it }
+        val total = text.toByteArray(Charsets.UTF_8).size
+        val frames = TextFrameSplitter.split(
+            text,
+            reservedBytes = ProtocolConsts.ClipboardTable.APPLY_HEADER_BYTES,
+        )
         frames.forEachIndexed { index, chunk ->
-            link.send(StMessage.ClipboardSet(fin = index == frames.lastIndex, chunk))
+            link.send(
+                StMessage.ClipboardApplyContent(
+                    reqId = reqId,
+                    kind = ProtocolConsts.ClipboardTable.KIND_TEXT,
+                    total = total,
+                    fin = index == frames.lastIndex,
+                    data = chunk,
+                ),
+            )
         }
     }
+
+    private val clipboardApplyReqId = AtomicInteger(0)
 
     private fun sendMove(dx: Float, dy: Float) {
         link.send(

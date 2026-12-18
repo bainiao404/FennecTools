@@ -20,7 +20,6 @@
 
 #include "st/domain/config/hotkey_map.h"
 #include "st/domain/audio/audio_session.h"
-#include "st/domain/clipboard/clipboard_session.h"
 #include "st/domain/frame_router.h"
 #include "st/domain/input/input_session.h"
 #include "st/domain/taskbar/taskbar_session.h"
@@ -33,6 +32,7 @@
 #include "st/domain/messages/message_repository.h"
 #include "st/domain/messages/message_service.h"
 #include "st/domain/ports/i_clipboard_port.h"
+#include "st/domain/ports/i_clipboard_table_link.h"
 #include "st/domain/ports/i_audio_stream_port.h"
 #include "st/domain/ports/i_message_sender.h"
 #include "st/domain/ports/i_mic_stream_port.h"
@@ -56,6 +56,7 @@ public:
             TileHost tile_host = {}, QObject* parent = nullptr);
     ~Session() override;
 
+    void setClipboardTableLink(IClipboardTableLink* link) { clipboard_table_link_ = link; }
     void setMoveScale(double scale);
     [[nodiscard]] double moveScale() const noexcept;
 
@@ -129,7 +130,7 @@ private:
     void installFrameHandlers();
     FrameRouter frame_router_;
 
-    // Clipboard sync (M2/M4) lives in ClipboardSession.
+    // Clipboard tables (v3) are host-lifetime; Session forwards 0x80-0x8E here.
     // Taskbar mirror (M4) lives in TaskbarSession.
     // Audio mirror (M5) and microphone uplink live in AudioSession.
 
@@ -156,11 +157,11 @@ private:
     std::uint64_t gamepad_axes_ = 0;
 
     std::uint32_t peer_caps_ = 0;
+    IClipboardTableLink* clipboard_table_link_ = nullptr;
     std::optional<st::protocol::LanInfo> lan_info_;
 
     std::unique_ptr<InputSession> input_session_;
     std::unique_ptr<TaskbarSession> taskbar_session_;
-    std::unique_ptr<ClipboardSession> clipboard_session_;
     std::unique_ptr<AudioSession> audio_session_;
 
     std::unique_ptr<AttachmentTransferService> attachments_;

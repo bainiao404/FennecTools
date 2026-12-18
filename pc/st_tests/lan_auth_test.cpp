@@ -414,7 +414,7 @@ TEST_CASE("lan session runner: auth-only connection that closes does not crash")
     worker.start();
     st::domain::HotkeyMap hotkeys = st::domain::HotkeyMap::loadOrCreate(QString());
     {
-        st::host::LanSessionRunner runner(core, worker, hotkeys, &clipboard, &gamepad);
+        st::host::LanSessionRunner runner(core, worker, hotkeys, &clipboard, nullptr, &gamepad);
         std::atomic<int> closed{0};
         QObject::connect(&runner, &st::host::LanSessionRunner::closed,
                          [&](const QString&) { closed.fetch_add(1); });
@@ -466,7 +466,7 @@ TEST_CASE("lan session runner: handshake, input and close over TCP") {
     worker.start();
     st::domain::HotkeyMap hotkeys = st::domain::HotkeyMap::loadOrCreate(QString());
     {
-        st::host::LanSessionRunner runner(core, worker, hotkeys, &clipboard, &gamepad);
+        st::host::LanSessionRunner runner(core, worker, hotkeys, &clipboard, nullptr, &gamepad);
         std::atomic<int> handshakes{0};
         std::atomic<int> closed{0};
         QString close_reason;

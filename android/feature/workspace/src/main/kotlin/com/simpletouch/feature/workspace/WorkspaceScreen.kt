@@ -70,6 +70,9 @@ private data class FolderSheetRequest(val rootId: String, val tapAction: String)
  *   重置第 1 页）；翻页手势只接管画布空白区（命中测试排除当前页触摸板/可见组件矩形，
  *   触摸板与组件手势零冲突——与经验 #33 同一消费链语义）；页点指示器运行态仅多页显示
  *   （存量单页用户零变化）；组件 id 全方案唯一，编辑寻址/摇杆按住计数跨页不歧义
+ * - 触摸板可移除：编辑态选中触摸板后工具栏「删除」→ touchpad=null（页面其余区域照常
+ *   翻页/放组件）；移除后 picker「触摸板」卡片可恢复（默认底部全宽，见
+ *   [DefaultSchemes.defaultTouchpadRect]），恢复入口非单向删除
  * - 运行态：触摸板槽位（app 注入 [com.simpletouch.feature.touchpad.TouchpadGestureArea]）
  *   承载手势语义；点按组件经 [TriggerSender.sendBinding] 发 HOTKEY/HOTKEY_KEYS，文本组件
  *   （trigger=null 的 Action）点按唤出 [TextInputSheet] 实时同步输入，剪贴板组件
@@ -204,7 +207,7 @@ fun WorkspaceScreen(
                             val idx = settledIndex.coerceIn(0, s.pages.size - 1)
                             val page = s.pages[idx]
                             WorkspaceGeometry.filterOrphans(page.widgets, latestCustomHotkeys)
-                                .map { it.rect } + page.touchpad
+                                .map { it.rect } + listOfNotNull(page.touchpad)
                         },
                     ),
             ) {
@@ -278,7 +281,8 @@ fun WorkspaceScreen(
                 selectedId = selectedId,
                 onAddClick = { showAddPicker = true },
                 onDeleteClick = {
-                    selectedId?.takeIf { it != WorkspaceGeometry.TOUCHPAD_WIDGET_ID }?.let {
+                    // 触摸板与画布组件同一删除入口：触摸板 id=移除该页手势区（0 哨兵）
+                    selectedId?.let {
                         editor.onDraftChange(latestScheme.withoutWidget(settledIndex, it))
                         selectedId = null
                     }
@@ -309,6 +313,14 @@ fun WorkspaceScreen(
             caps = caps,
             customHotkeys = customHotkeys,
             onAdd = addCreated,
+            // 触摸板可移除后的恢复入口：默认底部全宽（按方案朝向），落位后自动选中
+            onAddTouchpad = {
+                onDraft {
+                    it.withTouchpad(settledIndex, DefaultSchemes.defaultTouchpadRect(it.orientation))
+                }
+                selectedId = WorkspaceGeometry.TOUCHPAD_WIDGET_ID
+                showAddPicker = false
+            },
             onAddKnob = { addCreated(WidgetFactory.knob(latestScheme, settledIndex)) },
             onAddWheel = { addCreated(WidgetFactory.wheel(latestScheme, settledIndex)) },
             onAddJoystick = { addCreated(WidgetFactory.joystick(latestScheme, settledIndex)) },
@@ -376,6 +388,7 @@ fun WorkspaceScreen(
         vibe = vibe,
         folderRoots = folder.roots,
         tileBoards = tile.boards.map { it.summary() },
+        tileDefaultBoardId = tile.defaultBoardId,
         scheme = latestScheme,
         pageIndex = settledIndex,
         onDraftChange = editor::onDraftChange,
@@ -427,48 +440,50 @@ private fun CanvasPageContent(
     onDraft: ((LayoutScheme) -> LayoutScheme) -> Unit,
 ) {
     val canvas = LocalCanvasColors.current
-    val tp = page.touchpad
-    val tpOffset = Modifier.offset {
-        IntOffset((tp.x * canvasW).roundToInt(), (tp.y * canvasH).roundToInt())
-    }
-    val tpSize = Modifier.size(
-        with(LocalDensity.current) { (tp.w * canvasW).toDp() },
-        with(LocalDensity.current) { (tp.h * canvasH).toDp() },
-    )
-
-    // 触摸板槽位（app 注入手势表面；编辑态由 app 以 enabled=false 注入）
-    touchpad(tpOffset.then(tpSize))
-
-    if (editing) {
-        TouchpadEditOverlay(
-            tpOffset = tpOffset,
-            tpSize = tpSize,
-            selected = selectedId == WorkspaceGeometry.TOUCHPAD_WIDGET_ID,
-            onSelect = { onSelect(WorkspaceGeometry.TOUCHPAD_WIDGET_ID) },
-            onDrag = { amount ->
-                onDraft {
-                    it.moveWidget(
-                        pageIndex,
-                        WorkspaceGeometry.TOUCHPAD_WIDGET_ID,
-                        amount.x / canvasW,
-                        amount.y / canvasH,
-                    )
-                }
-            },
+    // 触摸板可移除：null=该页无手势区（不渲染槽位/编辑覆盖/手势提示，缩放手柄同样无）
+    page.touchpad?.let { tp ->
+        val tpOffset = Modifier.offset {
+            IntOffset((tp.x * canvasW).roundToInt(), (tp.y * canvasH).roundToInt())
+        }
+        val tpSize = Modifier.size(
+            with(LocalDensity.current) { (tp.w * canvasW).toDp() },
+            with(LocalDensity.current) { (tp.h * canvasH).toDp() },
         )
-    } else {
-        // 手势提示覆盖（无 pointerInput，不拦截触摸；0.34.0 起提示色随画布色板：
-        // 深色画布=白 45%，浅色画布=黑 45%）；页点已移至画布右下角
-        //（0.32.0 P5.6 对齐参考稿），提示文字不再需要上抬避让
-        Box(modifier = tpOffset.then(tpSize), contentAlignment = Alignment.BottomCenter) {
-            Text(
-                "单指滑动=移动 · 点按=左键 · 长按=拖拽 · 双指点按=右键 · 双指滑动=滚轮 · 三指点按=中键",
-                style = MaterialTheme.typography.labelSmall,
-                color = canvas.textDim,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(bottom = 6.dp),
+
+        // 触摸板槽位（app 注入手势表面；编辑态由 app 以 enabled=false 注入）
+        touchpad(tpOffset.then(tpSize))
+
+        if (editing) {
+            TouchpadEditOverlay(
+                tpOffset = tpOffset,
+                tpSize = tpSize,
+                selected = selectedId == WorkspaceGeometry.TOUCHPAD_WIDGET_ID,
+                onSelect = { onSelect(WorkspaceGeometry.TOUCHPAD_WIDGET_ID) },
+                onDrag = { amount ->
+                    onDraft {
+                        it.moveWidget(
+                            pageIndex,
+                            WorkspaceGeometry.TOUCHPAD_WIDGET_ID,
+                            amount.x / canvasW,
+                            amount.y / canvasH,
+                        )
+                    }
+                },
             )
+        } else {
+            // 手势提示覆盖（无 pointerInput，不拦截触摸；0.34.0 起提示色随画布色板：
+            // 深色画布=白 45%，浅色画布=黑 45%）；页点已移至画布右下角
+            //（0.32.0 P5.6 对齐参考稿），提示文字不再需要上抬避让
+            Box(modifier = tpOffset.then(tpSize), contentAlignment = Alignment.BottomCenter) {
+                Text(
+                    "单指滑动=移动 · 点按=左键 · 长按=拖拽 · 双指点按=右键 · 双指滑动=滚轮 · 三指点按=中键",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = canvas.textDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(bottom = 6.dp),
+                )
+            }
         }
     }
 

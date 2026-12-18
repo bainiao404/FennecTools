@@ -130,17 +130,17 @@ fun TextInjectScreen(
         )
         MiButton(
             text = "发送到 PC 剪贴板",
-            onClick = { channel.send(InputEvent.ClipboardSet(draft)) },
+            onClick = { channel.send(InputEvent.ClipboardApplyContent(draft)) },
             kind = MiButtonKind.Outline,
             iconRes = MiIcons.Clipboard,
-            enabled = caps.clipboard && draft.isNotEmpty(),
+            enabled = caps.clipboardTables && draft.isNotEmpty(),
             modifier = Modifier.fillMaxWidth(),
         )
-        if (!caps.textInject || !caps.clipboard) {
+        if (!caps.textInject || !caps.clipboardTables) {
             Text(
                 text = "能力门控：" + buildList {
                     if (!caps.textInject) add("TEXT_INJECT 未开（直注禁用）")
-                    if (!caps.clipboard) add("CLIPBOARD 未开（剪贴板禁用）")
+                    if (!caps.clipboardTables) add("双表剪贴板未开（发送禁用）")
                 }.joinToString("；"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error,

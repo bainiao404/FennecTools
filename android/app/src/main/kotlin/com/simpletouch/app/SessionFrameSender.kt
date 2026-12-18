@@ -18,13 +18,16 @@ class SessionFrameSender(
     private val link: () -> LinkConnection?,
     private val log: (String) -> Unit,
 ) {
-    enum class Queue { FOLDER, SYNC }
+    enum class Queue { FOLDER, SYNC, CLIPBOARD }
 
     private val folderQueue = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "simpletouch-folder-send").apply { isDaemon = true }
     }
     private val syncQueue = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "simpletouch-sync-send").apply { isDaemon = true }
+    }
+    private val clipboardQueue = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "simpletouch-clipboard-send").apply { isDaemon = true }
     }
 
     fun send(message: StMessage, queue: Queue? = null): Boolean {
@@ -41,6 +44,7 @@ class SessionFrameSender(
         val executor = when (queue) {
             Queue.FOLDER -> folderQueue
             Queue.SYNC -> syncQueue
+            Queue.CLIPBOARD -> clipboardQueue
         }
         return try {
             executor.execute {

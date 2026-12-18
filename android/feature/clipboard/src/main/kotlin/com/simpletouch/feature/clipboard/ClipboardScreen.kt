@@ -3,7 +3,9 @@ package com.simpletouch.feature.clipboard
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,9 +20,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.LinearProgressIndicator
@@ -28,6 +34,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,7 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -44,6 +51,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.simpletouch.designsystem.MiDimens
 import com.simpletouch.designsystem.MiExt
 import com.simpletouch.designsystem.MiIcon
@@ -54,6 +63,8 @@ import com.simpletouch.designsystem.components.MiButtonKind
 import com.simpletouch.designsystem.components.MiCard
 import com.simpletouch.designsystem.components.MiChip
 import com.simpletouch.designsystem.components.MiDivider
+import com.simpletouch.designsystem.components.MiSegmented
+import com.simpletouch.protocol.ProtocolConsts
 import kotlin.math.roundToInt
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -86,7 +97,34 @@ const val CLIPBOARD_MENU_SAVE_TAG_PREFIX = "clipboard_menu_save_"
 /** 长按菜单：删除 testTag 前缀（`clipboard_menu_delete_<id>`）。 */
 const val CLIPBOARD_MENU_DELETE_TAG_PREFIX = "clipboard_menu_delete_"
 
-private enum class ClipboardFilter { All, Text, Image }
+/** 长按菜单：置顶/取消置顶 testTag 前缀。 */
+const val CLIPBOARD_MENU_PIN_TAG_PREFIX = "clipboard_menu_pin_"
+
+/** 长按菜单：查看大图 testTag 前缀。 */
+const val CLIPBOARD_MENU_VIEW_TAG_PREFIX = "clipboard_menu_view_"
+
+/** 行内「更多操作」按钮 testTag 前缀。 */
+const val CLIPBOARD_ROW_MENU_TAG_PREFIX = "clipboard_row_menu_"
+
+/** 搜索框 testTag。 */
+const val CLIPBOARD_SEARCH_TAG = "clipboard_search"
+
+/** 「重新同步」按钮 testTag。 */
+const val CLIPBOARD_RESYNC_TAG = "clipboard_resync"
+
+/** 大图预览 testTag。 */
+const val CLIPBOARD_IMAGE_PREVIEW_TAG = "clipboard_image_preview"
+
+/** 「清除筛选」按钮 testTag。 */
+const val CLIPBOARD_CLEAR_FILTER_TAG = "clipboard_clear_filter"
+
+/** 筛选 chips testTag。 */
+const val CLIPBOARD_FILTER_ALL_TAG = "clipboard_filter_all"
+const val CLIPBOARD_FILTER_TEXT_TAG = "clipboard_filter_text"
+const val CLIPBOARD_FILTER_IMAGE_TAG = "clipboard_filter_image"
+const val CLIPBOARD_FILTER_PINNED_TAG = "clipboard_filter_pinned"
+
+private enum class ClipboardFilter { All, Text, Image, Pinned }
 
 /**
  * 剪贴板页（0.32.0 P3 MIUI 单卡列表版）：活动进度卡 → 历史标题/清空 → 类型筛选 chips →
@@ -107,18 +145,35 @@ fun ClipboardScreen(
     onClearAll: () -> Unit,
     onPasteToPc: (ClipboardItem) -> Unit = {},
     onCancelPaste: () -> Unit = {},
+    onSelectTable: (Int) -> Unit = {},
+    onPin: (ClipboardItem) -> Unit = {},
+    onResync: () -> Unit = {},
 ) {
     var confirmClear by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf(ClipboardFilter.All) }
+    var query by remember { mutableStateOf("") }
+    val listState = rememberLazyListState()
 
     val textCount = ui.items.count { it.kind == ClipboardItem.Kind.TEXT }
     val imageCount = ui.items.count { it.kind == ClipboardItem.Kind.IMAGE }
-    val shown = when (filter) {
+    val pinnedCount = ui.items.count { it.pinned }
+    val filtered = when (filter) {
         ClipboardFilter.All -> ui.items
         ClipboardFilter.Text -> ui.items.filter { it.kind == ClipboardItem.Kind.TEXT }
         ClipboardFilter.Image -> ui.items.filter { it.kind == ClipboardItem.Kind.IMAGE }
+        ClipboardFilter.Pinned -> ui.items.filter { it.pinned }
     }
-    val latestId = ui.items.firstOrNull()?.id
+    val normalizedQuery = query.trim()
+    val shown = if (normalizedQuery.isEmpty()) {
+        filtered
+    } else {
+        filtered.filter { it.preview().contains(normalizedQuery, ignoreCase = true) }
+    }
+    val latestId = ui.items.maxByOrNull { it.receivedAtMs }?.id
+
+    LaunchedEffect(ui.selectedTable, filter, normalizedQuery) {
+        if (shown.isNotEmpty()) listState.scrollToItem(0)
+    }
 
     Column(
         modifier = Modifier
@@ -161,6 +216,21 @@ fun ClipboardScreen(
             )
         }
 
+        // 双表切换（协议 v3）：安卓表 / PC 表完全独立，仅切换展示
+        if (ui.tablesReady) {
+            MiSegmented(
+                options = listOf("安卓剪贴板", "PC 剪贴板"),
+                selectedIndex = if (ui.selectedTable == ProtocolConsts.ClipboardTable.TABLE_PC) 1 else 0,
+                onSelect = {
+                    onSelectTable(
+                        if (it == 0) ProtocolConsts.ClipboardTable.TABLE_ANDROID
+                        else ProtocolConsts.ClipboardTable.TABLE_PC,
+                    )
+                },
+                modifier = Modifier.testTag("clipboard_table_switch"),
+            )
+        }
+
         // 能力门控/开关状态说明（文案与旧版逐字一致，全开时不显示）
         val notes = buildList {
             if (!ui.enabled) add("本机剪贴板同步已关闭（设置页可开启）")
@@ -182,18 +252,40 @@ fun ClipboardScreen(
             )
         }
 
-        // 历史标题 + 清空
+        // 历史标题 + 同步/清空
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text("剪贴板历史", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    text = "共 ${ui.items.size} 条 · 最多保留 ${ClipboardHistoryOps.MAX_ITEMS} 条",
+                    text = if (ui.selectedTable == ProtocolConsts.ClipboardTable.TABLE_PC)
+                        "PC 剪贴板历史" else "安卓剪贴板历史",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    text = "共 ${ui.items.size} 条 · 最多保留 ${ProtocolConsts.ClipboardTable.MAX_ENTRIES} 条",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (ui.selectedTable == ProtocolConsts.ClipboardTable.TABLE_PC) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = ui.connected) { onResync() }
+                        .testTag(CLIPBOARD_RESYNC_TAG),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    MiIcon(
+                        icon = MiIcons.Refresh,
+                        contentDescription = "重新同步",
+                        modifier = Modifier.size(18.dp),
+                        tint = if (ui.connected) MiTokens.IconAccent else MiExt.textTertiary,
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
             }
             MiButton(
                 text = "清空",
@@ -205,11 +297,22 @@ fun ClipboardScreen(
             )
         }
 
-        // 类型筛选（仅前端过滤）
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MiChip("全部", filter == ClipboardFilter.All, { filter = ClipboardFilter.All }, count = ui.items.size)
-            MiChip("文本", filter == ClipboardFilter.Text, { filter = ClipboardFilter.Text }, count = textCount)
-            MiChip("图片", filter == ClipboardFilter.Image, { filter = ClipboardFilter.Image }, count = imageCount)
+        // 搜索 + 类型筛选（仅前端过滤）
+        ClipboardSearchField(query = query, onQueryChange = { query = it })
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            MiChip("全部", filter == ClipboardFilter.All, { filter = ClipboardFilter.All }, count = ui.items.size,
+                modifier = Modifier.testTag(CLIPBOARD_FILTER_ALL_TAG))
+            MiChip("文本", filter == ClipboardFilter.Text, { filter = ClipboardFilter.Text }, count = textCount,
+                modifier = Modifier.testTag(CLIPBOARD_FILTER_TEXT_TAG))
+            MiChip("图片", filter == ClipboardFilter.Image, { filter = ClipboardFilter.Image }, count = imageCount,
+                modifier = Modifier.testTag(CLIPBOARD_FILTER_IMAGE_TAG))
+            MiChip("置顶", filter == ClipboardFilter.Pinned, { filter = ClipboardFilter.Pinned }, count = pinnedCount,
+                modifier = Modifier.testTag(CLIPBOARD_FILTER_PINNED_TAG))
         }
 
         // 单卡历史列表
@@ -219,26 +322,43 @@ fun ClipboardScreen(
                     modifier = Modifier.fillMaxSize().testTag(CLIPBOARD_EMPTY_TAG),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = if (ui.items.isEmpty()) {
-                            "暂无内容\n在 PC 上复制文本或图片即可同步到这里"
-                        } else {
-                            "该分类暂无记录\nPC 复制后会自动出现在这里"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
+                    if (ui.items.isEmpty()) {
+                        Text(
+                            text = if (ui.selectedTable == ProtocolConsts.ClipboardTable.TABLE_PC) {
+                                "PC 表暂无内容\n在 PC 上复制文本或图片即可同步到这里"
+                            } else {
+                                "安卓表暂无内容\n在手机上复制文本或图片即可记录"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "没有匹配的记录",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(
+                                onClick = {
+                                    query = ""
+                                    filter = ClipboardFilter.All
+                                },
+                                modifier = Modifier.testTag(CLIPBOARD_CLEAR_FILTER_TAG),
+                            ) { Text("清除筛选") }
+                        }
+                    }
                 }
             } else {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     itemsIndexed(
                         items = shown,
                         key = { _, item -> "${item.kind.name}_${item.id}" },
                     ) { index, item ->
                         Column {
                             if (index > 0) {
-                                MiDivider(startIndent = 84.dp, endIndent = 16.dp)
+                                MiDivider(startIndent = 92.dp, endIndent = 12.dp)
                             }
                             ClipboardItemRow(
                                 item = item,
@@ -246,6 +366,7 @@ fun ClipboardScreen(
                                 onPaste = { onPasteToPc(item) },
                                 onCopyText = { onCopyText(item) },
                                 onSaveImage = { onSaveImage(item) },
+                                onPin = { onPin(item) },
                                 onDelete = { onDelete(item) },
                             )
                         }
@@ -268,7 +389,7 @@ fun ClipboardScreen(
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = "点按粘贴到 PC 光标处 · 长按更多操作",
+                text = "点按粘贴到 PC 光标处 · 长按或 ⋯ 更多操作",
                 style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
                 color = MiExt.textTertiary,
             )
@@ -280,7 +401,12 @@ fun ClipboardScreen(
             onDismissRequest = { confirmClear = false },
             shape = MaterialTheme.shapes.large,
             title = { Text("清空剪贴板历史？") },
-            text = { Text("将删除全部 ${ui.items.size} 条记录与已保存的图片副本（相册里的图片不受影响）。") },
+            text = {
+                Text(
+                    "将只清空当前表（${if (ui.selectedTable == ProtocolConsts.ClipboardTable.TABLE_PC) "PC 剪贴板" else "安卓剪贴板"}）的 ${ui.items.size} 条记录；" +
+                        "不影响另一张表，也不改动系统剪贴板。",
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = { confirmClear = false; onClearAll() },
@@ -387,16 +513,19 @@ private fun ClipboardItemRow(
     onPaste: () -> Unit,
     onCopyText: () -> Unit,
     onSaveImage: () -> Unit,
+    onPin: () -> Unit,
     onDelete: () -> Unit,
 ) {
     var menuOpen by remember(item.id) { mutableStateOf(false) }
+    var previewOpen by remember(item.id) { mutableStateOf(false) }
     val link = item.kind == ClipboardItem.Kind.TEXT && isLink(item.text)
+    val syncing = item.kind == ClipboardItem.Kind.IMAGE && !item.contentReady
 
     Box {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 78.dp)
+                .heightIn(min = 88.dp)
                 .testTag(CLIPBOARD_ITEM_TAG_PREFIX + item.id)
                 .combinedClickable(onClick = onPaste, onLongClick = { menuOpen = true })
                 .padding(horizontal = 16.dp, vertical = 11.dp),
@@ -404,11 +533,11 @@ private fun ClipboardItemRow(
         ) {
             when (item.kind) {
                 ClipboardItem.Kind.TEXT -> {
-                    Box(modifier = Modifier.size(56.dp), contentAlignment = Alignment.Center) {
+                    Box(modifier = Modifier.size(64.dp), contentAlignment = Alignment.Center) {
                         MiIcon(
                             icon = if (link) MiIcons.Link else MiIcons.Text,
                             contentDescription = null,
-                            modifier = Modifier.size(25.dp),
+                            modifier = Modifier.size(26.dp),
                             tint = if (link) MiTokens.IconAccent else MiTokens.IconText,
                         )
                     }
@@ -425,23 +554,13 @@ private fun ClipboardItemRow(
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Row(
-                            modifier = Modifier.padding(top = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${item.text?.length ?: 0} 字符 · ${formatTime(item.receivedAtMs)}",
-                                modifier = Modifier.weight(1f, fill = false),
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                color = MiExt.textTertiary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (latest) {
-                                Spacer(modifier = Modifier.width(7.dp))
-                                LatestTag()
-                            }
-                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        EntryMetaRow(
+                            item = item,
+                            latest = latest,
+                            meta = "${item.text?.length ?: 0} 字符 · ${formatTime(item.receivedAtMs)}",
+                            syncing = false,
+                        )
                     }
                 }
                 ClipboardItem.Kind.IMAGE -> {
@@ -457,29 +576,38 @@ private fun ClipboardItemRow(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Row(
-                            modifier = Modifier.padding(top = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "${item.byteSize / 1024}KB · ${formatTime(item.receivedAtMs)}",
-                                modifier = Modifier.weight(1f, fill = false),
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
-                                color = MiExt.textTertiary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (latest) {
-                                Spacer(modifier = Modifier.width(7.dp))
-                                LatestTag()
-                            }
-                        }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        EntryMetaRow(
+                            item = item,
+                            latest = latest,
+                            meta = if (syncing) {
+                                "同步中… · ${formatTime(item.receivedAtMs)}"
+                            } else {
+                                "${item.byteSize / 1024}KB · ${formatTime(item.receivedAtMs)}"
+                            },
+                            syncing = syncing,
+                        )
                     }
                 }
             }
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .clip(CircleShape)
+                    .clickable { menuOpen = true }
+                    .testTag(CLIPBOARD_ROW_MENU_TAG_PREFIX + item.id),
+                contentAlignment = Alignment.Center,
+            ) {
+                MiIcon(
+                    icon = MiIcons.More,
+                    contentDescription = "更多操作",
+                    modifier = Modifier.size(18.dp),
+                    tint = MiExt.textTertiary,
+                )
+            }
         }
 
-        // 长按菜单（0.31.0）：点按已用于快捷粘贴，复制/存相册/删除收敛到长按
+        // 菜单（点按已用于快捷粘贴）：复制/存相册/查看大图/置顶/删除
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
             when (item.kind) {
                 ClipboardItem.Kind.TEXT -> DropdownMenuItem(
@@ -487,17 +615,66 @@ private fun ClipboardItemRow(
                     onClick = { menuOpen = false; onCopyText() },
                     modifier = Modifier.testTag(CLIPBOARD_MENU_COPY_TAG_PREFIX + item.id),
                 )
-                ClipboardItem.Kind.IMAGE -> DropdownMenuItem(
-                    text = { Text("保存到相册") },
-                    onClick = { menuOpen = false; onSaveImage() },
-                    modifier = Modifier.testTag(CLIPBOARD_MENU_SAVE_TAG_PREFIX + item.id),
-                )
+                ClipboardItem.Kind.IMAGE -> {
+                    if (item.contentReady) {
+                        DropdownMenuItem(
+                            text = { Text("查看大图") },
+                            onClick = { menuOpen = false; previewOpen = true },
+                            modifier = Modifier.testTag(CLIPBOARD_MENU_VIEW_TAG_PREFIX + item.id),
+                        )
+                    }
+                    DropdownMenuItem(
+                        text = { Text("保存到相册") },
+                        onClick = { menuOpen = false; onSaveImage() },
+                        modifier = Modifier.testTag(CLIPBOARD_MENU_SAVE_TAG_PREFIX + item.id),
+                    )
+                }
             }
+            DropdownMenuItem(
+                text = { Text(if (item.pinned) "取消置顶" else "置顶") },
+                onClick = { menuOpen = false; onPin() },
+                modifier = Modifier.testTag(CLIPBOARD_MENU_PIN_TAG_PREFIX + item.id),
+            )
             DropdownMenuItem(
                 text = { Text("删除") },
                 onClick = { menuOpen = false; onDelete() },
                 modifier = Modifier.testTag(CLIPBOARD_MENU_DELETE_TAG_PREFIX + item.id),
             )
+        }
+    }
+
+    if (previewOpen) {
+        ImagePreviewDialog(
+            item = item,
+            onDismiss = { previewOpen = false },
+            onSave = { onSaveImage(); previewOpen = false },
+        )
+    }
+}
+
+@Composable
+private fun EntryMetaRow(
+    item: ClipboardItem,
+    latest: Boolean,
+    meta: String,
+    syncing: Boolean,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = meta,
+            modifier = Modifier.weight(1f, fill = false),
+            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.5.sp),
+            color = if (syncing) MaterialTheme.colorScheme.primary else MiExt.textTertiary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (latest) {
+            Spacer(modifier = Modifier.width(7.dp))
+            LatestTag()
+        }
+        if (item.pinned) {
+            Spacer(modifier = Modifier.width(5.dp))
+            PinnedTag()
         }
     }
 }
@@ -515,20 +692,33 @@ private fun LatestTag() {
     )
 }
 
-/** 图片缩略图（解码失败/文件缺失时退化为图片图标）。 */
+@Composable
+private fun PinnedTag() {
+    Text(
+        text = "置顶",
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.tertiaryContainer)
+            .padding(horizontal = 8.dp, vertical = 2.dp),
+        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+        color = MaterialTheme.colorScheme.onTertiaryContainer,
+    )
+}
+
+/** 图片缩略图（异步采样解码 + LRU；文件缺失/解码失败时退化为图片图标）。 */
 @Composable
 private fun Thumbnail(item: ClipboardItem) {
-    val bitmap = remember(item.id) { ThumbnailLoader.load(item.imagePath, 96) }
+    val bitmap = rememberClipboardThumbnail(item, 192)
     Box(
         modifier = Modifier
-            .size(56.dp)
+            .size(64.dp)
             .clip(RoundedCornerShape(MiDimens.RInner))
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
         if (bitmap != null) {
             Image(
-                bitmap = bitmap.asImageBitmap(),
+                bitmap = bitmap,
                 contentDescription = "剪贴板图片缩略图",
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
@@ -537,9 +727,118 @@ private fun Thumbnail(item: ClipboardItem) {
             MiIcon(
                 icon = MiIcons.Image,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp),
+                modifier = Modifier.size(24.dp),
                 tint = MiExt.textTertiary,
             )
+        }
+    }
+}
+
+/** 圆角搜索框；输入即过滤已加载历史（纯前端）。 */
+@Composable
+private fun ClipboardSearchField(query: String, onQueryChange: (String) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        MiIcon(
+            icon = MiIcons.Search,
+            contentDescription = null,
+            modifier = Modifier.size(16.dp),
+            tint = MiExt.textTertiary,
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        BasicTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            modifier = Modifier.weight(1f).testTag(CLIPBOARD_SEARCH_TAG),
+            decorationBox = { innerTextField ->
+                Box(contentAlignment = Alignment.CenterStart) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = "搜索剪贴板内容",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
+                            color = MiExt.textTertiary,
+                        )
+                    }
+                    innerTextField()
+                }
+            },
+        )
+        if (query.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(24.dp)
+                    .clip(CircleShape)
+                    .clickable { onQueryChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                MiIcon(
+                    icon = MiIcons.Close,
+                    contentDescription = "清除搜索",
+                    modifier = Modifier.size(14.dp),
+                    tint = MiExt.textTertiary,
+                )
+            }
+        }
+    }
+}
+
+/** 图片大图预览：全屏半透明背景，底部保存/关闭。 */
+@Composable
+private fun ImagePreviewDialog(
+    item: ClipboardItem,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+) {
+    val bitmap = rememberClipboardThumbnail(item, 2048)
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xF2000000))
+                .testTag(CLIPBOARD_IMAGE_PREVIEW_TAG),
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = "图片大图预览",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 64.dp),
+                )
+            } else {
+                CircularProgressIndicator(
+                    modifier = Modifier.align(Alignment.Center),
+                    color = Color.White,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onSave) { Text("保存到相册", color = Color.White) }
+                TextButton(onClick = onDismiss) { Text("关闭", color = Color.White) }
+            }
         }
     }
 }

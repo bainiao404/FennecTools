@@ -240,6 +240,149 @@ struct ClipboardPasteAck {
     std::uint8_t result = 0;
 };
 
+// V3 dual clipboard tables. Metadata is shared by snapshots and deltas; preview is
+// UTF-8 capped at clipboard_table::MaxPreviewBytes on the wire.
+struct ClipboardTableEntry {
+    std::uint64_t id = 0;
+    std::uint8_t kind = 0;
+    std::uint8_t flags = 0;  // clipboard_table::EntryFlag*
+    std::uint64_t created_at_ms = 0;
+    std::uint32_t size_bytes = 0;
+    std::uint16_t width = 0;
+    std::uint16_t height = 0;
+    std::array<std::uint8_t, 32> sha256{};
+    std::string preview;
+};
+
+// CLIPBOARD_TABLE_SNAPSHOT (0x80): one page of source-table metadata. The table is
+// ordered by pin-first then newest-first; start/total address the whole table.
+struct ClipboardTableSnapshot {
+    std::uint8_t table = 0;
+    std::uint64_t revision = 0;
+    std::uint16_t start = 0;
+    std::uint16_t total = 0;
+    std::uint8_t flags = 0;  // reserved
+    std::vector<ClipboardTableEntry> entries;
+};
+
+// CLIPBOARD_TABLE_DELTA (0x81): one source-table mutation. ADD/UPDATE/PIN/UNPIN carry
+// metadata; REMOVE/CLEAR/TRIM/RESET carry only id (0 for the last three).
+struct ClipboardTableDelta {
+    std::uint8_t table = 0;
+    std::uint64_t revision = 0;
+    std::uint8_t action = 0;  // clipboard_table::delta_action
+    std::uint64_t id = 0;
+    ClipboardTableEntry entry;
+};
+
+// CLIPBOARD_TABLE_ITEM_REQ (0x82): mirror asks the source for full text/PNG content.
+struct ClipboardTableItemRequest {
+    std::uint32_t req_id = 0;
+    std::uint8_t table = 0;
+    std::uint64_t id = 0;
+    std::uint8_t kind = 0;
+    std::array<std::uint8_t, 32> sha256{};
+    std::uint8_t flags = 0;  // reserved
+};
+
+// CLIPBOARD_TABLE_ITEM (0x83): content chunk. ERROR frames carry no data/hash.
+struct ClipboardTableItem {
+    std::uint32_t req_id = 0;
+    std::uint8_t table = 0;
+    std::uint64_t id = 0;
+    std::uint8_t kind = 0;
+    std::uint32_t total = 0;
+    std::array<std::uint8_t, 32> sha256{};
+    bool fin = false;
+    bool error = false;
+    std::vector<std::uint8_t> data;
+};
+
+struct ClipboardTableItemAck {
+    std::uint32_t req_id = 0;
+    std::uint8_t table = 0;
+    std::uint64_t id = 0;
+    std::uint8_t result = 0;  // clipboard_table::result
+};
+
+// CLIPBOARD_TABLE_OP (0x85): mirror asks the source to pin/unpin/remove/clear or to
+// resend a snapshot. Source executes and broadcasts the matching DELTA.
+struct ClipboardTableOp {
+    std::uint32_t req_id = 0;
+    std::uint8_t table = 0;
+    std::uint8_t action = 0;  // clipboard_table::op_action
+    std::uint64_t id = 0;
+};
+
+struct ClipboardTableResult {
+    std::uint32_t req_id = 0;
+    std::uint8_t table = 0;
+    std::uint8_t action = 0;
+    std::uint8_t result = 0;
+    std::uint64_t revision = 0;
+};
+
+// Android -> PC: paste a cached entry at the PC cursor.
+struct ClipboardPasteByEntry {
+    std::uint32_t req_id = 0;
+    std::uint8_t table = 0;
+    std::uint64_t id = 0;
+    std::uint8_t flags = 0;  // clipboard_table::PasteFlag*
+};
+
+struct ClipboardPasteResult {
+    std::uint32_t req_id = 0;
+    std::uint8_t table = 0;
+    std::uint64_t id = 0;
+    std::uint8_t result = 0;
+};
+
+// PC -> Android: write a cached entry to the Android system clipboard.
+struct ClipboardApplyEntry {
+    std::uint32_t req_id = 0;
+    std::uint8_t table = 0;
+    std::uint64_t id = 0;
+    std::uint8_t flags = 0;
+};
+
+struct ClipboardApplyResult {
+    std::uint32_t req_id = 0;
+    std::uint8_t table = 0;
+    std::uint64_t id = 0;
+    std::uint8_t result = 0;
+};
+
+// Android -> PC: write a text/page draft to the PC clipboard (no paste injection).
+struct ClipboardApplyContent {
+    std::uint32_t req_id = 0;
+    std::uint8_t kind = 0;
+    std::uint32_t total = 0;
+    bool fin = false;
+    std::vector<std::uint8_t> data;
+};
+
+struct ClipboardContentResult {
+    std::uint32_t req_id = 0;
+    std::uint8_t result = 0;
+};
+
+// Android -> PC: one-time import of a legacy local-history entry into the PC table.
+struct ClipboardTableImport {
+    std::uint32_t req_id = 0;
+    std::uint8_t kind = 0;
+    std::uint64_t created_at_ms = 0;
+    std::uint32_t total = 0;
+    std::array<std::uint8_t, 32> sha256{};
+    bool fin = false;
+    std::vector<std::uint8_t> data;
+};
+
+struct ClipboardTableImportResult {
+    std::uint32_t req_id = 0;
+    std::uint8_t result = 0;
+    std::uint64_t id = 0;  // new PC-table entry id on OK
+};
+
 struct MicReq {
     bool on = false;
 };
@@ -519,7 +662,12 @@ using Message = std::variant<
     FolderPreviewRequest, FolderPreview, SyncChanged, SyncBegin, SyncBeginAck, SyncManifest,
     SyncHashReq, SyncHash, SyncMkdir, SyncDelete, SyncOpResult, SyncPullReq, SyncPullBegin,
     SyncPushBegin, SyncFileAccept, SyncFileData, SyncFileResult, SyncEnd, SyncCancel,
-    LanInfo, LanInfoRequest, Ping, Pong, Bye, Unknown>;
+    LanInfo, LanInfoRequest, Ping, Pong, Bye,
+    ClipboardTableSnapshot, ClipboardTableDelta, ClipboardTableItemRequest,
+    ClipboardTableItem, ClipboardTableItemAck, ClipboardTableOp, ClipboardTableResult,
+    ClipboardPasteByEntry, ClipboardPasteResult, ClipboardApplyEntry, ClipboardApplyResult,
+    ClipboardApplyContent, ClipboardContentResult, ClipboardTableImport,
+    ClipboardTableImportResult, Unknown>;
 
 struct ParsedFrame {
     std::uint8_t seq = 0;
