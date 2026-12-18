@@ -1,6 +1,7 @@
 # SimpleTouch 配对与首连指南
 
-> 适用：Android 0.38.0 + PC Qt Agent 0.39.0（蓝牙 RFCOMM；旧 .NET Agent 在 `net` 分支）。
+> 适用：Android **0.48.0** + PC Qt Agent **0.50.0**（蓝牙 RFCOMM；旧 .NET Agent 在 `net` 分支）。
+> 协议 v3.0，两端需同时升级。
 > 基线实测：Xiaomi Pad 5 Pro + Windows 10 19044 + Realtek BT。
 
 ## 原理
@@ -37,8 +38,8 @@ SimpleTouch 使用蓝牙经典 **RFCOMM 自定义服务**（UUID
 
 - PC 设置页启用局域网服务（默认 TCP 47821，UDP 发现 47820），设置配对码。
 - 手机连接页使用配对码配对；后续优先自动走局域网，断线回退蓝牙。
-- 防火墙需放行 TCP 47821/UDP 47820；Qt 0.39 无防火墙 UI，需手动添加规则。
-- 详见 [lan-channel-plan.md](lan-channel-plan.md) 与 [lan-acceptance.md](lan-acceptance.md)。
+- 防火墙需放行 TCP 47821/UDP 47820；PC 0.50 仍无防火墙规则 UI，需手动添加。
+- LAN 设计与验收资料为开发期本地归档（`_dev/docs/`，未随仓库分发）。
 
 ## 排障
 
@@ -56,4 +57,5 @@ SimpleTouch 使用蓝牙经典 **RFCOMM 自定义服务**（UUID
 
 - PC：Win10 21H2 19044 x64；Qt 6.8.3；Realtek/UGREEN 蓝牙。
 - 手机：Xiaomi Pad 5 Pro（M2105K81AC，Android 11/API 30）。
-- 蓝牙触摸板延迟：P50 ≈ 17–27 ms / P95 ≈ 43–64 ms（历史基线，见 `docs/archive/m1-latency.md`）。
+- 蓝牙触摸板延迟：P50 ≈ 17–27 ms / P95 ≈ 43–64 ms（历史基线；原始数据为开发期归档，
+  未随仓库分发）。
