@@ -173,14 +173,14 @@ class ConnectionSectionsTest {
         setContent {
             LanCard(
                 state = LanCardUiState(
-                    subtitle = "未配对",
+                    pcName = null,
+                    endpoint = null,
                     enabled = true,
                     pairing = false,
                     connecting = false,
                     transport = null,
                     pairCount = 0,
                     error = null,
-                    showFirstPairHint = true,
                 ),
                 actions = object : LanCardActions {
                     override fun onToggleEnabled(enabled: Boolean) {
@@ -202,14 +202,14 @@ class ConnectionSectionsTest {
         }
         composeRule.onNodeWithText("局域网直连").assertExists()
         composeRule.onNodeWithText("未配对").assertExists()
-        composeRule.onNodeWithText("配对新 PC").assertIsEnabled().performClick()
         composeRule.onNodeWithText("发现附近 PC").assertIsEnabled().performClick()
+        composeRule.onNodeWithText("配对新 PC").assertIsEnabled().performClick()
         composeRule.onNodeWithText("首次配对", substring = true).assertExists()
         composeRule.onNode(isToggleable()).performClick()
         assertEquals(1, pairOpened)
         assertEquals(1, discoveryOpened)
         assertEquals(false, toggled)
-        composeRule.onNodeWithText("管理 0").assertDoesNotExist()
+        composeRule.onNodeWithText("管理 0 台").assertDoesNotExist()
     }
 
     @Test
@@ -218,14 +218,14 @@ class ConnectionSectionsTest {
         setContent {
             LanCard(
                 state = LanCardUiState(
-                    subtitle = "已配对 2 台",
+                    pcName = "工作站",
+                    endpoint = "192.168.1.20:47821",
                     enabled = true,
                     pairing = false,
                     connecting = false,
                     transport = LinkKind.BLUETOOTH,
                     pairCount = 2,
                     error = null,
-                    showFirstPairHint = false,
                 ),
                 actions = object : LanCardActions {
                     override fun onToggleEnabled(enabled: Boolean) = Unit
@@ -238,8 +238,8 @@ class ConnectionSectionsTest {
                 },
             )
         }
-        composeRule.onNodeWithText("管理 2").assertIsEnabled().performClick()
-        composeRule.onNodeWithText("当前通道：蓝牙").assertExists()
+        composeRule.onNodeWithText("管理 2 台").assertIsEnabled().performClick()
+        composeRule.onNodeWithText("已连接 · 蓝牙").assertExists()
         composeRule.onNodeWithText("切换到局域网").assertIsEnabled().performClick()
         assertEquals(1, connectClicks)
     }
@@ -249,14 +249,14 @@ class ConnectionSectionsTest {
         setContent {
             LanCard(
                 state = LanCardUiState(
-                    subtitle = "正在连接",
+                    pcName = "工作站",
+                    endpoint = null,
                     enabled = true,
                     pairing = false,
                     connecting = true,
                     transport = null,
                     pairCount = 2,
                     error = null,
-                    showFirstPairHint = false,
                 ),
                 actions = object : LanCardActions {
                     override fun onToggleEnabled(enabled: Boolean) = Unit
@@ -267,10 +267,11 @@ class ConnectionSectionsTest {
                 },
             )
         }
-        composeRule.onNodeWithText("正在连接局域网…").assertExists()
-        composeRule.onNodeWithText("配对新 PC").assertIsNotEnabled()
-        composeRule.onNodeWithText("发现附近 PC").assertIsNotEnabled()
-        composeRule.onNodeWithText("当前通道：蓝牙").assertDoesNotExist()
+        composeRule.onNodeWithText("正在连接…").assertExists()
+        composeRule.onNodeWithText("配对新 PC").assertDoesNotExist()
+        composeRule.onNodeWithText("发现附近 PC").assertDoesNotExist()
+        composeRule.onNodeWithText("管理 2 台").assertIsNotEnabled()
+        composeRule.onNodeWithText("已连接 · 蓝牙").assertDoesNotExist()
     }
 
     @Test
@@ -278,14 +279,14 @@ class ConnectionSectionsTest {
         setContent {
             LanCard(
                 state = LanCardUiState(
-                    subtitle = "正在配对",
+                    pcName = "工作站",
+                    endpoint = null,
                     enabled = true,
                     pairing = true,
                     connecting = false,
                     transport = null,
                     pairCount = 1,
                     error = "配对码错误",
-                    showFirstPairHint = false,
                 ),
                 actions = object : LanCardActions {
                     override fun onToggleEnabled(enabled: Boolean) = Unit
@@ -298,7 +299,7 @@ class ConnectionSectionsTest {
         }
         composeRule.onNodeWithText("正在配对…").assertExists()
         composeRule.onNodeWithText("配对码错误").assertExists()
-        composeRule.onNodeWithText("管理 1").assertIsNotEnabled()
+        composeRule.onNodeWithText("管理 1 台").assertIsNotEnabled()
     }
 
     @Test
@@ -306,14 +307,14 @@ class ConnectionSectionsTest {
         setContent {
             LanCard(
                 state = LanCardUiState(
-                    subtitle = "已连接",
+                    pcName = "工作站",
+                    endpoint = "192.168.1.20:47821",
                     enabled = true,
                     pairing = false,
                     connecting = false,
                     transport = LinkKind.LAN,
                     pairCount = 1,
                     error = null,
-                    showFirstPairHint = false,
                 ),
                 actions = object : LanCardActions {
                     override fun onToggleEnabled(enabled: Boolean) = Unit
@@ -324,9 +325,83 @@ class ConnectionSectionsTest {
                 },
             )
         }
-        composeRule.onNodeWithText("当前通道：局域网").assertExists()
+        composeRule.onNodeWithText("已连接 · 局域网").assertExists()
         composeRule.onNodeWithText("切换到局域网").assertDoesNotExist()
         composeRule.onNodeWithText("连接已配对 PC").assertDoesNotExist()
+        composeRule.onNodeWithText("发现附近 PC").assertExists()
+        composeRule.onNodeWithText("配对新 PC").assertExists()
+    }
+
+    @Test
+    fun lanCard_disabled_hidesActionsButKeepsManage() {
+        var toggled: Boolean? = null
+        setContent {
+            LanCard(
+                state = LanCardUiState(
+                    pcName = "工作站",
+                    endpoint = null,
+                    enabled = false,
+                    pairing = false,
+                    connecting = false,
+                    transport = null,
+                    pairCount = 1,
+                    error = null,
+                ),
+                actions = object : LanCardActions {
+                    override fun onToggleEnabled(enabled: Boolean) {
+                        toggled = enabled
+                    }
+
+                    override fun onOpenPairing() = Unit
+                    override fun onOpenDiscovery() = Unit
+                    override fun onOpenManage() = Unit
+                    override fun onConnect() = Unit
+                },
+            )
+        }
+        composeRule.onNodeWithText("已关闭").assertExists()
+        composeRule.onNodeWithText("开启后可发现并连接 PC").assertExists()
+        composeRule.onNodeWithText("连接已配对 PC").assertDoesNotExist()
+        composeRule.onNodeWithText("发现附近 PC").assertDoesNotExist()
+        composeRule.onNodeWithText("配对新 PC").assertDoesNotExist()
+        composeRule.onNodeWithText("管理 1 台").assertIsEnabled()
+        composeRule.onNode(isToggleable()).performClick()
+        assertEquals(true, toggled)
+    }
+
+    @Test
+    fun lanCard_pairedDisconnected_showsPrimaryConnectAndNotice() {
+        var connects = 0
+        setContent {
+            LanCard(
+                state = LanCardUiState(
+                    pcName = "工作站",
+                    endpoint = "192.168.1.20:47821",
+                    enabled = true,
+                    pairing = false,
+                    connecting = false,
+                    transport = null,
+                    pairCount = 1,
+                    error = null,
+                    notice = "PC 未监听",
+                ),
+                actions = object : LanCardActions {
+                    override fun onToggleEnabled(enabled: Boolean) = Unit
+                    override fun onOpenPairing() = Unit
+                    override fun onOpenDiscovery() = Unit
+                    override fun onOpenManage() = Unit
+                    override fun onConnect() {
+                        connects++
+                    }
+                },
+            )
+        }
+        composeRule.onNodeWithText("未连接").assertExists()
+        composeRule.onNodeWithText("工作站 · 192.168.1.20:47821").assertExists()
+        composeRule.onNodeWithText("PC 未监听").assertExists()
+        composeRule.onNodeWithText("连接已配对 PC").assertIsEnabled().performClick()
+        composeRule.onNodeWithText("管理 1 台").assertExists()
+        assertEquals(1, connects)
     }
 
     /** 整页测试用动作记录器（ConnectionPageActions 九个回调）。 */
@@ -399,14 +474,14 @@ class ConnectionSectionsTest {
                     textEnabled = false,
                     messagesEnabled = true,
                     lan = LanCardUiState(
-                        subtitle = "未配对",
+                        pcName = null,
+                        endpoint = null,
                         enabled = true,
                         pairing = false,
                         connecting = false,
                         transport = null,
                         pairCount = 0,
                         error = null,
-                        showFirstPairHint = true,
                     ),
                 ),
                 actions = actions,
@@ -441,14 +516,14 @@ class ConnectionSectionsTest {
                     textEnabled = true,
                     messagesEnabled = true,
                     lan = LanCardUiState(
-                        subtitle = "已配对: 工作站 · 192.168.98.155:47821",
+                        pcName = "工作站",
+                        endpoint = "192.168.98.155:47821",
                         enabled = true,
                         pairing = false,
                         connecting = false,
                         transport = LinkKind.BLUETOOTH,
                         pairCount = 1,
                         error = null,
-                        showFirstPairHint = false,
                     ),
                 ),
                 actions = actions,
@@ -459,7 +534,7 @@ class ConnectionSectionsTest {
         composeRule.onNodeWithText("停止监听").assertIsEnabled().performClick()
         composeRule.onNodeWithText("触摸板").assertIsEnabled().performClick()
         composeRule.onNodeWithText("文本").assertIsEnabled().performClick()
-        composeRule.onNodeWithText("管理 1").assertIsEnabled().performClick()
+        composeRule.onNodeWithText("管理 1 台").assertIsEnabled().performClick()
         composeRule.onNodeWithText("暂无日志").assertExists()
         assertEquals(1, actions.stops)
         assertEquals(1, actions.touchpad)

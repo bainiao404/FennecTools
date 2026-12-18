@@ -44,10 +44,14 @@ internal fun ConnectionPage(
     } ?: pairs.firstOrNull()?.let { pair ->
         pair.addresses.firstOrNull()?.let { "$it:${pair.port}" }
     }
-    val lanSubtitle = buildString {
-        append(lan.status.value)
-        if (transport == LinkKind.LAN) append(" · 当前通道局域网")
-        if (endpoint != null) append(" · ").append(endpoint)
+    val preferredPair = settings.lastPcId?.let { id -> pairs.firstOrNull { it.pcId == id } }
+        ?: pairs.maxByOrNull { it.lastUsedAt }
+    val pcName = info?.name?.takeIf { it.isNotBlank() } ?: preferredPair?.name
+    val lanStatus = lan.status.value
+    // 只把连接/配对之外的有效提示透出；"已连接/已配对"由卡片按真实 transport 重绘。
+    val lanNotice = lanStatus.takeIf {
+        it.contains("未监听") || it.contains("未启用") || it.contains("地址未知") ||
+            it.startsWith("发现 PC")
     }
     var showPair by remember { mutableStateOf(false) }
     var showManage by remember { mutableStateOf(false) }
@@ -65,14 +69,15 @@ internal fun ConnectionPage(
             textEnabled = textEnabled,
             messagesEnabled = messagesEnabled,
             lan = LanCardUiState(
-                subtitle = lanSubtitle,
+                pcName = pcName,
+                endpoint = endpoint,
                 enabled = settings.lanClientEnabled,
                 pairing = pairing,
                 connecting = connecting,
                 transport = transport,
                 pairCount = pairs.size,
                 error = lan.error.value,
-                showFirstPairHint = info == null && pairs.isEmpty(),
+                notice = lanNotice,
             ),
         ),
         actions = object : ConnectionPageActions {
