@@ -40,3 +40,23 @@ _dev/
 node_modules/
 dist/
 .vite/
+
+# ===== 本地 IDE / 工具配置 =====
+.vscode/
+.cache/
+.clangd/
+compile_commands.json
+CMakeUserPresets.json
+
+# ===== 本地数据库 / 测试产物 =====
+*.db
+*.db-shm
+*.db-wal
+*.hprof
+TestResults/
+
+# ===== 安装包 / 签名（本地生成，不入库）=====
+*.apk
+*.aab
+*.jks
+*.keystore

@@ -52,7 +52,8 @@
 
 - PC：**340 cases / 10627 assertions，0 失败**（`build.bat release --test`，2026-12-19）。
 - 分层门禁：`python tools/check_layers.py --strict` 零违规。
-- 便携包：`package.bat` 生成 `out/SimpleTouchAgent-0.50.0-win64.zip` + `.sha256`
+- 便携包：`package.bat` 生成 `out/SimpleTouchAgent-0.50.0-win64.zip`（15,850,924 bytes，
+  SHA256 `054D123150A1B17F1FB544E223F2071B1EFE0AB74761BA5884E3B0849488560A`）+ `.sha256`
   （clean-PATH `--version`/`--addons-check`/`--smoke`）；发布包不含签名证书。
 
 ## 升级
