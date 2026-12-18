@@ -2,7 +2,6 @@ package com.simpletouch.feature.files
 
 import android.net.Uri
 import android.os.Handler
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import com.simpletouch.attachments.AttachmentDirection
 import com.simpletouch.attachments.AttachmentEvent
@@ -15,19 +14,14 @@ import com.simpletouch.protocol.StMessage
 /**
  * 旧「文件互传」页的适配层（0.40.0 P2）：不再持有独立状态机，只把共享
  * [AttachmentTransferService] 的非聊天事件（messageId=0 / 文件夹下载）映射为
- * [FileTransferUi] 与内存历史。P4 文件页退役后删除。
+ * [FileTransferUi]。文件页退役后历史列表也不再用，仅保留运行态/取消能力。
  */
 class FileTransferController(
     private val attachments: AttachmentTransferService,
     private val mainHandler: Handler,
     private val log: (String) -> Unit,
 ) {
-    companion object {
-        private const val MAX_HISTORY = 50
-    }
-
     val transfer = mutableStateOf<FileTransferUi?>(null)
-    val history = mutableStateListOf<FileTransferRecord>()
 
     init {
         attachments.addListener(::onEvent)
@@ -68,26 +62,7 @@ class FileTransferController(
             state = state,
             error = event.error.ifBlank { null },
         )
-        mainHandler.post {
-            transfer.value = ui
-            if (state == FileTransferUi.State.COMPLETED ||
-                state == FileTransferUi.State.FAILED ||
-                state == FileTransferUi.State.CANCELLED
-            ) {
-                history.add(
-                    0,
-                    FileTransferRecord(
-                        direction = direction,
-                        fileName = event.name,
-                        totalBytes = event.totalBytes,
-                        state = state,
-                        error = event.error.ifBlank { null },
-                        timeMillis = System.currentTimeMillis(),
-                    ),
-                )
-                while (history.size > MAX_HISTORY) history.removeAt(history.size - 1)
-            }
-        }
+        mainHandler.post { transfer.value = ui }
         if (state == FileTransferUi.State.FAILED) {
             log("附件传输失败: ${event.name} — ${event.error}")
         }
