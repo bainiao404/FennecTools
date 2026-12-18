@@ -4,23 +4,17 @@
     <file>icons/activity.svg</file>
     <file>icons/arrow-left.svg</file>
     <file>icons/audio.svg</file>
-    <file>icons/battery.svg</file>
     <file>icons/bt.svg</file>
-    <file>icons/check.svg</file>
     <file>icons/chevron-down-ui.svg</file>
     <file>icons/chevron-down.svg</file>
-    <file>icons/chevron-right.svg</file>
-    <file>icons/chevron-up.svg</file>
     <file>icons/clipboard.svg</file>
     <file>icons/clock.svg</file>
     <file>icons/close.svg</file>
     <file>icons/copy.svg</file>
     <file>icons/doc.svg</file>
     <file>icons/download.svg</file>
-    <file>icons/edit.svg</file>
     <file>icons/external.svg</file>
     <file>icons/file-plus.svg</file>
-    <file>icons/filter.svg</file>
     <file>icons/folder-open.svg</file>
     <file>icons/folder.svg</file>
     <file>icons/gamepad.svg</file>
@@ -28,29 +22,18 @@
     <file>icons/grid.svg</file>
     <file>icons/image.svg</file>
     <file>icons/info.svg</file>
-    <file>icons/joystick.svg</file>
-    <file>icons/knob.svg</file>
     <file>icons/link.svg</file>
     <file>icons/maximize.svg</file>
     <file>icons/menu.svg</file>
     <file>icons/mic.svg</file>
     <file>icons/minus.svg</file>
-    <file>icons/monitor.svg</file>
     <file>icons/moon.svg</file>
     <file>icons/more.svg</file>
     <file>icons/note.svg</file>
-    <file>icons/paste.svg</file>
-    <file>icons/pause.svg</file>
     <file>icons/play.svg</file>
-    <file>icons/plus.svg</file>
-    <file>icons/power.svg</file>
     <file>icons/refresh.svg</file>
-    <file>icons/restore.svg</file>
-    <file>icons/rotate.svg</file>
     <file>icons/router.svg</file>
-    <file>icons/scroll.svg</file>
     <file>icons/search.svg</file>
-    <file>icons/send.svg</file>
     <file>icons/server.svg</file>
     <file>icons/settings.svg</file>
     <file>icons/shield.svg</file>
@@ -62,12 +45,7 @@
     <file>icons/terminal.svg</file>
     <file>icons/text.svg</file>
     <file>icons/touch.svg</file>
-    <file>icons/trash.svg</file>
     <file>icons/tune.svg</file>
-    <file>icons/vibration.svg</file>
-    <file>icons/vol-down.svg</file>
-    <file>icons/vol-up.svg</file>
-    <file>icons/wheel.svg</file>
     <file>icons/wifi.svg</file>
   </qresource>
 </RCC>
