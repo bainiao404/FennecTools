@@ -49,7 +49,6 @@ class ClipboardController(
     private val store = ClipboardTableStore(tablesRoot)
     private val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
     private var peerCaps = 0
-    private var legacy = ClipboardLegacyHistory.load(context)
 
     private val sync: ClipboardTableSync = ClipboardTableSync(
         store = store,
@@ -84,14 +83,6 @@ class ClipboardController(
         mainHandler.post {
             if ((caps and ProtocolConsts.CapsBits.CLIPBOARD_TABLES) != 0 && enabledProvider()) {
                 sync.attach()
-                if (legacy.isNotEmpty()) {
-                    sync.importLegacy(legacy) { ok ->
-                        if (ok) {
-                            ClipboardLegacyHistory.markMigrated(context)
-                            legacy = emptyList()
-                        }
-                    }
-                }
             } else {
                 sync.detach()
             }

@@ -44,11 +44,7 @@ class ClipboardTableSync(
     private val pendingRequests = HashMap<Int, ContentRequest>()
 
     private val incomingContents = HashMap<Int, IncomingBlob>()
-    private val incomingImports = HashMap<Int, IncomingImport>()
     private val deferred = LinkedHashMap<String, DeferredAction>()
-    private val pendingImports = HashSet<Int>()
-    private var importFailed = false
-    private var importCallback: ((Boolean) -> Unit)? = null
 
     private data class ContentRequest(
         val table: Int,
@@ -69,14 +65,6 @@ class ClipboardTableSync(
     private data class IncomingBlob(
         val kind: Int,
         val total: Int,
-        val data: java.io.ByteArrayOutputStream = java.io.ByteArrayOutputStream(),
-    )
-
-    private data class IncomingImport(
-        val kind: Int,
-        val createdAtMs: Long,
-        val total: Int,
-        val sha256: ByteArray,
         val data: java.io.ByteArrayOutputStream = java.io.ByteArrayOutputStream(),
     )
 
@@ -103,10 +91,7 @@ class ClipboardTableSync(
         incomingItems.clear()
         pendingRequests.clear()
         incomingContents.clear()
-        incomingImports.clear()
         deferred.clear()
-        pendingImports.clear()
-        importFailed = false
         nextReqId = 1
         attached = true
         sendSnapshot()
@@ -124,52 +109,7 @@ class ClipboardTableSync(
         incomingItems.clear()
         pendingRequests.clear()
         incomingContents.clear()
-        incomingImports.clear()
         deferred.clear()
-        pendingImports.clear()
-        importCallback = null
-    }
-
-    /** 旧 v1 安卓历史一次性导入 PC 表；全部 ACK 成功后回调 true。 */
-    fun importLegacy(
-        entries: List<ClipboardLegacyHistory.Entry>,
-        onFinished: (Boolean) -> Unit,
-    ) {
-        if (!attached || entries.isEmpty()) return
-        importCallback = onFinished
-        importFailed = false
-        for (entry in entries) {
-            val digest = ClipboardTableStore.hashContent(entry.content)
-            val total = entry.content.size
-            val chunkSize = ProtocolConsts.ClipboardTable.IMPORT_CHUNK_DATA_BYTES
-            val reqId = nextRequestId()
-            pendingImports.add(reqId)
-            var offset = 0
-            while (offset < total) {
-                val end = minOf(offset + chunkSize, total)
-                val ok = send(
-                    FtMessage.ClipboardTableImport(
-                        reqId = reqId,
-                        kind = entry.kind,
-                        createdAtMs = entry.createdAtMs,
-                        total = total,
-                        sha256 = digest,
-                        fin = end == total,
-                        data = entry.content.copyOfRange(offset, end),
-                    ),
-                )
-                if (!ok) {
-                    importFailed = true
-                    pendingImports.remove(reqId)
-                    break
-                }
-                offset = end
-            }
-        }
-        if (pendingImports.isEmpty()) {
-            importCallback?.invoke(!importFailed)
-            importCallback = null
-        }
     }
 
     fun handle(message: FtMessage) {
@@ -185,8 +125,8 @@ class ClipboardTableSync(
             is FtMessage.ClipboardApplyEntry -> handleApplyEntry(message)
             is FtMessage.ClipboardApplyResult -> onOperationResult(message.table, 0, message.result)
             is FtMessage.ClipboardContentResult -> onOperationResult(remoteTable, 0, message.result)
-            is FtMessage.ClipboardTableImportResult -> handleImportResult(message)
             is FtMessage.ClipboardPasteResult -> onOperationResult(message.table, 0, message.result)
+            is FtMessage.ClipboardTableImportResult,
             is FtMessage.ClipboardPasteByEntry,
             is FtMessage.ClipboardApplyContent,
             is FtMessage.ClipboardTableImport -> Unit // phone → PC only
@@ -398,17 +338,6 @@ class ClipboardTableSync(
                 queueMissingContent()
                 requestNextContent()
             }
-        }
-    }
-
-
-    private fun handleImportResult(message: FtMessage.ClipboardTableImportResult) {
-        if (!pendingImports.remove(message.reqId)) return
-        if (message.result != ProtocolConsts.ClipboardTable.Result.OK) importFailed = true
-        onOperationResult(remoteTable, 0, message.result)
-        if (pendingImports.isEmpty()) {
-            importCallback?.invoke(!importFailed)
-            importCallback = null
         }
     }
 
