@@ -5,7 +5,7 @@
 #include <QString>
 
 #include "fennec/domain/config/agent_settings.h"
-#include "fennec/host/screen_time_controller.h"
+#include "fennec/host/screen_time/screen_time_controller.h"
 
 TEST_CASE("screen time controller: settings, limits and fallbacks") {
     fennec::domain::AgentSettings settings;

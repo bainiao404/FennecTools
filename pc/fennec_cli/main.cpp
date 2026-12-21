@@ -37,7 +37,7 @@
 #include "fennec/domain/core_executor.h"
 #include "fennec/domain/inject_worker.h"
 #include "fennec/domain/session.h"
-#include "fennec/host/link_runner.h"
+#include "fennec/host/connection/link_runner.h"
 #include "fennec/platform/audio_capture.h"
 #include "fennec/platform/audio_decode.h"
 #include "fennec/platform/audio_endpoints.h"

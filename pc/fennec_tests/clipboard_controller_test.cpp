@@ -7,7 +7,7 @@
 #include <QString>
 
 #include "fennec/domain/config/agent_settings.h"
-#include "fennec/host/clipboard_controller.h"
+#include "fennec/host/clipboard/clipboard_controller.h"
 #include "test_support.h"
 
 TEST_CASE("clipboard controller: snapshot, settings, history and push routing") {

@@ -14,7 +14,7 @@
 #include "fennec/domain/core_executor.h"
 #include "fennec/domain/inject_worker.h"
 #include "fennec/domain/session.h"
-#include "fennec/host/frame_writer_sender.h"
+#include "fennec/host/connection/frame_writer_sender.h"
 #include "fennec/transport/frame_writer.h"
 #include "test_support.h"
 

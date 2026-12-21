@@ -3,7 +3,7 @@
 #include <QString>
 
 #include "fennec/domain/config/agent_settings.h"
-#include "fennec/host/settings_controller.h"
+#include "fennec/host/settings/settings_controller.h"
 
 TEST_CASE("settings controller: pointer/audio/mic and LAN delegation") {
     fennec::domain::AgentSettings settings;

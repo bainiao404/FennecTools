@@ -5,7 +5,7 @@
 #include <QTemporaryDir>
 
 #include "fennec/domain/config/agent_settings.h"
-#include "fennec/host/shared_files_controller.h"
+#include "fennec/host/files/shared_files_controller.h"
 
 TEST_CASE("shared files controller: roots, permissions and save directory") {
     QTemporaryDir temp;

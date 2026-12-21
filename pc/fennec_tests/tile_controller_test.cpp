@@ -3,7 +3,7 @@
 #include <QString>
 #include <QTemporaryDir>
 
-#include "fennec/host/tile_controller.h"
+#include "fennec/host/tiles/tile_controller.h"
 
 TEST_CASE("tile controller: persists layout and rebuilds document snapshot") {
     QTemporaryDir dir;

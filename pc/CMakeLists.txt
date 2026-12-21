@@ -216,54 +216,54 @@ if(MSVC)
 endif()
 
 add_library(fennec_host STATIC
-    fennec_host/src/link_runner.cpp
-    fennec_host/src/frame_writer_sender.cpp
-    fennec_host/src/app_controller.cpp
-    fennec_host/src/connection_controller.cpp
-    fennec_host/src/file_transfer_controller.cpp
-    fennec_host/src/clipboard_controller.cpp
-    fennec_host/src/clipboard_table_store.cpp
-    fennec_host/src/clipboard_table_sync.cpp
-    fennec_host/src/clipboard_thumbnail_cache.cpp
-    fennec_host/src/screen_time_controller.cpp
-    fennec_host/src/settings_controller.cpp
-    fennec_host/src/shared_files_controller.cpp
-    fennec_host/src/tile_controller.cpp
-    fennec_host/src/lan_auth.cpp
-    fennec_host/src/lan_server.cpp
-    fennec_host/src/lan_discovery_responder.cpp
-    fennec_host/src/lan_session_runner.cpp
-    fennec_host/src/audio_stream_service.cpp
-    fennec_host/src/mic_stream_service.cpp
+    fennec_host/src/connection/link_runner.cpp
+    fennec_host/src/connection/frame_writer_sender.cpp
+    fennec_host/src/app/app_controller.cpp
+    fennec_host/src/connection/connection_controller.cpp
+    fennec_host/src/files/file_transfer_controller.cpp
+    fennec_host/src/clipboard/clipboard_controller.cpp
+    fennec_host/src/clipboard/clipboard_table_store.cpp
+    fennec_host/src/clipboard/clipboard_table_sync.cpp
+    fennec_host/src/clipboard/clipboard_thumbnail_cache.cpp
+    fennec_host/src/screen_time/screen_time_controller.cpp
+    fennec_host/src/settings/settings_controller.cpp
+    fennec_host/src/files/shared_files_controller.cpp
+    fennec_host/src/tiles/tile_controller.cpp
+    fennec_host/src/connection/lan_auth.cpp
+    fennec_host/src/connection/lan_server.cpp
+    fennec_host/src/connection/lan_discovery_responder.cpp
+    fennec_host/src/connection/lan_session_runner.cpp
+    fennec_host/src/audio/audio_stream_service.cpp
+    fennec_host/src/audio/mic_stream_service.cpp
     fennec_host/src/chat/sqlite_message_repository.cpp
     fennec_host/src/chat/thumbnail_service.cpp
     fennec_host/src/chat/chat_controller.cpp
     fennec_host/src/screen_time/sqlite_screen_time_repository.cpp
     fennec_host/src/screen_time/screen_time_service.cpp
     fennec_host/include/fennec/host/chat/chat_controller.h
-    fennec_host/include/fennec/host/connection_controller.h
-    fennec_host/include/fennec/host/file_transfer_controller.h
-    fennec_host/include/fennec/host/clipboard_controller.h
-    fennec_host/include/fennec/host/clipboard_table_store.h
-    fennec_host/include/fennec/host/clipboard_table_sync.h
-    fennec_host/include/fennec/host/clipboard_thumbnail_cache.h
-    fennec_host/include/fennec/host/screen_time_controller.h
-    fennec_host/include/fennec/host/settings_controller.h
-    fennec_host/include/fennec/host/shared_files_controller.h
-    fennec_host/include/fennec/host/tile_controller.h
+    fennec_host/include/fennec/host/connection/connection_controller.h
+    fennec_host/include/fennec/host/files/file_transfer_controller.h
+    fennec_host/include/fennec/host/clipboard/clipboard_controller.h
+    fennec_host/include/fennec/host/clipboard/clipboard_table_store.h
+    fennec_host/include/fennec/host/clipboard/clipboard_table_sync.h
+    fennec_host/include/fennec/host/clipboard/clipboard_thumbnail_cache.h
+    fennec_host/include/fennec/host/screen_time/screen_time_controller.h
+    fennec_host/include/fennec/host/settings/settings_controller.h
+    fennec_host/include/fennec/host/files/shared_files_controller.h
+    fennec_host/include/fennec/host/tiles/tile_controller.h
     fennec_host/include/fennec/host/chat/sqlite_message_repository.h
     fennec_host/include/fennec/host/chat/thumbnail_service.h
     fennec_host/include/fennec/host/screen_time/sqlite_screen_time_repository.h
     fennec_host/include/fennec/host/screen_time/screen_time_service.h
-    fennec_host/include/fennec/host/link_runner.h
-    fennec_host/include/fennec/host/frame_writer_sender.h
-    fennec_host/include/fennec/host/app_controller.h
-    fennec_host/include/fennec/host/audio_stream_service.h
-    fennec_host/include/fennec/host/mic_stream_service.h
-    fennec_host/include/fennec/host/lan_auth.h
-    fennec_host/include/fennec/host/lan_server.h
-    fennec_host/include/fennec/host/lan_discovery_responder.h
-    fennec_host/include/fennec/host/lan_session_runner.h
+    fennec_host/include/fennec/host/connection/link_runner.h
+    fennec_host/include/fennec/host/connection/frame_writer_sender.h
+    fennec_host/include/fennec/host/app/app_controller.h
+    fennec_host/include/fennec/host/audio/audio_stream_service.h
+    fennec_host/include/fennec/host/audio/mic_stream_service.h
+    fennec_host/include/fennec/host/connection/lan_auth.h
+    fennec_host/include/fennec/host/connection/lan_server.h
+    fennec_host/include/fennec/host/connection/lan_discovery_responder.h
+    fennec_host/include/fennec/host/connection/lan_session_runner.h
 )
 target_include_directories(fennec_host PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/fennec_host/include")
 target_link_libraries(fennec_host PUBLIC fennec_domain fennec_transport fennec_platform Qt6::Core Qt6::Bluetooth
@@ -498,40 +498,42 @@ if(MSVC)
 endif()
 
 add_executable(fennec_agent_ui
-    fennec_ui/main.cpp
-    fennec_ui/app_shell.cpp
-    fennec_ui/app_shell.h
-    fennec_ui/tray_host.cpp
-    fennec_ui/tray_host.h
-    fennec_ui/gate_window.cpp
-    fennec_ui/gate_window.h
-    fennec_ui/widget_components.cpp
-    fennec_ui/widget_components.h
-    fennec_ui/logs_page.cpp
-    fennec_ui/logs_page.h
-    fennec_ui/clipboard_page.cpp
-    fennec_ui/clipboard_page.h
-    fennec_ui/shared_page.cpp
-    fennec_ui/shared_page.h
-    fennec_ui/chat_page.cpp
-    fennec_ui/chat_page.h
-    fennec_ui/settings_page.cpp
-    fennec_ui/settings_page.h
-    fennec_ui/addon_host_services.cpp
-    fennec_ui/addon_host_services.h
-    fennec_ui/connection_page.cpp
-    fennec_ui/connection_page.h
-    fennec_ui/tile_editor_page.cpp
-    fennec_ui/tile_editor_page.h
-    fennec_ui/screen_time_page.cpp
-    fennec_ui/screen_time_page.h
-    fennec_ui/input_heatmap_widgets.cpp
-    fennec_ui/input_heatmap_widgets.h
+    fennec_ui/shell/main.cpp
+    fennec_ui/shell/app_shell.cpp
+    fennec_ui/shell/app_shell.h
+    fennec_ui/shell/tray_host.cpp
+    fennec_ui/shell/tray_host.h
+    fennec_ui/shell/gate_window.cpp
+    fennec_ui/shell/gate_window.h
+    fennec_ui/components/widget_components.cpp
+    fennec_ui/components/widget_components.h
+    fennec_ui/pages/logs/logs_page.cpp
+    fennec_ui/pages/logs/logs_page.h
+    fennec_ui/pages/clipboard/clipboard_page.cpp
+    fennec_ui/pages/clipboard/clipboard_page.h
+    fennec_ui/pages/shared/shared_page.cpp
+    fennec_ui/pages/shared/shared_page.h
+    fennec_ui/pages/chat/chat_page.cpp
+    fennec_ui/pages/chat/chat_page.h
+    fennec_ui/pages/settings/settings_page.cpp
+    fennec_ui/pages/settings/settings_page.h
+    fennec_ui/components/addon_host_services.cpp
+    fennec_ui/components/addon_host_services.h
+    fennec_ui/pages/connection/connection_page.cpp
+    fennec_ui/pages/connection/connection_page.h
+    fennec_ui/pages/tile_editor/tile_editor_page.cpp
+    fennec_ui/pages/tile_editor/tile_editor_page.h
+    fennec_ui/pages/screen_time/screen_time_page.cpp
+    fennec_ui/pages/screen_time/screen_time_page.h
+    fennec_ui/components/input_heatmap_widgets.cpp
+    fennec_ui/components/input_heatmap_widgets.h
     fennec_ui/ui.qrc
     "${CMAKE_CURRENT_BINARY_DIR}/generated/agent.rc"
     "${CMAKE_CURRENT_BINARY_DIR}/generated/app.manifest"
 )
 set_target_properties(fennec_agent_ui PROPERTIES OUTPUT_NAME FennecTools)
+target_include_directories(fennec_agent_ui PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/fennec_ui")
 target_link_libraries(fennec_agent_ui PRIVATE fennec_addon_host fennec_favicon fennec_host fennec_platform fennec_domain fennec_transport Qt6::Widgets Qt6::Gui Qt6::Core Qt6::Network Qt6::Svg user32 psapi)
 target_compile_features(fennec_agent_ui PRIVATE cxx_std_20)
 target_compile_definitions(fennec_agent_ui PRIVATE FENNEC_APP_VERSION="${PROJECT_VERSION}")

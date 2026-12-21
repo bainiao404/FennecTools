@@ -3,7 +3,7 @@
 #include <QByteArray>
 #include <QString>
 
-#include "fennec/host/connection_controller.h"
+#include "fennec/host/connection/connection_controller.h"
 
 namespace {
 

@@ -4,7 +4,7 @@
 #include <QCryptographicHash>
 #include <QImage>
 
-#include "fennec/host/clipboard_thumbnail_cache.h"
+#include "fennec/host/clipboard/clipboard_thumbnail_cache.h"
 
 namespace {
 

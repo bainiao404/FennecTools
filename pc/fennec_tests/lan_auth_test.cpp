@@ -19,10 +19,10 @@
 #include <string>
 #include <variant>
 
-#include "fennec/host/lan_auth.h"
-#include "fennec/host/lan_discovery_responder.h"
-#include "fennec/host/lan_server.h"
-#include "fennec/host/lan_session_runner.h"
+#include "fennec/host/connection/lan_auth.h"
+#include "fennec/host/connection/lan_discovery_responder.h"
+#include "fennec/host/connection/lan_server.h"
+#include "fennec/host/connection/lan_session_runner.h"
 #include "fennec/protocol/codec.h"
 #include "fennec/protocol/constants.h"
 #include "fennec/protocol/frame_reader.h"

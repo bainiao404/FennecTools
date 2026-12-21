@@ -1,6 +1,6 @@
 #include "doctest/doctest.h"
 
-#include "fennec/host/link_runner.h"
+#include "fennec/host/connection/link_runner.h"
 
 TEST_CASE("link runner: reconnect backoff matches the .NET table") {
     using fennec::host::LinkRunner;

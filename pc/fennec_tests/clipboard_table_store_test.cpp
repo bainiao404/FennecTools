@@ -4,7 +4,7 @@
 #include <QDir>
 #include <QTemporaryDir>
 
-#include "fennec/host/clipboard_table_store.h"
+#include "fennec/host/clipboard/clipboard_table_store.h"
 #include "fennec/protocol/constants.h"
 
 using fennec::host::ClipboardEntryKind;

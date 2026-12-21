@@ -5,8 +5,8 @@
 #include <QTimer>
 
 #include "fennec/domain/attachments/attachment_transfer_service.h"
-#include "fennec/host/connection_controller.h"
-#include "fennec/host/file_transfer_controller.h"
+#include "fennec/host/connection/connection_controller.h"
+#include "fennec/host/files/file_transfer_controller.h"
 
 namespace {
 
