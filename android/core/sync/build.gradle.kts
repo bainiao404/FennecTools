@@ -1,9 +1,24 @@
 plugins {
-    id("fennec.jvm.library")
+    id("fennec.android.compose")
 }
 
-// 0.41.0 文件夹自动同步：纯 Kotlin 计划器（三路合并、冲突裁决、删除传播），
-// 零 Android 依赖；SAF/Room/协议编排分别放在 :core:storage 与 :app。
+// Folder auto-sync: pure planner (three-way merge/conflicts) plus the Android
+// orchestration (SAF tree / Room / protocol). The Compose page stays in
+// :feature:sync.
+android {
+    namespace = "com.fennectools.core.sync"
+}
+
 dependencies {
+    implementation(project(":core:protocol"))
+    implementation(project(":core:storage"))
+    implementation(libs.androidx.documentfile)
+    implementation(libs.androidx.compose.runtime)
+
     testImplementation(kotlin("test"))
+
+    androidTestImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.room.testing)
 }
