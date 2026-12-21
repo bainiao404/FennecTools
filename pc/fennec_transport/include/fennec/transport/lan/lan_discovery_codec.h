@@ -1,4 +1,4 @@
-// LAN UDP discovery codec (protocol v1.12 §1.2, magic STD1, port 47820).
+// LAN UDP discovery codec (protocol v1.12 §1.2, magic FTD1, port 47820).
 #pragma once
 
 #include <cstdint>

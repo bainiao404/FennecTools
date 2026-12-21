@@ -1,7 +1,8 @@
-// FennecTools protocol constants (v3.0). This header is Qt-free and is the single source
-// for fennec_protocol. v3.0 retires the CLIPBOARD_SET/IMAGE/PASTE family in favour of the
-// dual clipboard-table family CLIPBOARD_* (0x80-0x8E); old v2 clients are rejected by the
-// HELLO version check (BYE 3).
+// FennecTools protocol constants (v4.0). This header is Qt-free and is the single source
+// for fennec_protocol. v4.0 changes product identity (FTL1/FTL0/FTD1, FT-* auth domains,
+// RFCOMM service name/UUID, addon ABI v2); the dual clipboard-table family
+// CLIPBOARD_* (0x80-0x8E) is unchanged from v3.0. Clients on v3 or older are rejected
+// by the HELLO version check (BYE 3).
 #pragma once
 
 #include <cstddef>
@@ -9,7 +10,7 @@
 
 namespace fennec::protocol {
 
-inline constexpr std::uint16_t kProtocolVersion = 3;
+inline constexpr std::uint16_t kProtocolVersion = 4;
 inline constexpr std::size_t kMaxPayloadSize = 4096;
 inline constexpr std::size_t kFrameHeaderSize = 4;
 
@@ -194,9 +195,9 @@ inline constexpr std::uint8_t FlagClientKnown = 0x04;
 inline constexpr std::uint8_t DiscoveryFlagsMask =
     FlagListening | FlagPairingEnabled | FlagClientKnown;
 inline constexpr std::uint8_t DiscoveryVersion = 1;
-inline constexpr char InfoMagic[] = "STL1";
-inline constexpr char ErrorMagic[] = "STL0";
-inline constexpr char DiscoveryMagic[] = "STD1";
+inline constexpr char InfoMagic[] = "FTL1";
+inline constexpr char ErrorMagic[] = "FTL0";
+inline constexpr char DiscoveryMagic[] = "FTD1";
 inline constexpr std::uint8_t PrefaceVersion = 1;
 inline constexpr std::uint32_t PairingPbkdf2Iterations = 120000;
 inline constexpr std::uint8_t ModeToken = 1;

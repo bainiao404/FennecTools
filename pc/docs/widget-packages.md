@@ -8,7 +8,7 @@
 内置组件（时钟、天气、GitHub 等）不受影响。用户包安装在配置目录：
 
 ```text
-<config>\addons\com.simpletouch.negone\
+<config>\addons\com.fennectools.negone\
   widgets\<package-id>\widget.json
   widgets\<package-id>\...assets / *.js / provider.dll
   widget-data\<package-id>\...        # 声明式组件可写数据
@@ -177,7 +177,7 @@ UI 节点：
 
 class Provider final : public QObject, public st::widget::IWidgetProvider {
     Q_OBJECT
-    Q_PLUGIN_METADATA(IID "com.simpletouch.st.WidgetProvider/1.0" FILE "provider.json")
+    Q_PLUGIN_METADATA(IID "com.fennectools.widget/2.0" FILE "provider.json")
     Q_INTERFACES(st::widget::IWidgetProvider)
 public:
     int apiVersion() const override { return st::widget::kApiVersion; }

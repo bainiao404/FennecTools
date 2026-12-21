@@ -1,4 +1,4 @@
-# SimpleTouch Android 客户端
+# FennecTools Android 客户端
 
 > 版本 **0.48.0**（versionCode 53）｜ 协议 **v3.0** ｜ 技术栈 Kotlin / Jetpack Compose / Gradle
 >

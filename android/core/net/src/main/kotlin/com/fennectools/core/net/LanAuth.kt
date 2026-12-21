@@ -77,9 +77,9 @@ object LanAuth {
     fun hmacProof(key: ByteArray, domain: String, nonceS: ByteArray, nonceC: ByteArray, deviceId: ByteArray): ByteArray =
         hmac(key, domain.toByteArray(Charsets.US_ASCII), nonceS, nonceC, deviceId)
 
-    /** HMAC-SHA256(pairKey, "ST-TOKEN-KEY" || nonceS || nonceC)。 */
+    /** HMAC-SHA256(pairKey, "FT-TOKEN-KEY" || nonceS || nonceC)。 */
     fun tokenKey(pairKey: ByteArray, nonceS: ByteArray, nonceC: ByteArray): ByteArray =
-        hmac(pairKey, "ST-TOKEN-KEY".toByteArray(Charsets.US_ASCII), nonceS, nonceC)
+        hmac(pairKey, "FT-TOKEN-KEY".toByteArray(Charsets.US_ASCII), nonceS, nonceC)
 
     /** AES-256-GCM 封装令牌（32B 密文 + 16B tag = 48B）。 */
     fun wrapToken(
@@ -92,7 +92,7 @@ object LanAuth {
         token: ByteArray,
     ): ByteArray {
         require(token.size == 32) { "令牌必须 32 字节" }
-        val aad = concat("ST-TOKEN".toByteArray(Charsets.US_ASCII), pcId, deviceId, nonceS, nonceC)
+        val aad = concat("FT-TOKEN".toByteArray(Charsets.US_ASCII), pcId, deviceId, nonceS, nonceC)
         val cipher = Cipher.getInstance(AES_TRANSFORMATION)
         cipher.init(
             Cipher.ENCRYPT_MODE,
@@ -114,7 +114,7 @@ object LanAuth {
         wrapped: ByteArray,
     ): ByteArray {
         require(wrapped.size == 48) { "封装令牌必须 48 字节" }
-        val aad = concat("ST-TOKEN".toByteArray(Charsets.US_ASCII), pcId, deviceId, nonceS, nonceC)
+        val aad = concat("FT-TOKEN".toByteArray(Charsets.US_ASCII), pcId, deviceId, nonceS, nonceC)
         val cipher = Cipher.getInstance(AES_TRANSFORMATION)
         cipher.init(
             Cipher.DECRYPT_MODE,
@@ -181,7 +181,7 @@ object LanAuth {
         } else {
             pairKey(credentials.pairingCode!!, nonceS, nonceC)
         }
-        val domain = if (mode == ProtocolConsts.Lan.MODE_TOKEN) "ST-AUTH-C" else "ST-PAIR-C"
+        val domain = if (mode == ProtocolConsts.Lan.MODE_TOKEN) "FT-AUTH-C" else "FT-PAIR-C"
         val proof = hmacProof(key, domain, nonceS, nonceC, deviceId)
         write(
             output,
@@ -211,7 +211,7 @@ object LanAuth {
         val proofS = readExactly(input, 32)
         val expectedS = hmacProof(
             key,
-            if (mode == ProtocolConsts.Lan.MODE_TOKEN) "ST-AUTH-S" else "ST-PAIR-S",
+            if (mode == ProtocolConsts.Lan.MODE_TOKEN) "FT-AUTH-S" else "FT-PAIR-S",
             nonceS,
             nonceC,
             deviceId,

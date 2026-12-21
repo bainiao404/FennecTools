@@ -36,11 +36,11 @@ class LanAuthTest {
         val nonceC = hex(vector.getString("nonceCHex"))
         assertArrayEquals(
             hex(vector.getString("proofClientHex")),
-            LanAuth.hmacProof(token, "ST-AUTH-C", nonceS, nonceC, deviceId),
+            LanAuth.hmacProof(token, "FT-AUTH-C", nonceS, nonceC, deviceId),
         )
         assertArrayEquals(
             hex(vector.getString("proofServerHex")),
-            LanAuth.hmacProof(token, "ST-AUTH-S", nonceS, nonceC, deviceId),
+            LanAuth.hmacProof(token, "FT-AUTH-S", nonceS, nonceC, deviceId),
         )
     }
 
@@ -58,11 +58,11 @@ class LanAuthTest {
         assertArrayEquals(hex(vector.getString("pairKeyHex")), pairKey)
         assertArrayEquals(
             hex(vector.getString("proofClientHex")),
-            LanAuth.hmacProof(pairKey, "ST-PAIR-C", nonceS, nonceC, deviceId),
+            LanAuth.hmacProof(pairKey, "FT-PAIR-C", nonceS, nonceC, deviceId),
         )
         assertArrayEquals(
             hex(vector.getString("proofServerHex")),
-            LanAuth.hmacProof(pairKey, "ST-PAIR-S", nonceS, nonceC, deviceId),
+            LanAuth.hmacProof(pairKey, "FT-PAIR-S", nonceS, nonceC, deviceId),
         )
 
         val tokenKey = LanAuth.tokenKey(pairKey, nonceS, nonceC)

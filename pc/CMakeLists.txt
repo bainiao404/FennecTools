@@ -441,8 +441,8 @@ target_compile_features(fennec_addon_negone PRIVATE cxx_std_20)
 set_target_properties(fennec_addon_negone PROPERTIES
     OUTPUT_NAME negone
     PREFIX ""
-    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/addons/com.simpletouch.negone"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/addons/com.simpletouch.negone")
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/addons/com.fennectools.negone"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/addons/com.fennectools.negone")
 if(MSVC)
     target_compile_options(fennec_addon_negone PRIVATE /W4)
 endif()
@@ -479,8 +479,8 @@ target_link_libraries(fennec_addon_fixture PRIVATE fennec_addon_api Qt6::Core)
 set_target_properties(fennec_addon_fixture PROPERTIES
     OUTPUT_NAME fixture
     PREFIX ""
-    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/addons-test/com.simpletouch.fixture"
-    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/addons-test/com.simpletouch.fixture")
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/addons-test/com.fennectools.fixture"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin/addons-test/com.fennectools.fixture")
 if(MSVC)
     target_compile_options(fennec_addon_fixture PRIVATE /W4 /WX)
 endif()

@@ -14,7 +14,7 @@ if "%VERSION%"=="" (
 set "PRODUCT=FennecTools"
 set "PRODUCT_DISPLAY=FennecTools"
 set "EXE_NAME=%PRODUCT%.exe"
-set "ADDON_ID=com.simpletouch.negone"
+set "ADDON_ID=com.fennectools.negone"
 set "STAGE=%ROOT%out\package\%PRODUCT%"
 set "ZIP=%ROOT%out\%PRODUCT%-%VERSION%-win64.zip"
 set "ORIG_PATH=%PATH%"

@@ -97,12 +97,12 @@ TEST_SUITE("protocol") {
 
     TEST_CASE("HELLO fields") {
         const auto result = fennec::protocol::decode(from_hex(
-            "1800010103000F0000001153696D706C65546F7563682E4167656E74"));
+            "1800010104000F0000001146656E6E6563546F6F6C732E4167656E74"));
         REQUIRE(result.ok());
         const auto& hello = std::get<fennec::protocol::Hello>(result.value().message);
-        CHECK(hello.version == 3);
+        CHECK(hello.version == 4);
         CHECK(hello.caps == 0x0F);
-        CHECK(hello.name == "SimpleTouch.Agent");
+        CHECK(hello.name == "FennecTools.Agent");
         CHECK(result.value().seq == 0x01);
     }
 
@@ -450,7 +450,7 @@ TEST_SUITE("message center codec") {
 
 TEST_SUITE("text splitter") {
     TEST_CASE("short text is one frame") {
-        const std::string text = "你好 SimpleTouch";
+        const std::string text = "你好 FennecTools";
         const auto frames = fennec::protocol::split_text(text);
         REQUIRE(frames.size() == 1);
         CHECK(std::string(frames[0].begin(), frames[0].end()) == text);

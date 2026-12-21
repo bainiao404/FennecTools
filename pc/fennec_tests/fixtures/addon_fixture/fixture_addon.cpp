@@ -10,7 +10,7 @@ namespace {
 
 class FixtureAddon final : public QObject, public fennec::addon::IAddon {
     Q_OBJECT
-    Q_PLUGIN_METADATA(IID "com.simpletouch.st.Addon/1.0" FILE "fixture.json")
+    Q_PLUGIN_METADATA(IID "com.fennectools.addon/2.0" FILE "fixture.json")
     Q_INTERFACES(fennec::addon::IAddon)
 
 public:

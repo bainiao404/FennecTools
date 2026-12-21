@@ -203,9 +203,9 @@ private fun serverHandshake(
 
     if (mode == ProtocolConsts.Lan.MODE_TOKEN) {
         val token = book[deviceIdHex] ?: return fail(output, 1)
-        val expected = LanAuth.hmacProof(token, "ST-AUTH-C", nonceS, nonceC, deviceId)
+        val expected = LanAuth.hmacProof(token, "FT-AUTH-C", nonceS, nonceC, deviceId)
         if (!MessageDigest.isEqual(expected, proof)) return fail(output, 1)
-        val proofS = LanAuth.hmacProof(token, "ST-AUTH-S", nonceS, nonceC, deviceId)
+        val proofS = LanAuth.hmacProof(token, "FT-AUTH-S", nonceS, nonceC, deviceId)
         write(output, concat(INFO_MAGIC, byteArrayOf(0), proofS))
         return ServerAuth(deviceIdHex, null)
     }
@@ -213,10 +213,10 @@ private fun serverHandshake(
     if (mode == ProtocolConsts.Lan.MODE_PAIRING) {
         if (code.isNullOrEmpty()) return fail(output, 2)
         val pairKey = LanAuth.pairKey(code, nonceS, nonceC)
-        val expected = LanAuth.hmacProof(pairKey, "ST-PAIR-C", nonceS, nonceC, deviceId)
+        val expected = LanAuth.hmacProof(pairKey, "FT-PAIR-C", nonceS, nonceC, deviceId)
         if (!MessageDigest.isEqual(expected, proof)) return fail(output, 1)
         val token = ByteArray(32).also { SecureRandom().nextBytes(it) }
-        val proofS = LanAuth.hmacProof(pairKey, "ST-PAIR-S", nonceS, nonceC, deviceId)
+        val proofS = LanAuth.hmacProof(pairKey, "FT-PAIR-S", nonceS, nonceC, deviceId)
         val tokenKey = LanAuth.tokenKey(pairKey, nonceS, nonceC)
         val gcmNonce = ByteArray(12).also { SecureRandom().nextBytes(it) }
         val wrapped = LanAuth.wrapToken(tokenKey, gcmNonce, PC_ID, deviceId, nonceS, nonceC, token)

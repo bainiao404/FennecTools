@@ -1,13 +1,13 @@
 package com.fennectools.core.protocol
 
-/** 协议常量，与 docs/protocol.md v3.0 对应。 */
+/** 协议常量，与 docs/protocol.md v4.0 对应。 */
 object ProtocolConsts {
-    const val PROTOCOL_VERSION = 3
+    const val PROTOCOL_VERSION = 4
     const val MAX_PAYLOAD = 4096
     const val FRAME_HEADER_SIZE = 4 // len:u16 + type:u8 + seq:u8
 
     const val RFCOMM_SERVICE_NAME = "FennecTools"
-    const val RFCOMM_SERVICE_UUID = "8b6d7c1a-2f4e-4c9b-9a3d-5e1f0a2b3c4d"
+    const val RFCOMM_SERVICE_UUID = "f7d3a1c2-9e4b-4a6d-8b2f-5c7e9d1a3b6f"
 
     object MsgType {
         const val HELLO = 0x01
@@ -178,9 +178,9 @@ object ProtocolConsts {
         const val DISCOVERY_FLAGS_MASK = 0x07
         const val DISCOVERY_VERSION = 1
 
-        const val INFO_MAGIC = "STL1"
-        const val ERROR_MAGIC = "STL0"
-        const val DISCOVERY_MAGIC = "STD1"
+        const val INFO_MAGIC = "FTL1"
+        const val ERROR_MAGIC = "FTL0"
+        const val DISCOVERY_MAGIC = "FTD1"
         const val PREFACE_VERSION = 1
         const val PAIRING_PBKDF2_ITERATIONS = 120000
         const val MODE_TOKEN = 1

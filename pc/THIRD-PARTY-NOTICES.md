@@ -1,6 +1,6 @@
 # Third-party notices
 
-SimpleTouch Agent (Qt/C++ PC client) dynamically links the following components.
+FennecTools Agent (Qt/C++ PC client) dynamically links the following components.
 
 ## Qt 6.8.3 — LGPL-3.0
 

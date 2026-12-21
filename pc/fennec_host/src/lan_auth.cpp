@@ -239,12 +239,12 @@ LanAuthServerResult lan_server_handshake(QTcpSocket& socket,
             return fail_server(socket, fennec::protocol::lan::auth_error::AuthFailed,
                                "unknown device token", timer, timeout_ms);
         }
-        if (!proof_matches(paired->token, "ST-AUTH-C", nonce_s, nonce_c, device_id, proof)) {
+        if (!proof_matches(paired->token, "FT-AUTH-C", nonce_s, nonce_c, device_id, proof)) {
             if (options.limiter) options.limiter->record_failure(limiter_key, now_ms());
             return fail_server(socket, fennec::protocol::lan::auth_error::AuthFailed,
                                "token proof mismatch", timer, timeout_ms);
         }
-        const Bytes data = concat({ascii("ST-AUTH-S"), nonce_s, nonce_c, device_id});
+        const Bytes data = concat({ascii("FT-AUTH-S"), nonce_s, nonce_c, device_id});
         const auto proof_s = fennec::platform::hmac_sha256(paired->token, data);
         if (!proof_s.has_value()) {
             return fail_server(socket, fennec::protocol::lan::auth_error::Protocol, "HMAC failed",
@@ -283,7 +283,7 @@ LanAuthServerResult lan_server_handshake(QTcpSocket& socket,
         return fail_server(socket, fennec::protocol::lan::auth_error::Protocol, "PBKDF2 failed",
                            timer, timeout_ms);
     }
-    if (!proof_matches(*pair_key, "ST-PAIR-C", nonce_s, nonce_c, device_id, proof)) {
+    if (!proof_matches(*pair_key, "FT-PAIR-C", nonce_s, nonce_c, device_id, proof)) {
         if (options.limiter) options.limiter->record_failure(limiter_key, now_ms());
         return fail_server(socket, fennec::protocol::lan::auth_error::AuthFailed,
                            "pairing code mismatch", timer, timeout_ms);
@@ -296,16 +296,16 @@ LanAuthServerResult lan_server_handshake(QTcpSocket& socket,
                            timer, timeout_ms);
     }
     const Bytes server_data =
-        concat({ascii("ST-PAIR-S"), nonce_s, nonce_c, device_id});
+        concat({ascii("FT-PAIR-S"), nonce_s, nonce_c, device_id});
     const auto proof_s = fennec::platform::hmac_sha256(*pair_key, server_data);
-    const Bytes token_key_data = concat({ascii("ST-TOKEN-KEY"), nonce_s, nonce_c});
+    const Bytes token_key_data = concat({ascii("FT-TOKEN-KEY"), nonce_s, nonce_c});
     const auto token_key = fennec::platform::hmac_sha256(*pair_key, token_key_data);
     if (!proof_s.has_value() || !token_key.has_value()) {
         return fail_server(socket, fennec::protocol::lan::auth_error::Protocol, "HMAC failed",
                            timer, timeout_ms);
     }
     const Bytes aad =
-        concat({ascii("ST-TOKEN"), std::span<const std::uint8_t>(options.pc_id),
+        concat({ascii("FT-TOKEN"), std::span<const std::uint8_t>(options.pc_id),
                 std::span<const std::uint8_t>(device_id), nonce_s, nonce_c});
     const auto wrapped = fennec::platform::aes256_gcm_encrypt(*token_key, gcm_nonce, aad, token);
     if (!wrapped.has_value()) {
@@ -391,7 +391,7 @@ LanAuthClientResult lan_client_handshake(QTcpSocket& socket,
     const char* domain = nullptr;
     if (token_mode) {
         key.assign(options.token->begin(), options.token->end());
-        domain = "ST-AUTH-C";
+        domain = "FT-AUTH-C";
     } else {
         const Bytes salt = concat({nonce_s, nonce_c});
         const auto pair_key = fennec::platform::pbkdf2_sha256(
@@ -401,7 +401,7 @@ LanAuthClientResult lan_client_handshake(QTcpSocket& socket,
             return fail(fennec::protocol::lan::auth_error::Protocol, "PBKDF2 failed");
         }
         key = *pair_key;
-        domain = "ST-PAIR-C";
+        domain = "FT-PAIR-C";
     }
     const Bytes proof_data =
         concat({ascii(domain), nonce_s, nonce_c, options.device_id});
@@ -448,7 +448,7 @@ LanAuthClientResult lan_client_handshake(QTcpSocket& socket,
     if ((result_flags & ~1) != 0) {
         return fail(fennec::protocol::lan::auth_error::Protocol, "reserved result flags");
     }
-    const char* server_domain = token_mode ? "ST-AUTH-S" : "ST-PAIR-S";
+    const char* server_domain = token_mode ? "FT-AUTH-S" : "FT-PAIR-S";
     const Bytes server_data =
         concat({ascii(server_domain), nonce_s, nonce_c, options.device_id});
     const auto expected_s = fennec::platform::hmac_sha256(key, server_data);
@@ -471,13 +471,13 @@ LanAuthClientResult lan_client_handshake(QTcpSocket& socket,
             !read_exact(socket, wrapped, timer, timeout_ms)) {
             return fail(fennec::protocol::lan::auth_error::Protocol, "wrapped token read failed");
         }
-        const Bytes token_key_data = concat({ascii("ST-TOKEN-KEY"), nonce_s, nonce_c});
+        const Bytes token_key_data = concat({ascii("FT-TOKEN-KEY"), nonce_s, nonce_c});
         const auto token_key = fennec::platform::hmac_sha256(key, token_key_data);
         if (!token_key.has_value()) {
             return fail(fennec::protocol::lan::auth_error::Protocol, "token key HMAC failed");
         }
         const Bytes aad =
-            concat({ascii("ST-TOKEN"), std::span<const std::uint8_t>(pc_id),
+            concat({ascii("FT-TOKEN"), std::span<const std::uint8_t>(pc_id),
                     std::span<const std::uint8_t>(options.device_id), nonce_s, nonce_c});
         const auto token = fennec::platform::aes256_gcm_decrypt(*token_key, gcm_nonce, aad,
                                                             wrapped);

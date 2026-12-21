@@ -15,7 +15,7 @@
 namespace fennec::transport {
 namespace {
 
-const QBluetoothUuid kServiceUuid(QStringLiteral("8b6d7c1a-2f4e-4c9b-9a3d-5e1f0a2b3c4d"));
+const QBluetoothUuid kServiceUuid(QStringLiteral("f7d3a1c2-9e4b-4a6d-8b2f-5c7e9d1a3b6f"));
 
 QString describe_devices(const QList<QBluetoothDeviceInfo>& devices) {
     QStringList names;

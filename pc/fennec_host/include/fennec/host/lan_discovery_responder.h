@@ -1,5 +1,5 @@
 // LAN UDP discovery responder (protocol v1.12 §1.2): listens on 47820, answers valid
-// STD1 queries with an STD1 reply after 0-120 ms jitter. Runs on the thread that owns
+// FTD1 queries with an FTD1 reply after 0-120 ms jitter. Runs on the thread that owns
 // the QUdpSocket (normally the UI thread; traffic is tiny and rate limited).
 #pragma once
 

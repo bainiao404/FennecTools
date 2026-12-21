@@ -352,7 +352,7 @@ TEST_CASE("lan discovery responder: query reply, flags and malformed input") {
     };
 
     // Malformed datagrams are dropped without a reply.
-    client.writeDatagram("STD1\x01", 5, QHostAddress::LocalHost, responder.port());
+    client.writeDatagram("FTD1\x01", 5, QHostAddress::LocalHost, responder.port());
     send_query(fennec::transport::encode_discovery_query(phone_hex, "Pad 5 Pro"));
     fennec::transport::LanDiscoveryReply reply;
     REQUIRE(wait_reply(&reply));

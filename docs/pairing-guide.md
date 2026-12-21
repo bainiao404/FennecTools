@@ -1,23 +1,23 @@
-# SimpleTouch 配对与首连指南
+# FennecTools 配对与首连指南
 
 > 适用：Android **0.48.0** + PC Qt Agent **0.50.0**（蓝牙 RFCOMM；旧 .NET Agent 在 `net` 分支）。
-> 协议 v3.0，两端需同时升级。
+> 协议 v4.0，两端需同时升级。
 > 基线实测：Xiaomi Pad 5 Pro + Windows 10 19044 + Realtek BT。
 
 ## 原理
 
-SimpleTouch 使用蓝牙经典 **RFCOMM 自定义服务**（UUID
-`8b6d7c1a-2f4e-4c9b-9a3d-5e1f0a2b3c4d`）。Android 是服务端，PC 是客户端。
+FennecTools 使用蓝牙经典 **RFCOMM 自定义服务**（UUID
+`f7d3a1c2-9e4b-4a6d-8b2f-5c7e9d1a3b6f`）。Android 是服务端，PC 是客户端。
 
 > **SDP 约束**：自定义服务记录只有在「手机 App 处于监听中」时配对，才会进入 Windows
 > 的配对缓存。先配对再装 App 的机器，PC 端会报“找不到服务”，必须重新配对。
 
 ## 首次配对
 
-1. **手机**：安装并打开 SimpleTouch → 点「启动监听」。
+1. **手机**：安装并打开 FennecTools → 点「启动监听」。
 2. **手机**：在系统蓝牙设置中扫描并点击 PC，**由手机发起配对**（不要在 PC 端发起）。
    PC 弹出确认框时双方确认。配对完成后 RFCOMM 服务进入 Windows 缓存。
-3. **PC（Qt UI）**：运行 `SimpleTouchAgent.exe`，在「连接」页选择目标设备
+3. **PC（Qt UI）**：运行 `FennecToolsAgent.exe`，在「连接」页选择目标设备
    （已配对设备名，或直接填蓝牙地址），点击「启动连接」。
    - 也可命令行验证：
      ```bat

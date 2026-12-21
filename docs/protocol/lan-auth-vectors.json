@@ -1,10 +1,10 @@
 {
   "version": 1,
-  "notes": "SimpleTouch 局域网 TCP 认证前导测试向量（docs/protocol.md §1.1）。HMAC-SHA256/PBKDF2-HMAC-SHA256/AES-256-GCM；所有字段 hex。",
+  "notes": "FennecTools 局域网 TCP 认证前导测试向量（docs/protocol.md §1.1）。HMAC-SHA256/PBKDF2-HMAC-SHA256/AES-256-GCM；所有字段 hex。",
   "vectors": [
     {
       "name": "token_auth",
-      "desc": "已配对设备令牌认证：proofC=HMAC(token, 'ST-AUTH-C'||nonceS||nonceC||deviceId)",
+      "desc": "已配对设备令牌认证：proofC=HMAC(token, 'FT-AUTH-C'||nonceS||nonceC||deviceId)",
       "mode": 1,
       "pcIdHex": "00112233445566778899aabbccddeeff",
       "deviceIdHex": "ffeeddccbbaa99887766554433221100",
@@ -13,8 +13,8 @@
       "clientName": "Xiaomi Pad 5 Pro",
       "serverName": "DESKTOP-X",
       "tokenHex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
-      "proofClientHex": "91477e219f7b493ecccd9d958a4eaca863bf92a7268be34ea29719f55dcaf209",
-      "proofServerHex": "82e0dd63140a2c1801818f853b19e705b456e351c8e6b6fbaf01c79d18882834"
+      "proofClientHex": "7798abcd7fd0112e55b61eee31afb8fbaad496d07c919981b130bf077683f0b7",
+      "proofServerHex": "b4e75d23a9f45648d7552817466dfa74651a5a7fc475e31d80ee4bd221b08866"
     },
     {
       "name": "pairing",
@@ -29,13 +29,13 @@
       "clientName": "Xiaomi Pad 5 Pro",
       "serverName": "DESKTOP-X",
       "pairKeyHex": "0d93472659863042e83938083b1dedea87caebae07ca72363a36165ea7461271",
-      "proofClientHex": "829c94681e7681735ef0e4fcb02425085eeea6b3d74f82e0d795be0ba7a332de",
-      "proofServerHex": "6649b9beed84f954917ee0a91ae80ccf2af78f042889bfc924ec1d789c66ff67",
-      "tokenKeyHex": "bd074acf5435d781d96c8c0f3b062159303b737881dc89319d1ec5364fbd2269",
+      "proofClientHex": "de066b1bd89740dc24c8bee82557894aae7c9d40017358ecfdc11d6bb9d60208",
+      "proofServerHex": "add66ef385038b4f5122328c95635b06a4efa1c330932a0920cd7237ccbab5a2",
+      "tokenKeyHex": "1dad9898620c5c2f7776d8fa26e81e75310e15b107cd044253e544be3ca1fbdb",
       "issuedTokenHex": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
       "gcmNonceHex": "000102030405060708090a0b",
-      "aadHex": "53542d544f4b454e00112233445566778899aabbccddeeffffeeddccbbaa99887766554433221100000102030405060708090a0b0c0d0e0f0f0e0d0c0b0a09080706050403020100",
-      "wrappedTokenHex": "57a69100a8f453495fa01e71beb67d1aaf9ff3c9f7b668044ff10ba17f66c63a28b947baaa23ec82a1930789dd4fde55"
+      "aadHex": "46542d544f4b454e00112233445566778899aabbccddeeffffeeddccbbaa99887766554433221100000102030405060708090a0b0c0d0e0f0f0e0d0c0b0a09080706050403020100",
+      "wrappedTokenHex": "bff2a54a2de24546fb7af2943a18d83fd86c39ab488d6b6442efacb1720bb2afed001586c549fcc89a93edb68d94219c"
     }
   ]
 }

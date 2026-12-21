@@ -79,14 +79,14 @@ if (Get-Process FennecTools -ErrorAction SilentlyContinue) {
 if (-not (Test-Path $Exe)) { throw "missing executable: $Exe" }
 if (Test-Path $ConfigDir) { Remove-Item -Recurse -Force $ConfigDir }
 New-Item -ItemType Directory -Force -Path $ConfigDir | Out-Null
-New-Item -ItemType Directory -Force -Path (Join-Path $ConfigDir "addons\com.simpletouch.negone") | Out-Null
-Set-Content -Path (Join-Path $ConfigDir "addons.json") -Encoding UTF8 -Value '{ "version": 1, "addons": { "com.simpletouch.negone": { "enabled": true } } }'
-Set-Content -Path (Join-Path $ConfigDir "addons\com.simpletouch.negone\layout.json") -Encoding UTF8 -Value '{ "version": 1, "activePage": 0, "pages": [ { "items": [] } ] }'
+New-Item -ItemType Directory -Force -Path (Join-Path $ConfigDir "addons\com.fennectools.negone") | Out-Null
+Set-Content -Path (Join-Path $ConfigDir "addons.json") -Encoding UTF8 -Value '{ "version": 1, "addons": { "com.fennectools.negone": { "enabled": true } } }'
+Set-Content -Path (Join-Path $ConfigDir "addons\com.fennectools.negone\layout.json") -Encoding UTF8 -Value '{ "version": 1, "activePage": 0, "pages": [ { "items": [] } ] }'
 
 $process = Start-Process -FilePath $Exe -ArgumentList @(
     "--config-dir", $ConfigDir,
     "--instance-suffix", "negone-uia",
-    "--addons-show", "com.simpletouch.negone"
+    "--addons-show", "com.fennectools.negone"
 ) -WorkingDirectory $ProjectRoot -PassThru
 
 $panel = Get-Window "负一屏" 20

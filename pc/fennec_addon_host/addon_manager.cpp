@@ -48,6 +48,7 @@ AddonManager::AddonManager(QString addons_dir, QString config_dir, QObject* pare
       state_path_(QDir(config_dir_).filePath(QStringLiteral("addons.json"))) {
     QDir().mkpath(config_dir_);
     loadState();
+    migrateLegacyIdentity();
 }
 
 AddonManager::~AddonManager() { shutdown(); }
@@ -95,6 +96,48 @@ void AddonManager::loadState() {
         state_[QStringLiteral("addons")] = QJsonObject{};
     }
     state_[QStringLiteral("version")] = 1;
+}
+
+void AddonManager::migrateLegacyIdentity() {
+    const QString old_id = QStringLiteral("com.simpletouch.negone");
+    const QString new_id = QStringLiteral("com.fennectools.negone");
+
+    const QString old_dir = dataDir(old_id);
+    const QString new_dir = dataDir(new_id);
+    if (!QDir(new_dir).exists() && QDir(old_dir).exists()) {
+        if (!QDir().rename(old_dir, new_dir)) {
+            QDir().mkpath(new_dir);
+            QDirIterator it(old_dir, QDir::Files | QDir::Dirs | QDir::NoDotAndDotDot,
+                            QDirIterator::Subdirectories);
+            const QDir source(old_dir);
+            while (it.hasNext()) {
+                it.next();
+                const QString rel = source.relativeFilePath(it.filePath());
+                const QString dst = QDir(new_dir).filePath(rel);
+                if (it.fileInfo().isDir()) {
+                    QDir().mkpath(dst);
+                } else {
+                    QDir().mkpath(QFileInfo(dst).path());
+                    QFile::copy(it.filePath(), dst);
+                }
+            }
+            qInfo().noquote() << "[addons] copied legacy data" << old_dir << "->" << new_dir;
+        } else {
+            qInfo().noquote() << "[addons] renamed legacy data" << old_dir << "->" << new_dir;
+        }
+    }
+
+    auto addons = state_.value(QStringLiteral("addons")).toObject();
+    if (!addons.contains(new_id) && addons.contains(old_id)) {
+        addons[new_id] = addons.value(old_id);
+        addons.remove(old_id);
+        state_[QStringLiteral("addons")] = addons;
+        if (!saveState(nullptr)) {
+            qWarning() << "[addons] could not persist ID migration";
+        } else {
+            qInfo().noquote() << "[addons] migrated state" << old_id << "->" << new_id;
+        }
+    }
 }
 
 bool AddonManager::saveState(QString* error) {

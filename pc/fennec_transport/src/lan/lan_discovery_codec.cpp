@@ -69,7 +69,7 @@ bool check_header(std::span<const std::uint8_t> data, std::uint8_t expected_type
 }
 
 std::vector<std::uint8_t> ascii_magic() {
-    return {0x53, 0x54, 0x44, 0x31};  // "STD1"
+    return {0x46, 0x54, 0x44, 0x31};  // "FTD1"
 }
 
 }  // namespace

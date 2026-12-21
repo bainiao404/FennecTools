@@ -7,7 +7,7 @@
 
 class NativeDemoProvider final : public QObject, public fennec::widget::IWidgetProvider {
     Q_OBJECT
-    Q_PLUGIN_METADATA(IID "com.simpletouch.st.WidgetProvider/1.0" FILE "provider.json")
+    Q_PLUGIN_METADATA(IID "com.fennectools.widget/2.0" FILE "provider.json")
     Q_INTERFACES(fennec::widget::IWidgetProvider)
 
 public:

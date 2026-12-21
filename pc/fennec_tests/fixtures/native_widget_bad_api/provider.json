@@ -1,4 +1,4 @@
 {
-  "IID": "com.simpletouch.st.WidgetProvider/1.0",
+  "IID": "com.fennectools.widget/2.0",
   "className": "NativeBadApiProvider"
 }

@@ -1,4 +1,4 @@
-FennecTools 0.50.0 (Qt 6.8.3, protocol v3.0 dual clipboard tables)
+FennecTools 0.51.0 (Qt 6.8.3, protocol v4.0 dual clipboard tables)
 ================================================================
 
 Portable Windows x64 package. Extract to any folder and run FennecTools.exe.
@@ -22,8 +22,8 @@ live in:
   %LOCALAPPDATA%\FennecTools\Agent
 Uninstalling/deleting the program folder does not remove this configuration.
 
-0.49 / 0.50 highlights
-----------------------
+0.51 highlights
+---------------
 - Clipboard v3: independent PC and Android tables, text + images, persistent history,
   pinned entries, phone tap = paste at the PC cursor.
 - Negative-one-screen custom widget packages: declarative JSON/JS (QuickJS-ng) or
@@ -31,9 +31,10 @@ Uninstalling/deleting the program folder does not remove this configuration.
 - Tile boards now use neutral geometric fallback icons instead of first-letter badges.
 - Optional favicon service for URL/search/bookmark shortcuts.
 
-Protocol v3.0 is required: peers on protocol v2 are rejected with BYE(3), so upgrade
-both the PC agent and the Android app together. Tile boards, clipboard tables and the
-other capabilities are negotiated through HELLO caps.
+Protocol v4.0 is required: peers on v3 or earlier are rejected with BYE(3), so upgrade
+both the PC agent and the Android app together. The Android application ID changed to
+com.fennectools.app: uninstall the old app, install the new one and re-pair. Existing
+PC settings/history are copied once from %LOCALAPPDATA%\SimpleTouch\Agent.
 
 First run
 ---------

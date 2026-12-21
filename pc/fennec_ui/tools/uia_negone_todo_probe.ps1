@@ -161,8 +161,8 @@ function Add-Todo($inputElement, $addButton, [string]$text) {
 }
 
 if (Test-Path $Config) { Remove-Item -Recurse -Force $Config }
-New-Item -ItemType Directory -Force -Path (Join-Path $Config "addons\com.simpletouch.negone") | Out-Null
-Set-Content -Path (Join-Path $Config "addons.json") -Encoding UTF8 -Value '{ "version": 1, "addons": { "com.simpletouch.negone": { "enabled": true } } }'
+New-Item -ItemType Directory -Force -Path (Join-Path $Config "addons\com.fennectools.negone") | Out-Null
+Set-Content -Path (Join-Path $Config "addons.json") -Encoding UTF8 -Value '{ "version": 1, "addons": { "com.fennectools.negone": { "enabled": true } } }'
 $layout = @{
     version = 1; activePage = 0; pages = @(@{
         items = @(
@@ -171,11 +171,11 @@ $layout = @{
         )
     })
 } | ConvertTo-Json -Depth 10
-Set-Content -Path (Join-Path $Config "addons\com.simpletouch.negone\layout.json") -Encoding UTF8 -Value $layout
+Set-Content -Path (Join-Path $Config "addons\com.fennectools.negone\layout.json") -Encoding UTF8 -Value $layout
 
 $process = Start-Process -FilePath $Exe -ArgumentList @(
     "--config-dir", $Config, "--instance-suffix", "todo-uia",
-    "--addons-show", "com.simpletouch.negone") -PassThru
+    "--addons-show", "com.fennectools.negone") -PassThru
 $panel = Get-Panel 20
 Check ($null -ne $panel) "panel created"
 if ($null -eq $panel) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue; exit 1 }
@@ -216,7 +216,7 @@ if ($configButtons.Count -eq 2) {
         if ($null -ne $ok) { Click-Element $ok }
         else { [System.Windows.Forms.SendKeys]::SendWait("{ESC}") }
         Start-Sleep -Milliseconds 1800
-        $layoutPath = Join-Path $Config "addons\com.simpletouch.negone\layout.json"
+        $layoutPath = Join-Path $Config "addons\com.fennectools.negone\layout.json"
         $layout = Get-Content $layoutPath -Raw -Encoding UTF8 | ConvertFrom-Json
         $todoB = @($layout.pages[0].items | Where-Object { $_.id -eq "todo-b" })[0]
         Check ($todoB.h -eq 3) "configured todo height persisted ($($todoB.h))"
@@ -311,7 +311,7 @@ $cr = $checkup.Current.BoundingRectangle
 Activate $panel
 Mouse-Drag ([int]($rr.Left + 120)) ([int]($rr.Top + $rr.Height / 2)) `
     ([int]($cr.Left + 120)) ([int]($cr.Top + $cr.Height - 3))
-$order = @(Get-Content (Join-Path $Config "addons\com.simpletouch.negone\todo.json") -Raw -Encoding UTF8 |
+$order = @(Get-Content (Join-Path $Config "addons\com.fennectools.negone\todo.json") -Raw -Encoding UTF8 |
     ConvertFrom-Json).items | ForEach-Object { $_.text }
 Check (($order -join ",") -eq "milk,checkup,report") "drag reorder persisted ($($order -join ','))"
 
@@ -339,7 +339,7 @@ Check (($names -join "|") -match "\[x\] milk") "Ctrl+Z restores cleared item"
 Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
 Wait-Process -Id $process.Id -Timeout 5 -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
-$todoJson = Join-Path $Config "addons\com.simpletouch.negone\todo.json"
+$todoJson = Join-Path $Config "addons\com.fennectools.negone\todo.json"
 Check (Test-Path $todoJson) "todo.json persisted"
 $saved = Get-Content $todoJson -Raw -Encoding UTF8 | ConvertFrom-Json
 Check ($saved.items.Count -eq 3) "todo.json has 3 items"
@@ -347,13 +347,13 @@ Check (($saved.items | Where-Object { $_.text -eq "milk" }).done) "done state pe
 
 # Forced close marks the add-on disabled in addons.json and leaves runtime.lock;
 # clear both so the restart exercises normal re-enable instead of the crash-loop guard.
-Set-Content -Path (Join-Path $Config "addons.json") -Encoding UTF8 -Value '{ "version": 1, "addons": { "com.simpletouch.negone": { "enabled": true } } }'
-Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Config "addons\com.simpletouch.negone\runtime.lock")
+Set-Content -Path (Join-Path $Config "addons.json") -Encoding UTF8 -Value '{ "version": 1, "addons": { "com.fennectools.negone": { "enabled": true } } }'
+Remove-Item -Force -ErrorAction SilentlyContinue (Join-Path $Config "addons\com.fennectools.negone\runtime.lock")
 
 Start-Sleep -Milliseconds 500
 $process = Start-Process -FilePath $Exe -ArgumentList @(
     "--config-dir", $Config, "--instance-suffix", "todo-uia2",
-    "--addons-show", "com.simpletouch.negone") -PassThru
+    "--addons-show", "com.fennectools.negone") -PassThru
 $panel = Get-Panel 20
 Check ($null -ne $panel) "panel recreated"
 if ($null -ne $panel) {

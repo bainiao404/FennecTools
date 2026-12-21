@@ -109,7 +109,7 @@ int main(int argc, char** argv) {
     app.setQuitOnLastWindowClosed(false);
     const QStringList args = app.arguments();
     if (args.contains(QStringLiteral("--version"))) {
-        std::printf("FennecTools %s (Qt %s, protocol v3.0)\n", FENNEC_APP_VERSION,
+        std::printf("FennecTools %s (Qt %s, protocol v4.0)\n", FENNEC_APP_VERSION,
                     qVersion());
         return 0;
     }

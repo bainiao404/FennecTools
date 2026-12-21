@@ -1,4 +1,4 @@
-# SimpleTouch PC Agent — C++20 / Qt 6.8.3
+# FennecTools PC Agent — C++20 / Qt 6.8.3
 
 > 版本 **0.50.0** ｜ 协议 **v3.0**（`HELLO.ver=3`，不兼容 v2）｜ UI **八页**
 >
@@ -37,7 +37,7 @@ package.bat
 ```
 
 - 产物：`out/build/release/bin/st_agent.exe`、`st_agent_ui.exe`、`st_tests.exe`。
-- `package.bat` 生成 `out/SimpleTouchAgent-0.50.0-win64.zip` + `.sha256`，并做 clean-PATH
+- `package.bat` 生成 `out/FennecToolsAgent-0.50.0-win64.zip` + `.sha256`，并做 clean-PATH
   `--version`/`--smoke` 冒烟；不执行签名（无证书）。
 - 长跑测试（默认跳过）：
 
@@ -84,7 +84,7 @@ Release 构建为 Windows GUI 子系统，不会创建控制台窗口。以 `--v
 请使用 `start "" /wait` 或 PowerShell `Start-Process -Wait`。
 
 UI 八页：连接 / 设置 / 消息 / 共享 / 剪贴板 / 磁贴 / 时间 / 日志。配置、热键、LAN 令牌、
-消息库、剪贴板表、磁贴与屏幕时间数据在 `%LOCALAPPDATA%\SimpleTouch\Agent`
+消息库、剪贴板表、磁贴与屏幕时间数据在 `%LOCALAPPDATA%\FennecTools\Agent`
 （可用 `--config-dir` 覆盖）。
 
 托盘/后台模式：标题栏 X / Alt+F4 默认销毁全部页面并驻留托盘（服务与活动会话不中断），

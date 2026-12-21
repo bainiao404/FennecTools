@@ -100,6 +100,7 @@ private:
     };
 
     void loadState();
+    void migrateLegacyIdentity();
     bool saveState(QString* error = nullptr);
     void persistEnabled(const QString& id, bool enabled);
     [[nodiscard]] bool stateEnabled(const QString& id) const;

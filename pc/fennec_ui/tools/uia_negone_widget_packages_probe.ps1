@@ -79,20 +79,20 @@ if (Get-Process FennecTools -ErrorAction SilentlyContinue) {
 }
 if (-not (Test-Path $Exe)) { throw "missing executable: $Exe" }
 if (Test-Path $ConfigDir) { Remove-Item -Recurse -Force $ConfigDir }
-$addonDir = Join-Path $ConfigDir "addons\com.simpletouch.negone"
+$addonDir = Join-Path $ConfigDir "addons\com.fennectools.negone"
 New-Item -ItemType Directory -Force -Path $addonDir | Out-Null
 New-Item -ItemType Directory -Force -Path (Join-Path $addonDir "widgets") | Out-Null
 Copy-Item -Recurse (Join-Path $ProjectRoot "fennec_tests\fixtures\widget_packages\demo") `
     (Join-Path $addonDir "widgets\com.example.demo")
 Set-Content -Path (Join-Path $ConfigDir "addons.json") -Encoding UTF8 `
-    -Value '{ "version": 1, "addons": { "com.simpletouch.negone": { "enabled": true } } }'
+    -Value '{ "version": 1, "addons": { "com.fennectools.negone": { "enabled": true } } }'
 Set-Content -Path (Join-Path $addonDir "widgets.json") -Encoding UTF8 -Value '{ "version": 1, "packages": { "com.example.demo": { "version": "1.0.0", "kind": "declarative", "enabled": true, "trusted": true, "permissions": ["host.query.device.status", "host.subscribe.device", "host.invoke.app.openPage", "files.read"], "roots": [] } } }'
 Set-Content -Path (Join-Path $addonDir "layout.json") -Encoding UTF8 -Value '{ "version": 1, "activePage": 0, "columns": 6, "pages": [ { "items": [ { "id": "demo", "type": "com.example.demo.status", "x": 0, "y": 0, "w": 4, "h": 2, "config": { "label": "UIA 示例", "refreshMin": 5, "showDetail": true } } ] } ] }'
 
 $process = Start-Process -FilePath $Exe -ArgumentList @(
     "--config-dir", $ConfigDir,
     "--instance-suffix", "negone-packages",
-    "--addons-show", "com.simpletouch.negone"
+    "--addons-show", "com.fennectools.negone"
 ) -WorkingDirectory $ProjectRoot -PassThru
 
 $panel = Get-Window "负一屏" 20

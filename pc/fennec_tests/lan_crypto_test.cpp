@@ -65,13 +65,13 @@ TEST_CASE("lan crypto: token authentication HMAC vectors") {
     const auto nonce_c = from_hex(vector.value(QStringLiteral("nonceCHex")).toString());
     const auto device_id = from_hex(vector.value(QStringLiteral("deviceIdHex")).toString());
 
-    const auto client_data = concat({ascii(QStringLiteral("ST-AUTH-C")), nonce_s, nonce_c,
+    const auto client_data = concat({ascii(QStringLiteral("FT-AUTH-C")), nonce_s, nonce_c,
                                      device_id});
     const auto proof_c = hmac_sha256(token, client_data);
     REQUIRE(proof_c.has_value());
     CHECK(to_hex(*proof_c) == vector.value(QStringLiteral("proofClientHex")).toString());
 
-    const auto server_data = concat({ascii(QStringLiteral("ST-AUTH-S")), nonce_s, nonce_c,
+    const auto server_data = concat({ascii(QStringLiteral("FT-AUTH-S")), nonce_s, nonce_c,
                                      device_id});
     const auto proof_s = hmac_sha256(token, server_data);
     REQUIRE(proof_s.has_value());
@@ -100,20 +100,20 @@ TEST_CASE("lan crypto: pairing PBKDF2/HMAC/AES-GCM vectors") {
     CHECK(to_hex(*pair_key) == vector.value(QStringLiteral("pairKeyHex")).toString());
 
     const auto proof_c = hmac_sha256(
-        *pair_key, concat({ascii(QStringLiteral("ST-PAIR-C")), nonce_s, nonce_c, device_id}));
+        *pair_key, concat({ascii(QStringLiteral("FT-PAIR-C")), nonce_s, nonce_c, device_id}));
     const auto proof_s = hmac_sha256(
-        *pair_key, concat({ascii(QStringLiteral("ST-PAIR-S")), nonce_s, nonce_c, device_id}));
+        *pair_key, concat({ascii(QStringLiteral("FT-PAIR-S")), nonce_s, nonce_c, device_id}));
     REQUIRE(proof_c.has_value());
     REQUIRE(proof_s.has_value());
     CHECK(to_hex(*proof_c) == vector.value(QStringLiteral("proofClientHex")).toString());
     CHECK(to_hex(*proof_s) == vector.value(QStringLiteral("proofServerHex")).toString());
 
     const auto token_key = hmac_sha256(
-        *pair_key, concat({ascii(QStringLiteral("ST-TOKEN-KEY")), nonce_s, nonce_c}));
+        *pair_key, concat({ascii(QStringLiteral("FT-TOKEN-KEY")), nonce_s, nonce_c}));
     REQUIRE(token_key.has_value());
     CHECK(to_hex(*token_key) == vector.value(QStringLiteral("tokenKeyHex")).toString());
 
-    const auto aad = concat({ascii(QStringLiteral("ST-TOKEN")), pc_id, device_id, nonce_s,
+    const auto aad = concat({ascii(QStringLiteral("FT-TOKEN")), pc_id, device_id, nonce_s,
                              nonce_c});
     CHECK(to_hex(aad) == vector.value(QStringLiteral("aadHex")).toString());
 

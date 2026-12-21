@@ -1,4 +1,4 @@
-// LAN TCP authentication preamble (protocol v1.12 §1.1, STL1/STL0).
+// LAN TCP authentication preamble (protocol v1.12 §1.1, FTL1/FTL0).
 // Blocking handshakes operate on QTcpSocket in the current thread (used by the LAN
 // server thread and by PC-side tests); the runtime never calls them on the UI thread.
 #pragma once

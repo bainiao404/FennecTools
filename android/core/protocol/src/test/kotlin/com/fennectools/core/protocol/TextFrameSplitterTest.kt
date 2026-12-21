@@ -22,7 +22,7 @@ class TextFrameSplitterTest {
 
     @Test
     fun 短文本_单帧即UTF8字节() {
-        val text = "你好 SimpleTouch"
+        val text = "你好 FennecTools"
         val frames = TextFrameSplitter.split(text)
         assertEquals(1, frames.size)
         assertEquals(text.toByteArray(utf8).toList(), frames[0].toList())

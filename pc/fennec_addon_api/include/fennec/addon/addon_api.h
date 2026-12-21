@@ -30,8 +30,8 @@ class QWidget;
 
 namespace fennec::addon {
 
-inline constexpr int kApiVersion = 1;
-inline constexpr const char* kAddonInterfaceIid = "com.simpletouch.st.Addon/1.0";
+inline constexpr int kApiVersion = 2;
+inline constexpr const char* kAddonInterfaceIid = "com.fennectools.addon/2.0";
 
 enum class LogLevel { Debug, Info, Warning, Error };
 
@@ -120,4 +120,4 @@ public:
 
 }  // namespace fennec::addon
 
-Q_DECLARE_INTERFACE(fennec::addon::IAddon, "com.simpletouch.st.Addon/1.0")
+Q_DECLARE_INTERFACE(fennec::addon::IAddon, "com.fennectools.addon/2.0")

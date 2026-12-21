@@ -48,11 +48,11 @@ class FrameCodecTest {
 
     @Test
     fun hello字段断言() {
-        val frame = FrameCodec.decode(hexToBytes("1800010103000F0000001153696D706C65546F7563682E4167656E74"))
+        val frame = FrameCodec.decode(hexToBytes("1800010104000F0000001146656E6E6563546F6F6C732E4167656E74"))
         val hello = assertIs<FtMessage.Hello>(frame.message)
-        assertEquals(3, hello.version)
+        assertEquals(4, hello.version)
         assertEquals(0x0F, hello.caps)
-        assertEquals("SimpleTouch.Agent", hello.name)
+        assertEquals("FennecTools.Agent", hello.name)
         assertEquals(0x01, frame.seq)
     }
 

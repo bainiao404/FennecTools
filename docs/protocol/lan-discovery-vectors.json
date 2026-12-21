@@ -1,18 +1,18 @@
 {
   "version": 1,
-  "notes": "SimpleTouch 局域网 UDP 主动发现报文（docs/protocol.md §1.2）。端口 47820；magic STD1；ver=1；type 1=query / 2=reply；多字节端口 LE。",
+  "notes": "FennecTools 局域网 UDP 主动发现报文（docs/protocol.md §1.2）。端口 47820；magic FTD1；ver=1；type 1=query / 2=reply；多字节端口 LE。",
   "vectors": [
     {
       "name": "query",
       "desc": "手机广播查询：deviceId + 机型名",
       "valid": true,
-      "hex": "535444310101ffeeddccbbaa99887766554433221100105869616f6d692050616420352050726f"
+      "hex": "465444310101ffeeddccbbaa99887766554433221100105869616f6d692050616420352050726f"
     },
     {
       "name": "reply",
       "desc": "PC 单播应答：pcId + tcpPort=47821 + flags=0x07 + 机器名",
       "valid": true,
-      "hex": "53544431010200112233445566778899aabbccddeeffcdba07094445534b544f502d58"
+      "hex": "46544431010200112233445566778899aabbccddeeffcdba07094445534b544f502d58"
     },
     {
       "name": "bad_magic",
@@ -24,13 +24,13 @@
       "name": "bad_version",
       "desc": "非法版本（应拒绝）",
       "valid": false,
-      "hex": "535444310201ffeeddccbbaa99887766554433221100105869616f6d692050616420352050726f"
+      "hex": "465444310201ffeeddccbbaa99887766554433221100105869616f6d692050616420352050726f"
     },
     {
       "name": "truncated_query",
       "desc": "nameLen=16 但仅 5 字节名称（应拒绝）",
       "valid": false,
-      "hex": "535444310101ffeeddccbbaa99887766554433221100105869616f6d"
+      "hex": "465444310101ffeeddccbbaa99887766554433221100105869616f6d"
     }
   ]
 }

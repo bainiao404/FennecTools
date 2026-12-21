@@ -15,7 +15,7 @@
 
 namespace {
 
-constexpr const char* kFixtureId = "com.simpletouch.fixture";
+constexpr const char* kFixtureId = "com.fennectools.fixture";
 
 class FixtureServices final : public fennec::addon::IHostServices {
 public:
@@ -160,7 +160,7 @@ TEST_CASE("addon manager: stale runtime lock pauses the add-on") {
 
     QFile state(QDir(config.path()).filePath(QStringLiteral("addons.json")));
     REQUIRE(state.open(QIODevice::WriteOnly));
-    state.write(R"({"version":1,"addons":{"com.simpletouch.fixture":{"enabled":true}}})");
+    state.write(R"({"version":1,"addons":{"com.fennectools.fixture":{"enabled":true}}})");
     state.close();
 
     auto manager = make_manager(config.path());

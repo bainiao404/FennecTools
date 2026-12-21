@@ -16,8 +16,8 @@ class IHostServices;
 
 namespace fennec::widget {
 
-inline constexpr int kApiVersion = 1;
-inline constexpr const char* kProviderIid = "com.simpletouch.st.WidgetProvider/1.0";
+inline constexpr int kApiVersion = 2;
+inline constexpr const char* kProviderIid = "com.fennectools.widget/2.0";
 
 // Per-widget host context. Valid from createWidget() until the returned widget is
 // destroyed. updateConfig() asks the host to persist new config for this tile.
@@ -44,4 +44,4 @@ public:
 
 }  // namespace fennec::widget
 
-Q_DECLARE_INTERFACE(fennec::widget::IWidgetProvider, "com.simpletouch.st.WidgetProvider/1.0")
+Q_DECLARE_INTERFACE(fennec::widget::IWidgetProvider, "com.fennectools.widget/2.0")

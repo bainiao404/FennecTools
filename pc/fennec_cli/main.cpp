@@ -1452,7 +1452,7 @@ int main(int argc, char** argv) {
         return run_ping(device, address, count);
     }
 
-    std::printf("FennecTools %s — protocol v3\n", FENNEC_APP_VERSION);
+    std::printf("FennecTools %s — protocol v4\n", FENNEC_APP_VERSION);
     std::printf("Commands:\n");
     std::printf("  --version\n");
     std::printf("  --selftest [vectors.json]\n");

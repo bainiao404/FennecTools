@@ -1,16 +1,16 @@
-# SimpleTouch 通信协议规范
+# FennecTools 通信协议规范
 
-> **协议版本 v3.0**（HELLO.ver u16 = 3；0.50.0 起，**不兼容 v2**）｜ v3.0 重写剪贴板家族：`CLIPBOARD_TABLE_*` 0x80–0x8E + caps bit20 `CLIPBOARD_TABLES`，PC 表/安卓表独立、源设备权威、两端完整缓存；旧 `CLIPBOARD_SET/IMAGE/PASTE` 退役｜ `HELLO.ver != 3` → BYE(3) 并断开｜ 定稿：2026-12-08
+> **协议版本 v4.0**（HELLO.ver u16 = 4；FennecTools 0.51.0 起，**不兼容 v3**）｜ v4.0 更新身份（FTL1/FTL0/FTD1、FT-* 认证域、RFCOMM 服务名/UUID、插件 ABI v2），双剪贴板表沿用 v3.0 设计：`CLIPBOARD_TABLE_*` 0x80–0x8E + caps bit20 `CLIPBOARD_TABLES`，PC 表/安卓表独立、源设备权威、两端完整缓存；旧 `CLIPBOARD_SET/IMAGE/PASTE` 退役｜ `HELLO.ver != 4` → BYE(3) 并断开｜ 定稿：2026-12-22
 > 本文件是协议的**唯一权威来源**。任何变更必须先改本文件与 `test-vectors.json`，再动双端实现（三同步原则）。
 > 双端编解码单测必须加载同一份 `docs/protocol/test-vectors.json`。
 
 ## 1. 传输层
 
-SimpleTouch 有两条传输，**帧格式（§2）与消息层（§3/§4）完全复用**：
+FennecTools 有两条传输，**帧格式（§2）与消息层（§3/§4）完全复用**：
 
 - **蓝牙 RFCOMM**（SPP 语义，可靠有序字节流）
-  - 服务 UUID：`8b6d7c1a-2f4e-4c9b-9a3d-5e1f0a2b3c4d`
-  - 服务名：`SimpleTouch`
+  - 服务 UUID：`f7d3a1c2-9e4b-4a6d-8b2f-5c7e9d1a3b6f`
+  - 服务名：`FennecTools`
   - 连接方向：**Android 为 Server**（`listenUsingRfcommWithServiceRecord`），Windows Agent 为 Client（WinRT `RfcommDeviceService` + `StreamSocket`）
   - 前提：两端已完成系统级蓝牙配对（安全 RFCOMM）
 - **局域网 TCP**（v1.12/0.37.0 起）
@@ -22,38 +22,38 @@ SimpleTouch 有两条传输，**帧格式（§2）与消息层（§3/§4）完�
 
 ### 1.1 TCP 认证前导（传输层，不进帧流）
 
-TCP 连接建立后、任何 SimpleTouch 帧之前：
+TCP 连接建立后、任何 FennecTools 帧之前：
 
 **① ServerHello（S→C）**
 
 ```text
-"STL1"(4B) | ver:u8=1 | flags:u8 | pcId:16B | nonceS:16B | nameLen:u8 | name:UTF-8
+"FTL1"(4B) | ver:u8=1 | flags:u8 | pcId:16B | nonceS:16B | nameLen:u8 | name:UTF-8
 flags bit0 = PAIRING_ENABLED（PC 已设置配对码）
 ```
 
 **② ClientAuth（C→S）**
 
 ```text
-"STL1"(4B) | mode:u8 | nonceC:16B | deviceId:16B | nameLen:u8 | name:UTF-8 | proof:32B
+"FTL1"(4B) | mode:u8 | nonceC:16B | deviceId:16B | nameLen:u8 | name:UTF-8 | proof:32B
 mode: 1=令牌认证；2=配对
-令牌: proof = HMAC-SHA256(token, "ST-AUTH-C" || nonceS || nonceC || deviceId)
+令牌: proof = HMAC-SHA256(token, "FT-AUTH-C" || nonceS || nonceC || deviceId)
 配对: pairKey = PBKDF2-HMAC-SHA256(UTF8(code), salt=nonceS||nonceC, iterations=120000, 32B)
-      proof = HMAC-SHA256(pairKey, "ST-PAIR-C" || nonceS || nonceC || deviceId)
+      proof = HMAC-SHA256(pairKey, "FT-PAIR-C" || nonceS || nonceC || deviceId)
 ```
 
 **③ ServerResult（S→C）**
 
 ```text
-成功: "STL1"(4B) | flags:u8 | proofS:32B | [配对时] gcmNonce:12B | wrappedToken:48B
-      令牌: proofS = HMAC-SHA256(token, "ST-AUTH-S" || nonceS || nonceC || deviceId)
-      配对: proofS = HMAC-SHA256(pairKey, "ST-PAIR-S" || nonceS || nonceC || deviceId)
+成功: "FTL1"(4B) | flags:u8 | proofS:32B | [配对时] gcmNonce:12B | wrappedToken:48B
+      令牌: proofS = HMAC-SHA256(token, "FT-AUTH-S" || nonceS || nonceC || deviceId)
+      配对: proofS = HMAC-SHA256(pairKey, "FT-PAIR-S" || nonceS || nonceC || deviceId)
       flags bit0 = TOKEN_ISSUED（仅配对成功）
       wrappedToken = AES-256-GCM(
-          key  = HMAC-SHA256(pairKey, "ST-TOKEN-KEY" || nonceS || nonceC),
+          key  = HMAC-SHA256(pairKey, "FT-TOKEN-KEY" || nonceS || nonceC),
           iv   = gcmNonce(12B),
-          aad  = "ST-TOKEN" || pcId || deviceId || nonceS || nonceC,
+          aad  = "FT-TOKEN" || pcId || deviceId || nonceS || nonceC,
           pt   = token(32B))          // 32B 密文 + 16B tag
-失败: "STL0"(4B) | code:u8             // 随后关闭
+失败: "FTL0"(4B) | code:u8             // 随后关闭
       code: 1=认证失败 2=配对未启用 3=配对尝试过多 4=PC 忙 5=协议/版本错误
 ```
 
@@ -68,8 +68,8 @@ mode: 1=令牌认证；2=配对
 ### 1.2 局域网主动发现（UDP，非帧流）
 
 - 端口：UDP **47820**（与 TCP 47821 分开）；仅 IPv4。
-- 查询（手机→广播）：`"STD1"(4B) | ver:u8=1 | type:u8=1 | deviceId:16B | nameLen:u8 | name:UTF-8(≤64B)`
-- 应答（PC→单播）：`"STD1"(4B) | ver:u8=1 | type:u8=2 | pcId:16B | tcpPort:u16 | flags:u8 | nameLen:u8 | name:UTF-8(≤64B)`
+- 查询（手机→广播）：`"FTD1"(4B) | ver:u8=1 | type:u8=1 | deviceId:16B | nameLen:u8 | name:UTF-8(≤64B)`
+- 应答（PC→单播）：`"FTD1"(4B) | ver:u8=1 | type:u8=2 | pcId:16B | tcpPort:u16 | flags:u8 | nameLen:u8 | name:UTF-8(≤64B)`
   - flags bit0=LISTENING（TCP 服务已绑定）、bit1=PAIRING_ENABLED（配对码已设置）、bit2=CLIENT_KNOWN（PC 设备簿含查询 deviceId）。
 - 手机对每个 WiFi/以太网网络的 IPv4 子网广播地址 + `255.255.255.255` 发查询，监听约 1.2 s；应答源 IP 即 PC 可达地址。
 - 手机默认每 60 s 周期扫描（可关），面板打开/配对/连接失败时即时扫描；按 pcId 去重，只更新地址/列表，不改变已建立连接方式。
@@ -204,7 +204,7 @@ mode: 1=令牌认证；2=配对
 └─────────┴─────────┴──────────┴────────────────┘
 ```
 
-- ver：协议版本，当前 = **2**。主版本不一致 → 回 BYE(3) 并断开（v2.0 不兼容 v1 客户端）
+- ver：协议版本，当前 = **4**。主版本不一致 → 回 BYE(3) 并断开（v4.0 不兼容 v3 及更早客户端）
 - caps 能力位（bit0 起）：
 
 | bit | 名称 | 含义 |
@@ -228,10 +228,11 @@ mode: 1=令牌认证；2=配对
 | 16 | CHAT (0x10000) | 支持文本消息与送达回执（`MSG_TEXT` 0x60 / `MSG_DELIVERED` 0x61 + 会话 UI；v2.0/0.40.0 起；**静态位**） |
 | 17 | FOLDER_SYNC (0x20000) | 支持双向文件夹自动同步（`SYNC_*` 0x68–0x78，v2.1/0.41.0 起；**静态位**——PC 具备同步服务，手机具备 SAF 扫描/写入；是否建立会话由手机 profile 的链路配置决定） |
 | 18 | TILES (0x40000) | 支持画布磁贴板（`TILE_*` 0x79–0x7D，v2.2/0.42.0 起；**静态位**——PC 具备磁贴编辑器/布局与动作执行，手机具备磁贴渲染/图标缓存/动作回发；v2.3 起 bit19 另行门控动态状态） |
+| 19 | TILE_LIVE (0x80000) | **保留位**：动态磁贴状态（v2.3 设计预留，未实现；双方不协商） |
 | 20 | CLIPBOARD_TABLES (0x100000) | 支持双剪贴板表（`CLIPBOARD_*` 0x80–0x8E，v3.0 起；**静态位**——双方均具备源表/镜像、快照/增量与内容拉取能力） |
 
 > 以下 §4 各子节中的「兼容」注记描述 **v1.x 内部演进**（当时主版本恒为 1）。自 v2.0 起不再向后兼容：
-> `HELLO.ver != 2` 直接 BYE(3)，旧客户端无法建立会话。
+> `HELLO.ver != 4` 直接 BYE(3)，旧客户端无法建立会话。
 
 ### MOUSE_MOVE (0x10)：`dx:i16, dy:i16`（已含加速度的最终增量）
 
