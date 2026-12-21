@@ -28,6 +28,8 @@ add_executable(fennec_agent_ui
     pages/tile_editor/tile_editor_common.h
     pages/tile_editor/tile_editor_page.h
     pages/screen_time/screen_time_page.cpp
+    pages/screen_time/screen_time_page_dialogs.cpp
+    pages/screen_time/screen_time_common.h
     pages/screen_time/screen_time_page.h
     components/input_heatmap_widgets.cpp
     components/input_heatmap_widgets.h
