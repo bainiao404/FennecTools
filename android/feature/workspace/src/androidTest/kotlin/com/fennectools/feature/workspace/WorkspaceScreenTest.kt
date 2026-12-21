@@ -1687,8 +1687,8 @@ class WorkspaceScreenTest {
     }
 
     @Test
-    fun settings_摇杆绑定serde_旧int兼容与新对象往返() {
-        // 新对象形式往返（单键+手柄键混合，未绑定为 0）
+    fun settings_摇杆绑定serde_对象往返() {
+        // 对象形式往返（单键+手柄键混合，未绑定为 null）
         val config = JoystickConfig(
             up = HeldBinding.Gamepad(ProtocolConsts.GamepadButton.A),
             down = HeldBinding.Key(0x16),
@@ -1698,29 +1698,6 @@ class WorkspaceScreenTest {
         )
         val widget = Joystick(id = 7L, rect = LayoutRect(0.1f, 0.1f, 0.2f, 0.2f), config = config)
         assertEquals(widget, WorkspaceJson.parseWidget(WorkspaceJson.writeWidget(widget)))
-        // 旧版 int 形式兼容读取（0.21.0 及更早 settings 升级不重置）
-        val legacy = WorkspaceJson.parseWidget(
-            JSONObject()
-                .put("type", "joystick")
-                .put("id", 7L)
-                .put("shape", "pill")
-                .put("rect", WorkspaceJson.writeRect(LayoutRect(0.1f, 0.1f, 0.2f, 0.2f)))
-                .put(
-                    "config",
-                    JSONObject()
-                        .put("deadZone", 25)
-                        .put("up", 0x1A)
-                        .put("down", 0x16)
-                        .put("left", 0x04)
-                        .put("right", 0)
-                        .put("center", 0),
-                ),
-        ) as Joystick
-        assertEquals(HeldBinding.Key(0x1A), legacy.config.up)
-        assertEquals(HeldBinding.Key(0x16), legacy.config.down)
-        assertEquals(HeldBinding.Key(0x04), legacy.config.left)
-        assertNull(legacy.config.right)
-        assertNull(legacy.config.center)
         // 畸形绑定置空不丢组件（{"key":目录外} / {"gamepad":越界} / 未知域对象）
         val malformed = WorkspaceJson.parseWidget(
             JSONObject()
@@ -1837,26 +1814,16 @@ class WorkspaceScreenTest {
         // 新格式往返（轴模式）
         val widget = Joystick(id = 9L, rect = LayoutRect(0.1f, 0.1f, 0.2f, 0.2f), config = JoystickConfig(output = JoystickOutput.GAMEPAD_AXIS))
         assertEquals(widget, WorkspaceJson.parseWidget(WorkspaceJson.writeWidget(widget)))
-        // 缺失 output（0.22.0 及更早 settings）→ 回退按键模式
+        // 缺失 output → 回退按键模式
         val legacy = WorkspaceJson.parseWidget(
             JSONObject()
                 .put("type", "joystick")
                 .put("id", 9L)
                 .put("shape", "pill")
                 .put("rect", WorkspaceJson.writeRect(LayoutRect(0.1f, 0.1f, 0.2f, 0.2f)))
-                .put(
-                    "config",
-                    JSONObject()
-                        .put("deadZone", 25)
-                        .put("up", 0x1A)
-                        .put("down", 0x16)
-                        .put("left", 0x04)
-                        .put("right", 0x07)
-                        .put("center", 0),
-                ),
+                .put("config", JSONObject().put("deadZone", 25)),
         ) as Joystick
         assertEquals(JoystickOutput.KEYS, legacy.config.output)
-        assertEquals(HeldBinding.Key(0x1A), legacy.config.up)
         // 非法 output → 回退
         val bogus = WorkspaceJson.parseWidget(
             JSONObject(WorkspaceJson.writeWidget(widget).toString().replace("\"gamepadAxis\"", "\"bogus\"")),
@@ -2904,10 +2871,10 @@ class WorkspaceScreenTest {
     }
 
     @Test
-    fun settings_页结构双格式_单页写出与0_26_x逐字段一致() {
+    fun settings_单页写出pages并可往返() {
         val single = WorkspaceJson.writeScheme(scheme())
-        assertFalse("单页方案不写 pages 键", single.has("pages"))
-        assertTrue(single.has("touchpad") && single.has("widgets"))
+        assertTrue("单页方案也写 pages", single.has("pages"))
+        assertFalse("不再写根对象镜像", single.has("touchpad") || single.has("widgets"))
         assertEquals(scheme().pages[0].touchpad, WorkspaceJson.parseScheme(single)?.pages?.get(0)?.touchpad)
     }
 
@@ -2917,53 +2884,42 @@ class WorkspaceScreenTest {
             pages = listOf(CanvasPage(touchpad = null, widgets = scheme().pages[0].widgets)),
         )
         val written = WorkspaceJson.writeScheme(removed)
-        assertTrue("移除写显式 null 键", written.has("touchpad") && written.isNull("touchpad"))
+        val writtenPage = written.getJSONArray("pages").getJSONObject(0)
+        assertTrue("移除写显式 null 键", writtenPage.has("touchpad") && writtenPage.isNull("touchpad"))
         val parsed = WorkspaceJson.parseScheme(written)
         assertEquals(1, parsed?.pages?.size)
         assertNull(parsed?.pages?.get(0)?.touchpad)
         assertEquals(removed.pages[0].widgets, parsed?.pages?.get(0)?.widgets)
         // 键缺失=畸形页（防御语义不变，不能与「显式 null=已移除」混用）
-        val missing = JSONObject(written.toString()).apply { remove("touchpad") }
+        val missing = JSONObject(writtenPage.toString()).apply { remove("touchpad") }
         assertNull(WorkspaceJson.parsePage(missing))
     }
 
     @Test
-    fun settings_页结构双格式_多页写出含pages与旧字段镜像() {
+    fun settings_多页写出pages并可往返() {
         val written = WorkspaceJson.writeScheme(twoPageScheme())
-        assertTrue(written.has("pages"))
         assertEquals(2, written.optJSONArray("pages")!!.length())
-        // 旧字段镜像第 1 页（旧版 App 读新文件仍可用第 1 页）
-        assertEquals(
-            twoPageScheme().pages[0].touchpad,
-            WorkspaceJson.parseRect(written.optJSONObject("touchpad")),
-        )
-        // 往返
+        assertFalse("不再写根对象镜像", written.has("touchpad") || written.has("widgets"))
         val parsed = WorkspaceJson.parseScheme(written)
         assertEquals(2, parsed?.pages?.size)
         assertEquals(twoPageScheme().pages, parsed?.pages)
     }
 
     @Test
-    fun settings_旧格式无pages解析为单页_畸形页跳过回退旧字段() {
-        // 0.26.x 旧格式（无 pages 键）
+    fun settings_无pages方案不再解析() {
         val legacy = JSONObject(
             """{"id":7,"name":"旧","orientation":"landscape",
                 "touchpad":{"x":0,"y":0.5,"w":1,"h":0.5},
                 "widgets":[{"type":"action","id":3,"shape":"pill",
                             "rect":{"x":0.1,"y":0.1,"w":0.1,"h":0.14},"trigger":{"preset":1}}]}""",
         )
-        val parsed = WorkspaceJson.parseScheme(legacy)
-        assertEquals(1, parsed?.pages?.size)
-        assertEquals(LayoutRect(0f, 0.5f, 1f, 0.5f), parsed?.pages?.get(0)?.touchpad)
-        assertEquals(1, parsed?.pages?.get(0)?.widgets?.size)
-        // pages 全部畸形（缺触摸板）→ 回退旧字段单页
+        assertNull(WorkspaceJson.parseScheme(legacy))
+        // pages 全部畸形（缺触摸板）→ 无有效页 → null
         val fallback = legacy.put(
             "pages",
             org.json.JSONArray().put(JSONObject().put("widgets", org.json.JSONArray())),
         )
-        val parsedFallback = WorkspaceJson.parseScheme(fallback)
-        assertEquals(1, parsedFallback?.pages?.size)
-        assertEquals(LayoutRect(0f, 0.5f, 1f, 0.5f), parsedFallback?.pages?.get(0)?.touchpad)
+        assertNull(WorkspaceJson.parseScheme(fallback))
     }
 
     // ---- 0.36.0 文件夹组件 ----

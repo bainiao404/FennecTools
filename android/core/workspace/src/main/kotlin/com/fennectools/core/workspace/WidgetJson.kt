@@ -39,29 +39,19 @@ object WorkspaceJson {
     }
 
     /**
-     * 写出方案（0.27.0 页结构双格式）：
-     * - 单页方案=与 0.26.x 格式逐字段一致（touchpad+widgets，无 pages 键）——存量文件零扰动
-     * - 多页方案=写 pages:[{touchpad,widgets}...] 并把第 1 页镜像到旧 touchpad/widgets 字段
-     *   （旧版 App 读新文件仍可用第 1 页，沿 0.22.0 双格式先例）
+     * 写出方案：单页/多页统一写 pages:[{touchpad,widgets}...]。
+     * 新 appId 无旧数据可继承，不再写根对象 touchpad/widgets 镜像。
      */
     fun writeScheme(scheme: LayoutScheme): JSONObject = JSONObject().apply {
         put("id", scheme.id)
         put("name", scheme.name)
         put("orientation", scheme.orientation.name.lowercase())
-        if (scheme.pages.size == 1) {
-            writePageInto(this, scheme.pages.first())
-        } else {
-            val pages = JSONArray().apply { scheme.pages.forEach { put(writePage(it)) } }
-            put("pages", pages)
-            // 旧字段镜像第 1 页：旧版 App 忽略未知 pages 键、按 touchpad/widgets 渲染第 1 页
-            writePageInto(this, scheme.pages.first())
-        }
+        put("pages", JSONArray().apply { scheme.pages.forEach { put(writePage(it)) } })
     }
 
     /**
-     * 页对象 → 写入目标 JSONObject 的 touchpad/widgets 字段（单页直写与多页镜像共用）。
-     * 触摸板已移除（[CanvasPage.touchpad]=null）写显式 JSON null——键缺失仍是畸形页，
-     * 两种语义不混用（旧版 App 两种都视为无效页，不影响新版往返）。
+     * 页对象 → 写入 touchpad/widgets 字段。
+     * 触摸板已移除（[CanvasPage.touchpad]=null）写显式 JSON null——键缺失仍是畸形页。
      */
     private fun writePageInto(target: JSONObject, page: CanvasPage) {
         target.put("touchpad", page.touchpad?.let { writeRect(it) } ?: JSONObject.NULL)
@@ -70,10 +60,7 @@ object WorkspaceJson {
 
     fun writePage(page: CanvasPage): JSONObject = JSONObject().apply { writePageInto(this, page) }
 
-    /**
-     * 解析方案（0.27.0 双格式）：有 pages 数组 → 逐页解析（畸形页跳过、全部失效回退旧字段）；
-     * 无 pages 键（0.26.x 及更早）→ 旧 touchpad+widgets 包成单页。version 仍 4 不 bump。
-     */
+    /** 解析方案：只接受 pages 数组（畸形页跳过）；无 pages 或无有效页返回 null。 */
     fun parseScheme(obj: JSONObject): LayoutScheme? {
         val id = obj.optLong("id", 0L)
         if (id == 0L) return null
@@ -90,17 +77,12 @@ object WorkspaceJson {
                 parsePage(p)?.let { pages.add(it) }
             }
         }
-        if (pages.isEmpty()) {
-            // 旧格式（或 pages 全失效）：touchpad+widgets 单页（旧根对象与页对象同构，复用 parsePage）
-            parsePage(obj)?.let { pages.add(it) }
-        }
         if (pages.isEmpty()) return null
         return WorkspaceGeometry.normalizeScheme(LayoutScheme(id, name, orientation, pages))
     }
 
     /** 解析单页对象（{touchpad,widgets}；touchpad 键缺失=畸形页整页无效，显式 null=触摸板已移除）。 */
     fun parsePage(obj: JSONObject): CanvasPage? {
-        // 键缺失=畸形（旧格式/防御路径语义不变）；显式 null=触摸板已移除（可空字段的合法值）
         if (!obj.has("touchpad")) return null
         val touchpad: LayoutRect? = when {
             obj.isNull("touchpad") -> null
@@ -159,12 +141,12 @@ object WorkspaceJson {
                         put("deadZone", widget.config.deadZonePercent)
                         // 输出模式（0.23.0 可加性）：缺省 keys=按键绑定
                         put("output", widget.config.output)
-                        // 槽位=绑定对象 {"key":N}|{"gamepad":N}（0.22.0），0=未绑定（沿用 0.14.0 旧 int 约定）
-                        put("up", widget.config.up?.let { writeHeldBinding(it) } ?: 0)
-                        put("down", widget.config.down?.let { writeHeldBinding(it) } ?: 0)
-                        put("left", widget.config.left?.let { writeHeldBinding(it) } ?: 0)
-                        put("right", widget.config.right?.let { writeHeldBinding(it) } ?: 0)
-                        put("center", widget.config.center?.let { writeHeldBinding(it) } ?: 0)
+                        // 槽位=绑定对象 {"key":N}|{"gamepad":N}；未绑定写显式 null。
+                        put("up", widget.config.up?.let { writeHeldBinding(it) } ?: JSONObject.NULL)
+                        put("down", widget.config.down?.let { writeHeldBinding(it) } ?: JSONObject.NULL)
+                        put("left", widget.config.left?.let { writeHeldBinding(it) } ?: JSONObject.NULL)
+                        put("right", widget.config.right?.let { writeHeldBinding(it) } ?: JSONObject.NULL)
+                        put("center", widget.config.center?.let { writeHeldBinding(it) } ?: JSONObject.NULL)
                     },
                 )
             }
@@ -373,9 +355,6 @@ object WorkspaceJson {
         )
     }
 
-    /** 解析摇杆配置：块缺失回退出厂默认（预绑 WASD），deadZone 钳制、绑定无效置空（该向无操作不丢组件）。
-     *  槽位双格式（0.22.0）：旧版 int（usage，0=未绑定）兼容读取、升级不重置，新版为绑定对象；
-     *  output（0.23.0 可加性）缺失/非法回退按键模式。 */
     /** 任务栏配置解析（0.25.0 可加性：config 缺失/畸形=出厂默认，iconSize 越界钳制）。 */
     private fun parseTaskbarConfig(obj: JSONObject?): TaskbarConfig {
         if (obj == null) return TaskbarConfig.DEFAULT
@@ -406,6 +385,8 @@ object WorkspaceJson {
         ).normalized()
     }
 
+    /** 解析摇杆配置：块缺失回退出厂默认（预绑 WASD），deadZone 钳制、绑定无效置空（该向无操作不丢组件）；
+     *  槽位为绑定对象；output（0.23.0 可加性）缺失/非法回退按键模式。 */
     private fun parseJoystickConfig(obj: JSONObject?): JoystickConfig {
         if (obj == null) return JoystickConfig.DEFAULT
         return JoystickConfig(
@@ -424,12 +405,11 @@ object WorkspaceJson {
         )
     }
 
-    /** 摇杆槽位解析（双格式）：对象→按住绑定；旧版 int（0=未绑定）→单键；畸形/值域无效→null。 */
+    /** 摇杆槽位解析：对象→按住绑定；null/畸形/值域无效→null。 */
     private fun parseHeldSlot(obj: JSONObject, key: String): HeldBinding? {
         if (obj.isNull(key)) return null
-        obj.optJSONObject(key)?.let { return parseHeldBinding(it) }
-        val usage = obj.optInt(key, 0)
-        return if (usage != 0 && JoystickKeys.isValid(usage)) HeldBinding.Key(usage) else null
+        val binding = obj.optJSONObject(key) ?: return null
+        return parseHeldBinding(binding)
     }
 
     /** 解析按住绑定对象（{"key":N}|{"gamepad":N}）；缺对象/缺键/值域无效返回 null。 */

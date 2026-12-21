@@ -12,7 +12,7 @@ package com.fennectools.core.workspace
  * - 触摸板与快捷键组件都是画布组件；0.27.0 起方案含 1..N 页（[CanvasPage]），
  *   每页各自持有可选触摸板矩形（触摸板允许移除）与组件，运行态横向翻页切换
  * - 持久化在 settings.json（version=4，序列化在本模块 [WidgetJson]；畸形数据解析时
- *   跳过+钳制，旧版本文件整体重置不迁移；页结构双格式兼容——无 pages 键=单页）
+ *   跳过+钳制，旧版本文件整体重置不迁移；方案统一写 pages 数组）
  */
 enum class SchemeOrientation { LANDSCAPE, PORTRAIT }
 
