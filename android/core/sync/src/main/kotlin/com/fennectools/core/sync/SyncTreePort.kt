@@ -2,7 +2,6 @@ package com.fennectools.core.sync
 
 import android.content.Context
 import android.net.Uri
-import com.fennectools.core.sync.SyncScanResult
 import java.io.InputStream
 import java.io.OutputStream
 

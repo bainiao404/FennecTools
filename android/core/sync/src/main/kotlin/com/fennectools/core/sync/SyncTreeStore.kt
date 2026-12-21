@@ -4,8 +4,6 @@ import android.content.Context
 import android.net.Uri
 import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
-import com.fennectools.core.sync.SyncInventoryEntry
-import com.fennectools.core.sync.SyncScanResult
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.MessageDigest

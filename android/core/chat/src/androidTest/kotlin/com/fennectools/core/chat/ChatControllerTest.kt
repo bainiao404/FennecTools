@@ -11,7 +11,6 @@ import com.fennectools.core.message.MessageDirection
 import com.fennectools.core.message.MessageKind
 import com.fennectools.core.message.TransferState
 import com.fennectools.core.attachments.AttachmentState
-import com.fennectools.core.chat.ChatController
 import com.fennectools.core.protocol.ProtocolConsts
 import com.fennectools.core.protocol.FtMessage
 import com.fennectools.core.storage.ChatDatabase

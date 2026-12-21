@@ -6,9 +6,6 @@ import android.os.Handler
 import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.fennectools.core.audio.AudioPhase
-import com.fennectools.core.audio.AudioStreamController
-import com.fennectools.core.audio.AudioUiState
 import com.fennectools.core.protocol.ProtocolConsts
 import com.fennectools.core.protocol.FtMessage
 import org.junit.Assert.assertEquals

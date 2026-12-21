@@ -7,13 +7,6 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.fennectools.core.protocol.ProtocolConsts
 import com.fennectools.core.protocol.FtMessage
-import com.fennectools.core.sync.SyncBaselineEntry
-import com.fennectools.core.sync.SyncConflictRecord
-import com.fennectools.core.sync.SyncConflictWinner
-import com.fennectools.core.sync.SyncInventoryEntry
-import com.fennectools.core.sync.SyncProfile
-import com.fennectools.core.sync.SyncRepository
-import com.fennectools.core.sync.SyncScanResult
 import com.fennectools.core.transport.LinkKind
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream

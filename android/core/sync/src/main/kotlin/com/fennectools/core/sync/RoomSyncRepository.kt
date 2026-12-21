@@ -7,10 +7,6 @@ import com.fennectools.core.storage.SyncDatabase
 import com.fennectools.core.storage.SyncEntryEntity
 import com.fennectools.core.storage.SyncProfileEntity
 import com.fennectools.core.storage.SyncRunEntity
-import com.fennectools.core.sync.SyncBaselineEntry
-import com.fennectools.core.sync.SyncConflictRecord
-import com.fennectools.core.sync.SyncProfile
-import com.fennectools.core.sync.SyncRepository
 
 /**
  * S2：`SyncRepository` 的 Room 实现。

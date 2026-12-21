@@ -2,7 +2,6 @@ package com.fennectools.core.workspace
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.fennectools.core.workspace.TileBoardController
 import com.fennectools.core.protocol.FtMessage
 import com.fennectools.core.protocol.Tile
 import com.fennectools.core.protocol.TileBoard
