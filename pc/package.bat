@@ -11,8 +11,8 @@ if "%VERSION%"=="" (
   echo VERSION file is missing or empty
   exit /b 1
 )
-set "PRODUCT=SimpleTouchAgent"
-set "PRODUCT_DISPLAY=SimpleTouch Agent"
+set "PRODUCT=FennecTools"
+set "PRODUCT_DISPLAY=FennecTools"
 set "EXE_NAME=%PRODUCT%.exe"
 set "ADDON_ID=com.simpletouch.negone"
 set "STAGE=%ROOT%out\package\%PRODUCT%"
@@ -26,14 +26,8 @@ if not errorlevel 1 (
   echo %EXE_NAME% is running; close it before packaging
   exit /b 1
 )
-tasklist /FI "IMAGENAME eq st_agent_ui.exe" /NH 2>nul | "%SystemRoot%\System32\findstr.exe" /I /C:"st_agent_ui.exe" >nul
-if not errorlevel 1 (
-  echo st_agent_ui.exe is running; close it before packaging
-  exit /b 1
-)
-
-if not exist "%SRC%\st_agent_ui.exe" (
-  echo missing %SRC%\st_agent_ui.exe; run build.bat release first
+if not exist "%SRC%\%EXE_NAME%" (
+  echo missing %SRC%\%EXE_NAME%; run build.bat release first
   exit /b 1
 )
 if not exist "%QTDIR%\bin\windeployqt.exe" (
@@ -43,7 +37,7 @@ if not exist "%QTDIR%\bin\windeployqt.exe" (
 
 if exist "%ROOT%out\package" rmdir /s /q "%ROOT%out\package"
 mkdir "%STAGE%"
-copy /y "%SRC%\st_agent_ui.exe" "%STAGE%\%EXE_NAME%" >nul
+copy /y "%SRC%\%EXE_NAME%" "%STAGE%\%EXE_NAME%" >nul
 copy /y "%ROOT%third_party\vigem\ViGEmClient.dll" "%STAGE%\ViGEmClient.dll" >nul
 if not exist "%SRC%\addons\%ADDON_ID%\negone.dll" (
   echo missing %SRC%\addons\%ADDON_ID%\negone.dll; run build.bat release first
@@ -72,7 +66,7 @@ copy /y "%ROOT%LICENSES\ViGEmClient.txt" "%STAGE%\LICENSES\ViGEmClient.txt" >nul
 copy /y "%ROOT%LICENSES\miniz.txt" "%STAGE%\LICENSES\miniz.txt" >nul
 copy /y "%ROOT%LICENSES\quickjs-ng.txt" "%STAGE%\LICENSES\quickjs-ng.txt" >nul
 copy /y "%ROOT%THIRD-PARTY-NOTICES.md" "%STAGE%\THIRD-PARTY-NOTICES.md" >nul
-copy /y "%ROOT%st_ui\package-readme.txt" "%STAGE%\README.txt" >nul
+copy /y "%ROOT%fennec_ui\package-readme.txt" "%STAGE%\README.txt" >nul
 
 rem Keep only Chinese/English Qt catalogs used by the UI (size trim).
 for %%F in ("%STAGE%\translations\qt_*.qm") do (

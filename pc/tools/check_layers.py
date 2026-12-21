@@ -3,16 +3,16 @@
 
 The dependency skeleton is documented in the local dev plan
 (_dev/docs/qt-rewrite-plan-v2.md §3.1, not tracked):
-    st_protocol <- st_transport <- st_domain <- st_platform/st_host <- st_ui
+    fennec_protocol <- fennec_transport <- fennec_domain <- fennec_platform/fennec_host <- fennec_ui
 
 This script parses #include lines (not CMake link lines) and rejects edges that
 would let infrastructure leak into the core or the UI:
 
-  * st_protocol must stay Qt-free and must not include another st module.
-  * st_domain may use st_protocol + ports; it must not include st/transport.
-  * st_ui must not include st/platform or st/transport.
-  * Qt Widgets is allowed only in st_ui/st_cli; Windows headers are allowed only
-    in st_platform and the Windows shell in st_ui.
+  * fennec_protocol must stay Qt-free and must not include another fennec module.
+  * fennec_domain may use fennec_protocol + ports; it must not include fennec/transport.
+  * fennec_ui must not include fennec/platform or fennec/transport.
+  * Qt Widgets is allowed only in fennec_ui/fennec_cli; Windows headers are allowed only
+    in fennec_platform and the Windows shell in fennec_ui.
 
 Usage:
     python tools/check_layers.py            # report; exit 0
@@ -32,28 +32,28 @@ from collections import defaultdict
 from pathlib import Path
 
 MODULES = (
-    "st_protocol",
-    "st_transport",
-    "st_domain",
-    "st_platform",
-    "st_host",
-    "st_ui",
-    "st_cli",
+    "fennec_protocol",
+    "fennec_transport",
+    "fennec_domain",
+    "fennec_platform",
+    "fennec_host",
+    "fennec_ui",
+    "fennec_cli",
 )
 
-# module -> set of st modules it may include (besides itself)
+# module -> set of fennec modules it may include (besides itself)
 ALLOWED: dict[str, set[str]] = {
-    "st_protocol": set(),
-    "st_transport": {"st_protocol"},
-    "st_domain": {"st_protocol"},
-    "st_platform": {"st_domain", "st_protocol"},
-    "st_host": {"st_domain", "st_protocol", "st_transport", "st_platform"},
-    "st_ui": {"st_host", "st_domain", "st_protocol"},
-    "st_cli": set(MODULES),
+    "fennec_protocol": set(),
+    "fennec_transport": {"fennec_protocol"},
+    "fennec_domain": {"fennec_protocol"},
+    "fennec_platform": {"fennec_domain", "fennec_protocol"},
+    "fennec_host": {"fennec_domain", "fennec_protocol", "fennec_transport", "fennec_platform"},
+    "fennec_ui": {"fennec_host", "fennec_domain", "fennec_protocol"},
+    "fennec_cli": set(MODULES),
 }
 
 # Current, explicitly owned exceptions. Key: (module, include path) -> reason.
-# Empty after S2A: Session now depends on st::domain::IMessageSender.
+# Empty after S2A: Session now depends on fennec::domain::IMessageSender.
 KNOWN_DEBT: dict[tuple[str, str], str] = {}
 
 INCLUDE_RE = re.compile(r'^\s*#\s*include\s*[<"]([^>"]+)[>"]')
@@ -63,12 +63,12 @@ WINDOWS_HEADERS = {"windows.h", "Windows.h"}
 
 
 def module_of(include: str) -> str | None:
-    if not include.startswith("st/"):
+    if not include.startswith("fennec/"):
         return None
     parts = include.split("/")
     if len(parts) < 2:
         return None
-    candidate = "st_" + parts[1]
+    candidate = "fennec_" + parts[1]
     return candidate if candidate in MODULES else None
 
 
@@ -79,13 +79,13 @@ def check_include(module: str, include: str) -> str | None:
         if target not in ALLOWED.get(module, set()):
             return f"{module} -> {target}"
 
-    if include in WINDOWS_HEADERS and module not in {"st_platform", "st_ui", "st_cli"}:
+    if include in WINDOWS_HEADERS and module not in {"fennec_platform", "fennec_ui", "fennec_cli"}:
         return f"{module} -> Windows SDK"
 
-    if module == "st_protocol" and QT_MODULE_RE.match(include):
-        return "st_protocol -> Qt"
+    if module == "fennec_protocol" and QT_MODULE_RE.match(include):
+        return "fennec_protocol -> Qt"
 
-    if module in {"st_domain", "st_transport", "st_platform", "st_host"}:
+    if module in {"fennec_domain", "fennec_transport", "fennec_platform", "fennec_host"}:
         if QT_MODULE_RE.match(include) and (
             include.startswith("QWidget")
             or include.startswith("QApplication")

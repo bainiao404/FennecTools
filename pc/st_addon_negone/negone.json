@@ -1,8 +1,0 @@
-{
-  "id": "com.simpletouch.negone",
-  "name": "负一屏",
-  "version": "1.0.0",
-  "apiVersion": 1,
-  "author": "SimpleTouch",
-  "description": "鼠标移到屏幕边缘或按全局快捷键唤出的自定义组件面板。"
-}

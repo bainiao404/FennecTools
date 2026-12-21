@@ -3,18 +3,18 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
-#include "st/widget/widget_api.h"
+#include "fennec/widget/widget_api.h"
 
-class HelloProvider final : public QObject, public st::widget::IWidgetProvider {
+class HelloProvider final : public QObject, public fennec::widget::IWidgetProvider {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID "com.simpletouch.st.WidgetProvider/1.0" FILE "provider.json")
-    Q_INTERFACES(st::widget::IWidgetProvider)
+    Q_INTERFACES(fennec::widget::IWidgetProvider)
 
 public:
-    [[nodiscard]] int apiVersion() const override { return st::widget::kApiVersion; }
+    [[nodiscard]] int apiVersion() const override { return fennec::widget::kApiVersion; }
 
     QWidget* createWidget(const QString& type, const QJsonObject& config,
-                          st::widget::IWidgetHost* host, QWidget* parent) override {
+                          fennec::widget::IWidgetHost* host, QWidget* parent) override {
         Q_UNUSED(config);
         auto* widget = new QWidget(parent);
         auto* layout = new QVBoxLayout(widget);

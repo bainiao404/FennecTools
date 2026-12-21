@@ -53,7 +53,7 @@ def check(root: Path, version: str) -> list[str]:
     forbid(cmake, r"project\([^)]*VERSION\s+\d+\.\d+\.\d+", "hardcoded project version", errors)
 
     for name in ("agent.rc.in", "app.manifest.in"):
-        path = root / "pc/st_ui" / name
+        path = root / "pc/fennec_ui" / name
         require(path, r"@FENNEC_VERSION_[A-Z]+@", "must contain a version placeholder", errors)
         forbid(path, r"(?<![\d.])0\.\d+\.\d+(?:\.\d+)?(?![\d.])", "hardcoded product version", errors)
 
@@ -61,10 +61,10 @@ def check(root: Path, version: str) -> list[str]:
     require(package, r"VERSION", "must read VERSION", errors)
     forbid(package, r"\b0\.\d+\.\d+-win64\.zip\b", "hardcoded package version", errors)
 
-    for source in ("pc/st_ui/main.cpp", "pc/st_cli/main.cpp"):
+    for source in ("pc/fennec_ui/main.cpp", "pc/fennec_cli/main.cpp"):
         path = root / source
-        require(path, r"#error.*ST_APP_VERSION", "must fail when CMake version is missing", errors)
-        forbid(path, r'#define\s+ST_APP_VERSION\s+"', "hardcoded fallback version", errors)
+        require(path, r"#error.*FENNEC_APP_VERSION", "must fail when CMake version is missing", errors)
+        forbid(path, r'#define\s+FENNEC_APP_VERSION\s+"', "hardcoded fallback version", errors)
 
     return errors
 
