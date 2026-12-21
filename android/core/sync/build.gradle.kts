@@ -1,5 +1,5 @@
 plugins {
-    id("st.jvm.library")
+    id("fennec.jvm.library")
 }
 
 // 0.41.0 文件夹自动同步：纯 Kotlin 计划器（三路合并、冲突裁决、删除传播），

@@ -1,10 +1,10 @@
 plugins {
-    id("st.android.compose")
+    id("fennec.android.compose")
 }
 
 // 0.41.0 文件夹自动同步 UI：profile 列表 + 添加流程 + 进度/冲突。
 android {
-    namespace = "com.simpletouch.feature.sync"
+    namespace = "com.fennectools.feature.sync"
 }
 
 dependencies {

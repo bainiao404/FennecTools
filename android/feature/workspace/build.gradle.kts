@@ -1,9 +1,9 @@
 plugins {
-    id("st.android.compose")
+    id("fennec.android.compose")
 }
 
 android {
-    namespace = "com.simpletouch.feature.workspace"
+    namespace = "com.fennectools.feature.workspace"
 }
 
 dependencies {

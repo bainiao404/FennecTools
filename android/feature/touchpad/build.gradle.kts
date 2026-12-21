@@ -1,9 +1,9 @@
 plugins {
-    id("st.android.compose")
+    id("fennec.android.compose")
 }
 
 android {
-    namespace = "com.simpletouch.feature.touchpad"
+    namespace = "com.fennectools.feature.touchpad"
 }
 
 dependencies {

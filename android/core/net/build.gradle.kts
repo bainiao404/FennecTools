@@ -1,11 +1,11 @@
 plugins {
-    id("st.android.library")
+    id("fennec.android.library")
 }
 
 // 0.37.0 局域网 TCP 客户端（PC = Server / Android = Client）：
 // 认证前导 + 帧流；后续 LAN 发现（P4）也在本模块。
 android {
-    namespace = "com.simpletouch.net"
+    namespace = "com.fennectools.core.net"
 }
 
 dependencies {

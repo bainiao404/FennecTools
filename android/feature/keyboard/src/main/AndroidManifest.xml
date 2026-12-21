@@ -4,9 +4,9 @@
     <application>
         <!-- M3 自研 IME：直通(KEY)/直注(TEXT) 双模式 + 触摸条。需用户在系统设置中启用。 -->
         <service
-            android:name=".SimpleTouchIme"
+            android:name=".FennecToolsIme"
             android:exported="true"
-            android:label="SimpleTouch 键盘"
+            android:label="FennecTools 键盘"
             android:permission="android.permission.BIND_INPUT_METHOD">
             <intent-filter>
                 <action android:name="android.view.InputMethod" />

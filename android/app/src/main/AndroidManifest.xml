@@ -32,11 +32,11 @@
 
     <!-- P0-6/S7：禁止云备份/设备迁移，避免 settings.json（LAN 令牌）与聊天/同步 DB 被带出设备 -->
     <application
-        android:name=".SimpleTouchApp"
+        android:name=".FennecToolsApp"
         android:allowBackup="false"
-        android:label="SimpleTouch"
+        android:label="FennecTools"
         android:icon="@drawable/ic_launcher"
-        android:theme="@style/Theme.SimpleTouch">
+        android:theme="@style/Theme.FennecTools">
 
         <activity
             android:name=".MainActivity"

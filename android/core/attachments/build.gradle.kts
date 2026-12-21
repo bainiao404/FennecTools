@@ -1,10 +1,10 @@
 plugins {
-    id("st.android.library")
+    id("fennec.android.library")
 }
 
 // 0.40.0 消息中心：通用附件引擎（MSG_FILE_*；聊天附件 + 共享文件夹下载共用）。
 android {
-    namespace = "com.simpletouch.attachments"
+    namespace = "com.fennectools.core.attachments"
 }
 
 dependencies {

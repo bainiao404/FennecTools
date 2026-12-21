@@ -1,7 +1,7 @@
 import java.util.Properties
 
 plugins {
-    id("st.android.application")
+    id("fennec.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -31,10 +31,10 @@ gradle.taskGraph.whenReady {
 }
 
 android {
-    namespace = "com.simpletouch.app"
+    namespace = "com.fennectools.app"
 
     defaultConfig {
-        applicationId = "com.simpletouch.app"
+        applicationId = "com.fennectools.app"
         targetSdk = 35
         versionCode = fennecVersionCode
         versionName = fennecVersion
@@ -70,6 +70,16 @@ android {
         compose = true
         // P0-6：自动化入口 auto_* 只在 debug 包生效（BuildConfig.DEBUG 门控）
         buildConfig = true
+    }
+}
+
+// Stable artifact name for releases and E2E scripts.
+android {
+    applicationVariants.all {
+        outputs.all {
+            (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl)
+                .outputFileName = "FennecTools-$fennecVersion.apk"
+        }
     }
 }
 

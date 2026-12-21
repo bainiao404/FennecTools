@@ -1,10 +1,10 @@
 plugins {
-    id("st.android.compose")
+    id("fennec.android.compose")
 }
 
 // 0.40.0 消息中心 UI：会话列表 + 聊天/文件 tab + 输入/附件选择。
 android {
-    namespace = "com.simpletouch.feature.messages"
+    namespace = "com.fennectools.feature.messages"
 }
 
 dependencies {

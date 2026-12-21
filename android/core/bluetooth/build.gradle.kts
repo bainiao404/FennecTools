@@ -1,9 +1,9 @@
 plugins {
-    id("st.android.library")
+    id("fennec.android.library")
 }
 
 android {
-    namespace = "com.simpletouch.bluetooth"
+    namespace = "com.fennectools.core.bluetooth"
 }
 
 dependencies {

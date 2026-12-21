@@ -22,15 +22,15 @@
     <ID>CyclomaticComplexMethod:FolderBrowserSheet.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable internal fun FolderBrowserSheet( roots: List&lt;FolderRoot&gt;, initialRootId: String?, tapAction: String, port: FolderPort, onDismiss: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:FolderWidget.kt$@Composable private fun FolderInline( widget: Folder, roots: List&lt;FolderRoot&gt;, port: FolderPort, boundRoot: FolderRoot?, )</ID>
     <ID>CyclomaticComplexMethod:FolderWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun FolderWidget( widget: Folder, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, supported: Boolean, roots: List&lt;FolderRoot&gt;, port: FolderPort, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onOpenSheet: (rootId: String) -&gt; Unit, )</ID>
-    <ID>CyclomaticComplexMethod:FrameCodec.kt$FrameCodec$fun typeOf(message: StMessage): Int</ID>
-    <ID>CyclomaticComplexMethod:FrameCodec.kt$FrameCodec$private fun decodePayload(type: Int, p: ByteArray): StMessage</ID>
-    <ID>CyclomaticComplexMethod:FrameCodec.kt$FrameCodec$private fun encodePayload(m: StMessage): ByteArray</ID>
+    <ID>CyclomaticComplexMethod:FrameCodec.kt$FrameCodec$fun typeOf(message: FtMessage): Int</ID>
+    <ID>CyclomaticComplexMethod:FrameCodec.kt$FrameCodec$private fun decodePayload(type: Int, p: ByteArray): FtMessage</ID>
+    <ID>CyclomaticComplexMethod:FrameCodec.kt$FrameCodec$private fun encodePayload(m: FtMessage): ByteArray</ID>
     <ID>CyclomaticComplexMethod:InputEvents.kt$Capabilities$fun toMask(): Int</ID>
     <ID>CyclomaticComplexMethod:JoystickWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun JoystickWidget( widget: Joystick, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onHeldKeys: (Set&lt;HeldBinding&gt;) -&gt; Unit, onGamepadAxis: (Int, Int) -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:LanAuth.kt$LanAuth$fun clientHandshake( input: InputStream, output: OutputStream, credentials: LanCredentials, deviceId: ByteArray, deviceName: String, expectedPcId: String? = null, ): LanClientAuthResult</ID>
     <ID>CyclomaticComplexMethod:LanDiscoveryClient.kt$LanDiscoveryClient$@Suppress("DEPRECATION") // allNetworks：API 31 起标记 deprecated，但仍用于枚举 WiFi/以太网 fun discover( deviceIdHex: String, deviceName: String, timeoutMs: Int = 1200, ): List&lt;LanDiscoveredPc&gt;</ID>
     <ID>CyclomaticComplexMethod:LinkInputChannel.kt$LinkInputChannel$private suspend fun dispatch(event: InputEvent)</ID>
-    <ID>CyclomaticComplexMethod:MessageService.kt$MessageService$@Synchronized fun acceptTextFrame( peerKey: String, peerName: String, frame: StMessage.MsgText, nowMs: Long = now(), ): TextIngest</ID>
+    <ID>CyclomaticComplexMethod:MessageService.kt$MessageService$@Synchronized fun acceptTextFrame( peerKey: String, peerName: String, frame: FtMessage.MsgText, nowMs: Long = now(), ): TextIngest</ID>
     <ID>CyclomaticComplexMethod:MessagesPage.kt$@Composable fun MessagesPage( chat: ChatController, model: ChatUiModel, lifecycle: Lifecycle, connected: Boolean, transport: LinkKind?, onOpenAttachment: (String) -&gt; Unit, onCancelNotification: (String) -&gt; Unit, onOpenConnection: () -&gt; Unit, onToast: (Boolean, String) -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:MessagesScreen.kt$@Composable private fun FileHistoryRow( message: ChatMessage, progress: Int?, onOpen: () -&gt; Unit, onRetry: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:MiButton.kt$@Composable fun MiButton( text: String, onClick: () -&gt; Unit, modifier: Modifier = Modifier, kind: MiButtonKind = MiButtonKind.Primary, @DrawableRes iconRes: Int? = null, enabled: Boolean = true, /** 紧凑规格（0.32.0 P5.6 画布顶栏「编辑布局」）：padding 16×8 / 13sp / 15dp 图标。 */ compact: Boolean = false, )</ID>
@@ -46,7 +46,7 @@
     <ID>CyclomaticComplexMethod:WidgetPropertySheet.kt$@Composable internal fun WidgetPropertySheet( widget: CanvasWidget, scheme: LayoutScheme, pageIndex: Int, caps: Capabilities, customHotkeys: List&lt;CustomHotkey&gt;, sound: SoundPort, icon: IconPort, vibe: VibePort, /** PC 共享文件夹快照（0.36.0 文件夹绑定选择；断线/不支持时为空）。 */ folderRoots: List&lt;FolderRoot&gt; = emptyList(), /** PC 磁贴板快照摘要（0.42.0 板绑定选择；断线/未同步时为空）。 */ tileBoards: List&lt;TileBoardSummary&gt; = emptyList(), /** PC 指定默认板 id（0.47：属性面板标记默认徽标）。 */ tileDefaultBoardId: String? = null, onDraftChange: (LayoutScheme) -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
     <ID>LongMethod:AddWidgetPicker.kt$@Composable internal fun AddWidgetPicker( scheme: LayoutScheme, /** 当前编辑页下标（0.27.0 多页：已放置判断/落位/构造恒作用该页）。 */ pageIndex: Int, caps: Capabilities, customHotkeys: List&lt;CustomHotkey&gt;, onAdd: (CanvasWidget) -&gt; Unit, /** 触摸板移除后的恢复入口（默认底部全宽落位）。 */ onAddTouchpad: () -&gt; Unit, onAddKnob: () -&gt; Unit, onAddWheel: () -&gt; Unit, onAddJoystick: () -&gt; Unit, onAddTaskbar: () -&gt; Unit, onAddClipboard: () -&gt; Unit, onAddFolder: () -&gt; Unit, onAddTileBoard: () -&gt; Unit, onCreateCustom: () -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
     <ID>LongMethod:AppShell.kt$@Composable fun AppShell( graph: AppGraph, host: AppHost, lifecycle: Lifecycle, startTouchpad: Boolean, autoSend: String?, autoAudio: String?, autoMic: String?, autoMicTone: Boolean, micPermissionGranted: State&lt;Boolean&gt;, micPermissionBlocked: State&lt;Boolean&gt;, chatIntentPeer: String? = null, chatIntentName: String? = null, chatIntentNonce: Int = 0, )</ID>
-    <ID>LongMethod:AttachmentTransferService.kt$AttachmentTransferService$private fun onOffer(msg: StMessage.MsgFileOffer)</ID>
+    <ID>LongMethod:AttachmentTransferService.kt$AttachmentTransferService$private fun onOffer(msg: FtMessage.MsgFileOffer)</ID>
     <ID>LongMethod:AttachmentTransferService.kt$AttachmentTransferService$private fun runSend(request: AttachmentRequest)</ID>
     <ID>LongMethod:AudioStreamController.kt$AudioStreamController$private fun playbackLoop(cfgSampleRate: Int, cfgChannels: Int)</ID>
     <ID>LongMethod:AudioStreamScreen.kt$@Composable private fun MicInputSection( caps: Capabilities, connected: Boolean, ui: MicUiState, hasPermission: Boolean, permissionBlocked: Boolean, onToggle: (Boolean) -&gt; Unit, onRequestPermission: () -&gt; Unit, onOpenSettings: () -&gt; Unit, )</ID>
@@ -58,14 +58,13 @@
     <ID>LongMethod:FolderBrowserSheet.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable internal fun FolderBrowserSheet( roots: List&lt;FolderRoot&gt;, initialRootId: String?, tapAction: String, port: FolderPort, onDismiss: () -&gt; Unit, )</ID>
     <ID>LongMethod:FolderPreviewPanel.kt$@Composable internal fun FolderPreviewPanel( preview: FolderPreviewInfo, onBack: () -&gt; Unit, onOpenOnPc: () -&gt; Unit, onDownload: () -&gt; Unit, onRetry: (() -&gt; Unit)? = null, modifier: Modifier = Modifier, )</ID>
     <ID>LongMethod:FolderWidget.kt$@Composable private fun FolderInline( widget: Folder, roots: List&lt;FolderRoot&gt;, port: FolderPort, boundRoot: FolderRoot?, )</ID>
-    <ID>LongMethod:FrameCodec.kt$FrameCodec$fun typeOf(message: StMessage): Int</ID>
-    <ID>LongMethod:FrameCodec.kt$FrameCodec$private fun decodePayload(type: Int, p: ByteArray): StMessage</ID>
-    <ID>LongMethod:FrameCodec.kt$FrameCodec$private fun encodePayload(m: StMessage): ByteArray</ID>
+    <ID>LongMethod:FrameCodec.kt$FrameCodec$fun typeOf(message: FtMessage): Int</ID>
+    <ID>LongMethod:FrameCodec.kt$FrameCodec$private fun decodePayload(type: Int, p: ByteArray): FtMessage</ID>
+    <ID>LongMethod:FrameCodec.kt$FrameCodec$private fun encodePayload(m: FtMessage): ByteArray</ID>
     <ID>LongMethod:IconPickPane.kt$@Composable internal fun IconPickPane( initial: String?, icons: List&lt;ResourceItem&gt;, resolveCustom: ((String) -&gt; ImageBitmap?)?, onDelete: (String) -&gt; Unit, onImport: ((Uri) -&gt; String?)?, onApply: (String?) -&gt; Unit, onBack: () -&gt; Unit, )</ID>
     <ID>LongMethod:JoystickWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun JoystickWidget( widget: Joystick, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onHeldKeys: (Set&lt;HeldBinding&gt;) -&gt; Unit, onGamepadAxis: (Int, Int) -&gt; Unit, )</ID>
     <ID>LongMethod:KnobWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun KnobWidget( widget: Knob, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onRotate: (triggers: Int) -&gt; Unit, )</ID>
     <ID>LongMethod:LanAuth.kt$LanAuth$fun clientHandshake( input: InputStream, output: OutputStream, credentials: LanCredentials, deviceId: ByteArray, deviceName: String, expectedPcId: String? = null, ): LanClientAuthResult</ID>
-    <ID>LongMethod:LanCard.kt$@Composable internal fun LanCard(state: LanCardUiState, actions: LanCardActions)</ID>
     <ID>LongMethod:LanController.kt$LanController$fun pair(address: String, port: Int, pairingCode: String, onResult: (Boolean, String) -&gt; Unit)</ID>
     <ID>LongMethod:MessageItems.kt$@Composable private fun FileBubble( message: ChatMessage, attachment: AttachmentMeta, progress: Int?, onOpen: () -&gt; Unit, onRetry: () -&gt; Unit, onCancel: () -&gt; Unit, )</ID>
     <ID>LongMethod:MessagesPage.kt$@Composable fun MessagesPage( chat: ChatController, model: ChatUiModel, lifecycle: Lifecycle, connected: Boolean, transport: LinkKind?, onOpenAttachment: (String) -&gt; Unit, onCancelNotification: (String) -&gt; Unit, onOpenConnection: () -&gt; Unit, onToast: (Boolean, String) -&gt; Unit, )</ID>
@@ -128,150 +127,150 @@
     <ID>NestedBlockDepth:SyncPlanner.kt$SyncPlanner$fun plan( pc: List&lt;SyncInventoryEntry&gt;, phone: List&lt;SyncInventoryEntry&gt;, baseline: List&lt;SyncBaselineEntry&gt; = emptyList(), pcShas: Map&lt;String, String&gt; = emptyMap(), options: SyncPlanOptions = SyncPlanOptions(), ): SyncPlan</ID>
     <ID>NestedBlockDepth:TileDocument.kt$TileDocumentCodec$fun encode(document: TileDocument): ByteArray</ID>
     <ID>NestedBlockDepth:WidgetJson.kt$WorkspaceJson$fun writeScheme(scheme: LayoutScheme): JSONObject</ID>
-    <ID>NewLineAtEndOfFile:AndroidClipboardCapture.kt$com.simpletouch.feature.clipboard.AndroidClipboardCapture.kt</ID>
-    <ID>NewLineAtEndOfFile:AppDestination.kt$com.simpletouch.app.AppDestination.kt</ID>
-    <ID>NewLineAtEndOfFile:AppDrawer.kt$com.simpletouch.app.AppDrawer.kt</ID>
-    <ID>NewLineAtEndOfFile:AppGraph.kt$com.simpletouch.app.AppGraph.kt</ID>
-    <ID>NewLineAtEndOfFile:AppHost.kt$com.simpletouch.app.AppHost.kt</ID>
-    <ID>NewLineAtEndOfFile:AppShell.kt$com.simpletouch.app.AppShell.kt</ID>
-    <ID>NewLineAtEndOfFile:AttachmentModels.kt$com.simpletouch.attachments.AttachmentModels.kt</ID>
-    <ID>NewLineAtEndOfFile:AttachmentTransferService.kt$com.simpletouch.attachments.AttachmentTransferService.kt</ID>
-    <ID>NewLineAtEndOfFile:AttachmentTransferServiceTest.kt$com.simpletouch.attachments.AttachmentTransferServiceTest.kt</ID>
-    <ID>NewLineAtEndOfFile:AudioPage.kt$com.simpletouch.app.AudioPage.kt</ID>
-    <ID>NewLineAtEndOfFile:AudioStreamScreen.kt$com.simpletouch.feature.audio.AudioStreamScreen.kt</ID>
-    <ID>NewLineAtEndOfFile:CanvasSelection.kt$com.simpletouch.feature.workspace.CanvasSelection.kt</ID>
-    <ID>NewLineAtEndOfFile:ChatController.kt$com.simpletouch.feature.messages.ChatController.kt</ID>
-    <ID>NewLineAtEndOfFile:ChatControllerTest.kt$com.simpletouch.app.ChatControllerTest.kt</ID>
-    <ID>NewLineAtEndOfFile:ChatDao.kt$com.simpletouch.storage.ChatDao.kt</ID>
-    <ID>NewLineAtEndOfFile:ChatDatabase.kt$com.simpletouch.storage.ChatDatabase.kt</ID>
-    <ID>NewLineAtEndOfFile:ChatModels.kt$com.simpletouch.message.ChatModels.kt</ID>
-    <ID>NewLineAtEndOfFile:ChatNotifier.kt$com.simpletouch.app.ChatNotifier.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardController.kt$com.simpletouch.feature.clipboard.ClipboardController.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardHistoryOps.kt$com.simpletouch.feature.clipboard.ClipboardHistoryOps.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardHistoryOpsTest.kt$com.simpletouch.feature.clipboard.ClipboardHistoryOpsTest.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardLegacyHistory.kt$com.simpletouch.feature.clipboard.ClipboardLegacyHistory.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardModels.kt$com.simpletouch.feature.clipboard.ClipboardModels.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardPage.kt$com.simpletouch.app.ClipboardPage.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardPasteFrames.kt$com.simpletouch.feature.clipboard.ClipboardPasteFrames.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardPasteFramesTest.kt$com.simpletouch.feature.clipboard.ClipboardPasteFramesTest.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardScreen.kt$com.simpletouch.feature.clipboard.ClipboardScreen.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardScreenTest.kt$com.simpletouch.feature.clipboard.ClipboardScreenTest.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardTableCodecTest.kt$com.simpletouch.protocol.ClipboardTableCodecTest.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardTableStore.kt$com.simpletouch.feature.clipboard.ClipboardTableStore.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardTableStoreTest.kt$com.simpletouch.feature.clipboard.ClipboardTableStoreTest.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardTableSync.kt$com.simpletouch.feature.clipboard.ClipboardTableSync.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardThumbnails.kt$com.simpletouch.feature.clipboard.ClipboardThumbnails.kt</ID>
-    <ID>NewLineAtEndOfFile:ConnectionScreen.kt$com.simpletouch.app.ConnectionScreen.kt</ID>
-    <ID>NewLineAtEndOfFile:ConnectionService.kt$com.simpletouch.app.ConnectionService.kt</ID>
-    <ID>NewLineAtEndOfFile:CustomKeyEditorTest.kt$com.simpletouch.feature.workspace.CustomKeyEditorTest.kt</ID>
-    <ID>NewLineAtEndOfFile:CustomMouseKeys.kt$com.simpletouch.feature.workspace.CustomMouseKeys.kt</ID>
-    <ID>NewLineAtEndOfFile:CustomMouseKeysTest.kt$com.simpletouch.feature.workspace.CustomMouseKeysTest.kt</ID>
-    <ID>NewLineAtEndOfFile:EditToolbar.kt$com.simpletouch.feature.workspace.EditToolbar.kt</ID>
-    <ID>NewLineAtEndOfFile:Entities.kt$com.simpletouch.storage.Entities.kt</ID>
-    <ID>NewLineAtEndOfFile:FileTransferController.kt$com.simpletouch.feature.files.FileTransferController.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderBrowserSheet.kt$com.simpletouch.feature.workspace.FolderBrowserSheet.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderController.kt$com.simpletouch.feature.workspace.FolderController.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderFormat.kt$com.simpletouch.feature.workspace.FolderFormat.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderFormatTest.kt$com.simpletouch.feature.workspace.FolderFormatTest.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderModelTest.kt$com.simpletouch.feature.workspace.FolderModelTest.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderPreviewPanel.kt$com.simpletouch.feature.workspace.FolderPreviewPanel.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderThumbStore.kt$com.simpletouch.feature.workspace.FolderThumbStore.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderThumbStoreTest.kt$com.simpletouch.app.FolderThumbStoreTest.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderWidget.kt$com.simpletouch.feature.workspace.FolderWidget.kt</ID>
-    <ID>NewLineAtEndOfFile:LanAuth.kt$com.simpletouch.net.LanAuth.kt</ID>
-    <ID>NewLineAtEndOfFile:LanAuthTest.kt$com.simpletouch.net.LanAuthTest.kt</ID>
-    <ID>NewLineAtEndOfFile:LanCard.kt$com.simpletouch.app.LanCard.kt</ID>
-    <ID>NewLineAtEndOfFile:LanClient.kt$com.simpletouch.net.LanClient.kt</ID>
-    <ID>NewLineAtEndOfFile:LanController.kt$com.simpletouch.app.LanController.kt</ID>
-    <ID>NewLineAtEndOfFile:LanCrossEndTest.kt$com.simpletouch.net.LanCrossEndTest.kt</ID>
-    <ID>NewLineAtEndOfFile:LanDiscovery.kt$com.simpletouch.net.LanDiscovery.kt</ID>
-    <ID>NewLineAtEndOfFile:LanDiscoveryClient.kt$com.simpletouch.net.LanDiscoveryClient.kt</ID>
-    <ID>NewLineAtEndOfFile:LanDiscoveryTest.kt$com.simpletouch.net.LanDiscoveryTest.kt</ID>
-    <ID>NewLineAtEndOfFile:LanPair.kt$com.simpletouch.app.LanPair.kt</ID>
-    <ID>NewLineAtEndOfFile:LanRetryPolicy.kt$com.simpletouch.net.LanRetryPolicy.kt</ID>
-    <ID>NewLineAtEndOfFile:LanRetryPolicyTest.kt$com.simpletouch.net.LanRetryPolicyTest.kt</ID>
-    <ID>NewLineAtEndOfFile:LinkConnection.kt$com.simpletouch.transport.LinkConnection.kt</ID>
-    <ID>NewLineAtEndOfFile:LinkInputChannel.kt$com.simpletouch.transport.LinkInputChannel.kt</ID>
-    <ID>NewLineAtEndOfFile:LinkInputChannelTest.kt$com.simpletouch.transport.LinkInputChannelTest.kt</ID>
-    <ID>NewLineAtEndOfFile:MemoryMessageRepository.kt$com.simpletouch.message.MemoryMessageRepository.kt</ID>
-    <ID>NewLineAtEndOfFile:MessageItems.kt$com.simpletouch.feature.messages.MessageItems.kt</ID>
-    <ID>NewLineAtEndOfFile:MessageRepository.kt$com.simpletouch.message.MessageRepository.kt</ID>
-    <ID>NewLineAtEndOfFile:MessageService.kt$com.simpletouch.message.MessageService.kt</ID>
-    <ID>NewLineAtEndOfFile:MessageServiceTest.kt$com.simpletouch.message.MessageServiceTest.kt</ID>
-    <ID>NewLineAtEndOfFile:MessageTimeline.kt$com.simpletouch.feature.messages.MessageTimeline.kt</ID>
-    <ID>NewLineAtEndOfFile:MessageTimelineTest.kt$com.simpletouch.feature.messages.MessageTimelineTest.kt</ID>
-    <ID>NewLineAtEndOfFile:MessagesModels.kt$com.simpletouch.feature.messages.MessagesModels.kt</ID>
-    <ID>NewLineAtEndOfFile:MessagesPage.kt$com.simpletouch.app.MessagesPage.kt</ID>
-    <ID>NewLineAtEndOfFile:MessagesScreen.kt$com.simpletouch.feature.messages.MessagesScreen.kt</ID>
-    <ID>NewLineAtEndOfFile:MessagesScreenTest.kt$com.simpletouch.feature.messages.MessagesScreenTest.kt</ID>
-    <ID>NewLineAtEndOfFile:MiBadge.kt$com.simpletouch.designsystem.components.MiBadge.kt</ID>
-    <ID>NewLineAtEndOfFile:MiButton.kt$com.simpletouch.designsystem.components.MiButton.kt</ID>
-    <ID>NewLineAtEndOfFile:MiCanvasPaletteTest.kt$com.simpletouch.designsystem.MiCanvasPaletteTest.kt</ID>
-    <ID>NewLineAtEndOfFile:MiCanvasTheme.kt$com.simpletouch.designsystem.MiCanvasTheme.kt</ID>
-    <ID>NewLineAtEndOfFile:MiCard.kt$com.simpletouch.designsystem.components.MiCard.kt</ID>
-    <ID>NewLineAtEndOfFile:MiChip.kt$com.simpletouch.designsystem.components.MiChip.kt</ID>
-    <ID>NewLineAtEndOfFile:MiDivider.kt$com.simpletouch.designsystem.components.MiDivider.kt</ID>
-    <ID>NewLineAtEndOfFile:MiGroupHeader.kt$com.simpletouch.designsystem.components.MiGroupHeader.kt</ID>
-    <ID>NewLineAtEndOfFile:MiIcon.kt$com.simpletouch.designsystem.MiIcon.kt</ID>
-    <ID>NewLineAtEndOfFile:MiRadioDot.kt$com.simpletouch.designsystem.components.MiRadioDot.kt</ID>
-    <ID>NewLineAtEndOfFile:MiRow.kt$com.simpletouch.designsystem.components.MiRow.kt</ID>
-    <ID>NewLineAtEndOfFile:MiSegmented.kt$com.simpletouch.designsystem.components.MiSegmented.kt</ID>
-    <ID>NewLineAtEndOfFile:MiSlider.kt$com.simpletouch.designsystem.components.MiSlider.kt</ID>
-    <ID>NewLineAtEndOfFile:MiTheme.kt$com.simpletouch.designsystem.MiTheme.kt</ID>
-    <ID>NewLineAtEndOfFile:MiThemeMode.kt$com.simpletouch.designsystem.MiThemeMode.kt</ID>
-    <ID>NewLineAtEndOfFile:MiThemeModeTest.kt$com.simpletouch.designsystem.MiThemeModeTest.kt</ID>
-    <ID>NewLineAtEndOfFile:MiTokens.kt$com.simpletouch.designsystem.MiTokens.kt</ID>
-    <ID>NewLineAtEndOfFile:MiTopBar.kt$com.simpletouch.designsystem.components.MiTopBar.kt</ID>
-    <ID>NewLineAtEndOfFile:MicSectionUiTest.kt$com.simpletouch.feature.audio.MicSectionUiTest.kt</ID>
-    <ID>NewLineAtEndOfFile:MicStreamController.kt$com.simpletouch.feature.audio.MicStreamController.kt</ID>
-    <ID>NewLineAtEndOfFile:MicStreamMathTest.kt$com.simpletouch.feature.audio.MicStreamMathTest.kt</ID>
-    <ID>NewLineAtEndOfFile:MicStreamUi.kt$com.simpletouch.feature.audio.MicStreamUi.kt</ID>
-    <ID>NewLineAtEndOfFile:MicTonePlayer.kt$com.simpletouch.app.MicTonePlayer.kt</ID>
-    <ID>NewLineAtEndOfFile:MultipartAssembler.kt$com.simpletouch.app.MultipartAssembler.kt</ID>
-    <ID>NewLineAtEndOfFile:MultipartAssemblerTest.kt$com.simpletouch.app.MultipartAssemblerTest.kt</ID>
-    <ID>NewLineAtEndOfFile:PageIndicator.kt$com.simpletouch.feature.workspace.PageIndicator.kt</ID>
-    <ID>NewLineAtEndOfFile:PermissionCoordinator.kt$com.simpletouch.app.PermissionCoordinator.kt</ID>
-    <ID>NewLineAtEndOfFile:RfcommServer.kt$com.simpletouch.bluetooth.RfcommServer.kt</ID>
-    <ID>NewLineAtEndOfFile:RoomMessageRepository.kt$com.simpletouch.storage.RoomMessageRepository.kt</ID>
-    <ID>NewLineAtEndOfFile:RoomMessageRepositoryTest.kt$com.simpletouch.storage.RoomMessageRepositoryTest.kt</ID>
-    <ID>NewLineAtEndOfFile:RoomSyncRepository.kt$com.simpletouch.app.RoomSyncRepository.kt</ID>
-    <ID>NewLineAtEndOfFile:RoomSyncRepositoryTest.kt$com.simpletouch.app.RoomSyncRepositoryTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SafPickProxyActivity.kt$com.simpletouch.app.SafPickProxyActivity.kt</ID>
-    <ID>NewLineAtEndOfFile:SessionFrameRouter.kt$com.simpletouch.app.SessionFrameRouter.kt</ID>
-    <ID>NewLineAtEndOfFile:SessionFrameRouterTest.kt$com.simpletouch.app.SessionFrameRouterTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SessionFrameSender.kt$com.simpletouch.app.SessionFrameSender.kt</ID>
-    <ID>NewLineAtEndOfFile:SessionFrameSenderTest.kt$com.simpletouch.app.SessionFrameSenderTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SessionPipeline.kt$com.simpletouch.app.SessionPipeline.kt</ID>
-    <ID>NewLineAtEndOfFile:SettingsScreen.kt$com.simpletouch.app.SettingsScreen.kt</ID>
-    <ID>NewLineAtEndOfFile:SettingsStoreTest.kt$com.simpletouch.app.SettingsStoreTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncBaselineMerger.kt$com.simpletouch.sync.SyncBaselineMerger.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncBaselineMergerTest.kt$com.simpletouch.sync.SyncBaselineMergerTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncCodecTest.kt$com.simpletouch.protocol.SyncCodecTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncControllerFakePortsTest.kt$com.simpletouch.app.SyncControllerFakePortsTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncEngine.kt$com.simpletouch.sync.SyncEngine.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncEngineTest.kt$com.simpletouch.sync.SyncEngineTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncHashBatcher.kt$com.simpletouch.sync.SyncHashBatcher.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncHashBatcherTest.kt$com.simpletouch.sync.SyncHashBatcherTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncPage.kt$com.simpletouch.app.SyncPage.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncPhase.kt$com.simpletouch.sync.SyncPhase.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncPhaseTest.kt$com.simpletouch.sync.SyncPhaseTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncRepository.kt$com.simpletouch.sync.SyncRepository.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncScanResult.kt$com.simpletouch.sync.SyncScanResult.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncTransferQueue.kt$com.simpletouch.sync.SyncTransferQueue.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncTransferQueueTest.kt$com.simpletouch.sync.SyncTransferQueueTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncTransferTracker.kt$com.simpletouch.sync.SyncTransferTracker.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncTransferTrackerTest.kt$com.simpletouch.sync.SyncTransferTrackerTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncTreePort.kt$com.simpletouch.app.SyncTreePort.kt</ID>
-    <ID>NewLineAtEndOfFile:TextInjectScreen.kt$com.simpletouch.feature.keyboard.TextInjectScreen.kt</ID>
-    <ID>NewLineAtEndOfFile:TileBoardController.kt$com.simpletouch.feature.workspace.TileBoardController.kt</ID>
-    <ID>NewLineAtEndOfFile:TileBoardControllerTest.kt$com.simpletouch.app.TileBoardControllerTest.kt</ID>
-    <ID>NewLineAtEndOfFile:TileBoardModelTest.kt$com.simpletouch.feature.workspace.TileBoardModelTest.kt</ID>
-    <ID>NewLineAtEndOfFile:TileBoardWidget.kt$com.simpletouch.feature.workspace.TileBoardWidget.kt</ID>
-    <ID>NewLineAtEndOfFile:TileCodecTest.kt$com.simpletouch.protocol.TileCodecTest.kt</ID>
-    <ID>NewLineAtEndOfFile:TileDocument.kt$com.simpletouch.protocol.TileDocument.kt</ID>
-    <ID>NewLineAtEndOfFile:TileIconStore.kt$com.simpletouch.feature.workspace.TileIconStore.kt</ID>
-    <ID>NewLineAtEndOfFile:TileIconStoreTest.kt$com.simpletouch.app.TileIconStoreTest.kt</ID>
-    <ID>NewLineAtEndOfFile:WorkspacePage.kt$com.simpletouch.app.WorkspacePage.kt</ID>
+    <ID>NewLineAtEndOfFile:AndroidClipboardCapture.kt$com.fennectools.feature.clipboard.AndroidClipboardCapture.kt</ID>
+    <ID>NewLineAtEndOfFile:AppDestination.kt$com.fennectools.app.AppDestination.kt</ID>
+    <ID>NewLineAtEndOfFile:AppDrawer.kt$com.fennectools.app.AppDrawer.kt</ID>
+    <ID>NewLineAtEndOfFile:AppGraph.kt$com.fennectools.app.AppGraph.kt</ID>
+    <ID>NewLineAtEndOfFile:AppHost.kt$com.fennectools.app.AppHost.kt</ID>
+    <ID>NewLineAtEndOfFile:AppShell.kt$com.fennectools.app.AppShell.kt</ID>
+    <ID>NewLineAtEndOfFile:AttachmentModels.kt$com.fennectools.core.attachments.AttachmentModels.kt</ID>
+    <ID>NewLineAtEndOfFile:AttachmentTransferService.kt$com.fennectools.core.attachments.AttachmentTransferService.kt</ID>
+    <ID>NewLineAtEndOfFile:AttachmentTransferServiceTest.kt$com.fennectools.core.attachments.AttachmentTransferServiceTest.kt</ID>
+    <ID>NewLineAtEndOfFile:AudioPage.kt$com.fennectools.app.AudioPage.kt</ID>
+    <ID>NewLineAtEndOfFile:AudioStreamScreen.kt$com.fennectools.feature.audio.AudioStreamScreen.kt</ID>
+    <ID>NewLineAtEndOfFile:CanvasSelection.kt$com.fennectools.feature.workspace.CanvasSelection.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatController.kt$com.fennectools.feature.messages.ChatController.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatControllerTest.kt$com.fennectools.app.ChatControllerTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatDao.kt$com.fennectools.core.storage.ChatDao.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatDatabase.kt$com.fennectools.core.storage.ChatDatabase.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatModels.kt$com.fennectools.core.message.ChatModels.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatNotifier.kt$com.fennectools.app.ChatNotifier.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardController.kt$com.fennectools.feature.clipboard.ClipboardController.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardHistoryOps.kt$com.fennectools.feature.clipboard.ClipboardHistoryOps.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardHistoryOpsTest.kt$com.fennectools.feature.clipboard.ClipboardHistoryOpsTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardLegacyHistory.kt$com.fennectools.feature.clipboard.ClipboardLegacyHistory.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardModels.kt$com.fennectools.feature.clipboard.ClipboardModels.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardPage.kt$com.fennectools.app.ClipboardPage.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardPasteFrames.kt$com.fennectools.feature.clipboard.ClipboardPasteFrames.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardPasteFramesTest.kt$com.fennectools.feature.clipboard.ClipboardPasteFramesTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardScreen.kt$com.fennectools.feature.clipboard.ClipboardScreen.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardScreenTest.kt$com.fennectools.feature.clipboard.ClipboardScreenTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardTableCodecTest.kt$com.fennectools.core.protocol.ClipboardTableCodecTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardTableStore.kt$com.fennectools.feature.clipboard.ClipboardTableStore.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardTableStoreTest.kt$com.fennectools.feature.clipboard.ClipboardTableStoreTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardTableSync.kt$com.fennectools.feature.clipboard.ClipboardTableSync.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardThumbnails.kt$com.fennectools.feature.clipboard.ClipboardThumbnails.kt</ID>
+    <ID>NewLineAtEndOfFile:ConnectionScreen.kt$com.fennectools.app.ConnectionScreen.kt</ID>
+    <ID>NewLineAtEndOfFile:ConnectionService.kt$com.fennectools.app.ConnectionService.kt</ID>
+    <ID>NewLineAtEndOfFile:CustomKeyEditorTest.kt$com.fennectools.feature.workspace.CustomKeyEditorTest.kt</ID>
+    <ID>NewLineAtEndOfFile:CustomMouseKeys.kt$com.fennectools.feature.workspace.CustomMouseKeys.kt</ID>
+    <ID>NewLineAtEndOfFile:CustomMouseKeysTest.kt$com.fennectools.feature.workspace.CustomMouseKeysTest.kt</ID>
+    <ID>NewLineAtEndOfFile:EditToolbar.kt$com.fennectools.feature.workspace.EditToolbar.kt</ID>
+    <ID>NewLineAtEndOfFile:Entities.kt$com.fennectools.core.storage.Entities.kt</ID>
+    <ID>NewLineAtEndOfFile:FileTransferController.kt$com.fennectools.feature.files.FileTransferController.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderBrowserSheet.kt$com.fennectools.feature.workspace.FolderBrowserSheet.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderController.kt$com.fennectools.feature.workspace.FolderController.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderFormat.kt$com.fennectools.feature.workspace.FolderFormat.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderFormatTest.kt$com.fennectools.feature.workspace.FolderFormatTest.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderModelTest.kt$com.fennectools.feature.workspace.FolderModelTest.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderPreviewPanel.kt$com.fennectools.feature.workspace.FolderPreviewPanel.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderThumbStore.kt$com.fennectools.feature.workspace.FolderThumbStore.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderThumbStoreTest.kt$com.fennectools.app.FolderThumbStoreTest.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderWidget.kt$com.fennectools.feature.workspace.FolderWidget.kt</ID>
+    <ID>NewLineAtEndOfFile:LanAuth.kt$com.fennectools.core.net.LanAuth.kt</ID>
+    <ID>NewLineAtEndOfFile:LanAuthTest.kt$com.fennectools.core.net.LanAuthTest.kt</ID>
+    <ID>NewLineAtEndOfFile:LanCard.kt$com.fennectools.app.LanCard.kt</ID>
+    <ID>NewLineAtEndOfFile:LanClient.kt$com.fennectools.core.net.LanClient.kt</ID>
+    <ID>NewLineAtEndOfFile:LanController.kt$com.fennectools.app.LanController.kt</ID>
+    <ID>NewLineAtEndOfFile:LanCrossEndTest.kt$com.fennectools.core.net.LanCrossEndTest.kt</ID>
+    <ID>NewLineAtEndOfFile:LanDiscovery.kt$com.fennectools.core.net.LanDiscovery.kt</ID>
+    <ID>NewLineAtEndOfFile:LanDiscoveryClient.kt$com.fennectools.core.net.LanDiscoveryClient.kt</ID>
+    <ID>NewLineAtEndOfFile:LanDiscoveryTest.kt$com.fennectools.core.net.LanDiscoveryTest.kt</ID>
+    <ID>NewLineAtEndOfFile:LanPair.kt$com.fennectools.app.LanPair.kt</ID>
+    <ID>NewLineAtEndOfFile:LanRetryPolicy.kt$com.fennectools.core.net.LanRetryPolicy.kt</ID>
+    <ID>NewLineAtEndOfFile:LanRetryPolicyTest.kt$com.fennectools.core.net.LanRetryPolicyTest.kt</ID>
+    <ID>NewLineAtEndOfFile:LinkConnection.kt$com.fennectools.core.transport.LinkConnection.kt</ID>
+    <ID>NewLineAtEndOfFile:LinkInputChannel.kt$com.fennectools.core.transport.LinkInputChannel.kt</ID>
+    <ID>NewLineAtEndOfFile:LinkInputChannelTest.kt$com.fennectools.core.transport.LinkInputChannelTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MemoryMessageRepository.kt$com.fennectools.core.message.MemoryMessageRepository.kt</ID>
+    <ID>NewLineAtEndOfFile:MessageItems.kt$com.fennectools.feature.messages.MessageItems.kt</ID>
+    <ID>NewLineAtEndOfFile:MessageRepository.kt$com.fennectools.core.message.MessageRepository.kt</ID>
+    <ID>NewLineAtEndOfFile:MessageService.kt$com.fennectools.core.message.MessageService.kt</ID>
+    <ID>NewLineAtEndOfFile:MessageServiceTest.kt$com.fennectools.core.message.MessageServiceTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MessageTimeline.kt$com.fennectools.feature.messages.MessageTimeline.kt</ID>
+    <ID>NewLineAtEndOfFile:MessageTimelineTest.kt$com.fennectools.feature.messages.MessageTimelineTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MessagesModels.kt$com.fennectools.feature.messages.MessagesModels.kt</ID>
+    <ID>NewLineAtEndOfFile:MessagesPage.kt$com.fennectools.app.MessagesPage.kt</ID>
+    <ID>NewLineAtEndOfFile:MessagesScreen.kt$com.fennectools.feature.messages.MessagesScreen.kt</ID>
+    <ID>NewLineAtEndOfFile:MessagesScreenTest.kt$com.fennectools.feature.messages.MessagesScreenTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MiBadge.kt$com.fennectools.core.designsystem.components.MiBadge.kt</ID>
+    <ID>NewLineAtEndOfFile:MiButton.kt$com.fennectools.core.designsystem.components.MiButton.kt</ID>
+    <ID>NewLineAtEndOfFile:MiCanvasPaletteTest.kt$com.fennectools.core.designsystem.MiCanvasPaletteTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MiCanvasTheme.kt$com.fennectools.core.designsystem.MiCanvasTheme.kt</ID>
+    <ID>NewLineAtEndOfFile:MiCard.kt$com.fennectools.core.designsystem.components.MiCard.kt</ID>
+    <ID>NewLineAtEndOfFile:MiChip.kt$com.fennectools.core.designsystem.components.MiChip.kt</ID>
+    <ID>NewLineAtEndOfFile:MiDivider.kt$com.fennectools.core.designsystem.components.MiDivider.kt</ID>
+    <ID>NewLineAtEndOfFile:MiGroupHeader.kt$com.fennectools.core.designsystem.components.MiGroupHeader.kt</ID>
+    <ID>NewLineAtEndOfFile:MiIcon.kt$com.fennectools.core.designsystem.MiIcon.kt</ID>
+    <ID>NewLineAtEndOfFile:MiRadioDot.kt$com.fennectools.core.designsystem.components.MiRadioDot.kt</ID>
+    <ID>NewLineAtEndOfFile:MiRow.kt$com.fennectools.core.designsystem.components.MiRow.kt</ID>
+    <ID>NewLineAtEndOfFile:MiSegmented.kt$com.fennectools.core.designsystem.components.MiSegmented.kt</ID>
+    <ID>NewLineAtEndOfFile:MiSlider.kt$com.fennectools.core.designsystem.components.MiSlider.kt</ID>
+    <ID>NewLineAtEndOfFile:MiTheme.kt$com.fennectools.core.designsystem.MiTheme.kt</ID>
+    <ID>NewLineAtEndOfFile:MiThemeMode.kt$com.fennectools.core.designsystem.MiThemeMode.kt</ID>
+    <ID>NewLineAtEndOfFile:MiThemeModeTest.kt$com.fennectools.core.designsystem.MiThemeModeTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MiTokens.kt$com.fennectools.core.designsystem.MiTokens.kt</ID>
+    <ID>NewLineAtEndOfFile:MiTopBar.kt$com.fennectools.core.designsystem.components.MiTopBar.kt</ID>
+    <ID>NewLineAtEndOfFile:MicSectionUiTest.kt$com.fennectools.feature.audio.MicSectionUiTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MicStreamController.kt$com.fennectools.feature.audio.MicStreamController.kt</ID>
+    <ID>NewLineAtEndOfFile:MicStreamMathTest.kt$com.fennectools.feature.audio.MicStreamMathTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MicStreamUi.kt$com.fennectools.feature.audio.MicStreamUi.kt</ID>
+    <ID>NewLineAtEndOfFile:MicTonePlayer.kt$com.fennectools.app.MicTonePlayer.kt</ID>
+    <ID>NewLineAtEndOfFile:MultipartAssembler.kt$com.fennectools.app.MultipartAssembler.kt</ID>
+    <ID>NewLineAtEndOfFile:MultipartAssemblerTest.kt$com.fennectools.app.MultipartAssemblerTest.kt</ID>
+    <ID>NewLineAtEndOfFile:PageIndicator.kt$com.fennectools.feature.workspace.PageIndicator.kt</ID>
+    <ID>NewLineAtEndOfFile:PermissionCoordinator.kt$com.fennectools.app.PermissionCoordinator.kt</ID>
+    <ID>NewLineAtEndOfFile:RfcommServer.kt$com.fennectools.core.bluetooth.RfcommServer.kt</ID>
+    <ID>NewLineAtEndOfFile:RoomMessageRepository.kt$com.fennectools.core.storage.RoomMessageRepository.kt</ID>
+    <ID>NewLineAtEndOfFile:RoomMessageRepositoryTest.kt$com.fennectools.core.storage.RoomMessageRepositoryTest.kt</ID>
+    <ID>NewLineAtEndOfFile:RoomSyncRepository.kt$com.fennectools.app.RoomSyncRepository.kt</ID>
+    <ID>NewLineAtEndOfFile:RoomSyncRepositoryTest.kt$com.fennectools.app.RoomSyncRepositoryTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SafPickProxyActivity.kt$com.fennectools.app.SafPickProxyActivity.kt</ID>
+    <ID>NewLineAtEndOfFile:SessionFrameRouter.kt$com.fennectools.app.SessionFrameRouter.kt</ID>
+    <ID>NewLineAtEndOfFile:SessionFrameRouterTest.kt$com.fennectools.app.SessionFrameRouterTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SessionFrameSender.kt$com.fennectools.app.SessionFrameSender.kt</ID>
+    <ID>NewLineAtEndOfFile:SessionFrameSenderTest.kt$com.fennectools.app.SessionFrameSenderTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SessionPipeline.kt$com.fennectools.app.SessionPipeline.kt</ID>
+    <ID>NewLineAtEndOfFile:SettingsScreen.kt$com.fennectools.app.SettingsScreen.kt</ID>
+    <ID>NewLineAtEndOfFile:SettingsStoreTest.kt$com.fennectools.app.SettingsStoreTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncBaselineMerger.kt$com.fennectools.core.sync.SyncBaselineMerger.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncBaselineMergerTest.kt$com.fennectools.core.sync.SyncBaselineMergerTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncCodecTest.kt$com.fennectools.core.protocol.SyncCodecTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncControllerFakePortsTest.kt$com.fennectools.app.SyncControllerFakePortsTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncEngine.kt$com.fennectools.core.sync.SyncEngine.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncEngineTest.kt$com.fennectools.core.sync.SyncEngineTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncHashBatcher.kt$com.fennectools.core.sync.SyncHashBatcher.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncHashBatcherTest.kt$com.fennectools.core.sync.SyncHashBatcherTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncPage.kt$com.fennectools.app.SyncPage.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncPhase.kt$com.fennectools.core.sync.SyncPhase.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncPhaseTest.kt$com.fennectools.core.sync.SyncPhaseTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncRepository.kt$com.fennectools.core.sync.SyncRepository.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncScanResult.kt$com.fennectools.core.sync.SyncScanResult.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncTransferQueue.kt$com.fennectools.core.sync.SyncTransferQueue.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncTransferQueueTest.kt$com.fennectools.core.sync.SyncTransferQueueTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncTransferTracker.kt$com.fennectools.core.sync.SyncTransferTracker.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncTransferTrackerTest.kt$com.fennectools.core.sync.SyncTransferTrackerTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncTreePort.kt$com.fennectools.app.SyncTreePort.kt</ID>
+    <ID>NewLineAtEndOfFile:TextInjectScreen.kt$com.fennectools.feature.keyboard.TextInjectScreen.kt</ID>
+    <ID>NewLineAtEndOfFile:TileBoardController.kt$com.fennectools.feature.workspace.TileBoardController.kt</ID>
+    <ID>NewLineAtEndOfFile:TileBoardControllerTest.kt$com.fennectools.app.TileBoardControllerTest.kt</ID>
+    <ID>NewLineAtEndOfFile:TileBoardModelTest.kt$com.fennectools.feature.workspace.TileBoardModelTest.kt</ID>
+    <ID>NewLineAtEndOfFile:TileBoardWidget.kt$com.fennectools.feature.workspace.TileBoardWidget.kt</ID>
+    <ID>NewLineAtEndOfFile:TileCodecTest.kt$com.fennectools.core.protocol.TileCodecTest.kt</ID>
+    <ID>NewLineAtEndOfFile:TileDocument.kt$com.fennectools.core.protocol.TileDocument.kt</ID>
+    <ID>NewLineAtEndOfFile:TileIconStore.kt$com.fennectools.feature.workspace.TileIconStore.kt</ID>
+    <ID>NewLineAtEndOfFile:TileIconStoreTest.kt$com.fennectools.app.TileIconStoreTest.kt</ID>
+    <ID>NewLineAtEndOfFile:WorkspacePage.kt$com.fennectools.app.WorkspacePage.kt</ID>
     <ID>SwallowedException:LanAuth.kt$LanAuth$e: GeneralSecurityException</ID>
     <ID>SwallowedException:LanDiscoveryClient.kt$LanDiscoveryClient$e: Exception</ID>
     <ID>SwallowedException:MessageService.kt$MessageService$e: Exception</ID>
@@ -301,7 +300,7 @@
     <ID>TooManyFunctions:HotkeyBindingTest.kt$HotkeyBindingTest</ID>
     <ID>TooManyFunctions:LanController.kt$LanController</ID>
     <ID>TooManyFunctions:MainActivity.kt$MainActivity : ComponentActivityAppHostPermissionHost</ID>
-    <ID>TooManyFunctions:SchemeOps.kt$com.simpletouch.feature.workspace.SchemeOps.kt</ID>
+    <ID>TooManyFunctions:SchemeOps.kt$com.fennectools.feature.workspace.SchemeOps.kt</ID>
     <ID>TooManyFunctions:SchemeOpsTest.kt$SchemeOpsTest</ID>
     <ID>TooManyFunctions:SessionController.kt$SessionController : SessionPipelinePort</ID>
     <ID>TooManyFunctions:SettingsStore.kt$SettingsStore</ID>

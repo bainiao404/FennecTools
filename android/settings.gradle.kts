@@ -23,7 +23,7 @@ dependencyResolutionManagement {
 // S0：convention plugins（build-logic）作为组合构建引入
 includeBuild("build-logic")
 
-rootProject.name = "SimpleTouch"
+rootProject.name = "FennecTools"
 
 // M3 加入 feature-keyboard（IME + 文本直注）；0.8.0 加入 feature-files（文件互传 UI）；
 // 0.10.0 加入 feature-workspace（自定义工作台：触摸板+快捷键画布编辑器，方案绑定朝向）；
