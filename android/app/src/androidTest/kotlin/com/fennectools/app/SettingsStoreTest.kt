@@ -1,12 +1,22 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.fennectools.core.designsystem.MiThemeMode
 import com.fennectools.feature.touchpad.TouchpadConfig
-import com.fennectools.feature.workspace.CustomMouseKeys
+import com.fennectools.core.workspace.CustomMouseKeys
 import com.fennectools.core.protocol.CustomHotkey
 import com.fennectools.core.protocol.HotkeyStep
 import com.fennectools.core.protocol.MAX_CUSTOM_HOTKEYS

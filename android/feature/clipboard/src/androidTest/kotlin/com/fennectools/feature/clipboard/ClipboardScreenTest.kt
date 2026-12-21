@@ -1,5 +1,7 @@
 package com.fennectools.feature.clipboard
 
+import com.fennectools.core.clipboard.*
+
 import android.graphics.Bitmap
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled

@@ -1,5 +1,7 @@
 package com.fennectools.feature.workspace
 
+import com.fennectools.core.workspace.*
+
 import android.os.SystemClock
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.animateFloatAsState

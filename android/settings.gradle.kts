@@ -35,4 +35,6 @@ rootProject.name = "FennecTools"
 // 0.40.0 加入 core-message（消息模型/文本服务）、core-storage（Room）、core-attachments（附件引擎）
 // 0.41.0 加入 core-sync（文件夹自动同步三路合并计划器）与 feature-sync（同步页 UI）
 // 0.40.0 加入 feature-messages（消息中心 UI）
-include(":app", ":core:protocol", ":core:transport", ":core:net", ":core:bluetooth", ":core:designsystem", ":core:message", ":core:storage", ":core:attachments", ":core:sync", ":feature:sync", ":feature:touchpad", ":feature:keyboard", ":feature:files", ":feature:messages", ":feature:workspace", ":feature:audio", ":feature:clipboard")
+// 0.51.0 领域层下沉：core-workspace / core-clipboard / core-chat / core-audio；
+//        feature-files 退役（FileTransferController 归 core-chat）。
+include(":app", ":core:protocol", ":core:transport", ":core:net", ":core:bluetooth", ":core:designsystem", ":core:message", ":core:storage", ":core:attachments", ":core:sync", ":core:workspace", ":core:clipboard", ":core:chat", ":core:audio", ":feature:sync", ":feature:touchpad", ":feature:keyboard", ":feature:messages", ":feature:workspace", ":feature:audio", ":feature:clipboard")

@@ -1,5 +1,15 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column

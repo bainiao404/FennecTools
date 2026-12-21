@@ -1,5 +1,7 @@
 package com.fennectools.feature.workspace
 
+import com.fennectools.core.workspace.*
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -269,7 +271,7 @@ internal fun FolderBrowserSheet(
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
-                            FolderFormat.listErrorText(listing.error),
+                            FolderFormat.listErrorText(listing.error!!),
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.testTag(FOLDER_SHEET_ERROR_TAG),
                         )

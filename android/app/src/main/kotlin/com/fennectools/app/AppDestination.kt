@@ -1,5 +1,15 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import androidx.compose.ui.graphics.Color
 import com.fennectools.core.designsystem.MiIcons
 import com.fennectools.core.designsystem.MiTokens

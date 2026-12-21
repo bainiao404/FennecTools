@@ -1,5 +1,7 @@
 package com.fennectools.feature.workspace
 
+import com.fennectools.core.workspace.*
+
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts

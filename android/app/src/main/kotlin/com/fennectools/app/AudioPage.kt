@@ -1,9 +1,19 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import androidx.compose.runtime.Composable
 import com.fennectools.feature.audio.AudioStreamScreen
-import com.fennectools.feature.audio.AudioUiState
-import com.fennectools.feature.audio.MicUiState
+import com.fennectools.core.audio.AudioUiState
+import com.fennectools.core.audio.MicUiState
 import com.fennectools.core.protocol.Capabilities
 
 /** S4：音频页装配（镜像输出 + 麦克风状态/权限入口）。 */

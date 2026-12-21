@@ -1,5 +1,7 @@
 package com.fennectools.feature.workspace
 
+import com.fennectools.core.workspace.*
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -471,7 +473,7 @@ private fun FolderInline(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Text(
-                        FolderFormat.listErrorText(listing.error),
+                        FolderFormat.listErrorText(listing.error!!),
                         color = canvas.textDim,
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 2,

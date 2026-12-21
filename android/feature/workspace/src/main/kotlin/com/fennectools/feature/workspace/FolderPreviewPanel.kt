@@ -1,5 +1,7 @@
 package com.fennectools.feature.workspace
 
+import com.fennectools.core.workspace.*
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -95,14 +97,14 @@ internal fun FolderPreviewPanel(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                 ) {
-                    Text(preview.error, style = MaterialTheme.typography.bodyMedium)
+                    Text(preview.error!!, style = MaterialTheme.typography.bodyMedium)
                     if (onRetry != null) {
                         TextButton(onClick = onRetry) { Text("重试") }
                     }
                 }
                 preview.kind == ProtocolConsts.Folder.PreviewKind.IMAGE && preview.bitmap != null ->
                     Image(
-                        bitmap = preview.bitmap,
+                        bitmap = preview.bitmap!!,
                         contentDescription = preview.fileName,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize().background(Color.Black),
@@ -119,7 +121,7 @@ internal fun FolderPreviewPanel(
                         }
                         SelectionContainer(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = preview.text,
+                                text = preview.text!!,
                                 fontFamily = FontFamily.Monospace,
                                 fontSize = 12.sp,
                                 modifier = Modifier

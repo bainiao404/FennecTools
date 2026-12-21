@@ -8,6 +8,7 @@ android {
 
 dependencies {
     implementation(project(":core:protocol"))
+    implementation(project(":core:workspace"))
     implementation(project(":core:designsystem"))
 
     implementation(libs.androidx.compose.material3)

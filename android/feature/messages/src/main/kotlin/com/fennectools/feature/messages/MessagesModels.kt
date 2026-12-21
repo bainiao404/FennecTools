@@ -1,5 +1,7 @@
 package com.fennectools.feature.messages
 
+import com.fennectools.core.chat.*
+
 import com.fennectools.core.message.ChatMessage
 
 /** 会话列表项（预览由 app 层按最新消息生成）。 */

@@ -1,5 +1,7 @@
 package com.fennectools.feature.workspace
 
+import com.fennectools.core.workspace.*
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.TwoWayConverter
 import androidx.compose.animation.core.tween

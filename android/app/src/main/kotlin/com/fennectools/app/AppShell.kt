@@ -1,5 +1,15 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.content.pm.ActivityInfo
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -47,10 +57,10 @@ import com.fennectools.core.designsystem.components.MiChip
 import com.fennectools.core.designsystem.components.MiChipTone
 import com.fennectools.core.designsystem.components.MiTopBar
 import com.fennectools.core.designsystem.resolveDark
-import com.fennectools.feature.audio.MicPhase
+import com.fennectools.core.audio.MicPhase
 import com.fennectools.feature.keyboard.TextInjectScreen
-import com.fennectools.feature.workspace.LayoutScheme
-import com.fennectools.feature.workspace.SchemeOrientation
+import com.fennectools.core.workspace.LayoutScheme
+import com.fennectools.core.workspace.SchemeOrientation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch

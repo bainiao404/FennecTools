@@ -1,7 +1,17 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.net.Uri
-import com.fennectools.feature.clipboard.ClipboardItem
+import com.fennectools.core.clipboard.ClipboardItem
 
 /**
  * S4：Activity 侧能力端口（MainActivity 实现）。

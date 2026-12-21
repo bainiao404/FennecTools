@@ -11,6 +11,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.activity.compose)
     implementation(project(":core:designsystem"))
+    implementation(project(":core:sync"))
 
     // 0.41.0 同步页 UI 测试（删除保护确认/阈值 chips）
     androidTestImplementation(libs.androidx.compose.ui.test.junit4)

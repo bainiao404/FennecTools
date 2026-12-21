@@ -11,7 +11,9 @@ android {
 
 dependencies {
     implementation(project(":core:protocol"))
+    implementation(project(":core:transport"))
     implementation(project(":core:storage"))
+    implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.documentfile)
     implementation(libs.androidx.compose.runtime)
 

@@ -13,7 +13,8 @@ dependencies {
     implementation(project(":core:designsystem"))
     implementation(project(":core:protocol"))
     implementation(project(":core:message"))
-    // S3：ChatController 归位（Room 仓库 + 附件引擎）
+    // 0.51.0：ChatController 归位到 core-chat（Room 仓库 + 附件引擎）
+    implementation(project(":core:chat"))
     implementation(project(":core:storage"))
     implementation(project(":core:attachments"))
     implementation(libs.androidx.annotation)

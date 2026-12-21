@@ -1,5 +1,15 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 /**
  * 0.37.0 局域网已配对 PC（settings.json `lanPairs[]`）：
  * pcId=PC 稳定身份（32 位小写 hex）；token=32B 设备令牌；addresses=PC 局域网 IPv4 列表。

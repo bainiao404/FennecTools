@@ -1,5 +1,7 @@
 package com.fennectools.feature.audio
 
+import com.fennectools.core.audio.*
+
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled

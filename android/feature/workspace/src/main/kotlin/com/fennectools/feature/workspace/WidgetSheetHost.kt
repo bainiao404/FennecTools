@@ -1,5 +1,7 @@
 package com.fennectools.feature.workspace
 
+import com.fennectools.core.workspace.*
+
 import androidx.compose.runtime.Composable
 import com.fennectools.core.protocol.Capabilities
 import com.fennectools.core.protocol.CustomHotkey

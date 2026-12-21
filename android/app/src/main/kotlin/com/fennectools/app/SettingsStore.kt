@@ -1,14 +1,24 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.fennectools.core.designsystem.MiThemeMode
 import com.fennectools.feature.touchpad.TouchpadConfig
-import com.fennectools.feature.workspace.DefaultSchemes
-import com.fennectools.feature.workspace.SchemeLibrary
-import com.fennectools.feature.workspace.WorkspaceJson
+import com.fennectools.core.workspace.DefaultSchemes
+import com.fennectools.core.workspace.SchemeLibrary
+import com.fennectools.core.workspace.WorkspaceJson
 import com.fennectools.core.protocol.CustomHotkey
 import com.fennectools.core.protocol.HotkeyStep
 import com.fennectools.core.protocol.MAX_CUSTOM_HOTKEYS

@@ -1,5 +1,7 @@
 package com.fennectools.feature.workspace
 
+import com.fennectools.core.workspace.*
+
 import android.app.Activity
 import android.net.Uri
 import android.view.WindowManager
@@ -632,12 +634,13 @@ private fun CanvasWidgetNode(
             resolveCustomIcon = resolveCustomIcon,
             onSelect = onSelect,
             onClick = {
-                if (widget.trigger == null) {
+                val trigger = widget.trigger
+                if (trigger == null) {
                     onEditText()
                 } else {
                     TriggerSender.sendBinding(
                         channel = channel,
-                        binding = widget.trigger,
+                        binding = trigger,
                         times = 1,
                         customKeys = customHotkeys,
                         feedback = widget.feedback,
@@ -645,10 +648,13 @@ private fun CanvasWidgetNode(
                     )
                 }
             },
-            onLongClick = if (!editing && widget.trigger is HotkeyBinding.Custom) {
-                { customHotkeys.firstOrNull { it.id == widget.trigger.hotkeyId }?.let(onEditCustom) }
-            } else {
-                null
+            onLongClick = run {
+                val trigger = widget.trigger
+                if (!editing && trigger is HotkeyBinding.Custom) {
+                    { customHotkeys.firstOrNull { it.id == trigger.hotkeyId }?.let(onEditCustom) }
+                } else {
+                    null
+                }
             },
             onDrag = onDrag,
         )

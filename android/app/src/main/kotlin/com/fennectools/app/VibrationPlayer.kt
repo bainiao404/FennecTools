@@ -1,5 +1,15 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.content.Context
 import android.os.Build
 import android.os.VibrationEffect
@@ -8,8 +18,8 @@ import android.os.VibratorManager
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.fennectools.feature.workspace.ResourceItem
-import com.fennectools.feature.workspace.VibeSegment
+import com.fennectools.core.workspace.ResourceItem
+import com.fennectools.core.workspace.VibeSegment
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.roundToInt
@@ -87,7 +97,7 @@ class VibrationPlayer(context: Context) {
     }
 
     /** 类型化入口（0.18.0）：[ResourceRef] → 字符串标识复用 [play]。 */
-    fun play(ref: com.fennectools.feature.workspace.ResourceRef?, intensityOverride: Float? = null): Boolean =
+    fun play(ref: com.fennectools.core.workspace.ResourceRef?, intensityOverride: Float? = null): Boolean =
         play(ref?.toTag(), intensityOverride)
 
     /**

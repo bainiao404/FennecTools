@@ -1,5 +1,7 @@
 package com.fennectools.feature.workspace
 
+import com.fennectools.core.workspace.*
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -311,9 +313,10 @@ private fun ClipboardHeader(
             }
         }
         if (pasting != null) {
-            if (pasting.fraction != null) {
+            val fraction = pasting.fraction
+            if (fraction != null) {
                 LinearProgressIndicator(
-                    progress = { pasting.fraction },
+                    progress = { fraction },
                     color = canvas.accent,
                     trackColor = canvas.line,
                     modifier = Modifier.fillMaxWidth().height(2.dp),

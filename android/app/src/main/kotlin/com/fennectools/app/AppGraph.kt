@@ -1,8 +1,18 @@
 package com.fennectools.app
 
-import com.fennectools.feature.workspace.FolderThumbStore
-import com.fennectools.feature.workspace.TaskbarIconStore
-import com.fennectools.feature.workspace.TileIconStore
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
+import com.fennectools.core.workspace.FolderThumbStore
+import com.fennectools.core.workspace.TaskbarIconStore
+import com.fennectools.core.workspace.TileIconStore
 
 /**
  * S4：应用服务图（进程级依赖的只读视图）。

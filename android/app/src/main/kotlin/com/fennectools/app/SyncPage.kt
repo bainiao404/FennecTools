@@ -1,12 +1,22 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.net.Uri
 import androidx.compose.runtime.Composable
 import com.fennectools.feature.sync.SyncProfileItem
 import com.fennectools.feature.sync.SyncRootOption
 import com.fennectools.feature.sync.SyncScreen
 import com.fennectools.feature.sync.SyncUiState
-import com.fennectools.feature.workspace.FolderController
+import com.fennectools.core.workspace.FolderController
 import com.fennectools.core.protocol.Capabilities
 
 /**

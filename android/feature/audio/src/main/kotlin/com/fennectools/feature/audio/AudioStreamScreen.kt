@@ -1,5 +1,7 @@
 package com.fennectools.feature.audio
 
+import com.fennectools.core.audio.*
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -99,8 +101,9 @@ fun AudioStreamScreen(
                     .testTag("audio_toggle"),
             )
 
-            if (ui.message != null) {
-                InfoCard(title = "提示", body = ui.message)
+            val message = ui.message
+            if (message != null) {
+                InfoCard(title = "提示", body = message)
             }
 
             if (ui.cfg != null && (ui.phase == AudioPhase.ACTIVE || ui.phase == AudioPhase.SUSPENDED)) {
@@ -211,8 +214,9 @@ private fun MicInputSection(
                 .testTag("mic_toggle"),
         )
 
-        if (ui.message != null) {
-            InfoCard(title = "麦克风提示", body = ui.message)
+        val message = ui.message
+        if (message != null) {
+            InfoCard(title = "麦克风提示", body = message)
         }
 
         if (active && ui.cfg != null) {

@@ -98,24 +98,31 @@ dependencies {
     implementation(project(":core:message"))
     implementation(project(":core:storage"))
     implementation(project(":core:attachments"))
-    // 0.41.0 文件夹自动同步：三路合并计划器
+    // 0.41.0 文件夹自动同步：计划器 + Android 编排
     implementation(project(":core:sync"))
+    // 0.51.0 领域层下沉：控制器/模型/存储不再寄居 UI feature
+    implementation(project(":core:workspace"))
+    implementation(project(":core:clipboard"))
+    implementation(project(":core:chat"))
+    implementation(project(":core:audio"))
     // 0.32.0 UI 改版：设计令牌 + MIUI 壳层组件（feature/app → core 单向依赖）
     implementation(project(":core:designsystem"))
     implementation(project(":feature:touchpad"))
     implementation(project(":feature:keyboard"))
-    implementation(project(":feature:files"))
     implementation(project(":feature:messages"))
     implementation(project(":feature:sync"))
     implementation(project(":feature:workspace"))
     implementation(project(":feature:audio"))
     implementation(project(":feature:clipboard"))
 
-    // SoundEffectPlayerTest（0.15.0）：真 SoundPool 导入/删除/列表 instrumented 用例
-    // （implementation 依赖不进 androidTest classpath，workspace 的 SoundItem 需显式声明；
-    //   0.26.0 AudioStreamControllerTest 同理需要 feature:audio 的 AudioUiState/AudioStreamMath）
-    androidTestImplementation(project(":feature:workspace"))
-    androidTestImplementation(project(":feature:audio"))
+    // App instrumentation tests cover app-owned stores/players; core-domain tests now
+// live in the owning core modules. Keep the core modules on the androidTest
+// classpath because implementation deps are not guaranteed to be exposed there.
+    androidTestImplementation(project(":core:workspace"))
+    androidTestImplementation(project(":core:clipboard"))
+    androidTestImplementation(project(":core:chat"))
+    androidTestImplementation(project(":core:audio"))
+    androidTestImplementation(project(":core:sync"))
     // S1：MultipartAssembler 纯逻辑 JVM 测试（app 首个 test 源集）
     testImplementation(libs.junit)
     androidTestImplementation(libs.junit)

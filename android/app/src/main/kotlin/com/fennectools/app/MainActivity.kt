@@ -1,5 +1,15 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -20,7 +30,7 @@ import androidx.core.view.WindowCompat
 import com.fennectools.core.designsystem.MiTokens
 import com.fennectools.core.designsystem.isSystemDarkMode
 import com.fennectools.core.designsystem.resolveDark
-import com.fennectools.feature.clipboard.ClipboardItem
+import com.fennectools.core.clipboard.ClipboardItem
 import java.io.File
 
 class MainActivity : ComponentActivity(), AppHost, PermissionHost {

@@ -1,5 +1,15 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.os.Build
@@ -8,14 +18,14 @@ import android.os.Looper
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import com.fennectools.core.bluetooth.RfcommServer
-import com.fennectools.feature.audio.AudioStreamController
-import com.fennectools.feature.audio.MicStreamController
-import com.fennectools.feature.clipboard.ClipboardController
-import com.fennectools.feature.files.FileTransferController
+import com.fennectools.core.audio.AudioStreamController
+import com.fennectools.core.audio.MicStreamController
+import com.fennectools.core.clipboard.ClipboardController
+import com.fennectools.core.chat.FileTransferController
 import com.fennectools.feature.keyboard.KeyboardChannelHolder
-import com.fennectools.feature.messages.ChatController
-import com.fennectools.feature.workspace.FolderController
-import com.fennectools.feature.workspace.TileBoardController
+import com.fennectools.core.chat.ChatController
+import com.fennectools.core.workspace.FolderController
+import com.fennectools.core.workspace.TileBoardController
 import com.fennectools.core.protocol.Capabilities
 import com.fennectools.core.protocol.ProtocolConsts
 import com.fennectools.core.protocol.FtMessage

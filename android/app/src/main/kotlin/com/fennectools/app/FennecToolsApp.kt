@@ -1,13 +1,23 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.app.Application
 import android.widget.Toast
 import com.fennectools.core.designsystem.MiThemeMode
 import com.fennectools.core.designsystem.MiThemeModeProvider
-import com.fennectools.feature.workspace.FolderThumbStore
-import com.fennectools.feature.workspace.TaskbarIconStore
-import com.fennectools.feature.workspace.TileBoardController
-import com.fennectools.feature.workspace.TileIconStore
+import com.fennectools.core.workspace.FolderThumbStore
+import com.fennectools.core.workspace.TaskbarIconStore
+import com.fennectools.core.workspace.TileBoardController
+import com.fennectools.core.workspace.TileIconStore
 import com.fennectools.core.protocol.InputEvent
 import com.fennectools.core.protocol.ProtocolConsts
 

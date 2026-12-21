@@ -1,5 +1,7 @@
 package com.fennectools.feature.messages
 
+import com.fennectools.core.chat.*
+
 import com.fennectools.core.message.ChatMessage
 import com.fennectools.core.message.MessageDirection
 import java.time.Instant

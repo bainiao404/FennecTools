@@ -1,5 +1,7 @@
 package com.fennectools.feature.messages
 
+import com.fennectools.core.chat.*
+
 import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult

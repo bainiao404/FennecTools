@@ -1,5 +1,7 @@
 package com.fennectools.feature.messages
 
+import com.fennectools.core.chat.*
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory

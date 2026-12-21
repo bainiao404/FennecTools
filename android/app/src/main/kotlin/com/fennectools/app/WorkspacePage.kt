@@ -1,5 +1,15 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.net.Uri
 import android.util.LruCache
 import androidx.compose.runtime.Composable
@@ -9,32 +19,32 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import com.fennectools.feature.clipboard.ClipboardController
-import com.fennectools.feature.clipboard.ClipboardItem
-import com.fennectools.feature.clipboard.ThumbnailLoader
-import com.fennectools.feature.files.FileTransferUi
+import com.fennectools.core.clipboard.ClipboardController
+import com.fennectools.core.clipboard.ClipboardItem
+import com.fennectools.core.clipboard.ThumbnailLoader
+import com.fennectools.core.chat.FileTransferUi
 import com.fennectools.feature.touchpad.TouchpadGestureArea
-import com.fennectools.feature.workspace.ClipboardEntry
-import com.fennectools.feature.workspace.ClipboardEntryKind
-import com.fennectools.feature.workspace.ClipboardPasteInfo
-import com.fennectools.feature.workspace.ClipboardPort
-import com.fennectools.feature.workspace.CustomKeyPort
-import com.fennectools.feature.workspace.DefaultSchemes
-import com.fennectools.feature.workspace.FolderDownloadInfo
-import com.fennectools.feature.workspace.FolderListing
-import com.fennectools.feature.workspace.FolderPort
+import com.fennectools.core.workspace.ClipboardEntry
+import com.fennectools.core.workspace.ClipboardEntryKind
+import com.fennectools.core.workspace.ClipboardPasteInfo
+import com.fennectools.core.workspace.ClipboardPort
+import com.fennectools.core.workspace.CustomKeyPort
+import com.fennectools.core.workspace.DefaultSchemes
+import com.fennectools.core.workspace.FolderDownloadInfo
+import com.fennectools.core.workspace.FolderListing
+import com.fennectools.core.workspace.FolderPort
 import com.fennectools.feature.workspace.HotkeyEditorDialog
-import com.fennectools.feature.workspace.IconPort
-import com.fennectools.feature.workspace.LayoutScheme
-import com.fennectools.feature.workspace.SchemeEditorPort
+import com.fennectools.core.workspace.IconPort
+import com.fennectools.core.workspace.LayoutScheme
+import com.fennectools.core.workspace.SchemeEditorPort
 import com.fennectools.feature.workspace.SchemeManagementSheet
-import com.fennectools.feature.workspace.SoundPort
-import com.fennectools.feature.workspace.TaskbarItem
-import com.fennectools.feature.workspace.TaskbarPort
-import com.fennectools.feature.workspace.TileBoardPort
-import com.fennectools.feature.workspace.TileLiveStateView
-import com.fennectools.feature.workspace.VibePort
-import com.fennectools.feature.workspace.VibeSegment
+import com.fennectools.core.workspace.SoundPort
+import com.fennectools.core.workspace.TaskbarItem
+import com.fennectools.core.workspace.TaskbarPort
+import com.fennectools.core.workspace.TileBoardPort
+import com.fennectools.core.workspace.TileLiveStateView
+import com.fennectools.core.workspace.VibePort
+import com.fennectools.core.workspace.VibeSegment
 import com.fennectools.feature.workspace.WorkspaceScreen
 import com.fennectools.core.protocol.CustomHotkey
 import com.fennectools.core.protocol.InputEvent

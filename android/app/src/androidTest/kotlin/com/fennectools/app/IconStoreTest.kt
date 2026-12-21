@@ -1,13 +1,23 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.fennectools.feature.workspace.BuiltinIcons
-import com.fennectools.feature.workspace.ResourceItem
+import com.fennectools.core.workspace.BuiltinIcons
+import com.fennectools.core.workspace.ResourceItem
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse

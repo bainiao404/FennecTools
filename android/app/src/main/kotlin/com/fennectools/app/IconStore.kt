@@ -1,5 +1,15 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -9,10 +19,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import com.fennectools.feature.workspace.BUILTIN_ICON_PREFIX
-import com.fennectools.feature.workspace.BuiltinIcons
-import com.fennectools.feature.workspace.FILE_ICON_PREFIX
-import com.fennectools.feature.workspace.ResourceItem
+import com.fennectools.core.workspace.BUILTIN_ICON_PREFIX
+import com.fennectools.core.workspace.BuiltinIcons
+import com.fennectools.core.workspace.FILE_ICON_PREFIX
+import com.fennectools.core.workspace.ResourceItem
 import java.util.concurrent.Executors
 
 /**

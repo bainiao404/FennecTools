@@ -1,8 +1,18 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import androidx.compose.runtime.Composable
-import com.fennectools.feature.clipboard.ClipboardController
-import com.fennectools.feature.clipboard.ClipboardItem
+import com.fennectools.core.clipboard.ClipboardController
+import com.fennectools.core.clipboard.ClipboardItem
 import com.fennectools.feature.clipboard.ClipboardScreen
 import com.fennectools.core.protocol.Capabilities
 

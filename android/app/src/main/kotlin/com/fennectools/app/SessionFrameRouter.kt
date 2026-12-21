@@ -1,5 +1,15 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import com.fennectools.core.protocol.FtMessage
 import com.fennectools.core.transport.LinkConnection
 import kotlin.reflect.KClass

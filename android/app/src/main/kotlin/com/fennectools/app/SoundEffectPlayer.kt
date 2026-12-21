@@ -1,5 +1,15 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.SoundPool
@@ -7,7 +17,7 @@ import android.net.Uri
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.fennectools.feature.workspace.ResourceItem
+import com.fennectools.core.workspace.ResourceItem
 
 /**
  * 触发音效播放器（0.15.0；0.18.0 文件级共性收敛进 [CustomResourceStore]）：
@@ -81,7 +91,7 @@ class SoundEffectPlayer(context: Context) {
     }
 
     /** 类型化入口（0.18.0）：[ResourceRef] → 字符串标识复用 [play]。 */
-    fun play(ref: com.fennectools.feature.workspace.ResourceRef?, volumeOverride: Float? = null): Boolean =
+    fun play(ref: com.fennectools.core.workspace.ResourceRef?, volumeOverride: Float? = null): Boolean =
         play(ref?.toTag(), volumeOverride)
 
     /** [soundId] 是否已完成 load+解码（内置/自定义通用；测试与 E2E 探针）。 */

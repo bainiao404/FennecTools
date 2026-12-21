@@ -1,5 +1,15 @@
 package com.fennectools.app
 
+import com.fennectools.core.sync.*
+
+import com.fennectools.core.audio.*
+
+import com.fennectools.core.chat.*
+
+import com.fennectools.core.clipboard.*
+
+import com.fennectools.core.workspace.*
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -7,7 +17,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.app.ActivityCompat
-import com.fennectools.feature.clipboard.ClipboardItem
+import com.fennectools.core.clipboard.ClipboardItem
 
 /** 权限申请完成后的宿主回调（MainActivity 实现）。 */
 interface PermissionHost {
