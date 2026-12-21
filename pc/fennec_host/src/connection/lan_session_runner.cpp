@@ -56,20 +56,10 @@ LanSessionRunner::LanSessionRunner(fennec::domain::CoreExecutor& core,
                                    fennec::domain::MessageRepository* messages,
                                    fennec::domain::TileHost tile_host,
                                    QObject* parent)
-    : QObject(parent),
-      core_(core),
-      injection_(injection),
-      hotkeys_(hotkeys),
-      clipboard_(clipboard),
-      clipboard_tables_(clipboard_tables),
-      gamepad_(gamepad),
-      taskbar_(taskbar),
-      audio_(audio),
-      mic_(mic),
-      folder_host_(std::move(folder_host)),
-      dispose_transport_(std::move(dispose_transport)),
-      messages_(messages),
-      tile_host_(std::move(tile_host)) {}
+    : SessionRunnerBase(core, injection, hotkeys, clipboard, clipboard_tables, gamepad,
+                       taskbar, audio, mic, std::move(folder_host), messages,
+                       std::move(tile_host), parent),
+      dispose_transport_(std::move(dispose_transport)) {}
 
 LanSessionRunner::~LanSessionRunner() {
     if (active_) finalize(true, QStringLiteral("runner destroyed"),
@@ -86,67 +76,45 @@ bool LanSessionRunner::start(fennec::transport::TcpTransport* transport, QString
     active_ = true;
     starting_ = true;
     session_started_ = false;
-    chat_ready_.store(false);
+    markChatReady(false);
     end_scheduled_ = false;
     finalizing_ = false;
     pending_end_reason_.clear();
     pending_frames_.clear();
-    ++generation_;
-    const std::uint64_t generation = generation_;
-
-    writer_ = std::make_unique<fennec::transport::FrameWriter>();
-    writer_->start(*transport_);
-    sender_ = std::make_unique<FrameWriterSender>(*writer_);
-    session_ = std::make_unique<fennec::domain::Session>(
-        core_, *sender_, injection_, &hotkeys_, clipboard_, gamepad_, taskbar_, audio_,
-        mic_, folder_host_, messages_, tile_host_);
-    session_->setClipboardTableLink(clipboard_tables_);
-    session_->setPeerIdentity(QStringLiteral("lan:") + device_id_, device_name_);
-    session_->setMoveScale(move_scale);
-    session_->setHeartbeat(true);
-    session_->setClipboardSettings(clipboard_text_enabled_, clipboard_push_on_connect_,
-                                   clipboard_image_enabled_, clipboard_image_max_kb_);
-    session_->setFileSaveDirectory(file_save_dir_);
+    if (!startSession(*transport_, QStringLiteral("lan:") + device_id_, device_name_,
+                      move_scale, true)) {
+        active_ = false;
+        starting_ = false;
+        return false;
+    }
+    const std::uint64_t gen = generation();
 
     connect(transport_, &fennec::transport::TcpTransport::frameReceived, this,
-            [this, generation](fennec::protocol::ParsedFrame frame) {
-                if (generation != generation_ || !active_) return;
+            [this, gen](fennec::protocol::ParsedFrame frame) {
+                if (gen != generation_ || !active_) return;
                 onFrame(std::move(frame));
             });
     connect(transport_, &fennec::transport::TcpTransport::error, this,
-            [this, generation](const QString& message) {
-                if (generation != generation_ || !active_) return;
+            [this, gen](const QString& message) {
+                if (gen != generation_ || !active_) return;
                 scheduleEnd(message);
             });
     connect(transport_, &fennec::transport::TcpTransport::disconnected, this,
-            [this, generation](const QString& reason) {
-                if (generation != generation_ || !active_) return;
+            [this, gen](const QString& reason) {
+                if (gen != generation_ || !active_) return;
                 scheduleEnd(QStringLiteral("lan disconnected: %1").arg(reason));
             });
     connect(session_.get(), &fennec::domain::Session::handshakeCompleted, this,
-            [this, generation](const QString& peer, std::uint16_t version,
+            [this, gen](const QString& peer, std::uint16_t version,
                                std::uint32_t caps) {
-                if (generation != generation_ || !active_) return;
+                if (gen != generation_ || !active_) return;
                 onHandshake(peer, version, caps);
             });
     connect(session_.get(), &fennec::domain::Session::closed, this,
-            [this, generation](const QString& reason) {
-                if (generation != generation_ || !active_) return;
+            [this, gen](const QString& reason) {
+                if (gen != generation_ || !active_) return;
                 onSessionClosed(reason);
             });
-    connect(session_.get(), &fennec::domain::Session::fileTransferProgress, this,
-            &LanSessionRunner::fileTransferProgress, Qt::QueuedConnection);
-    connect(session_.get(), &fennec::domain::Session::clipboardPushStarted, this,
-            &LanSessionRunner::clipboardPushStarted, Qt::QueuedConnection);
-    connect(session_.get(), &fennec::domain::Session::clipboardPushFinished, this,
-            &LanSessionRunner::clipboardPushFinished, Qt::QueuedConnection);
-    connect(session_.get(), &fennec::domain::Session::clipboardPasteApplied, this,
-            &LanSessionRunner::clipboardPasteApplied, Qt::QueuedConnection);
-    connect(session_.get(), &fennec::domain::Session::chatChanged, this,
-            &LanSessionRunner::chatChanged, Qt::QueuedConnection);
-    connect(session_.get(), &fennec::domain::Session::chatAttachmentProgress, this,
-            &LanSessionRunner::chatAttachmentProgress, Qt::QueuedConnection);
-
     QMetaObject::invokeMethod(transport_, [transport]() { transport->start(); },
                               Qt::QueuedConnection);
     if (!wait_until_open(transport_, 1500)) {
@@ -167,132 +135,14 @@ bool LanSessionRunner::start(fennec::transport::TcpTransport* transport, QString
     // Session starts before any queued inbound frames are forwarded, so the peer HELLO
     // cannot be dropped during the transport-open handoff.
     session_started_ = true;
-    core_.post([this, generation]() {
-        if (generation != generation_ || !session_) return;
-        session_->start();
-    });
+    postSessionStart();
     for (auto& frame : pending_frames_) {
-        core_.post([this, generation, frame = std::move(frame)]() mutable {
-            if (generation != generation_ || !session_) return;
-            session_->handleFrame(std::move(frame));
-        });
+        postFrame(std::move(frame));
     }
     pending_frames_.clear();
     starting_ = false;
     qInfo().noquote() << "[lan-session] started for" << device_name_ << device_id_;
     return true;
-}
-
-void LanSessionRunner::setClipboardSettings(bool text_enabled, bool push_on_connect,
-                                            bool image_enabled, int image_max_kb) {
-    clipboard_text_enabled_ = text_enabled;
-    clipboard_push_on_connect_ = push_on_connect;
-    clipboard_image_enabled_ = image_enabled;
-    clipboard_image_max_kb_ = image_max_kb;
-    if (!session_) return;
-    const auto generation = generation_;
-    core_.post([this, generation, text_enabled, push_on_connect, image_enabled,
-                image_max_kb]() {
-        if (generation != generation_ || !session_) return;
-        session_->setClipboardSettings(text_enabled, push_on_connect, image_enabled,
-                                       image_max_kb);
-    });
-}
-
-void LanSessionRunner::setFileSaveDirectory(const QString& directory) {
-    file_save_dir_ = directory;
-    if (!session_) return;
-    const auto generation = generation_;
-    core_.post([this, generation, directory]() {
-        if (generation != generation_ || !session_) return;
-        session_->setFileSaveDirectory(directory);
-    });
-}
-
-void LanSessionRunner::pushClipboardNow() {
-    if (!session_) return;
-    const auto generation = generation_;
-    core_.post([this, generation]() {
-        if (generation != generation_ || !session_) return;
-        session_->pushClipboardNow();
-    });
-}
-
-void LanSessionRunner::sendFile(const QString& path) {
-    if (!session_) return;
-    const auto generation = generation_;
-    core_.post([this, generation, path]() {
-        if (generation != generation_ || !session_) return;
-        if (!session_->sendFile(path)) {
-            qWarning() << "[lan-session] send file rejected:" << path;
-        }
-    });
-}
-
-bool LanSessionRunner::sendChatText(const QString& text, QString* error) {
-    if (error != nullptr) error->clear();
-    if (!active_ || !chat_ready_.load() || session_ == nullptr) {
-        if (error != nullptr) *error = QStringLiteral("未连接");
-        return false;
-    }
-    const auto generation = generation_;
-    core_.post([this, generation, text]() {
-        if (generation != generation_ || !session_) return;
-        QString why;
-        if (!session_->sendChatText(text, &why)) {
-            qWarning().noquote() << "[lan-session] chat text rejected:" << why;
-        }
-    });
-    return true;
-}
-
-bool LanSessionRunner::sendChatAttachment(const QString& path, const QString& caption,
-                                          QString* error) {
-    if (error != nullptr) error->clear();
-    if (!active_ || !chat_ready_.load() || session_ == nullptr) {
-        if (error != nullptr) *error = QStringLiteral("未连接");
-        return false;
-    }
-    const auto generation = generation_;
-    core_.post([this, generation, path, caption]() {
-        if (generation != generation_ || !session_) return;
-        QString why;
-        if (!session_->sendChatAttachment(path, caption, &why)) {
-            qWarning().noquote() << "[lan-session] chat attachment rejected:" << why;
-        }
-    });
-    return true;
-}
-
-void LanSessionRunner::cancelFileTransfer() {
-    if (!session_) return;
-    const auto generation = generation_;
-    core_.post([this, generation]() {
-        if (generation != generation_ || !session_) return;
-        session_->cancelFileTransfer();
-    });
-}
-
-void LanSessionRunner::notifyFolderRootsChanged() {
-    notifyFolderRootsChanged(QString());
-}
-
-void LanSessionRunner::notifyFolderRootsChanged(const QString& changed_path) {
-    if (!session_) return;
-    const auto generation = generation_;
-    core_.post([this, generation, changed_path]() {
-        if (generation != generation_ || !session_) return;
-        session_->notifyFolderRootsChanged(changed_path);
-    });
-}
-
-void LanSessionRunner::notifyTilesChanged() {
-    if (!session_) return;
-    const auto generation = generation_;
-    core_.post([this, generation]() {
-        if (generation != generation_ || !session_) return;
-        session_->notifyTilesChanged();
-    });
 }
 
 void LanSessionRunner::stop(std::uint8_t bye_reason) {
@@ -310,17 +160,13 @@ void LanSessionRunner::onFrame(fennec::protocol::ParsedFrame frame) {
         pending_frames_.push_back(std::move(frame));
         return;
     }
-    const std::uint64_t generation = generation_;
-    core_.post([this, generation, frame = std::move(frame)]() mutable {
-        if (generation != generation_ || !session_) return;
-        session_->handleFrame(std::move(frame));
-    });
+    postFrame(std::move(frame));
 }
 
 void LanSessionRunner::onHandshake(const QString& peer, std::uint16_t version,
                                    std::uint32_t caps) {
     qInfo().noquote() << "[lan-session] handshake with" << peer;
-    chat_ready_.store(true);
+    markChatReady(true);
     emit connected(peer, version, caps);
 }
 
@@ -354,8 +200,8 @@ void LanSessionRunner::finalize(bool graceful, const QString& reason,
     if (finalizing_) return;
     finalizing_ = true;
     active_ = false;
-    chat_ready_.store(false);
-    const std::uint64_t generation = generation_;
+    markChatReady(false);
+    const std::uint64_t generation = generation_.load();
     const bool had_session = session_ != nullptr;
 
     if (session_) {

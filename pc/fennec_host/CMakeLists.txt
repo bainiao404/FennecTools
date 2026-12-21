@@ -1,4 +1,6 @@
 add_library(fennec_host STATIC
+    src/connection/session_runner_base.cpp
+    include/fennec/host/connection/session_runner_base.h
     src/connection/link_runner.cpp
     src/connection/frame_writer_sender.cpp
     src/app/app_controller.cpp
