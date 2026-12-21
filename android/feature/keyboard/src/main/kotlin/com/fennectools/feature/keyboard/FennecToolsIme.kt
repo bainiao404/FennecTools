@@ -20,6 +20,8 @@ import com.fennectools.core.designsystem.resolveDark
 import com.fennectools.core.protocol.InputChannel
 import com.fennectools.core.protocol.InputEvent
 import com.fennectools.core.protocol.ProtocolConsts
+import com.fennectools.core.transport.KeyboardLinkPort
+import com.fennectools.core.transport.KeyboardLinkProvider
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -32,6 +34,9 @@ import kotlin.math.roundToInt
  * 输出全部经 InputChannel（特征层零传输依赖）；不向手机端字段提交文本。
  */
 class FennecToolsIme : InputMethodService() {
+
+    private val keyboardLink: KeyboardLinkPort?
+        get() = (application as? KeyboardLinkProvider)?.keyboardLink
 
     private enum class Mode { PASSTHROUGH, DIRECT_INJECT }
 
@@ -234,8 +239,9 @@ class FennecToolsIme : InputMethodService() {
     }
 
     private fun refreshStatus() {
-        val connected = KeyboardChannelHolder.channel != null
-        val injectable = KeyboardChannelHolder.caps.textInject
+        val link = keyboardLink
+        val connected = link?.channel != null
+        val injectable = link?.caps?.textInject == true
         statusView.text = when {
             !connected -> "未连接（打开 FennecTools App 并连接 PC）"
             mode == Mode.PASSTHROUGH -> "直通：按键经 PC 输入法组词（中文需先在 PC 切好输入法）"
@@ -246,7 +252,7 @@ class FennecToolsIme : InputMethodService() {
     }
 
     private fun channel(): InputChannel? {
-        val ch = KeyboardChannelHolder.channel
+        val ch = keyboardLink?.channel
         if (ch == null) Toast.makeText(this, "FennecTools 未连接", Toast.LENGTH_SHORT).show()
         return ch
     }

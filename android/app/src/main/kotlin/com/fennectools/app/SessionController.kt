@@ -22,7 +22,7 @@ import com.fennectools.core.audio.AudioStreamController
 import com.fennectools.core.audio.MicStreamController
 import com.fennectools.core.clipboard.ClipboardController
 import com.fennectools.core.chat.FileTransferController
-import com.fennectools.feature.keyboard.KeyboardChannelHolder
+import com.fennectools.core.transport.KeyboardLinkState
 import com.fennectools.core.chat.ChatController
 import com.fennectools.core.workspace.FolderController
 import com.fennectools.core.workspace.TileBoardController
@@ -43,6 +43,9 @@ import java.util.Locale
  * 状态用 Compose State 托管，回调统一经主线程 Handler 切换。
  */
 class SessionController(context: Context) : SessionPipelinePort {
+
+    /** Process-level link view consumed by the IME through KeyboardLinkProvider. */
+    val keyboardLink = KeyboardLinkState()
 
     val status = mutableStateOf("未启动")
     val listening = mutableStateOf(false)
@@ -119,13 +122,16 @@ class SessionController(context: Context) : SessionPipelinePort {
         override fun onLinkEstablished(link: LinkConnection): Boolean {
             if (link.kind == LinkKind.BLUETOOTH) {
                 val now = System.currentTimeMillis()
-                if (now < lanDeferUntil) {
-                    log("拒绝蓝牙链路：局域网优先窗口剩余 ${lanDeferUntil - now}ms")
-                    return false
-                }
-                if (activeLink != null) {
-                    log("拒绝并发链路: ${link.peerLabel}")
-                    return false
+                when (LanPriorityPolicy.evaluate(now, lanDeferUntil, activeLink != null)) {
+                    BluetoothAccept.DEFERRED_BY_LAN -> {
+                        log("拒绝蓝牙链路：局域网优先窗口剩余 ${lanDeferUntil - now}ms")
+                        return false
+                    }
+                    BluetoothAccept.BUSY -> {
+                        log("拒绝并发链路: ${link.peerLabel}")
+                        return false
+                    }
+                    BluetoothAccept.ACCEPT -> Unit
                 }
             }
 
@@ -160,7 +166,7 @@ class SessionController(context: Context) : SessionPipelinePort {
                 channel.value = ch
                 connectedAtMs.value = now
                 transport.value = link.kind
-                KeyboardChannelHolder.channel = ch
+                keyboardLink.channel = ch
                 onTransportChanged?.invoke(link.kind)
             }
             // 新链路接管后再关闭旧链路（避免旧 onLinkClosed 误清状态）
@@ -197,7 +203,7 @@ class SessionController(context: Context) : SessionPipelinePort {
                     activeLink = null
                     connectedAtMs.value = null
                     transport.value = null
-                    KeyboardChannelHolder.channel = null
+                    keyboardLink.channel = null
                     taskbarItems.value = emptyList()
                     onTransportChanged?.invoke(null)
                     if (listening.value) {
@@ -318,7 +324,7 @@ class SessionController(context: Context) : SessionPipelinePort {
 
     override fun applyPeerCaps(caps: Capabilities) {
         peerCaps.value = caps
-        KeyboardChannelHolder.caps = caps
+        keyboardLink.caps = caps
     }
 
     override fun applyTaskbarItems(items: List<FtMessage.TaskbarApp>) {
@@ -396,7 +402,7 @@ class SessionController(context: Context) : SessionPipelinePort {
     private fun scheduleRelisten() {
         btServer = null
         listenRetryAttempt++
-        val delayMs = minOf(2000L * listenRetryAttempt, 15_000L)
+        val delayMs = RelistenPolicy.delayMs(listenRetryAttempt)
         mainHandler.postDelayed({
             if (listening.value && btServer == null) {
                 log("第 $listenRetryAttempt 次尝试重新监听…")
@@ -444,7 +450,7 @@ class SessionController(context: Context) : SessionPipelinePort {
         channel.value = null
         connectedAtMs.value = null
         transport.value = null
-        KeyboardChannelHolder.channel = null
+        keyboardLink.channel = null
         activeLink?.close()
         activeLink = null
         btServer?.close()
