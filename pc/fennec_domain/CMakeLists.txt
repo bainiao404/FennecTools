@@ -1,5 +1,12 @@
 add_library(fennec_domain STATIC
     src/session.cpp
+    src/session/handlers_system.cpp
+    src/session/handlers_input.cpp
+    src/session/handlers_chat.cpp
+    src/session/handlers_folder.cpp
+    src/session/handlers_audio.cpp
+    src/session/handlers_clipboard.cpp
+    src/session/handlers_taskbar_tile.cpp
     src/core_executor.cpp
     src/inject_worker.cpp
     src/hotkey_map.cpp

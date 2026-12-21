@@ -127,7 +127,16 @@ private:
     void armHeartbeat();
 
     // Frame routing: one handler per Message alternative, dispatched by variant index.
+    // installFrameHandlers only wires feature groups; the handlers live in
+    // src/session/handlers_*.cpp.
     void installFrameHandlers();
+    void registerSystemHandlers();
+    void registerInputHandlers();
+    void registerChatHandlers();
+    void registerFolderHandlers();
+    void registerAudioHandlers();
+    void registerClipboardHandlers();
+    void registerTaskbarTileHandlers();
     FrameRouter frame_router_;
 
     // Clipboard tables (v3) are host-lifetime; Session forwards 0x80-0x8E here.
