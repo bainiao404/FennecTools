@@ -127,7 +127,8 @@
     <ID>NestedBlockDepth:SyncPlanner.kt$SyncPlanner$fun plan( pc: List&lt;SyncInventoryEntry&gt;, phone: List&lt;SyncInventoryEntry&gt;, baseline: List&lt;SyncBaselineEntry&gt; = emptyList(), pcShas: Map&lt;String, String&gt; = emptyMap(), options: SyncPlanOptions = SyncPlanOptions(), ): SyncPlan</ID>
     <ID>NestedBlockDepth:TileDocument.kt$TileDocumentCodec$fun encode(document: TileDocument): ByteArray</ID>
     <ID>NestedBlockDepth:WidgetJson.kt$WorkspaceJson$fun writeScheme(scheme: LayoutScheme): JSONObject</ID>
-    <ID>NewLineAtEndOfFile:AndroidClipboardCapture.kt$com.fennectools.feature.clipboard.AndroidClipboardCapture.kt</ID>
+    <ID>NewLineAtEndOfFile:AndroidClipboardCapture.kt$com.fennectools.core.clipboard.AndroidClipboardCapture.kt</ID>
+    <ID>NewLineAtEndOfFile:AppContainer.kt$com.fennectools.app.AppContainer.kt</ID>
     <ID>NewLineAtEndOfFile:AppDestination.kt$com.fennectools.app.AppDestination.kt</ID>
     <ID>NewLineAtEndOfFile:AppDrawer.kt$com.fennectools.app.AppDrawer.kt</ID>
     <ID>NewLineAtEndOfFile:AppGraph.kt$com.fennectools.app.AppGraph.kt</ID>
@@ -139,44 +140,48 @@
     <ID>NewLineAtEndOfFile:AudioPage.kt$com.fennectools.app.AudioPage.kt</ID>
     <ID>NewLineAtEndOfFile:AudioStreamScreen.kt$com.fennectools.feature.audio.AudioStreamScreen.kt</ID>
     <ID>NewLineAtEndOfFile:CanvasSelection.kt$com.fennectools.feature.workspace.CanvasSelection.kt</ID>
-    <ID>NewLineAtEndOfFile:ChatController.kt$com.fennectools.feature.messages.ChatController.kt</ID>
-    <ID>NewLineAtEndOfFile:ChatControllerTest.kt$com.fennectools.app.ChatControllerTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatController.kt$com.fennectools.core.chat.ChatController.kt</ID>
+    <ID>NewLineAtEndOfFile:ChatControllerTest.kt$com.fennectools.core.chat.ChatControllerTest.kt</ID>
     <ID>NewLineAtEndOfFile:ChatDao.kt$com.fennectools.core.storage.ChatDao.kt</ID>
     <ID>NewLineAtEndOfFile:ChatDatabase.kt$com.fennectools.core.storage.ChatDatabase.kt</ID>
     <ID>NewLineAtEndOfFile:ChatModels.kt$com.fennectools.core.message.ChatModels.kt</ID>
     <ID>NewLineAtEndOfFile:ChatNotifier.kt$com.fennectools.app.ChatNotifier.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardController.kt$com.fennectools.feature.clipboard.ClipboardController.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardHistoryOps.kt$com.fennectools.feature.clipboard.ClipboardHistoryOps.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardHistoryOpsTest.kt$com.fennectools.feature.clipboard.ClipboardHistoryOpsTest.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardLegacyHistory.kt$com.fennectools.feature.clipboard.ClipboardLegacyHistory.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardModels.kt$com.fennectools.feature.clipboard.ClipboardModels.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardController.kt$com.fennectools.core.clipboard.ClipboardController.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardHistoryOps.kt$com.fennectools.core.clipboard.ClipboardHistoryOps.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardHistoryOpsTest.kt$com.fennectools.core.clipboard.ClipboardHistoryOpsTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardLegacyHistory.kt$com.fennectools.core.clipboard.ClipboardLegacyHistory.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardModels.kt$com.fennectools.core.clipboard.ClipboardModels.kt</ID>
     <ID>NewLineAtEndOfFile:ClipboardPage.kt$com.fennectools.app.ClipboardPage.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardPasteFrames.kt$com.fennectools.feature.clipboard.ClipboardPasteFrames.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardPasteFramesTest.kt$com.fennectools.feature.clipboard.ClipboardPasteFramesTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardPasteFrames.kt$com.fennectools.core.clipboard.ClipboardPasteFrames.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardPasteFramesTest.kt$com.fennectools.core.clipboard.ClipboardPasteFramesTest.kt</ID>
     <ID>NewLineAtEndOfFile:ClipboardScreen.kt$com.fennectools.feature.clipboard.ClipboardScreen.kt</ID>
     <ID>NewLineAtEndOfFile:ClipboardScreenTest.kt$com.fennectools.feature.clipboard.ClipboardScreenTest.kt</ID>
     <ID>NewLineAtEndOfFile:ClipboardTableCodecTest.kt$com.fennectools.core.protocol.ClipboardTableCodecTest.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardTableStore.kt$com.fennectools.feature.clipboard.ClipboardTableStore.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardTableStoreTest.kt$com.fennectools.feature.clipboard.ClipboardTableStoreTest.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardTableSync.kt$com.fennectools.feature.clipboard.ClipboardTableSync.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardThumbnails.kt$com.fennectools.feature.clipboard.ClipboardThumbnails.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardTableStore.kt$com.fennectools.core.clipboard.ClipboardTableStore.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardTableStoreTest.kt$com.fennectools.core.clipboard.ClipboardTableStoreTest.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardTableSync.kt$com.fennectools.core.clipboard.ClipboardTableSync.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardThumbnailLoader.kt$com.fennectools.core.clipboard.ClipboardThumbnailLoader.kt</ID>
+    <ID>NewLineAtEndOfFile:ClipboardThumbnails.kt$com.fennectools.core.clipboard.ClipboardThumbnails.kt</ID>
     <ID>NewLineAtEndOfFile:ConnectionScreen.kt$com.fennectools.app.ConnectionScreen.kt</ID>
     <ID>NewLineAtEndOfFile:ConnectionService.kt$com.fennectools.app.ConnectionService.kt</ID>
     <ID>NewLineAtEndOfFile:CustomKeyEditorTest.kt$com.fennectools.feature.workspace.CustomKeyEditorTest.kt</ID>
-    <ID>NewLineAtEndOfFile:CustomMouseKeys.kt$com.fennectools.feature.workspace.CustomMouseKeys.kt</ID>
-    <ID>NewLineAtEndOfFile:CustomMouseKeysTest.kt$com.fennectools.feature.workspace.CustomMouseKeysTest.kt</ID>
+    <ID>NewLineAtEndOfFile:CustomMouseKeys.kt$com.fennectools.core.workspace.CustomMouseKeys.kt</ID>
+    <ID>NewLineAtEndOfFile:CustomMouseKeysTest.kt$com.fennectools.core.workspace.CustomMouseKeysTest.kt</ID>
     <ID>NewLineAtEndOfFile:EditToolbar.kt$com.fennectools.feature.workspace.EditToolbar.kt</ID>
     <ID>NewLineAtEndOfFile:Entities.kt$com.fennectools.core.storage.Entities.kt</ID>
-    <ID>NewLineAtEndOfFile:FileTransferController.kt$com.fennectools.feature.files.FileTransferController.kt</ID>
+    <ID>NewLineAtEndOfFile:FennecToolsApp.kt$com.fennectools.app.FennecToolsApp.kt</ID>
+    <ID>NewLineAtEndOfFile:FileTransferController.kt$com.fennectools.core.chat.FileTransferController.kt</ID>
     <ID>NewLineAtEndOfFile:FolderBrowserSheet.kt$com.fennectools.feature.workspace.FolderBrowserSheet.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderController.kt$com.fennectools.feature.workspace.FolderController.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderFormat.kt$com.fennectools.feature.workspace.FolderFormat.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderFormatTest.kt$com.fennectools.feature.workspace.FolderFormatTest.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderModelTest.kt$com.fennectools.feature.workspace.FolderModelTest.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderController.kt$com.fennectools.core.workspace.FolderController.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderFormat.kt$com.fennectools.core.workspace.FolderFormat.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderFormatTest.kt$com.fennectools.core.workspace.FolderFormatTest.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderModelTest.kt$com.fennectools.core.workspace.FolderModelTest.kt</ID>
     <ID>NewLineAtEndOfFile:FolderPreviewPanel.kt$com.fennectools.feature.workspace.FolderPreviewPanel.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderThumbStore.kt$com.fennectools.feature.workspace.FolderThumbStore.kt</ID>
-    <ID>NewLineAtEndOfFile:FolderThumbStoreTest.kt$com.fennectools.app.FolderThumbStoreTest.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderThumbStore.kt$com.fennectools.core.workspace.FolderThumbStore.kt</ID>
+    <ID>NewLineAtEndOfFile:FolderThumbStoreTest.kt$com.fennectools.core.workspace.FolderThumbStoreTest.kt</ID>
     <ID>NewLineAtEndOfFile:FolderWidget.kt$com.fennectools.feature.workspace.FolderWidget.kt</ID>
+    <ID>NewLineAtEndOfFile:HotkeyKeyCatalog.kt$com.fennectools.core.workspace.HotkeyKeyCatalog.kt</ID>
+    <ID>NewLineAtEndOfFile:KeyboardLink.kt$com.fennectools.core.transport.KeyboardLink.kt</ID>
     <ID>NewLineAtEndOfFile:LanAuth.kt$com.fennectools.core.net.LanAuth.kt</ID>
     <ID>NewLineAtEndOfFile:LanAuthTest.kt$com.fennectools.core.net.LanAuthTest.kt</ID>
     <ID>NewLineAtEndOfFile:LanCard.kt$com.fennectools.app.LanCard.kt</ID>
@@ -222,10 +227,10 @@
     <ID>NewLineAtEndOfFile:MiTokens.kt$com.fennectools.core.designsystem.MiTokens.kt</ID>
     <ID>NewLineAtEndOfFile:MiTopBar.kt$com.fennectools.core.designsystem.components.MiTopBar.kt</ID>
     <ID>NewLineAtEndOfFile:MicSectionUiTest.kt$com.fennectools.feature.audio.MicSectionUiTest.kt</ID>
-    <ID>NewLineAtEndOfFile:MicStreamController.kt$com.fennectools.feature.audio.MicStreamController.kt</ID>
-    <ID>NewLineAtEndOfFile:MicStreamMathTest.kt$com.fennectools.feature.audio.MicStreamMathTest.kt</ID>
-    <ID>NewLineAtEndOfFile:MicStreamUi.kt$com.fennectools.feature.audio.MicStreamUi.kt</ID>
-    <ID>NewLineAtEndOfFile:MicTonePlayer.kt$com.fennectools.app.MicTonePlayer.kt</ID>
+    <ID>NewLineAtEndOfFile:MicStreamController.kt$com.fennectools.core.audio.MicStreamController.kt</ID>
+    <ID>NewLineAtEndOfFile:MicStreamMathTest.kt$com.fennectools.core.audio.MicStreamMathTest.kt</ID>
+    <ID>NewLineAtEndOfFile:MicStreamUi.kt$com.fennectools.core.audio.MicStreamUi.kt</ID>
+    <ID>NewLineAtEndOfFile:MicTonePlayer.kt$com.fennectools.core.audio.MicTonePlayer.kt</ID>
     <ID>NewLineAtEndOfFile:MultipartAssembler.kt$com.fennectools.app.MultipartAssembler.kt</ID>
     <ID>NewLineAtEndOfFile:MultipartAssemblerTest.kt$com.fennectools.app.MultipartAssemblerTest.kt</ID>
     <ID>NewLineAtEndOfFile:PageIndicator.kt$com.fennectools.feature.workspace.PageIndicator.kt</ID>
@@ -233,20 +238,22 @@
     <ID>NewLineAtEndOfFile:RfcommServer.kt$com.fennectools.core.bluetooth.RfcommServer.kt</ID>
     <ID>NewLineAtEndOfFile:RoomMessageRepository.kt$com.fennectools.core.storage.RoomMessageRepository.kt</ID>
     <ID>NewLineAtEndOfFile:RoomMessageRepositoryTest.kt$com.fennectools.core.storage.RoomMessageRepositoryTest.kt</ID>
-    <ID>NewLineAtEndOfFile:RoomSyncRepository.kt$com.fennectools.app.RoomSyncRepository.kt</ID>
-    <ID>NewLineAtEndOfFile:RoomSyncRepositoryTest.kt$com.fennectools.app.RoomSyncRepositoryTest.kt</ID>
+    <ID>NewLineAtEndOfFile:RoomSyncRepository.kt$com.fennectools.core.sync.RoomSyncRepository.kt</ID>
+    <ID>NewLineAtEndOfFile:RoomSyncRepositoryTest.kt$com.fennectools.core.sync.RoomSyncRepositoryTest.kt</ID>
     <ID>NewLineAtEndOfFile:SafPickProxyActivity.kt$com.fennectools.app.SafPickProxyActivity.kt</ID>
     <ID>NewLineAtEndOfFile:SessionFrameRouter.kt$com.fennectools.app.SessionFrameRouter.kt</ID>
     <ID>NewLineAtEndOfFile:SessionFrameRouterTest.kt$com.fennectools.app.SessionFrameRouterTest.kt</ID>
     <ID>NewLineAtEndOfFile:SessionFrameSender.kt$com.fennectools.app.SessionFrameSender.kt</ID>
     <ID>NewLineAtEndOfFile:SessionFrameSenderTest.kt$com.fennectools.app.SessionFrameSenderTest.kt</ID>
     <ID>NewLineAtEndOfFile:SessionPipeline.kt$com.fennectools.app.SessionPipeline.kt</ID>
+    <ID>NewLineAtEndOfFile:SessionPolicies.kt$com.fennectools.app.SessionPolicies.kt</ID>
+    <ID>NewLineAtEndOfFile:SessionPoliciesTest.kt$com.fennectools.app.SessionPoliciesTest.kt</ID>
     <ID>NewLineAtEndOfFile:SettingsScreen.kt$com.fennectools.app.SettingsScreen.kt</ID>
     <ID>NewLineAtEndOfFile:SettingsStoreTest.kt$com.fennectools.app.SettingsStoreTest.kt</ID>
     <ID>NewLineAtEndOfFile:SyncBaselineMerger.kt$com.fennectools.core.sync.SyncBaselineMerger.kt</ID>
     <ID>NewLineAtEndOfFile:SyncBaselineMergerTest.kt$com.fennectools.core.sync.SyncBaselineMergerTest.kt</ID>
     <ID>NewLineAtEndOfFile:SyncCodecTest.kt$com.fennectools.core.protocol.SyncCodecTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncControllerFakePortsTest.kt$com.fennectools.app.SyncControllerFakePortsTest.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncControllerFakePortsTest.kt$com.fennectools.core.sync.SyncControllerFakePortsTest.kt</ID>
     <ID>NewLineAtEndOfFile:SyncEngine.kt$com.fennectools.core.sync.SyncEngine.kt</ID>
     <ID>NewLineAtEndOfFile:SyncEngineTest.kt$com.fennectools.core.sync.SyncEngineTest.kt</ID>
     <ID>NewLineAtEndOfFile:SyncHashBatcher.kt$com.fennectools.core.sync.SyncHashBatcher.kt</ID>
@@ -260,16 +267,16 @@
     <ID>NewLineAtEndOfFile:SyncTransferQueueTest.kt$com.fennectools.core.sync.SyncTransferQueueTest.kt</ID>
     <ID>NewLineAtEndOfFile:SyncTransferTracker.kt$com.fennectools.core.sync.SyncTransferTracker.kt</ID>
     <ID>NewLineAtEndOfFile:SyncTransferTrackerTest.kt$com.fennectools.core.sync.SyncTransferTrackerTest.kt</ID>
-    <ID>NewLineAtEndOfFile:SyncTreePort.kt$com.fennectools.app.SyncTreePort.kt</ID>
+    <ID>NewLineAtEndOfFile:SyncTreePort.kt$com.fennectools.core.sync.SyncTreePort.kt</ID>
     <ID>NewLineAtEndOfFile:TextInjectScreen.kt$com.fennectools.feature.keyboard.TextInjectScreen.kt</ID>
-    <ID>NewLineAtEndOfFile:TileBoardController.kt$com.fennectools.feature.workspace.TileBoardController.kt</ID>
-    <ID>NewLineAtEndOfFile:TileBoardControllerTest.kt$com.fennectools.app.TileBoardControllerTest.kt</ID>
-    <ID>NewLineAtEndOfFile:TileBoardModelTest.kt$com.fennectools.feature.workspace.TileBoardModelTest.kt</ID>
+    <ID>NewLineAtEndOfFile:TileBoardController.kt$com.fennectools.core.workspace.TileBoardController.kt</ID>
+    <ID>NewLineAtEndOfFile:TileBoardControllerTest.kt$com.fennectools.core.workspace.TileBoardControllerTest.kt</ID>
+    <ID>NewLineAtEndOfFile:TileBoardModelTest.kt$com.fennectools.core.workspace.TileBoardModelTest.kt</ID>
     <ID>NewLineAtEndOfFile:TileBoardWidget.kt$com.fennectools.feature.workspace.TileBoardWidget.kt</ID>
     <ID>NewLineAtEndOfFile:TileCodecTest.kt$com.fennectools.core.protocol.TileCodecTest.kt</ID>
     <ID>NewLineAtEndOfFile:TileDocument.kt$com.fennectools.core.protocol.TileDocument.kt</ID>
-    <ID>NewLineAtEndOfFile:TileIconStore.kt$com.fennectools.feature.workspace.TileIconStore.kt</ID>
-    <ID>NewLineAtEndOfFile:TileIconStoreTest.kt$com.fennectools.app.TileIconStoreTest.kt</ID>
+    <ID>NewLineAtEndOfFile:TileIconStore.kt$com.fennectools.core.workspace.TileIconStore.kt</ID>
+    <ID>NewLineAtEndOfFile:TileIconStoreTest.kt$com.fennectools.core.workspace.TileIconStoreTest.kt</ID>
     <ID>NewLineAtEndOfFile:WorkspacePage.kt$com.fennectools.app.WorkspacePage.kt</ID>
     <ID>SwallowedException:LanAuth.kt$LanAuth$e: GeneralSecurityException</ID>
     <ID>SwallowedException:LanDiscoveryClient.kt$LanDiscoveryClient$e: Exception</ID>
@@ -300,7 +307,7 @@
     <ID>TooManyFunctions:HotkeyBindingTest.kt$HotkeyBindingTest</ID>
     <ID>TooManyFunctions:LanController.kt$LanController</ID>
     <ID>TooManyFunctions:MainActivity.kt$MainActivity : ComponentActivityAppHostPermissionHost</ID>
-    <ID>TooManyFunctions:SchemeOps.kt$com.fennectools.feature.workspace.SchemeOps.kt</ID>
+    <ID>TooManyFunctions:SchemeOps.kt$com.fennectools.core.workspace.SchemeOps.kt</ID>
     <ID>TooManyFunctions:SchemeOpsTest.kt$SchemeOpsTest</ID>
     <ID>TooManyFunctions:SessionController.kt$SessionController : SessionPipelinePort</ID>
     <ID>TooManyFunctions:SettingsStore.kt$SettingsStore</ID>
