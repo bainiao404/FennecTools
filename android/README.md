@@ -1,73 +1,65 @@
 # FennecTools Android 客户端
 
-> 版本 **0.48.0**（versionCode 53）｜ 协议 **v3.0** ｜ 技术栈 Kotlin / Jetpack Compose / Gradle
+> 版本 **0.51.0**（versionCode 5100）｜ applicationId `com.fennectools.app` ｜ 协议 **v4.0**
+> ｜ Kotlin / Jetpack Compose / Gradle
 >
-> 协议规范见 [`../docs/protocol.md`](../docs/protocol.md)；项目总览见 [`../README.md`](../README.md)。
+> 协议规范见 [`../docs/protocol.md`](../docs/protocol.md)；架构规则见
+> [`../docs/architecture.md`](../docs/architecture.md)。
 
-## 模块
-
-Gradle 共 18 个模块 + `build-logic` 组合构建（convention plugins）：
+## 模块（21 个 + build-logic）
 
 | 模块 | 类型 | 职责 |
 |---|---|---|
-| `:app` | application | 会话/前台服务/导航壳层/端口装配；`debug` 源集含 SAF 验收辅助 Activity |
-| `:core:protocol` | JVM | 帧编解码、消息、常量（纯 Kotlin） |
-| `:core:transport` | JVM | 链路抽象（`LinkConnection`/`LinkListener`/`LinkInputChannel`） |
+| `:app` | application | AppContainer/会话/前台服务/导航/连接与设置页面 |
+| `:core:protocol` | JVM | 帧编解码、消息、常量（无 Android 依赖） |
+| `:core:transport` | JVM | 链路抽象、KeyboardLinkPort |
 | `:core:net` | Android | 局域网 TCP 客户端、认证、UDP 发现 |
 | `:core:bluetooth` | Android | RFCOMM 服务端 |
-| `:core:message` | JVM | 消息模型、文本分片、送达状态 |
-| `:core:storage` | Android + Room | `messages.db`（Room/KSP，schema 入库） |
-| `:core:attachments` | Android | 附件队列（聊天 + 文件夹下载共用） |
-| `:core:sync` | JVM | 双向文件夹同步三路合并/计划 |
-| `:core:designsystem` | Compose | MIUI 设计令牌、`MiTheme`、壳层组件与 `ic_mi_*` |
-| `:feature:touchpad` | Compose | 触摸板手势表面（`TouchpadGestureArea`） |
-| `:feature:keyboard` | Compose | 自研 IME 与文本注入 |
-| `:feature:files` | Compose | 文件传输状态模型（UI 已并入消息/工作台） |
+| `:core:message` | JVM | 聊天模型/文本服务 |
+| `:core:storage` | Android+Room | 消息/同步数据库 |
+| `:core:attachments` | Android | 附件传输引擎 |
+| `:core:sync` | Android | 同步计划器 + SAF/Room 编排 |
+| `:core:workspace` | Android | 画布模型/端口/serde/几何/资源 + Folder/Tile 控制器/图标缓存 |
+| `:core:clipboard` | Android | 剪贴板采集/双表同步/持久化/粘贴帧/缩略图 |
+| `:core:chat` | Android | ChatController + FileTransferController |
+| `:core:audio` | Android | 音频/麦克风控制器 + 纯数学 |
+| `:core:designsystem` | Compose | MIUI 设计令牌、MiTheme、壳层组件与 `ic_mi_*` |
+| `:feature:touchpad` | Compose | 触摸板手势表面 |
+| `:feature:keyboard` | Compose | 自研 IME 与文本注入 UI |
 | `:feature:messages` | Compose | 消息中心 UI |
-| `:feature:workspace` | Compose | 画布工作台：触摸板 + 组件编辑器/运行态 |
-| `:feature:sync` | Compose | 文件夹同步页 |
+| `:feature:sync` | Compose | 文件夹同步页 UI |
+| `:feature:workspace` | Compose | 画布/组件编辑器与运行态 UI |
 | `:feature:audio` | Compose | 音频镜像/麦克风 UI |
-| `:feature:clipboard` | Compose | 剪贴板 v3 双表 UI 与状态 |
+| `:feature:clipboard` | Compose | 剪贴板 v3 双表 UI |
 
-模块依赖方向：`app → feature/* → core/*`；`core:protocol` 不依赖 Android。
+依赖方向：`app → feature → core`；feature 之间禁止生产依赖；`core:protocol/transport/message`
+保持无 Android 依赖。门禁：`python -I tools/check_architecture.py`。
 
 ## 构建与测试
 
 ```bash
 cd android
 
-# Debug APK（JDK 17）
-./gradlew assembleDebug
-
-# 全部 JVM 单测（debug + release；纯 JVM 模块只跑一次）
-./gradlew test
-
-# 真机/模拟器仪器测试（按需指定模块）
+./gradlew assembleDebug          # JDK 17
+./gradlew test                   # JVM 单测（debug+release）
 ./gradlew connectedDebugAndroidTest
-./gradlew :feature:workspace:connectedDebugAndroidTest
+./gradlew test lint detekt assembleDebug   # 完整门禁
 ```
 
-- 最近验证（2026-12-19）：`./gradlew test` **494 用例**（debug+release 共 860 次执行），0 失败；
-  workspace 仪器测试 **160/160**。
-- Release 构建要求 `android/keystore/keystore.properties` 存在，否则 Gradle 在任务图阶段直接失败
-  （禁止 debug 签名冒充 release）。签名目录已忽略、不入库。
-- Room schema 导出在 `core/storage/schemas/`，属于有意跟踪的生成物。
-- 本地开发目录 `local.properties`、`keystore/`、`build/`、`.gradle/`、`.kotlin/` 均被忽略。
+- 最近验证：2026-12-22，`test lint detekt assembleDebug assembleDebugAndroidTest` 0 失败；
+  真机 `connectedDebugAndroidTest` 全绿。
+- Release 需要 `android/keystore/keystore.properties`，缺失即失败（禁止 debug 签名冒充 release）。
+- Room schema 导出在 `core/storage/schemas/`；detekt baseline 在 `config/detekt/baseline.xml`。
+- 版本号来自仓库根 `VERSION`；APK 输出 `app/build/outputs/apk/*/FennecTools-<ver>.apk`。
 
 ## 源集
 
-所有模块使用默认 source set，无自定义 `sourceSets`/`srcDir`：
-
-- `main`：生产代码与资源
-- `test`：JVM 单测（`core:*`、部分 `feature:*`）
-- `androidTest`：Compose/仪器测试（`app`、`core:net`、`core:storage`、`core:attachments`、
-  `feature:sync`、`feature:touchpad`、`feature:messages`、`feature:workspace`、
-  `feature:audio`、`feature:clipboard`）
-- `debug`：仅 `app` 的 SAF 验收辅助 Activity 与 manifest
+- `main`：生产代码与资源。
+- `test`：纯 JVM 单测（模型/协议/计划器/策略）。
+- `androidTest`：Compose/仪器测试，按所属模块放置（core 的控制器测试在 core 模块）。
+- `debug`：仅 `:app` 的 SAF 验收辅助 Acceptance Activity 与 manifest。
 
 ## 相关文档
 
-- 协议：[`../docs/protocol.md`](../docs/protocol.md)
-- 配对：[`../docs/pairing-guide.md`](../docs/pairing-guide.md)
-- 文档索引：[`../docs/README.md`](../docs/README.md)
-- 开发期计划/验收：本地 `_dev/docs/`（未跟踪，不随仓库分发）
+- [协议](../docs/protocol.md)｜[配对](../docs/pairing-guide.md)｜[架构](../docs/architecture.md)
+- [文档索引](../docs/README.md)

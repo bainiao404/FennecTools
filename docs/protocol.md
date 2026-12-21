@@ -895,7 +895,7 @@ LAN_INFO_REQ (手机→PC): 空载荷
 - 已覆盖：HELLO×2、READY、MOUSE_MOVE/BUTTON/SCROLL、KEY、TEXT（单帧 FIN + 两帧分帧）、HOTKEY×2（generic + Win+D）、HOTKEY_KEYS×2（Win+R 单步 + Ctrl+S→Ctrl+P 两步）、GAMEPAD_TAP×2（A 面键 + 十字→）、GAMEPAD_BTN×2、GAMEPAD_AXIS×2、CLIPBOARD_SET（中文）、CLIPBOARD_IMAGE×4（单帧 FIN / 两帧非 FIN+FIN / ACK 已入库）、CLIPBOARD_PASTE×4（文本单帧 FIN / 文本两帧非 FIN+FIN / 图片 FIN）、CLIPBOARD_PASTE_ACK（已执行）、MSG×10（TEXT 单帧 FIN / 同 id 两帧非 FIN+FIN、DELIVERED 批量、FILE_OFFER chat/folder、FILE_ACCEPT 忙、FILE_DATA、FILE_CANCEL、FILE_RESULT OK）、TASKBAR×9（SYNC 快照 / SYNC pinned / ACTION×3 / ICON_REQ / ICON 单帧 FIN / ICON 分帧非 FIN+FIN）、AUDIO×7（REQ 开启/关闭、CFG 44.1k 立体声 128kbps、DATA、STAT、STOP 正常/挂起）、MIC×7（REQ 开启/关闭、CFG 48k mono 48kbps asc=1188、DATA、STAT、STOP 失败/端点冲突）、FOLDER×13（SYNC 双 root/空、LIST_REQ、LIST OK/错误、ACTION 打开/下载、RESULT、THUMB_REQ/THUMB、PREVIEW_REQ/图片/文本截断）、TILE×6（SYNC 两片非 FIN+FIN、ACTION、RESULT 失败、ICON_REQ、ICON 单帧 FIN）、PING/PONG、BYE、LAN_INFO×2（监听中/未监听）+ LAN_INFO_REQ
 
 > 上述 `CLIPBOARD_SET/IMAGE/PASTE` 向量是 **v1.x 历史兼容样本**，仅用于验证旧 ID 不被误认；
-> v3.0 客户端不发送/不解码这些消息。当前剪贴板验收以 §8 的 `CLIPBOARD_TABLE_*` 向量为准。
+> v4 客户端不发送/不解码这些消息。当前剪贴板验收以 §8 的 `CLIPBOARD_TABLE_*` 向量为准。
 
 ## 8. 双剪贴板表（v3.0）
 
@@ -932,5 +932,5 @@ LAN_INFO_REQ (手机→PC): 空载荷
 ### 8.4 门控
 
 - 双方 HELLO 必须声明 caps bit20 `CLIPBOARD_TABLES`；缺失时不建立表同步（旧功能其余不受影响）。
-- 旧 v2 对端 `HELLO.ver=2` → `BYE(3)` 并断开；v3 不再解码/发送旧 CLIPBOARD_SET/IMAGE/PASTE 家族。
+- 旧 v3 对端 `HELLO.ver=3` → `BYE(3)` 并断开；v4 不再解码/发送旧 CLIPBOARD_SET/IMAGE/PASTE 家族。
 - Android 10+ 仅在 App 前台采集本机剪贴板；后台复制不会进入安卓表。

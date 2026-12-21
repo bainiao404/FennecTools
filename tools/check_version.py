@@ -61,7 +61,7 @@ def check(root: Path, version: str) -> list[str]:
     require(package, r"VERSION", "must read VERSION", errors)
     forbid(package, r"\b0\.\d+\.\d+-win64\.zip\b", "hardcoded package version", errors)
 
-    for source in ("pc/fennec_ui/main.cpp", "pc/fennec_cli/main.cpp"):
+    for source in ("pc/fennec_ui/shell/main.cpp", "pc/fennec_cli/main.cpp"):
         path = root / source
         require(path, r"#error.*FENNEC_APP_VERSION", "must fail when CMake version is missing", errors)
         forbid(path, r'#define\s+FENNEC_APP_VERSION\s+"', "hardcoded fallback version", errors)

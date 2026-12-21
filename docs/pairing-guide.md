@@ -1,7 +1,7 @@
 # FennecTools 配对与首连指南
 
-> 适用：Android **0.48.0** + PC Qt Agent **0.50.0**（蓝牙 RFCOMM；旧 .NET Agent 在 `net` 分支）。
-> 协议 v4.0，两端需同时升级。
+> 适用：Android **0.51.0** + PC **0.51.0**（蓝牙 RFCOMM；旧 .NET Agent 在 `net` 分支）。
+> 协议 v4.0，两端需同时升级；0.51.0 更换了 applicationId、服务名与 UUID，需重新配对。
 > 基线实测：Xiaomi Pad 5 Pro + Windows 10 19044 + Realtek BT。
 
 ## 原理
@@ -17,7 +17,7 @@ FennecTools 使用蓝牙经典 **RFCOMM 自定义服务**（UUID
 1. **手机**：安装并打开 FennecTools → 点「启动监听」。
 2. **手机**：在系统蓝牙设置中扫描并点击 PC，**由手机发起配对**（不要在 PC 端发起）。
    PC 弹出确认框时双方确认。配对完成后 RFCOMM 服务进入 Windows 缓存。
-3. **PC（Qt UI）**：运行 `FennecToolsAgent.exe`，在「连接」页选择目标设备
+3. **PC（Qt UI）**：运行 `FennecTools.exe`，在「连接」页选择目标设备
    （已配对设备名，或直接填蓝牙地址），点击「启动连接」。
    - 也可命令行验证：
      ```bat

@@ -3,7 +3,8 @@
 负一屏支持两种用户组件包：
 
 - **声明式包**：`widget.json` + JavaScript `render(ctx)`，UI 由 JSON 树描述，跨版本最安全。
-- **原生包**：`widget.json` + C++ `provider.dll`，实现 `st_widget_api` v1。原生 DLL 以主程序权限运行，没有沙箱。
+- **原生包**：`widget.json` + C++ `provider.dll`，实现 `fennec_widget_api` ABI v2。
+  原生 DLL 以主程序权限运行，没有沙箱。声明式包的 `apiVersion` 仍为 1（两种格式独立版本）。
 
 内置组件（时钟、天气、GitHub 等）不受影响。用户包安装在配置目录：
 
@@ -173,20 +174,20 @@ UI 节点：
 `provider.dll` 必须是 Qt 插件：
 
 ```cpp
-#include "st/widget/widget_api.h"
+#include "fennec/widget/widget_api.h"
 
-class Provider final : public QObject, public st::widget::IWidgetProvider {
+class Provider final : public QObject, public fennec::widget::IWidgetProvider {
     Q_OBJECT
     Q_PLUGIN_METADATA(IID "com.fennectools.widget/2.0" FILE "provider.json")
-    Q_INTERFACES(st::widget::IWidgetProvider)
+    Q_INTERFACES(fennec::widget::IWidgetProvider)
 public:
-    int apiVersion() const override { return st::widget::kApiVersion; }
+    int apiVersion() const override { return fennec::widget::kApiVersion; }
     QWidget* createWidget(const QString& type, const QJsonObject& config,
-                          st::widget::IWidgetHost* host, QWidget* parent) override;
+                          fennec::widget::IWidgetHost* host, QWidget* parent) override;
 };
 ```
 
-接口头文件：`pc/st_widget_api/include/st/widget/widget_api.h`。完整示例见
+接口头文件：`pc/fennec_widget_api/include/fennec/widget/widget_api.h`。完整示例见
 `pc/samples/native-widget`。
 
 原生包加载规则：
