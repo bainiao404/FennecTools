@@ -1,5 +1,14 @@
 add_library(fennec_protocol STATIC
     src/codec.cpp
+    src/codec_detail.cpp
+    src/codec_system.cpp
+    src/codec_input.cpp
+    src/codec_chat.cpp
+    src/codec_audio.cpp
+    src/codec_clipboard.cpp
+    src/codec_folders.cpp
+    src/codec_sync.cpp
+    src/codec_taskbar_tile.cpp
     src/frame_reader.cpp
     src/text_splitter.cpp
     src/tile_document.cpp
