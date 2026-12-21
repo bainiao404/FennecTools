@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="SimpleTouch.Agent" version="0.39.0.0"
+  <assemblyIdentity type="win32" name="@FENNEC_MANIFEST_NAME@" version="@FENNEC_VERSION_QUAD@"
                     processorArchitecture="*"/>
-  <description>SimpleTouch Agent</description>
+  <description>@FENNEC_PRODUCT_DISPLAY@</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls"

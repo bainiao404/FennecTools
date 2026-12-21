@@ -23,6 +23,10 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: android-actions/setup-android@v3
+      - name: Version + architecture guards
+        run: |
+          python -I tools/check_architecture.py
+          python -I ../tools/check_version.py
       - name: Gradle（JVM tests + lint + detekt + debug build）
         run: |
           chmod +x gradlew

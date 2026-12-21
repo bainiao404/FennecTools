@@ -46,6 +46,7 @@ object ClipboardThumbnails {
 }
 
 /** 组合内异步读取缩略图；缓存命中时首帧即可显示。 */
+@Suppress("ProduceStateDoesNotAssignValue") // false positive: value is assigned below
 @Composable
 fun rememberClipboardThumbnail(item: ClipboardItem, targetPx: Int = 192): ImageBitmap? {
     val key = ClipboardThumbnails.cacheKey(item, targetPx)
@@ -54,7 +55,7 @@ fun rememberClipboardThumbnail(item: ClipboardItem, targetPx: Int = 192): ImageB
         key1 = key,
         key2 = targetPx,
     ) {
-        if (value == null) value = ClipboardThumbnails.load(item, targetPx)
+        value = value ?: ClipboardThumbnails.load(item, targetPx)
     }
     return state
 }

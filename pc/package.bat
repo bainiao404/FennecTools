@@ -1,20 +1,29 @@
 @echo off
-rem Build a portable SimpleTouch Agent ZIP from the release build.
+rem Build a portable FennecTools ZIP from the release build.
 rem Usage: package.bat   (run after build.bat release)
 setlocal enabledelayedexpansion
 
 set "ROOT=%~dp0"
 set "QTDIR=D:\Qt\6.8.3\msvc2022_64"
 set "SRC=%ROOT%out\build\release\bin"
-set "STAGE=%ROOT%out\package\SimpleTouchAgent"
-set "ZIP=%ROOT%out\SimpleTouchAgent-0.50.0-win64.zip"
+for /f "usebackq delims=" %%v in ("%ROOT%..\VERSION") do set "VERSION=%%v"
+if "%VERSION%"=="" (
+  echo VERSION file is missing or empty
+  exit /b 1
+)
+set "PRODUCT=SimpleTouchAgent"
+set "PRODUCT_DISPLAY=SimpleTouch Agent"
+set "EXE_NAME=%PRODUCT%.exe"
+set "ADDON_ID=com.simpletouch.negone"
+set "STAGE=%ROOT%out\package\%PRODUCT%"
+set "ZIP=%ROOT%out\%PRODUCT%-%VERSION%-win64.zip"
 set "ORIG_PATH=%PATH%"
 
 rem Refuse to package while an app instance is running: otherwise the stage may
 rem keep a stale add-on DLL and xcopy silently leaves the old file in place.
-tasklist /FI "IMAGENAME eq SimpleTouchAgent.exe" /NH 2>nul | "%SystemRoot%\System32\findstr.exe" /I /C:"SimpleTouchAgent.exe" >nul
+tasklist /FI "IMAGENAME eq %EXE_NAME%" /NH 2>nul | "%SystemRoot%\System32\findstr.exe" /I /C:"%EXE_NAME%" >nul
 if not errorlevel 1 (
-  echo SimpleTouchAgent.exe is running; close it before packaging
+  echo %EXE_NAME% is running; close it before packaging
   exit /b 1
 )
 tasklist /FI "IMAGENAME eq st_agent_ui.exe" /NH 2>nul | "%SystemRoot%\System32\findstr.exe" /I /C:"st_agent_ui.exe" >nul
@@ -34,10 +43,10 @@ if not exist "%QTDIR%\bin\windeployqt.exe" (
 
 if exist "%ROOT%out\package" rmdir /s /q "%ROOT%out\package"
 mkdir "%STAGE%"
-copy /y "%SRC%\st_agent_ui.exe" "%STAGE%\SimpleTouchAgent.exe" >nul
+copy /y "%SRC%\st_agent_ui.exe" "%STAGE%\%EXE_NAME%" >nul
 copy /y "%ROOT%third_party\vigem\ViGEmClient.dll" "%STAGE%\ViGEmClient.dll" >nul
-if not exist "%SRC%\addons\com.simpletouch.negone\negone.dll" (
-  echo missing %SRC%\addons\com.simpletouch.negone\negone.dll; run build.bat release first
+if not exist "%SRC%\addons\%ADDON_ID%\negone.dll" (
+  echo missing %SRC%\addons\%ADDON_ID%\negone.dll; run build.bat release first
   exit /b 1
 )
 xcopy /e /i /y "%SRC%\addons" "%STAGE%\addons" >nul
@@ -45,14 +54,14 @@ if errorlevel 1 (
   echo addons copy failed
   exit /b 1
 )
-"%SystemRoot%\System32\fc.exe" /b "%SRC%\addons\com.simpletouch.negone\negone.dll" "%STAGE%\addons\com.simpletouch.negone\negone.dll" >nul
+"%SystemRoot%\System32\fc.exe" /b "%SRC%\addons\%ADDON_ID%\negone.dll" "%STAGE%\addons\%ADDON_ID%\negone.dll" >nul
 if errorlevel 1 (
   echo packaged add-on DLL does not match the build; close any running app and retry
   exit /b 1
 )
 
 "%QTDIR%\bin\windeployqt.exe" --release --no-system-d3d-compiler --no-opengl-sw ^
-  --compiler-runtime "%STAGE%\SimpleTouchAgent.exe"
+  --compiler-runtime "%STAGE%\%EXE_NAME%"
 if errorlevel 1 (
   echo windeployqt failed
   exit /b 1
@@ -91,7 +100,7 @@ rem both waits and captures stdout reliably (start /wait loses GUI redirection).
 set "PATH=C:\Windows\System32;C:\Windows"
 set "PS=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 "%PS%" -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$p = Start-Process -FilePath '%STAGE%\SimpleTouchAgent.exe' -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput '%STAGE%\VERSION-CHECK.txt' -RedirectStandardError '%STAGE%\VERSION-CHECK-ERR.txt'; exit $p.ExitCode"
+  "$p = Start-Process -FilePath '%STAGE%\%EXE_NAME%' -ArgumentList '--version' -Wait -PassThru -RedirectStandardOutput '%STAGE%\VERSION-CHECK.txt' -RedirectStandardError '%STAGE%\VERSION-CHECK-ERR.txt'; exit $p.ExitCode"
 if errorlevel 1 (
   echo clean-PATH --version failed
   type "%STAGE%\VERSION-CHECK.txt"
@@ -99,7 +108,7 @@ if errorlevel 1 (
   exit /b 1
 )
 type "%STAGE%\VERSION-CHECK.txt"
-findstr /C:"SimpleTouch Agent" "%STAGE%\VERSION-CHECK.txt" >nul
+findstr /C:"%PRODUCT_DISPLAY%" "%STAGE%\VERSION-CHECK.txt" >nul
 if errorlevel 1 (
   echo clean-PATH --version produced no output
   exit /b 1
@@ -113,12 +122,12 @@ mkdir "%STAGE%\smoke-config" >nul 2>&1
   echo {
   echo   "version": 1,
   echo   "addons": {
-  echo     "com.simpletouch.negone": { "enabled": true }
+  echo     "%ADDON_ID%": { "enabled": true }
   echo   }
   echo }
 )
 "%PS%" -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$p = Start-Process -FilePath '%STAGE%\SimpleTouchAgent.exe' -ArgumentList '--config-dir','smoke-config','--addons-check' -WorkingDirectory '%STAGE%' -Wait -PassThru -RedirectStandardOutput '%STAGE%\ADDONS-CHECK.txt' -RedirectStandardError '%STAGE%\ADDONS-CHECK-ERR.txt'; exit $p.ExitCode"
+  "$p = Start-Process -FilePath '%STAGE%\%EXE_NAME%' -ArgumentList '--config-dir','smoke-config','--addons-check' -WorkingDirectory '%STAGE%' -Wait -PassThru -RedirectStandardOutput '%STAGE%\ADDONS-CHECK.txt' -RedirectStandardError '%STAGE%\ADDONS-CHECK-ERR.txt'; exit $p.ExitCode"
 if errorlevel 1 (
   echo clean-PATH addons-check failed
   type "%STAGE%\ADDONS-CHECK.txt"
@@ -130,7 +139,7 @@ del /q "%STAGE%\ADDONS-CHECK.txt" "%STAGE%\ADDONS-CHECK-ERR.txt" >nul 2>&1
 rmdir /s /q "%STAGE%\smoke-config"
 
 "%PS%" -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$p = Start-Process -FilePath '%STAGE%\SimpleTouchAgent.exe' -ArgumentList '--smoke','2' -Wait -PassThru -RedirectStandardOutput '%TEMP%\st-smoke-out.txt' -RedirectStandardError '%TEMP%\st-smoke-err.txt'; exit $p.ExitCode"
+  "$p = Start-Process -FilePath '%STAGE%\%EXE_NAME%' -ArgumentList '--smoke','2' -Wait -PassThru -RedirectStandardOutput '%TEMP%\st-smoke-out.txt' -RedirectStandardError '%TEMP%\st-smoke-err.txt'; exit $p.ExitCode"
 if errorlevel 1 (
   echo clean-PATH smoke failed
   exit /b 1
@@ -145,7 +154,7 @@ if errorlevel 1 (
   echo ZIP creation failed
   exit /b 1
 )
-powershell -NoProfile -Command "(Get-FileHash '%ZIP%' -Algorithm SHA256).Hash + '  SimpleTouchAgent-0.50.0-win64.zip' | Set-Content '%ZIP%.sha256'"
+powershell -NoProfile -Command "(Get-FileHash '%ZIP%' -Algorithm SHA256).Hash + '  %PRODUCT%-%VERSION%-win64.zip' | Set-Content '%ZIP%.sha256'"
 if errorlevel 1 exit /b 1
 
 for %%F in ("%ZIP%") do echo package: %%~fF (%%~zF bytes)

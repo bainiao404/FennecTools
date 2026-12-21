@@ -5,6 +5,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Single source of truth shared with the PC build (repository-root VERSION).
+val fennecVersion: String = rootProject.file("../VERSION").readText().trim()
+val fennecVersionCode: Int = run {
+    val parts = fennecVersion.split(".").map { it.toIntOrNull() ?: -1 }
+    require(parts.size == 3 && parts.all { it >= 0 }) { "Invalid VERSION: $fennecVersion" }
+    parts[0] * 10_000 + parts[1] * 100 + parts[2]
+}
+
 // M4 发布签名：keystore/keystore.properties 本地生成（不入库，见 .gitignore）。
 // S0：release 只允许用正式签名，缺失时在请求 release 任务阶段直接失败（不再静默回退 debug）。
 val keystoreProps = Properties().apply {
@@ -28,8 +36,8 @@ android {
     defaultConfig {
         applicationId = "com.simpletouch.app"
         targetSdk = 35
-        versionCode = 53
-        versionName = "0.48.0" // 协议 v3 双表剪贴板：PC 表/安卓表独立 + 前台采集
+        versionCode = fennecVersionCode
+        versionName = fennecVersion
     }
 
     signingConfigs {

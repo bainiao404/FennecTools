@@ -27,7 +27,7 @@
 #include "st/host/file_transfer_controller.h"
 
 #ifndef ST_APP_VERSION
-#define ST_APP_VERSION "0.49.0"
+#error "ST_APP_VERSION must be provided by CMake (repository-root VERSION)"
 #endif
 
 namespace {

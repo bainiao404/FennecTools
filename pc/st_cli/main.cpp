@@ -58,7 +58,7 @@
 #include "st/transport/rfcomm_transport.h"
 
 #ifndef ST_APP_VERSION
-#define ST_APP_VERSION "0.44.0-dev"
+#error "ST_APP_VERSION must be provided by CMake (repository-root VERSION)"
 #endif
 
 namespace {

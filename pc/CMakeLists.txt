@@ -1,6 +1,23 @@
 cmake_minimum_required(VERSION 3.25)
 
-project(SimpleTouchAgent VERSION 0.50.0 LANGUAGES CXX C)
+# Single source of truth for the product version (shared with the Android build).
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../VERSION" FENNEC_VERSION LIMIT_COUNT 1)
+string(STRIP "${FENNEC_VERSION}" FENNEC_VERSION)
+if(NOT FENNEC_VERSION MATCHES "^[0-9]+\\.[0-9]+\\.[0-9]+$")
+    message(FATAL_ERROR "Invalid VERSION file: '${FENNEC_VERSION}'")
+endif()
+
+project(SimpleTouchAgent VERSION ${FENNEC_VERSION} LANGUAGES CXX C)
+
+# Product identity: the only place branding strings are defined. Phase 1 flips
+# these to FennecTools; templates and packaging scripts must not hardcode names.
+set(FENNEC_PRODUCT_DISPLAY "SimpleTouch Agent")
+set(FENNEC_COMPANY "SimpleTouch")
+set(FENNEC_EXE_NAME "SimpleTouchAgent")
+set(FENNEC_MANIFEST_NAME "SimpleTouch.Agent")
+set(FENNEC_VERSION_COMMA
+    "${PROJECT_VERSION_MAJOR},${PROJECT_VERSION_MINOR},${PROJECT_VERSION_PATCH},0")
+set(FENNEC_VERSION_QUAD "${PROJECT_VERSION}.0")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,6 +28,16 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Widgets Network Bluetooth Svg Sql)
 qt_standard_project_setup()
 set(CMAKE_AUTORCC ON)
+
+# Version/identity metadata is generated from VERSION so the executable
+# resources, manifest, package script and --version output cannot drift.
+file(MAKE_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/generated")
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/st_ui/agent.rc.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/agent.rc" @ONLY)
+configure_file(
+    "${CMAKE_CURRENT_SOURCE_DIR}/st_ui/app.manifest.in"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/app.manifest" @ONLY)
 
 add_library(st_widget_api INTERFACE)
 target_include_directories(st_widget_api INTERFACE
@@ -500,8 +527,8 @@ add_executable(st_agent_ui
     st_ui/input_heatmap_widgets.cpp
     st_ui/input_heatmap_widgets.h
     st_ui/ui.qrc
-    st_ui/agent.rc
-    st_ui/SimpleTouchAgent.manifest
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/agent.rc"
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/app.manifest"
 )
 target_link_libraries(st_agent_ui PRIVATE st_addon_host st_favicon st_host st_platform st_domain st_transport Qt6::Widgets Qt6::Gui Qt6::Core Qt6::Network Qt6::Svg user32 psapi)
 target_compile_features(st_agent_ui PRIVATE cxx_std_20)
@@ -610,6 +637,13 @@ endif()
 enable_testing()
 add_test(NAME protocol_tests COMMAND st_tests)
 set_tests_properties(protocol_tests PROPERTIES LABELS "unit;protocol")
+
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+    add_test(NAME layer_guard
+        COMMAND ${Python3_EXECUTABLE} "${CMAKE_CURRENT_SOURCE_DIR}/tools/check_layers.py" --strict)
+    set_tests_properties(layer_guard PROPERTIES LABELS "unit;architecture")
+endif()
 
 # CTest runs without the developer's PATH: prepend the Qt DLL directory explicitly.
 get_target_property(_qt_core_location Qt6::Core IMPORTED_LOCATION_RELEASE)
