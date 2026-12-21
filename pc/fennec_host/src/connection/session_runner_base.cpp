@@ -13,7 +13,7 @@ namespace fennec::host {
 
 SessionRunnerBase::SessionRunnerBase(
     fennec::domain::CoreExecutor& core, fennec::domain::InjectWorker& injection,
-    const fennec::domain::HotkeyMap& hotkeys, fennec::domain::IClipboardPort* clipboard,
+    const fennec::domain::HotkeyMap& hotkeys,
     fennec::domain::IClipboardTableLink* clipboard_tables,
     const fennec::domain::IGamepad* gamepad, fennec::domain::ITaskbarPort* taskbar,
     fennec::domain::IAudioStreamPort* audio, fennec::domain::IMicStreamPort* mic,
@@ -23,7 +23,6 @@ SessionRunnerBase::SessionRunnerBase(
       core_(core),
       injection_(injection),
       hotkeys_(hotkeys),
-      clipboard_(clipboard),
       clipboard_tables_(clipboard_tables),
       gamepad_(gamepad),
       taskbar_(taskbar),
@@ -44,15 +43,13 @@ bool SessionRunnerBase::startSession(fennec::transport::IFrameSink& sink,
     writer_->start(sink);
     sender_ = std::make_unique<FrameWriterSender>(*writer_);
     session_ = std::make_unique<fennec::domain::Session>(
-        core_, *sender_, injection_, &hotkeys_, clipboard_, gamepad_, taskbar_, audio_,
+        core_, *sender_, injection_, &hotkeys_, gamepad_, taskbar_, audio_,
         mic_, folder_host_, messages_, tile_host_);
     session_->setClipboardTableLink(clipboard_tables_);
     session_->setPeerIdentity(peer_key, peer_name);
     move_scale_ = std::clamp(move_scale, 0.1, 3.0);
     session_->setMoveScale(move_scale_);
     session_->setHeartbeat(heartbeat);
-    session_->setClipboardSettings(clipboard_text_enabled_, clipboard_push_on_connect_,
-                                   clipboard_image_enabled_, clipboard_image_max_kb_);
     session_->setFileSaveDirectory(file_save_dir_);
     chat_ready_.store(false);
     const std::uint64_t generation = generation_.load();
@@ -100,28 +97,11 @@ void SessionRunnerBase::postFrame(fennec::protocol::ParsedFrame frame) {
     });
 }
 
-void SessionRunnerBase::setClipboardSettings(bool text_enabled, bool push_on_connect,
-                                             bool image_enabled, int image_max_kb) {
-    clipboard_text_enabled_ = text_enabled;
-    clipboard_push_on_connect_ = push_on_connect;
-    clipboard_image_enabled_ = image_enabled;
-    clipboard_image_max_kb_ = image_max_kb;
-    postSession([text_enabled, push_on_connect, image_enabled, image_max_kb](
-                    fennec::domain::Session& session) {
-        session.setClipboardSettings(text_enabled, push_on_connect, image_enabled,
-                                     image_max_kb);
-    });
-}
-
 void SessionRunnerBase::setFileSaveDirectory(const QString& directory) {
     file_save_dir_ = directory;
     postSession([directory](fennec::domain::Session& session) {
         session.setFileSaveDirectory(directory);
     });
-}
-
-void SessionRunnerBase::pushClipboardNow() {
-    postSession([](fennec::domain::Session& session) { session.pushClipboardNow(); });
 }
 
 void SessionRunnerBase::sendFile(const QString& path) {

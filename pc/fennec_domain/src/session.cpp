@@ -37,14 +37,13 @@ constexpr std::chrono::milliseconds kControlRetryDelay{20};
 }  // namespace
 
 Session::Session(CoreExecutor& core, IMessageSender& sender,
-                 InjectWorker& injector, const HotkeyMap* hotkeys, IClipboardPort* clipboard,
+                 InjectWorker& injector, const HotkeyMap* hotkeys,
                  const IGamepad* gamepad, ITaskbarPort* taskbar, IAudioStreamPort* audio,
                  IMicStreamPort* mic, FolderHost folder_host,
                  MessageRepository* message_repository, TileHost tile_host, QObject* parent)
     : QObject(parent),
       core_(core),
       sender_(sender) {
-    static_cast<void>(clipboard);
     input_session_ = std::make_unique<InputSession>(injector, hotkeys, gamepad);
     audio_session_ = std::make_unique<AudioSession>(
         core_, sender_, audio, mic,
@@ -231,20 +230,6 @@ void Session::handleAttachmentEvent(const AttachmentEvent& event) {
 
 void Session::setFileSaveDirectory(const QString& directory) {
     file_save_dir_ = directory.trimmed();
-}
-
-void Session::setClipboardSettings(bool text_enabled, bool push_on_connect,
-                                   bool image_enabled, int image_max_kb) {
-    // Clipboard settings are enforced by the host-lifetime ClipboardController; this
-    // per-link Session only carries protocol frames.
-    Q_UNUSED(text_enabled);
-    Q_UNUSED(push_on_connect);
-    Q_UNUSED(image_enabled);
-    Q_UNUSED(image_max_kb);
-}
-
-void Session::pushClipboardNow() {
-    // v3 captures changes from the platform clipboard callbacks.
 }
 
 void Session::notifyFolderRootsChanged() {

@@ -31,7 +31,6 @@ bool wait_writer_idle(fennec::transport::FrameWriter* writer, int timeout_ms) {
 
 LinkRunner::LinkRunner(fennec::domain::CoreExecutor& core, fennec::domain::InjectWorker& injection,
                        const fennec::domain::HotkeyMap& hotkeys,
-                       fennec::domain::IClipboardPort* clipboard,
                        fennec::domain::IClipboardTableLink* clipboard_tables,
                        const fennec::domain::IGamepad* gamepad,
                        fennec::domain::ITaskbarPort* taskbar,
@@ -40,7 +39,7 @@ LinkRunner::LinkRunner(fennec::domain::CoreExecutor& core, fennec::domain::Injec
                        fennec::domain::FolderHost folder_host,
                        fennec::domain::MessageRepository* messages,
                        fennec::domain::TileHost tile_host, QObject* parent)
-    : SessionRunnerBase(core, injection, hotkeys, clipboard, clipboard_tables, gamepad,
+    : SessionRunnerBase(core, injection, hotkeys, clipboard_tables, gamepad,
                        taskbar, audio, mic, std::move(folder_host), messages,
                        std::move(tile_host), parent) {
     retry_timer_.setSingleShot(true);

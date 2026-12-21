@@ -14,14 +14,11 @@ TEST_CASE("clipboard controller: snapshot, settings, history and push routing") 
     fennec::test::FakeClipboardPort port;
     fennec::domain::AgentSettings settings;
     int saves = 0;
-    int applies = 0;
-    int pushes = 0;
     fennec::host::ClipboardController controller(
         &port, settings, [&saves]() {
             ++saves;
             return true;
-        },
-        [&applies]() { ++applies; });
+        });
 
     QString snapshot_text;
     QString snapshot_image;
@@ -47,7 +44,6 @@ TEST_CASE("clipboard controller: snapshot, settings, history and push routing") 
     CHECK(!settings.clipboard_image_enabled);
     CHECK(settings.clipboard_image_max_kb == 512);  // clamped to protocol minimum
     CHECK(saves == 4);
-    CHECK(applies == 4);
 
     controller.pushStarted(QStringLiteral("文本"), 2048);
     CHECK(controller.records().size() == 1);
@@ -59,10 +55,6 @@ TEST_CASE("clipboard controller: snapshot, settings, history and push routing") 
     controller.pasteApplied(7, 1, 0);
     CHECK(controller.records().size() == 2);
     CHECK(controller.records().front().state == QStringLiteral("已粘贴"));
-
-    controller.setPushNowHandler([&pushes]() { ++pushes; });
-    controller.pushNow();
-    CHECK(pushes == 1);
 }
 
 TEST_CASE("clipboard controller: image limit, thumbnails and v3 operation records") {
@@ -70,8 +62,7 @@ TEST_CASE("clipboard controller: image limit, thumbnails and v3 operation record
     fennec::domain::AgentSettings settings;
     settings.clipboard_image_enabled = true;
     settings.clipboard_image_max_kb = 512;
-    fennec::host::ClipboardController controller(&port, settings, []() { return true; },
-                                             []() {});
+    fennec::host::ClipboardController controller(&port, settings, []() { return true; });
 
     // Over the configured capture limit: the entry is skipped and recorded.
     const QByteArray oversized(600 * 1024, 'x');

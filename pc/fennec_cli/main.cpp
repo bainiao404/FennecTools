@@ -49,7 +49,6 @@
 #include "fennec/platform/input_probe.h"
 #include "fennec/platform/taskbar_probe.h"
 #include "fennec/platform/windows_clipboard.h"
-#include "fennec/platform/windows_clipboard_port.h"
 #include "fennec/platform/vigem_gamepad.h"
 #include "fennec/platform/windows_input_injector.h"
 #include "fennec/protocol/codec.h"
@@ -604,16 +603,7 @@ int run_session(const QString& device_name, const QString& address_text, int sec
     fennec::domain::InjectWorker injection(*injector, gamepad.get());
     injection.start();
 
-    auto clipboard_port = fennec::platform::create_windows_clipboard_port();
-    clipboard_port->setReadyCallback([](bool ok, std::string error) {
-        if (!ok) {
-            std::fprintf(stderr, "session: clipboard unavailable: %s\n", error.c_str());
-        }
-    });
-    clipboard_port->start();
-
-    fennec::host::LinkRunner runner(core, injection, hotkeys, clipboard_port.get(), nullptr,
-                                gamepad.get());
+    fennec::host::LinkRunner runner(core, injection, hotkeys, nullptr, gamepad.get());
     fennec::host::LinkConfig config;
     config.device_name = device_name;
     config.address = address_text;
@@ -630,7 +620,6 @@ int run_session(const QString& device_name, const QString& address_text, int sec
         runner.stop();
         core.stop();
         injection.stop();
-        clipboard_port->stop();
 
         print_writer_stats(runner.stats().writer_stats);
         const auto inject_stats = injection.stats();

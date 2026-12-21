@@ -40,20 +40,15 @@ class ClipboardController : public QObject, public fennec::domain::IClipboardTab
 
 public:
     using SaveSettingsFn = std::function<bool()>;
-    using ApplySettingsFn = std::function<void()>;
-    using PushNowFn = std::function<void()>;
     using ResultFn = std::function<void(std::uint8_t result)>;
 
     ClipboardController(fennec::domain::IClipboardPort* port,
                         fennec::domain::AgentSettings& settings,
                         SaveSettingsFn save_settings,
-                        ApplySettingsFn apply_settings,
                         QString tables_root = {},
                         QObject* parent = nullptr);
     ~ClipboardController() override;
 
-    // Set by AppController after the link runners exist; invoked by pushNow().
-    void setPushNowHandler(PushNowFn handler);
     void setInjectWorker(fennec::domain::InjectWorker* injector);
 
     [[nodiscard]] bool portReady() const { return ready_; }
@@ -148,8 +143,6 @@ private:
     fennec::domain::IClipboardPort* port_ = nullptr;
     fennec::domain::AgentSettings& settings_;
     SaveSettingsFn save_settings_;
-    ApplySettingsFn apply_settings_;
-    PushNowFn push_now_;
     fennec::domain::InjectWorker* injector_ = nullptr;
     bool ready_ = false;
     bool initial_capture_pending_ = true;

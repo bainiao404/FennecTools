@@ -407,14 +407,13 @@ TEST_CASE("lan session runner: auth-only connection that closes does not crash")
 
     fennec::test::RecordingInjector injector;
     fennec::test::FakeGamepad gamepad;
-    fennec::test::FakeClipboardPort clipboard;
     fennec::domain::InjectWorker worker(injector, &gamepad);
     fennec::domain::CoreExecutor core;
     core.start();
     worker.start();
     fennec::domain::HotkeyMap hotkeys = fennec::domain::HotkeyMap::loadOrCreate(QString());
     {
-        fennec::host::LanSessionRunner runner(core, worker, hotkeys, &clipboard, nullptr, &gamepad);
+        fennec::host::LanSessionRunner runner(core, worker, hotkeys, nullptr, &gamepad);
         std::atomic<int> closed{0};
         QObject::connect(&runner, &fennec::host::LanSessionRunner::closed,
                          [&](const QString&) { closed.fetch_add(1); });
@@ -459,14 +458,13 @@ TEST_CASE("lan session runner: handshake, input and close over TCP") {
 
     fennec::test::RecordingInjector injector;
     fennec::test::FakeGamepad gamepad;
-    fennec::test::FakeClipboardPort clipboard;
     fennec::domain::InjectWorker worker(injector, &gamepad);
     fennec::domain::CoreExecutor core;
     core.start();
     worker.start();
     fennec::domain::HotkeyMap hotkeys = fennec::domain::HotkeyMap::loadOrCreate(QString());
     {
-        fennec::host::LanSessionRunner runner(core, worker, hotkeys, &clipboard, nullptr, &gamepad);
+        fennec::host::LanSessionRunner runner(core, worker, hotkeys, nullptr, &gamepad);
         std::atomic<int> handshakes{0};
         std::atomic<int> closed{0};
         QString close_reason;

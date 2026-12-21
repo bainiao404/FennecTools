@@ -29,10 +29,6 @@ ConnectionController::ConnectionController(ConnectionControllerDeps deps, QObjec
 
     if (deps_.make_link_runner) runner_ = deps_.make_link_runner();
     if (runner_ != nullptr) {
-        runner_->setClipboardSettings(settings_.clipboard_text_enabled,
-                                      settings_.clipboard_push_on_connect,
-                                      settings_.clipboard_image_enabled,
-                                      settings_.clipboard_image_max_kb);
         runner_->setFileSaveDirectory(settings_.file_save_directory);
         connect(runner_.get(), &LinkRunner::stateChanged, this, [this](const QString& status) {
             state_text_ = status;
@@ -182,14 +178,6 @@ void ConnectionController::setMoveScale(double scale) {
     if (runner_ != nullptr) runner_->setMoveScale(scale);
 }
 
-void ConnectionController::pushClipboardNow() {
-    if (lan_runner_ != nullptr && lan_runner_->isActive()) {
-        lan_runner_->pushClipboardNow();
-    } else if (runner_ != nullptr) {
-        runner_->pushClipboardNow();
-    }
-}
-
 void ConnectionController::setFileSaveDirectory(const QString& directory) {
     if (runner_ != nullptr) runner_->setFileSaveDirectory(directory);
     if (lan_runner_ != nullptr) lan_runner_->setFileSaveDirectory(directory);
@@ -239,18 +227,6 @@ bool ConnectionController::sendChatAttachment(const QString& peer_key, const QSt
     }
     if (error != nullptr) *error = QStringLiteral("该会话当前未连接");
     return false;
-}
-
-void ConnectionController::applyClipboardSettings() {
-    const auto apply = [this](auto* runner) {
-        if (runner == nullptr) return;
-        runner->setClipboardSettings(settings_.clipboard_text_enabled,
-                                     settings_.clipboard_push_on_connect,
-                                     settings_.clipboard_image_enabled,
-                                     settings_.clipboard_image_max_kb);
-    };
-    apply(runner_.get());
-    apply(lan_runner_.get());
 }
 
 void ConnectionController::notifyFolderRootsChanged() {
@@ -515,10 +491,6 @@ void ConnectionController::onLanAuthenticated(fennec::transport::TcpTransport* t
         qWarning() << "[lan] LAN runner factory returned null";
         return;
     }
-    runner->setClipboardSettings(settings_.clipboard_text_enabled,
-                                 settings_.clipboard_push_on_connect,
-                                 settings_.clipboard_image_enabled,
-                                 settings_.clipboard_image_max_kb);
     runner->setFileSaveDirectory(settings_.file_save_directory);
     LanSessionRunner* raw = runner.get();
     connect(raw, &LanSessionRunner::fileTransferProgress, this,

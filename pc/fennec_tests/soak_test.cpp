@@ -66,12 +66,11 @@ TEST_CASE("soak: optional session endurance run") {
     fennec::domain::InjectWorker worker(injector, &gamepad);
     fennec::domain::CoreExecutor core;
     const auto hotkeys = fennec::domain::HotkeyMap::loadOrCreate(QString());
-    fennec::test::FakeClipboardPort clipboard;
     fennec::test::FakeTaskbarPort taskbar;
     fennec::test::FakeAudioStreamPort audio;
     fennec::test::FakeMicStreamPort mic;
     audio.setAvailable(true);
-    fennec::domain::Session session(core, sender, worker, &hotkeys, &clipboard, &gamepad,
+    fennec::domain::Session session(core, sender, worker, &hotkeys, &gamepad,
                                 &taskbar, &audio, &mic);
     writer.start(sink);
     worker.start();

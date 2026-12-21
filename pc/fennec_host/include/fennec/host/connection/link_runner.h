@@ -43,7 +43,7 @@ class LinkRunner : public SessionRunnerBase {
 
 public:
     LinkRunner(fennec::domain::CoreExecutor& core, fennec::domain::InjectWorker& injection,
-               const fennec::domain::HotkeyMap& hotkeys, fennec::domain::IClipboardPort* clipboard,
+               const fennec::domain::HotkeyMap& hotkeys,
                fennec::domain::IClipboardTableLink* clipboard_tables,
                const fennec::domain::IGamepad* gamepad,
                fennec::domain::ITaskbarPort* taskbar = nullptr,

@@ -31,7 +31,6 @@
 #include "fennec/domain/messages/chat_session_bridge.h"
 #include "fennec/domain/messages/message_repository.h"
 #include "fennec/domain/messages/message_service.h"
-#include "fennec/domain/ports/i_clipboard_port.h"
 #include "fennec/domain/ports/i_clipboard_table_link.h"
 #include "fennec/domain/ports/i_audio_stream_port.h"
 #include "fennec/domain/ports/i_message_sender.h"
@@ -49,7 +48,7 @@ class Session : public QObject {
 
 public:
     Session(CoreExecutor& core, IMessageSender& sender, InjectWorker& injector,
-            const HotkeyMap* hotkeys = nullptr, IClipboardPort* clipboard = nullptr,
+            const HotkeyMap* hotkeys = nullptr,
             const IGamepad* gamepad = nullptr, ITaskbarPort* taskbar = nullptr,
             IAudioStreamPort* audio = nullptr, IMicStreamPort* mic = nullptr,
             FolderHost folder_host = {}, MessageRepository* message_repository = nullptr,
@@ -71,10 +70,6 @@ public:
     bool sendChatText(const QString& text, QString* error = nullptr);
     void cancelFileTransfer();
     void setFileSaveDirectory(const QString& directory);
-    void setClipboardSettings(bool text_enabled, bool push_on_connect, bool image_enabled,
-                              int image_max_kb);
-    // Core thread: force-push the current PC clipboard (reads text first, then image).
-    void pushClipboardNow();
     // Core thread: shared-folder settings changed; resend FOLDER_SYNC when connected.
     void notifyFolderRootsChanged();
     // Core thread: a watched root changed on disk; forwards the path to the sync session.

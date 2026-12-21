@@ -104,14 +104,12 @@ public:
 
     // ---- Active-link commands (delegated by AppController) ----
     void setMoveScale(double scale);
-    void pushClipboardNow();
     void setFileSaveDirectory(const QString& directory);
     void sendFile(const QString& path);
     void cancelFileTransfer();
     bool sendChatText(const QString& peer_key, const QString& text, QString* error);
     bool sendChatAttachment(const QString& peer_key, const QString& path,
                             const QString& caption, QString* error);
-    void applyClipboardSettings();
     void notifyFolderRootsChanged();
     void notifyFolderRootsChanged(const QString& changed_path);
     void notifyTilesChanged();

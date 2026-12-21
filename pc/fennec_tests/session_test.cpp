@@ -65,7 +65,6 @@ public:
     fennec::domain::InjectWorker worker;
     fennec::domain::CoreExecutor core;
     fennec::domain::HotkeyMap hotkeys;
-    FakeClipboardPort clipboard;
     FakeTaskbarPort taskbar;
     FakeAudioStreamPort audio;
     FakeMicStreamPort mic;
@@ -81,9 +80,8 @@ public:
           worker(injector, &gamepad),
           core(),
           hotkeys(fennec::domain::HotkeyMap::loadOrCreate(QString())),
-          clipboard(),
           taskbar(),
-          session(core, sender, worker, &hotkeys, &clipboard, &gamepad, &taskbar, &audio,
+          session(core, sender, worker, &hotkeys, &gamepad, &taskbar, &audio,
                     &mic) {
         audio.setAvailable(false);
         mic.setAvailable(false);

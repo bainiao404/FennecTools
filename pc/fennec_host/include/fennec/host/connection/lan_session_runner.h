@@ -27,7 +27,6 @@ class LanSessionRunner : public SessionRunnerBase {
 public:
     LanSessionRunner(fennec::domain::CoreExecutor& core, fennec::domain::InjectWorker& injection,
                      const fennec::domain::HotkeyMap& hotkeys,
-                     fennec::domain::IClipboardPort* clipboard,
                      fennec::domain::IClipboardTableLink* clipboard_tables,
                      const fennec::domain::IGamepad* gamepad,
                      fennec::domain::ITaskbarPort* taskbar = nullptr,

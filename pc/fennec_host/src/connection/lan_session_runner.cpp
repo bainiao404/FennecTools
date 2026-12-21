@@ -44,7 +44,6 @@ bool wait_writer_idle(fennec::transport::FrameWriter* writer, int timeout_ms) {
 LanSessionRunner::LanSessionRunner(fennec::domain::CoreExecutor& core,
                                    fennec::domain::InjectWorker& injection,
                                    const fennec::domain::HotkeyMap& hotkeys,
-                                   fennec::domain::IClipboardPort* clipboard,
                                    fennec::domain::IClipboardTableLink* clipboard_tables,
                                    const fennec::domain::IGamepad* gamepad,
                                    fennec::domain::ITaskbarPort* taskbar,
@@ -56,7 +55,7 @@ LanSessionRunner::LanSessionRunner(fennec::domain::CoreExecutor& core,
                                    fennec::domain::MessageRepository* messages,
                                    fennec::domain::TileHost tile_host,
                                    QObject* parent)
-    : SessionRunnerBase(core, injection, hotkeys, clipboard, clipboard_tables, gamepad,
+    : SessionRunnerBase(core, injection, hotkeys, clipboard_tables, gamepad,
                        taskbar, audio, mic, std::move(folder_host), messages,
                        std::move(tile_host), parent),
       dispose_transport_(std::move(dispose_transport)) {}

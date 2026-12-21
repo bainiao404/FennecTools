@@ -16,7 +16,6 @@
 #include "fennec/domain/folders/folder_session.h"
 #include "fennec/domain/inject_worker.h"
 #include "fennec/domain/ports/i_audio_stream_port.h"
-#include "fennec/domain/ports/i_clipboard_port.h"
 #include "fennec/domain/ports/i_clipboard_table_link.h"
 #include "fennec/domain/ports/i_gamepad.h"
 #include "fennec/domain/ports/i_mic_stream_port.h"
@@ -45,7 +44,6 @@ public:
     SessionRunnerBase(fennec::domain::CoreExecutor& core,
                       fennec::domain::InjectWorker& injection,
                       const fennec::domain::HotkeyMap& hotkeys,
-                      fennec::domain::IClipboardPort* clipboard,
                       fennec::domain::IClipboardTableLink* clipboard_tables,
                       const fennec::domain::IGamepad* gamepad,
                       fennec::domain::ITaskbarPort* taskbar,
@@ -61,10 +59,7 @@ public:
     SessionRunnerBase& operator=(const SessionRunnerBase&) = delete;
 
     // UI commands (host thread): stored and applied to the current session.
-    void setClipboardSettings(bool text_enabled, bool push_on_connect, bool image_enabled,
-                              int image_max_kb);
     void setFileSaveDirectory(const QString& directory);
-    void pushClipboardNow();
     void sendFile(const QString& path);
     bool sendChatText(const QString& text, QString* error = nullptr);
     bool sendChatAttachment(const QString& path, const QString& caption,
@@ -101,7 +96,6 @@ protected:
     fennec::domain::CoreExecutor& core_;
     fennec::domain::InjectWorker& injection_;
     const fennec::domain::HotkeyMap& hotkeys_;
-    fennec::domain::IClipboardPort* clipboard_;
     fennec::domain::IClipboardTableLink* clipboard_tables_;
     const fennec::domain::IGamepad* gamepad_;
     fennec::domain::ITaskbarPort* taskbar_;
@@ -117,10 +111,6 @@ protected:
     std::atomic<std::uint64_t> generation_{0};
     std::atomic<bool> chat_ready_{false};
 
-    bool clipboard_text_enabled_ = true;
-    bool clipboard_push_on_connect_ = true;
-    bool clipboard_image_enabled_ = true;
-    int clipboard_image_max_kb_ = 2048;
     QString file_save_dir_;
     double move_scale_ = 1.0;
 };

@@ -128,12 +128,8 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     clipboard_controller_ = std::make_unique<ClipboardController>(
         clipboard_.get(), settings_,
         [this]() { return saveSettings(); },
-        [this]() { applyClipboardSettingsToRunners(); },
         QDir(config_dir_).filePath(QStringLiteral("clipboard-tables")));
     clipboard_controller_->setInjectWorker(injection_.get());
-    clipboard_controller_->setPushNowHandler([this]() {
-        if (connection_controller_ != nullptr) connection_controller_->pushClipboardNow();
-    });
     connect(clipboard_controller_.get(), &ClipboardController::readyChanged, this,
             [this](bool ok, const QString& error) { emit clipboardReady(ok, error); });
     clipboard_->start();
@@ -255,7 +251,7 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     ConnectionControllerDeps connection_deps{settings_};
     connection_deps.save_settings = [this]() { return saveSettings(); };
     connection_deps.make_link_runner = [this]() {
-        return std::make_unique<LinkRunner>(*core_, *injection_, hotkeys_, clipboard_.get(),
+        return std::make_unique<LinkRunner>(*core_, *injection_, hotkeys_,
                                             clipboard_controller_.get(), gamepad_.get(),
                                             taskbar_.get(), audio_.get(), mic_.get(), folder_host_,
                                             message_repository_.get(), tile_controller_->makeHost());
@@ -263,7 +259,7 @@ AppController::AppController(const QString& config_dir_arg, QObject* parent)
     connection_deps.make_lan_runner =
         [this](std::function<void(fennec::transport::TcpTransport*)> dispose_transport) {
             return std::make_unique<LanSessionRunner>(
-                *core_, *injection_, hotkeys_, clipboard_.get(), clipboard_controller_.get(),
+                *core_, *injection_, hotkeys_, clipboard_controller_.get(),
                 gamepad_.get(), taskbar_.get(), audio_.get(), mic_.get(), folder_host_,
                 std::move(dispose_transport), message_repository_.get(),
                 tile_controller_->makeHost());
@@ -338,10 +334,6 @@ bool AppController::sendChatAttachment(const QString& peer_key, const QString& p
         return false;
     }
     return connection_controller_->sendChatAttachment(peer_key, path, caption, error);
-}
-
-void AppController::applyClipboardSettingsToRunners() {
-    if (connection_controller_ != nullptr) connection_controller_->applyClipboardSettings();
 }
 
 void AppController::openConfigFolder() {

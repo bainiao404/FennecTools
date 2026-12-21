@@ -114,7 +114,6 @@ private:
     void notifyFolderRootsChanged();
     void notifyFolderRootsChanged(const QString& changed_path);
     void updateFolderWatchers();
-    void applyClipboardSettingsToRunners();
     bool saveSettings();
 
     QString config_dir_;

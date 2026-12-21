@@ -52,14 +52,12 @@ std::string toString(const QByteArray& value) {
 
 ClipboardController::ClipboardController(fennec::domain::IClipboardPort* port,
                                          fennec::domain::AgentSettings& settings,
-                                         SaveSettingsFn save_settings,
-                                         ApplySettingsFn apply_settings, QString tables_root,
+                                         SaveSettingsFn save_settings, QString tables_root,
                                          QObject* parent)
     : QObject(parent),
       port_(port),
       settings_(settings),
       save_settings_(std::move(save_settings)),
-      apply_settings_(std::move(apply_settings)),
       table_store_(std::move(tables_root)) {
     QString load_error;
     if (!table_store_.load(&load_error) && !load_error.isEmpty()) {
@@ -88,10 +86,6 @@ ClipboardController::ClipboardController(fennec::domain::IClipboardPort* port,
 
 ClipboardController::~ClipboardController() = default;
 
-void ClipboardController::setPushNowHandler(PushNowFn handler) {
-    push_now_ = std::move(handler);
-}
-
 void ClipboardController::setInjectWorker(fennec::domain::InjectWorker* injector) {
     injector_ = injector;
 }
@@ -118,7 +112,6 @@ void ClipboardController::setImageMaxKb(int kb) {
 
 void ClipboardController::persist() {
     if (save_settings_) save_settings_();
-    if (apply_settings_) apply_settings_();
 }
 
 void ClipboardController::setReady(bool ok, const QString& error) {
@@ -167,7 +160,6 @@ void ClipboardController::requestSnapshot() {
 }
 
 void ClipboardController::pushNow() {
-    if (push_now_) push_now_();
     requestSnapshot();
 }
 
