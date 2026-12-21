@@ -12,6 +12,8 @@ add_library(fennec_platform STATIC
     src/audio_route.cpp
     include/fennec/platform/audio_route.h
     src/audio_decode.cpp
+    src/audio_encoder.cpp
+    src/audio_encoder.h
     src/audio_capture.cpp
     include/fennec/platform/audio_capture.h
     src/audio_mic.cpp
