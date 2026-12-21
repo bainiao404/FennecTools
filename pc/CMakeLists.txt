@@ -134,7 +134,6 @@ add_library(fennec_domain STATIC
     fennec_domain/src/screen_time/screen_time_tracker.cpp
     fennec_domain/src/screen_time/screen_time_limit_evaluator.cpp
     fennec_domain/src/screen_time/screen_time_break_evaluator.cpp
-    fennec_domain/src/clipboard/clipboard_session.cpp
     fennec_domain/src/audio/audio_session.cpp
     fennec_domain/src/input/input_session.cpp
     fennec_domain/src/taskbar/taskbar_session.cpp
@@ -144,7 +143,6 @@ add_library(fennec_domain STATIC
     fennec_domain/include/fennec/domain/screen_time/screen_time_break_evaluator.h
     fennec_domain/include/fennec/domain/session.h
     fennec_domain/include/fennec/domain/frame_router.h
-    fennec_domain/include/fennec/domain/clipboard/clipboard_session.h
     fennec_domain/include/fennec/domain/audio/audio_session.h
     fennec_domain/include/fennec/domain/input/input_session.h
     fennec_domain/include/fennec/domain/taskbar/taskbar_session.h
