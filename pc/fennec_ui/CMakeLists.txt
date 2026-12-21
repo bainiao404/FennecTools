@@ -23,6 +23,9 @@ add_executable(fennec_agent_ui
     pages/connection/connection_page.cpp
     pages/connection/connection_page.h
     pages/tile_editor/tile_editor_page.cpp
+    pages/tile_editor/tile_editor_page_state.cpp
+    pages/tile_editor/tile_editor_page_actions.cpp
+    pages/tile_editor/tile_editor_common.h
     pages/tile_editor/tile_editor_page.h
     pages/screen_time/screen_time_page.cpp
     pages/screen_time/screen_time_page.h
