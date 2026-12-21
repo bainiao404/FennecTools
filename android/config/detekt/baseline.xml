@@ -15,16 +15,14 @@
     <ID>CyclomaticComplexMethod:AttachmentTransferService.kt$AttachmentTransferService$private fun runSend(request: AttachmentRequest)</ID>
     <ID>CyclomaticComplexMethod:AudioStreamController.kt$AudioStreamController$private fun playbackLoop(cfgSampleRate: Int, cfgChannels: Int)</ID>
     <ID>CyclomaticComplexMethod:ChatController.kt$ChatController$private fun onAttachmentEvent(event: AttachmentEvent)</ID>
-    <ID>CyclomaticComplexMethod:ClipboardLegacyHistory.kt$ClipboardLegacyHistory$fun load(context: Context): List&lt;Entry&gt;</ID>
     <ID>CyclomaticComplexMethod:ClipboardScreen.kt$@Composable fun ClipboardScreen( ui: ClipboardUiState, onCopyText: (ClipboardItem) -&gt; Unit, onSaveImage: (ClipboardItem) -&gt; Unit, onDelete: (ClipboardItem) -&gt; Unit, onClearAll: () -&gt; Unit, onPasteToPc: (ClipboardItem) -&gt; Unit = {}, onCancelPaste: () -&gt; Unit = {}, onSelectTable: (Int) -&gt; Unit = {}, onPin: (ClipboardItem) -&gt; Unit = {}, onResync: () -&gt; Unit = {}, )</ID>
     <ID>CyclomaticComplexMethod:ClipboardTableStore.kt$ClipboardTableStore$fun applyMirrorDelta( table: Int, revision: Long, action: Int, id: Long, meta: Entry?, needSnapshot: ((Boolean) -&gt; Unit)? = null, ): Boolean</ID>
+    <ID>CyclomaticComplexMethod:ConversationFiles.kt$@Composable private fun FileHistoryRow( message: ChatMessage, progress: Int?, onOpen: () -&gt; Unit, onRetry: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:CustomKeyEditor.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun HotkeyEditorDialog( initial: CustomHotkey?, onDismiss: () -&gt; Unit, onSave: (label: String, steps: List&lt;HotkeyStep&gt;) -&gt; Unit, onDelete: (() -&gt; Unit)? = null, )</ID>
     <ID>CyclomaticComplexMethod:FolderBrowserSheet.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable internal fun FolderBrowserSheet( roots: List&lt;FolderRoot&gt;, initialRootId: String?, tapAction: String, port: FolderPort, onDismiss: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:FolderWidget.kt$@Composable private fun FolderInline( widget: Folder, roots: List&lt;FolderRoot&gt;, port: FolderPort, boundRoot: FolderRoot?, )</ID>
     <ID>CyclomaticComplexMethod:FolderWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun FolderWidget( widget: Folder, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, supported: Boolean, roots: List&lt;FolderRoot&gt;, port: FolderPort, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onOpenSheet: (rootId: String) -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:FrameCodec.kt$FrameCodec$fun typeOf(message: FtMessage): Int</ID>
-    <ID>CyclomaticComplexMethod:FrameCodec.kt$FrameCodec$private fun decodePayload(type: Int, p: ByteArray): FtMessage</ID>
-    <ID>CyclomaticComplexMethod:FrameCodec.kt$FrameCodec$private fun encodePayload(m: FtMessage): ByteArray</ID>
     <ID>CyclomaticComplexMethod:InputEvents.kt$Capabilities$fun toMask(): Int</ID>
     <ID>CyclomaticComplexMethod:JoystickWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun JoystickWidget( widget: Joystick, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onHeldKeys: (Set&lt;HeldBinding&gt;) -&gt; Unit, onGamepadAxis: (Int, Int) -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:LanAuth.kt$LanAuth$fun clientHandshake( input: InputStream, output: OutputStream, credentials: LanCredentials, deviceId: ByteArray, deviceName: String, expectedPcId: String? = null, ): LanClientAuthResult</ID>
@@ -32,9 +30,10 @@
     <ID>CyclomaticComplexMethod:LinkInputChannel.kt$LinkInputChannel$private suspend fun dispatch(event: InputEvent)</ID>
     <ID>CyclomaticComplexMethod:MessageService.kt$MessageService$@Synchronized fun acceptTextFrame( peerKey: String, peerName: String, frame: FtMessage.MsgText, nowMs: Long = now(), ): TextIngest</ID>
     <ID>CyclomaticComplexMethod:MessagesPage.kt$@Composable fun MessagesPage( chat: ChatController, model: ChatUiModel, lifecycle: Lifecycle, connected: Boolean, transport: LinkKind?, onOpenAttachment: (String) -&gt; Unit, onCancelNotification: (String) -&gt; Unit, onOpenConnection: () -&gt; Unit, onToast: (Boolean, String) -&gt; Unit, )</ID>
-    <ID>CyclomaticComplexMethod:MessagesScreen.kt$@Composable private fun FileHistoryRow( message: ChatMessage, progress: Int?, onOpen: () -&gt; Unit, onRetry: () -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:MiButton.kt$@Composable fun MiButton( text: String, onClick: () -&gt; Unit, modifier: Modifier = Modifier, kind: MiButtonKind = MiButtonKind.Primary, @DrawableRes iconRes: Int? = null, enabled: Boolean = true, /** 紧凑规格（0.32.0 P5.6 画布顶栏「编辑布局」）：padding 16×8 / 13sp / 15dp 图标。 */ compact: Boolean = false, )</ID>
     <ID>CyclomaticComplexMethod:MicStreamController.kt$MicStreamController$@SuppressLint("MissingPermission") // 已在本方法内 checkSelfPermission(RECORD_AUDIO) 校验 private fun streamLoop(myGen: Int)</ID>
+    <ID>CyclomaticComplexMethod:PayloadDispatch.kt$internal fun decodePayload(type: Int, p: ByteArray): FtMessage</ID>
+    <ID>CyclomaticComplexMethod:PayloadDispatch.kt$internal fun encodePayload(m: FtMessage): ByteArray</ID>
     <ID>CyclomaticComplexMethod:SettingsStore.kt$SettingsStore$private fun parseLanPairs(array: JSONArray?): List&lt;LanPair&gt;</ID>
     <ID>CyclomaticComplexMethod:SyncPlanner.kt$SyncPlanner$fun plan( pc: List&lt;SyncInventoryEntry&gt;, phone: List&lt;SyncInventoryEntry&gt;, baseline: List&lt;SyncBaselineEntry&gt; = emptyList(), pcShas: Map&lt;String, String&gt; = emptyMap(), options: SyncPlanOptions = SyncPlanOptions(), ): SyncPlan</ID>
     <ID>CyclomaticComplexMethod:TileBoardWidget.kt$@Composable private fun TileBoardContent(board: TileBoardView, port: TileBoardPort, editing: Boolean)</ID>
@@ -50,32 +49,33 @@
     <ID>LongMethod:AttachmentTransferService.kt$AttachmentTransferService$private fun runSend(request: AttachmentRequest)</ID>
     <ID>LongMethod:AudioStreamController.kt$AudioStreamController$private fun playbackLoop(cfgSampleRate: Int, cfgChannels: Int)</ID>
     <ID>LongMethod:AudioStreamScreen.kt$@Composable private fun MicInputSection( caps: Capabilities, connected: Boolean, ui: MicUiState, hasPermission: Boolean, permissionBlocked: Boolean, onToggle: (Boolean) -&gt; Unit, onRequestPermission: () -&gt; Unit, onOpenSettings: () -&gt; Unit, )</ID>
+    <ID>LongMethod:ChatThread.kt$@Composable private fun ChatHeader( state: MessagesUiState, fileCount: Int, onBack: () -&gt; Unit, onOpenFiles: () -&gt; Unit, )</ID>
+    <ID>LongMethod:ChatThread.kt$@Composable private fun ChatTimeline( state: MessagesUiState, modifier: Modifier, onOpenAttachment: (String) -&gt; Unit, onRetryMessage: (ChatMessage) -&gt; Unit, onCancelTransfer: () -&gt; Unit, )</ID>
+    <ID>LongMethod:ChatThread.kt$@Composable private fun Composer( canSend: Boolean, peerKey: String?, onSendText: (String) -&gt; Unit, onAddAttachment: () -&gt; Unit, )</ID>
     <ID>LongMethod:ClipboardScreen.kt$@Composable fun ClipboardScreen( ui: ClipboardUiState, onCopyText: (ClipboardItem) -&gt; Unit, onSaveImage: (ClipboardItem) -&gt; Unit, onDelete: (ClipboardItem) -&gt; Unit, onClearAll: () -&gt; Unit, onPasteToPc: (ClipboardItem) -&gt; Unit = {}, onCancelPaste: () -&gt; Unit = {}, onSelectTable: (Int) -&gt; Unit = {}, onPin: (ClipboardItem) -&gt; Unit = {}, onResync: () -&gt; Unit = {}, )</ID>
     <ID>LongMethod:ClipboardScreen.kt$@OptIn(ExperimentalFoundationApi::class) @Composable private fun ClipboardItemRow( item: ClipboardItem, latest: Boolean, onPaste: () -&gt; Unit, onCopyText: () -&gt; Unit, onSaveImage: () -&gt; Unit, onPin: () -&gt; Unit, onDelete: () -&gt; Unit, )</ID>
     <ID>LongMethod:ClipboardWidget.kt$@Composable private fun ClipboardHeader( count: Int, selectedTable: Int, onSelectTable: (Int) -&gt; Unit, pasting: ClipboardPasteInfo?, onCancelPaste: () -&gt; Unit, )</ID>
     <ID>LongMethod:ClipboardWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable private fun ClipboardEntryRow( entry: ClipboardEntry, latest: Boolean, compact: Boolean, pasteEnabled: Boolean, thumbnail: (ClipboardEntry) -&gt; ImageBitmap?, onPaste: () -&gt; Unit, onCopyText: () -&gt; Unit, onSaveImage: () -&gt; Unit, onDelete: () -&gt; Unit, onPin: () -&gt; Unit, )</ID>
+    <ID>LongMethod:ConversationFiles.kt$@Composable internal fun ConversationFiles( state: MessagesUiState, modifier: Modifier, onOpenAttachment: (String) -&gt; Unit, onRetryMessage: (ChatMessage) -&gt; Unit, )</ID>
+    <ID>LongMethod:ConversationFiles.kt$@Composable private fun FileHistoryRow( message: ChatMessage, progress: Int?, onOpen: () -&gt; Unit, onRetry: () -&gt; Unit, )</ID>
+    <ID>LongMethod:ConversationList.kt$@Composable internal fun ConversationList( state: MessagesUiState, onSelectPeer: (ConversationItem) -&gt; Unit, onReconnect: () -&gt; Unit, )</ID>
+    <ID>LongMethod:ConversationList.kt$@Composable private fun ConversationRow( conversation: ConversationItem, connected: Boolean, onClick: () -&gt; Unit, )</ID>
     <ID>LongMethod:CustomKeyEditor.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun HotkeyEditorDialog( initial: CustomHotkey?, onDismiss: () -&gt; Unit, onSave: (label: String, steps: List&lt;HotkeyStep&gt;) -&gt; Unit, onDelete: (() -&gt; Unit)? = null, )</ID>
     <ID>LongMethod:FolderBrowserSheet.kt$@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class) @Composable internal fun FolderBrowserSheet( roots: List&lt;FolderRoot&gt;, initialRootId: String?, tapAction: String, port: FolderPort, onDismiss: () -&gt; Unit, )</ID>
     <ID>LongMethod:FolderPreviewPanel.kt$@Composable internal fun FolderPreviewPanel( preview: FolderPreviewInfo, onBack: () -&gt; Unit, onOpenOnPc: () -&gt; Unit, onDownload: () -&gt; Unit, onRetry: (() -&gt; Unit)? = null, modifier: Modifier = Modifier, )</ID>
     <ID>LongMethod:FolderWidget.kt$@Composable private fun FolderInline( widget: Folder, roots: List&lt;FolderRoot&gt;, port: FolderPort, boundRoot: FolderRoot?, )</ID>
     <ID>LongMethod:FrameCodec.kt$FrameCodec$fun typeOf(message: FtMessage): Int</ID>
-    <ID>LongMethod:FrameCodec.kt$FrameCodec$private fun decodePayload(type: Int, p: ByteArray): FtMessage</ID>
-    <ID>LongMethod:FrameCodec.kt$FrameCodec$private fun encodePayload(m: FtMessage): ByteArray</ID>
     <ID>LongMethod:IconPickPane.kt$@Composable internal fun IconPickPane( initial: String?, icons: List&lt;ResourceItem&gt;, resolveCustom: ((String) -&gt; ImageBitmap?)?, onDelete: (String) -&gt; Unit, onImport: ((Uri) -&gt; String?)?, onApply: (String?) -&gt; Unit, onBack: () -&gt; Unit, )</ID>
+    <ID>LongMethod:JoystickPropertySection.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun JoystickSection( joystick: Joystick, caps: Capabilities, onConfigChange: (JoystickConfig) -&gt; Unit, onEditSlot: (JoystickSlot) -&gt; Unit, )</ID>
     <ID>LongMethod:JoystickWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun JoystickWidget( widget: Joystick, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onHeldKeys: (Set&lt;HeldBinding&gt;) -&gt; Unit, onGamepadAxis: (Int, Int) -&gt; Unit, )</ID>
     <ID>LongMethod:KnobWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun KnobWidget( widget: Knob, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onRotate: (triggers: Int) -&gt; Unit, )</ID>
     <ID>LongMethod:LanAuth.kt$LanAuth$fun clientHandshake( input: InputStream, output: OutputStream, credentials: LanCredentials, deviceId: ByteArray, deviceName: String, expectedPcId: String? = null, ): LanClientAuthResult</ID>
     <ID>LongMethod:LanController.kt$LanController$fun pair(address: String, port: Int, pairingCode: String, onResult: (Boolean, String) -&gt; Unit)</ID>
     <ID>LongMethod:MessageItems.kt$@Composable private fun FileBubble( message: ChatMessage, attachment: AttachmentMeta, progress: Int?, onOpen: () -&gt; Unit, onRetry: () -&gt; Unit, onCancel: () -&gt; Unit, )</ID>
     <ID>LongMethod:MessagesPage.kt$@Composable fun MessagesPage( chat: ChatController, model: ChatUiModel, lifecycle: Lifecycle, connected: Boolean, transport: LinkKind?, onOpenAttachment: (String) -&gt; Unit, onCancelNotification: (String) -&gt; Unit, onOpenConnection: () -&gt; Unit, onToast: (Boolean, String) -&gt; Unit, )</ID>
-    <ID>LongMethod:MessagesScreen.kt$@Composable private fun ChatHeader( state: MessagesUiState, fileCount: Int, onBack: () -&gt; Unit, onOpenFiles: () -&gt; Unit, )</ID>
-    <ID>LongMethod:MessagesScreen.kt$@Composable private fun ChatTimeline( state: MessagesUiState, modifier: Modifier, onOpenAttachment: (String) -&gt; Unit, onRetryMessage: (ChatMessage) -&gt; Unit, onCancelTransfer: () -&gt; Unit, )</ID>
-    <ID>LongMethod:MessagesScreen.kt$@Composable private fun Composer( canSend: Boolean, peerKey: String?, onSendText: (String) -&gt; Unit, onAddAttachment: () -&gt; Unit, )</ID>
-    <ID>LongMethod:MessagesScreen.kt$@Composable private fun ConversationFiles( state: MessagesUiState, modifier: Modifier, onOpenAttachment: (String) -&gt; Unit, onRetryMessage: (ChatMessage) -&gt; Unit, )</ID>
-    <ID>LongMethod:MessagesScreen.kt$@Composable private fun ConversationList( state: MessagesUiState, onSelectPeer: (ConversationItem) -&gt; Unit, onReconnect: () -&gt; Unit, )</ID>
-    <ID>LongMethod:MessagesScreen.kt$@Composable private fun ConversationRow( conversation: ConversationItem, connected: Boolean, onClick: () -&gt; Unit, )</ID>
-    <ID>LongMethod:MessagesScreen.kt$@Composable private fun FileHistoryRow( message: ChatMessage, progress: Int?, onOpen: () -&gt; Unit, onRetry: () -&gt; Unit, )</ID>
     <ID>LongMethod:MicStreamController.kt$MicStreamController$@SuppressLint("MissingPermission") // 已在本方法内 checkSelfPermission(RECORD_AUDIO) 校验 private fun streamLoop(myGen: Int)</ID>
+    <ID>LongMethod:PayloadDispatch.kt$internal fun decodePayload(type: Int, p: ByteArray): FtMessage</ID>
+    <ID>LongMethod:PayloadDispatch.kt$internal fun encodePayload(m: FtMessage): ByteArray</ID>
     <ID>LongMethod:SchemeManagementSheet.kt$@Composable fun SchemeManagementSheet( schemes: List&lt;LayoutScheme&gt;, activeId: Long, editing: Boolean, onSelect: (Long) -&gt; Unit, onRename: (Long, String) -&gt; Unit, onDelete: (Long) -&gt; Unit, onAdd: (name: String, orientation: SchemeOrientation, copyCurrent: Boolean) -&gt; Boolean, onDismiss: () -&gt; Unit, )</ID>
     <ID>LongMethod:SettingsScreen.kt$@Composable fun SettingsScreen(store: SettingsStore)</ID>
     <ID>LongMethod:SettingsStoreTest.kt$SettingsStoreTest$@Test fun v4_malformedFields_areClampedOrDropped()</ID>
@@ -93,10 +93,9 @@
     <ID>LongMethod:VibePickPane.kt$@Composable private fun EditorView( draft: VibeDraft, intensity: Float, supportsAmplitudeControl: Boolean, error: String?, onNameChange: (String) -&gt; Unit, onSegmentsChange: (List&lt;VibeSegment&gt;) -&gt; Unit, onPreview: () -&gt; Unit, onSave: () -&gt; Unit, onBack: () -&gt; Unit, )</ID>
     <ID>LongMethod:WheelWidget.kt$@OptIn(ExperimentalFoundationApi::class) @Composable internal fun WheelWidget( widget: Wheel, canvasW: Float, canvasH: Float, editing: Boolean, selected: Boolean, enabled: Boolean, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, onWheel: (triggers: Int) -&gt; Unit, )</ID>
     <ID>LongMethod:WheelWidget.kt$internal fun DrawScope.drawWheelFace( orientation: String, stepDp: Int, displaySteps: Float, bodyBrush: Brush, tickColor: Color, centerColor: Color, borderColor: Color, edgeTopColor: Color, edgeBottomColor: Color, )</ID>
+    <ID>LongMethod:WidgetConfigSections.kt$@OptIn(ExperimentalLayoutApi::class) @Composable internal fun FolderSection( folder: Folder, roots: List&lt;FolderRoot&gt;, scheme: LayoutScheme, pageIndex: Int, onDraftChange: (LayoutScheme) -&gt; Unit, )</ID>
     <ID>LongMethod:WidgetJson.kt$WorkspaceJson$fun writeWidget(widget: CanvasWidget): JSONObject</ID>
     <ID>LongMethod:WidgetPropertySheet.kt$@Composable internal fun WidgetPropertySheet( widget: CanvasWidget, scheme: LayoutScheme, pageIndex: Int, caps: Capabilities, customHotkeys: List&lt;CustomHotkey&gt;, sound: SoundPort, icon: IconPort, vibe: VibePort, /** PC 共享文件夹快照（0.36.0 文件夹绑定选择；断线/不支持时为空）。 */ folderRoots: List&lt;FolderRoot&gt; = emptyList(), /** PC 磁贴板快照摘要（0.42.0 板绑定选择；断线/未同步时为空）。 */ tileBoards: List&lt;TileBoardSummary&gt; = emptyList(), /** PC 指定默认板 id（0.47：属性面板标记默认徽标）。 */ tileDefaultBoardId: String? = null, onDraftChange: (LayoutScheme) -&gt; Unit, onDismiss: () -&gt; Unit, )</ID>
-    <ID>LongMethod:WidgetPropertySheet.kt$@OptIn(ExperimentalFoundationApi::class) @Composable private fun JoystickSection( joystick: Joystick, caps: Capabilities, onConfigChange: (JoystickConfig) -&gt; Unit, onEditSlot: (JoystickSlot) -&gt; Unit, )</ID>
-    <ID>LongMethod:WidgetPropertySheet.kt$@OptIn(ExperimentalLayoutApi::class) @Composable private fun FolderSection( folder: Folder, roots: List&lt;FolderRoot&gt;, scheme: LayoutScheme, pageIndex: Int, onDraftChange: (LayoutScheme) -&gt; Unit, )</ID>
     <ID>LongMethod:WorkspacePage.kt$@Composable fun WorkspacePage( graph: AppGraph, channel: LinkInputChannel, scheme: LayoutScheme, editing: Boolean, schemeSheetVisible: Boolean, onDismissSchemeSheet: () -&gt; Unit, onCopyText: (ClipboardController, ClipboardItem) -&gt; Unit, onSaveImage: (ClipboardController, ClipboardItem) -&gt; Unit, onToast: (Boolean, String) -&gt; Unit, )</ID>
     <ID>LongMethod:WorkspaceScreen.kt$@Composable private fun CanvasPageContent( page: CanvasPage, pageIndex: Int, canvasW: Float, canvasH: Float, editing: Boolean, selectedId: Long?, caps: Capabilities, customHotkeys: List&lt;CustomHotkey&gt;, channel: InputChannel, holdTracker: JoystickHoldTracker, icon: IconPort, taskbar: TaskbarPort, clipboard: ClipboardPort, folder: FolderPort, tile: TileBoardPort, onOpenFolderSheet: (String, String) -&gt; Unit, onTriggerFeedback: (TriggerFeedback) -&gt; Unit, onEditText: () -&gt; Unit, onEditCustom: (CustomHotkey) -&gt; Unit, touchpad: @Composable (Modifier) -&gt; Unit, onSelect: (Long) -&gt; Unit, onDraft: ((LayoutScheme) -&gt; LayoutScheme) -&gt; Unit, )</ID>
     <ID>LongMethod:WorkspaceScreen.kt$@Composable private fun CanvasWidgetNode( widget: CanvasWidget, canvasW: Float, canvasH: Float, editing: Boolean, selectedId: Long?, caps: Capabilities, customHotkeys: List&lt;CustomHotkey&gt;, resolveCustomIcon: ((String) -&gt; ImageBitmap?)?, onSelect: () -&gt; Unit, onDrag: (Offset) -&gt; Unit, channel: InputChannel, holdTracker: JoystickHoldTracker, onTriggerFeedback: (TriggerFeedback) -&gt; Unit, onEditText: () -&gt; Unit, onEditCustom: (CustomHotkey) -&gt; Unit, taskbar: TaskbarPort, clipboard: ClipboardPort, folder: FolderPort, tile: TileBoardPort, onOpenFolderSheet: (String, String) -&gt; Unit, )</ID>
@@ -149,7 +148,6 @@
     <ID>NewLineAtEndOfFile:ClipboardController.kt$com.fennectools.core.clipboard.ClipboardController.kt</ID>
     <ID>NewLineAtEndOfFile:ClipboardHistoryOps.kt$com.fennectools.core.clipboard.ClipboardHistoryOps.kt</ID>
     <ID>NewLineAtEndOfFile:ClipboardHistoryOpsTest.kt$com.fennectools.core.clipboard.ClipboardHistoryOpsTest.kt</ID>
-    <ID>NewLineAtEndOfFile:ClipboardLegacyHistory.kt$com.fennectools.core.clipboard.ClipboardLegacyHistory.kt</ID>
     <ID>NewLineAtEndOfFile:ClipboardModels.kt$com.fennectools.core.clipboard.ClipboardModels.kt</ID>
     <ID>NewLineAtEndOfFile:ClipboardPage.kt$com.fennectools.app.ClipboardPage.kt</ID>
     <ID>NewLineAtEndOfFile:ClipboardPasteFrames.kt$com.fennectools.core.clipboard.ClipboardPasteFrames.kt</ID>
@@ -206,7 +204,6 @@
     <ID>NewLineAtEndOfFile:MessageTimelineTest.kt$com.fennectools.feature.messages.MessageTimelineTest.kt</ID>
     <ID>NewLineAtEndOfFile:MessagesModels.kt$com.fennectools.feature.messages.MessagesModels.kt</ID>
     <ID>NewLineAtEndOfFile:MessagesPage.kt$com.fennectools.app.MessagesPage.kt</ID>
-    <ID>NewLineAtEndOfFile:MessagesScreen.kt$com.fennectools.feature.messages.MessagesScreen.kt</ID>
     <ID>NewLineAtEndOfFile:MessagesScreenTest.kt$com.fennectools.feature.messages.MessagesScreenTest.kt</ID>
     <ID>NewLineAtEndOfFile:MiBadge.kt$com.fennectools.core.designsystem.components.MiBadge.kt</ID>
     <ID>NewLineAtEndOfFile:MiButton.kt$com.fennectools.core.designsystem.components.MiButton.kt</ID>
@@ -302,7 +299,6 @@
     <ID>TooManyFunctions:ClipboardTableStore.kt$ClipboardTableStore</ID>
     <ID>TooManyFunctions:ClipboardTableSync.kt$ClipboardTableSync</ID>
     <ID>TooManyFunctions:FolderController.kt$FolderController</ID>
-    <ID>TooManyFunctions:FrameCodec.kt$FrameCodec</ID>
     <ID>TooManyFunctions:FrameCodecTest.kt$FrameCodecTest</ID>
     <ID>TooManyFunctions:HotkeyBindingTest.kt$HotkeyBindingTest</ID>
     <ID>TooManyFunctions:LanController.kt$LanController</ID>
